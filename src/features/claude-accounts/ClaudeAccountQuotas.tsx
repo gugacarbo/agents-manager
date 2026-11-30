@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClaudeDesktopConversationImport } from "./ClaudeDesktopConversationImport";
+import { ClaudeDesktopPreferences } from "./ClaudeDesktopPreferences";
 import { DesktopQuotaProfileView } from "./DesktopQuotaProfileView";
 import { useClaudeDesktopQuotas } from "./use-claude-desktop-quotas";
 
@@ -80,6 +81,7 @@ export function ClaudeAccountQuotas() {
 							action={action}
 						/>
 					))}
+				<ClaudeDesktopPreferences profiles={profiles} switching={switching} />
 				<ClaudeDesktopConversationImport
 					profiles={profiles}
 					switching={switching}

@@ -111,6 +111,36 @@ fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Replaces `path` atomically with `content` only if the on-disk hash still
+/// matches `expected_sha256`. Preserves the current permissions and performs
+/// NO full-file backup (callers own their persistence strategy, e.g. the
+/// SPEC-0010 projection engine, which journals per-field undo records).
+pub fn replace_file_atomic(
+    path: &Path,
+    content: &str,
+    expected_sha256: &str,
+) -> Result<String, CoreError> {
+    validate(path, content)?;
+    let original = fs::read(path)?;
+    if hash(&original) != expected_sha256 {
+        return Err(CoreError::ExternalConflict);
+    }
+    let parent = path.parent().ok_or_else(|| CoreError::InvalidPath {
+        path: path.display().to_string(),
+    })?;
+    let permissions = fs::metadata(path)?.permissions();
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.as_file().set_permissions(permissions)?;
+    temp.write_all(content.as_bytes())?;
+    temp.as_file().sync_all()?;
+    // Re-check right before the swap, guarding against edits during staging.
+    if disk_sha256(path)? != expected_sha256 {
+        return Err(CoreError::ExternalConflict);
+    }
+    temp.persist(path).map_err(|e| CoreError::from(e.error))?;
+    Ok(hash(content.as_bytes()))
+}
+
 pub fn save_config(
     request: &SaveConfigRequest,
     backups_dir: &Path,

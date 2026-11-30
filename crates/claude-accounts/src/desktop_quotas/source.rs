@@ -4,6 +4,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn profile_identity_keeps_display_name_and_normalized_email_separate() {
+        let identity = parse_identity(
+            br#"{"account":{"uuid":"acct","display_name":"Alice","email":" alice@example.test "}}"#,
+            "acct",
+        )
+        .unwrap();
+        assert_eq!(identity.id, "acct");
+        assert_eq!(identity.display_name, "Alice");
+        assert_eq!(identity.email.as_deref(), Some("alice@example.test"));
+    }
+
+    #[test]
+    fn profile_identity_uses_email_when_display_name_is_missing() {
+        let identity = parse_identity(
+            br#"{"account":{"uuid":"acct","email":"alice@example.test"}}"#,
+            "acct",
+        )
+        .unwrap();
+        assert_eq!(identity.display_name, "alice@example.test");
+        assert_eq!(identity.email.as_deref(), Some("alice@example.test"));
+    }
+
+    #[test]
+    fn profile_identity_ignores_missing_or_whitespace_only_email() {
+        for input in [
+            br#"{"account":{"uuid":"acct","display_name":"Alice"}}"#.as_slice(),
+            br#"{"account":{"uuid":"acct","display_name":"Alice","email":"  "}}"#.as_slice(),
+        ] {
+            let identity = parse_identity(input, "acct").unwrap();
+            assert_eq!(identity.display_name, "Alice");
+            assert_eq!(identity.email, None);
+        }
+    }
+
+    #[test]
     fn selects_only_unexpired_active_account_profile_token() {
         let cache = br#"{"acct:active|client:org:scope:user:profile":{"token":"fabricated","expiresAt":2000},"acct:other|client:org:scope:user:profile":{"token":"wrong","expiresAt":3000}}"#;
         assert_eq!(
@@ -198,7 +233,7 @@ mod tests {
 
 use super::{
     DesktopAccountIdentity, DesktopQuotaError, DesktopQuotaSession, DesktopQuotaSource,
-    DesktopQuotaWindow, DesktopQuotaWindows,
+    DesktopQuotaWindow, DesktopQuotaWindows, normalized_email,
 };
 use aes::Aes128;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -555,25 +590,34 @@ fn parse_usage(bytes: &[u8]) -> Result<DesktopQuotaWindows, DesktopQuotaError> {
         seven_day: usage.seven_day.map(convert).transpose()?,
     })
 }
+fn parse_identity(
+    bytes: &[u8],
+    expected_account: &str,
+) -> Result<DesktopAccountIdentity, DesktopQuotaError> {
+    let Profile { account } =
+        serde_json::from_slice(bytes).map_err(|_| DesktopQuotaError::SourceIncompatible)?;
+    if account.uuid.trim().is_empty() || account.uuid != expected_account {
+        return Err(DesktopQuotaError::IdentityMismatch);
+    }
+    let email = normalized_email(account.email.as_deref());
+    let display_name = account
+        .display_name
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| email.clone())
+        .ok_or(DesktopQuotaError::SourceIncompatible)?;
+    Ok(DesktopAccountIdentity {
+        id: account.uuid,
+        display_name,
+        email,
+    })
+}
+
 impl DesktopQuotaSession for Session {
     fn identity(&self) -> Result<DesktopAccountIdentity, DesktopQuotaError> {
         self.confirmed.set(false);
-        let profile: Profile = serde_json::from_slice(&self.get("/api/oauth/profile")?)
-            .map_err(|_| DesktopQuotaError::SourceIncompatible)?;
-        if profile.account.uuid.is_empty() || profile.account.uuid != self.account {
-            return Err(DesktopQuotaError::IdentityMismatch);
-        }
-        let display_name = profile
-            .account
-            .display_name
-            .filter(|s| !s.trim().is_empty())
-            .or(profile.account.email.filter(|s| !s.trim().is_empty()))
-            .ok_or(DesktopQuotaError::SourceIncompatible)?;
+        let identity = parse_identity(&self.get("/api/oauth/profile")?, &self.account)?;
         self.confirmed.set(true);
-        Ok(DesktopAccountIdentity {
-            id: profile.account.uuid,
-            display_name,
-        })
+        Ok(identity)
     }
     fn usage(&self) -> Result<DesktopQuotaWindows, DesktopQuotaError> {
         if !self.confirmed.get() {

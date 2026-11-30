@@ -41,6 +41,10 @@ export const commands = {
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
 	listClaudeDesktopConversations: (sourceProfileId: string, destinationProfileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopConversationList_Serialize>("list_claude_desktop_conversations", { sourceProfileId, destinationProfileId }, options),
 	importClaudeDesktopConversations: (sourceProfileId: string, destinationProfileId: string, sessionIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<DesktopConversationResult_Serialize[]>("import_claude_desktop_conversations", { sourceProfileId, destinationProfileId, sessionIds }, options),
+	previewClaudeDesktopPreferences: (referenceId: string, destinationIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferencePreview_Serialize>("preview_claude_desktop_preferences", { referenceId, destinationIds }, options),
+	setClaudeDesktopPreferenceException: (reviewId: string, destinationId: string, fieldId: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_claude_desktop_preference_exception", { reviewId, destinationId, fieldId, enabled }, options),
+	applyClaudeDesktopPreferences: (reviewId: string, selection: { [key in string]: string[] }, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferenceApply_Serialize>("apply_claude_desktop_preferences", { reviewId, selection }, options),
+	undoClaudeDesktopPreferences: (operationId: string, destinationId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferenceUndo>("undo_claude_desktop_preferences", { operationId, destinationId }, options),
 	listClaudeDesktopQuotaProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaProfile_Serialize[]>("list_claude_desktop_quota_profiles", undefined, options),
 	createClaudeDesktopQuotaProfile: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaProfile_Serialize>("create_claude_desktop_quota_profile", undefined, options),
 	openClaudeDesktopQuotaLogin: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_claude_desktop_quota_login", { profileId }, options),
@@ -212,8 +216,47 @@ export type DesktopConversationSession_Serialize = {
 
 export type DesktopConversationStatus = "imported" | "skipped" | "unavailable";
 
-export type DesktopQuotaAccount = {
+export type DesktopPreferenceApply = DesktopPreferenceApply_Serialize | DesktopPreferenceApply_Deserialize;
+
+export type DesktopPreferenceApply_Deserialize = {
+	operationId: string,
+	destinations: PreferenceApplyDestination_Deserialize[],
+};
+
+export type DesktopPreferenceApply_Serialize = {
+	operationId: string,
+	destinations: PreferenceApplyDestination_Serialize[],
+};
+
+export type DesktopPreferencePreview = DesktopPreferencePreview_Serialize | DesktopPreferencePreview_Deserialize;
+
+export type DesktopPreferencePreview_Deserialize = {
+	reviewId: string,
+	destinations: PreferenceDestination_Deserialize[],
+	versions: PreferenceVersion_Deserialize[],
+};
+
+export type DesktopPreferencePreview_Serialize = {
+	reviewId: string,
+	destinations: PreferenceDestination_Serialize[],
+	versions: PreferenceVersion_Serialize[],
+};
+
+export type DesktopPreferenceUndo = {
+	restored: string[],
+	conflicts: string[],
+};
+
+export type DesktopQuotaAccount = DesktopQuotaAccount_Serialize | DesktopQuotaAccount_Deserialize;
+
+export type DesktopQuotaAccount_Deserialize = {
 	display_name: string,
+	email?: string | null,
+};
+
+export type DesktopQuotaAccount_Serialize = {
+	display_name: string,
+	email: string | null,
 };
 
 export type DesktopQuotaError = "desktop_running" | "unauthenticated" | "source_unavailable" | "source_incompatible" | "identity_mismatch" | "rate_limited" | "not_linked" | "storage_unavailable" | "keyring_unavailable" | "duplicate_account" | "profile_not_found";
@@ -270,14 +313,14 @@ export type DesktopQuotaRefresh_Serialize = {
 export type DesktopQuotaState = DesktopQuotaState_Serialize | DesktopQuotaState_Deserialize;
 
 export type DesktopQuotaState_Deserialize = {
-	account?: DesktopQuotaAccount | null,
+	account?: DesktopQuotaAccount_Deserialize | null,
 	last_attempt_at?: string | null,
 	last_success?: DesktopQuotaReading_Deserialize | null,
 	error?: DesktopQuotaError | null,
 };
 
 export type DesktopQuotaState_Serialize = {
-	account: DesktopQuotaAccount | null,
+	account: DesktopQuotaAccount_Serialize | null,
 	last_attempt_at: string | null,
 	last_success: DesktopQuotaReading_Serialize | null,
 	error: DesktopQuotaError | null,
@@ -350,6 +393,78 @@ export type McpServerConfig_Serialize = {
 };
 
 export type McpTransport = "stdio" | "http";
+
+export type PreferenceApplyDestination = PreferenceApplyDestination_Serialize | PreferenceApplyDestination_Deserialize;
+
+export type PreferenceApplyDestination_Deserialize = {
+	destinationId: string,
+	status: PreferenceApplyStatus,
+	applied: string[],
+	stale: string[],
+	conflicts: string[],
+	reason?: string | null,
+};
+
+export type PreferenceApplyDestination_Serialize = {
+	destinationId: string,
+	status: PreferenceApplyStatus,
+	applied: string[],
+	stale: string[],
+	conflicts: string[],
+	reason: string | null,
+};
+
+export type PreferenceApplyStatus = "applied" | "rolled_back" | "recovery_pending" | "rejected";
+
+export type PreferenceAvailability = "available" | "unchanged" | "blocked";
+
+export type PreferenceDestination = PreferenceDestination_Serialize | PreferenceDestination_Deserialize;
+
+export type PreferenceDestination_Deserialize = {
+	destinationId: string,
+	items: PreferenceItem_Deserialize[],
+	reason?: string | null,
+};
+
+export type PreferenceDestination_Serialize = {
+	destinationId: string,
+	items: PreferenceItem_Serialize[],
+	reason: string | null,
+};
+
+export type PreferenceItem = PreferenceItem_Serialize | PreferenceItem_Deserialize;
+
+export type PreferenceItem_Deserialize = {
+	fieldId: string,
+	current: string,
+	proposed: string,
+	availability: PreferenceAvailability,
+	exception: boolean,
+	reason?: string | null,
+};
+
+export type PreferenceItem_Serialize = {
+	fieldId: string,
+	current: string,
+	proposed: string,
+	availability: PreferenceAvailability,
+	exception: boolean,
+	reason: string | null,
+};
+
+export type PreferenceVersion = PreferenceVersion_Serialize | PreferenceVersion_Deserialize;
+
+export type PreferenceVersion_Deserialize = {
+	profileId: string,
+	file: string,
+	sha256?: string | null,
+};
+
+export type PreferenceVersion_Serialize = {
+	profileId: string,
+	file: string,
+	sha256: string | null,
+};
 
 export type ProjectSummary = {
 	id: string,

@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod claude_desktop_launcher;
 pub mod commands;
+#[cfg(target_os = "linux")]
+mod desktop_preferences_state;
 mod preferences_state;
 mod remote_state;
 mod sync_preview;
@@ -55,6 +57,10 @@ fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
     return build!(
         commands::claude_desktop_conversations::list_claude_desktop_conversations,
         commands::claude_desktop_conversations::import_claude_desktop_conversations,
+        commands::claude_desktop_preferences::preview_claude_desktop_preferences,
+        commands::claude_desktop_preferences::set_claude_desktop_preference_exception,
+        commands::claude_desktop_preferences::apply_claude_desktop_preferences,
+        commands::claude_desktop_preferences::undo_claude_desktop_preferences,
         commands::claude_desktop_quotas::list_claude_desktop_quota_profiles,
         commands::claude_desktop_quotas::create_claude_desktop_quota_profile,
         commands::claude_desktop_quotas::open_claude_desktop_quota_login,
@@ -84,6 +90,8 @@ fn configure_app<R: tauri::Runtime>(
     enable_tray: bool,
 ) -> tauri::Builder<R> {
     use tauri::{Emitter, Manager};
+    #[cfg(target_os = "linux")]
+    let app = app.manage(desktop_preferences_state::DesktopPreferencesState::default());
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())
@@ -198,6 +206,14 @@ mod tests {
         {
             assert!(content.contains("listClaudeDesktopConversations"));
             assert!(content.contains("importClaudeDesktopConversations"));
+            for command in [
+                "previewClaudeDesktopPreferences",
+                "setClaudeDesktopPreferenceException",
+                "applyClaudeDesktopPreferences",
+                "undoClaudeDesktopPreferences",
+            ] {
+                assert!(content.contains(command), "missing {command}");
+            }
         }
     }
 }

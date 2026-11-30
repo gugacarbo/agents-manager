@@ -327,7 +327,7 @@ fn profile_pair(
     Ok((profile(source_id)?, profile(destination_id)?))
 }
 
-fn closed_lock() -> Result<fs::File, DesktopQuotaError> {
+pub(super) fn closed_lock() -> Result<fs::File, DesktopQuotaError> {
     let store = super::claude_desktop_quotas::private_store()
         .map_err(|_| DesktopQuotaError::StorageUnavailable)?;
     let lock = crate::claude_desktop_launcher::login_lock_at(&store.join("login.lock"))?;

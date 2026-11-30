@@ -1,19 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
+	renderHook,
 	screen,
 	waitFor,
 	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+	DesktopPreferenceApply,
+	DesktopPreferencePreview,
 	DesktopQuotaProfile_Serialize,
 	DesktopQuotaRefresh_Serialize,
 	DesktopQuotaState_Serialize,
 } from "@/lib/claude-accounts";
 import { ClaudeAccountQuotas } from "./ClaudeAccountQuotas";
+import { useDesktopPreferences } from "./useDesktopPreferences";
 
 const api = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -24,6 +29,10 @@ const api = vi.hoisted(() => ({
 	refresh: vi.fn(),
 	listConversations: vi.fn(),
 	importConversations: vi.fn(),
+	previewPreferences: vi.fn(),
+	setPreferenceException: vi.fn(),
+	applyPreferences: vi.fn(),
+	undoPreferences: vi.fn(),
 }));
 vi.mock("@/lib/claude-accounts", () => ({
 	listClaudeDesktopQuotaProfiles: api.list,
@@ -34,6 +43,10 @@ vi.mock("@/lib/claude-accounts", () => ({
 	refreshClaudeDesktopQuota: api.refresh,
 	listClaudeDesktopConversations: api.listConversations,
 	importClaudeDesktopConversations: api.importConversations,
+	previewClaudeDesktopPreferences: api.previewPreferences,
+	setClaudeDesktopPreferenceException: api.setPreferenceException,
+	applyClaudeDesktopPreferences: api.applyPreferences,
+	undoClaudeDesktopPreferences: api.undoPreferences,
 }));
 
 function renderQuotas() {
@@ -58,7 +71,7 @@ const empty: DesktopQuotaState_Serialize = {
 	error: null,
 };
 const historical: DesktopQuotaState_Serialize = {
-	account: { display_name: "Personal" },
+	account: { display_name: "Personal", email: null },
 	last_attempt_at: "2026-11-27T10:00:00Z",
 	last_success: {
 		collected_at: "2026-11-27T09:00:00Z",
@@ -100,7 +113,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Claude Desktop quota", () => {
-	const work = { ...historical, account: { display_name: "Work" } };
+	const work = {
+		...historical,
+		account: { display_name: "Work", email: null },
+	};
 	const twoAccounts = () => {
 		api.list.mockResolvedValue([
 			profile("default", historical, true),
@@ -117,6 +133,73 @@ describe("Claude Desktop quota", () => {
 			}),
 		);
 	};
+
+	it("labels Desktop accounts consistently across quotas, preferences, and conversation import", async () => {
+		const personal = {
+			...historical,
+			account: { display_name: "Personal", email: "personal@example.test" },
+		};
+		const office = {
+			...historical,
+			account: { display_name: "Work", email: "work@example.test" },
+		};
+		const legacy = {
+			...historical,
+			account: { display_name: "Legacy", email: null },
+		};
+		api.list.mockResolvedValue([
+			profile("default", personal, true),
+			profile("work", office),
+			profile("legacy", legacy),
+		]);
+		api.refresh.mockImplementation(async (id: string) =>
+			result(
+				"wait",
+				id === "default" ? personal : id === "work" ? office : legacy,
+			),
+		);
+		renderQuotas();
+		expect(
+			await screen.findByRole("region", {
+				name: "personal@example.test (default)",
+			}),
+		).toBeVisible();
+		expect(
+			screen.getByRole("region", { name: "work@example.test (work)" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("region", { name: "Legacy (legacy)" }),
+		).toBeVisible();
+		const reference = screen.getByRole("combobox", {
+			name: "Reference profile",
+		});
+		expect(
+			within(reference).getByRole("option", {
+				name: "personal@example.test (default)",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("checkbox", { name: "work@example.test (work)" }),
+		).toBeInTheDocument();
+		await enableImport();
+		const source = screen.getByRole("combobox", { name: "Source account" });
+		const destination = screen.getByRole("combobox", {
+			name: "Destination account",
+		});
+		expect(
+			within(source).getByRole("option", {
+				name: "personal@example.test (default)",
+			}),
+		).toBeInTheDocument();
+		expect(
+			within(destination).getByRole("option", {
+				name: "work@example.test (work)",
+			}),
+		).toBeInTheDocument();
+		expect(
+			within(destination).getByRole("option", { name: "Legacy (legacy)" }),
+		).toBeInTheDocument();
+	});
 
 	it("lists nothing until the import opt-in is enabled, and cancelling never lists or imports", async () => {
 		twoAccounts();
@@ -138,7 +221,9 @@ describe("Claude Desktop quota", () => {
 			screen.queryByRole("combobox", { name: "Source account" }),
 		).toBeNull();
 		// The simple switch stays available.
-		const openWork = await screen.findByRole("button", { name: "Open Work" });
+		const openWork = await screen.findByRole("button", {
+			name: "Open Work (work)",
+		});
 		expect(openWork).toBeVisible();
 		fireEvent.click(openWork);
 		await waitFor(() => expect(api.openProfile).toHaveBeenCalledWith("work"));
@@ -499,7 +584,9 @@ describe("Claude Desktop quota", () => {
 		expect(
 			screen.queryByRole("button", { name: "Find conversations" }),
 		).toBeNull();
-		fireEvent.click(await screen.findByRole("button", { name: "Open Work" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Open Work (work)" }),
+		);
 		await waitFor(() => expect(api.openProfile).toHaveBeenCalledWith("work"));
 	});
 	it("adds an isolated opening to the default account without creating another quota row", async () => {
@@ -513,13 +600,13 @@ describe("Claude Desktop quota", () => {
 			await screen.findByRole("button", { name: "Confirm account" }),
 		);
 		const isolated = await screen.findByRole("button", {
-			name: "Open isolated profile",
+			name: "Open Personal (draft)",
 		});
 		expect(
 			screen.getAllByRole("button", { name: "Refresh quota" }),
 		).toHaveLength(1);
 		expect(
-			screen.getByRole("button", { name: "Open default session" }),
+			screen.getByRole("button", { name: "Open Personal (default)" }),
 		).toBeVisible();
 		await waitFor(() => expect(isolated).toBeEnabled());
 		fireEvent.click(isolated);
@@ -532,7 +619,9 @@ describe("Claude Desktop quota", () => {
 		fireEvent.click(
 			await screen.findByRole("button", { name: /link desktop account/i }),
 		);
-		expect(await screen.findByText("Personal")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("region", { name: "Personal (default)" }),
+		).toBeInTheDocument();
 		expect(api.link).toHaveBeenCalledWith("default");
 		expect(api.refresh).not.toHaveBeenCalled();
 	});
@@ -545,7 +634,10 @@ describe("Claude Desktop quota", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(/secret-tool/i);
 	});
 	it("opens the selected linked profile and prevents a second switch while it is starting", async () => {
-		const work = { ...historical, account: { display_name: "Work" } };
+		const work = {
+			...historical,
+			account: { display_name: "Work", email: null },
+		};
 		api.list.mockResolvedValue([
 			profile("default", historical, true),
 			profile("work", work),
@@ -563,18 +655,24 @@ describe("Claude Desktop quota", () => {
 		await waitFor(() =>
 			expect(screen.getAllByText(/Latest collection/)).toHaveLength(2),
 		);
-		fireEvent.click(await screen.findByRole("button", { name: "Open Work" }));
-		fireEvent.click(screen.getByRole("button", { name: "Open Personal" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Open Work (work)" }),
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Open Personal (default)" }),
+		);
 		await waitFor(() => expect(api.openProfile).toHaveBeenCalledTimes(1));
 		expect(api.openProfile).toHaveBeenCalledWith("work");
 		expect(screen.getAllByText(/Latest collection/)).toHaveLength(2);
 		finish();
 		await waitFor(() =>
 			expect(
-				screen.getByRole("button", { name: "Open Personal" }),
+				screen.getByRole("button", { name: "Open Personal (default)" }),
 			).toBeEnabled(),
 		);
-		fireEvent.click(screen.getByRole("button", { name: "Open Personal" }));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Open Personal (default)" }),
+		);
 		await waitFor(() => expect(api.openProfile).toHaveBeenCalledTimes(2));
 		expect(api.openProfile).toHaveBeenLastCalledWith("default");
 	});
@@ -588,18 +686,23 @@ describe("Claude Desktop quota", () => {
 		);
 		renderQuotas();
 		expect(
-			await screen.findByRole("button", { name: "Open Personal" }),
+			await screen.findByRole("button", { name: "Open Personal (work)" }),
 		).toBeDisabled();
 		expect(api.openProfile).not.toHaveBeenCalled();
 		finish(result("updated"));
 	});
 	it("explains that Claude Desktop must be closed when opening a profile", async () => {
-		const work = { ...historical, account: { display_name: "Work" } };
+		const work = {
+			...historical,
+			account: { display_name: "Work", email: null },
+		};
 		api.openProfile.mockRejectedValueOnce("desktop_running");
 		api.list.mockResolvedValue([profile("work", work)]);
 		api.refresh.mockResolvedValue(result("updated", work));
 		renderQuotas();
-		fireEvent.click(await screen.findByRole("button", { name: "Open Work" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Open Work (work)" }),
+		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/close Claude Desktop/i,
 		);
@@ -609,7 +712,7 @@ describe("Claude Desktop quota", () => {
 		renderQuotas();
 		await screen.findByText("Sign-in pending");
 		const pendingRow = screen.getByRole("region", {
-			name: "Pending Desktop account",
+			name: "draft",
 		});
 		expect(
 			within(pendingRow)
@@ -622,7 +725,7 @@ describe("Claude Desktop quota", () => {
 		api.list.mockResolvedValue([profile("work", historical)]);
 		renderQuotas();
 		fireEvent.click(
-			await screen.findByRole("button", { name: "Open Personal" }),
+			await screen.findByRole("button", { name: "Open Personal (work)" }),
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/reopen the accounts screen/i,
@@ -634,7 +737,7 @@ describe("Claude Desktop quota", () => {
 		renderQuotas();
 		await screen.findByText(/Latest collection/);
 		fireEvent.click(
-			await screen.findByRole("button", { name: "Open Personal" }),
+			await screen.findByRole("button", { name: "Open Personal (work)" }),
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/use open login/i,
@@ -647,7 +750,7 @@ describe("Claude Desktop quota", () => {
 		renderQuotas();
 		await screen.findByText(/Latest collection/);
 		fireEvent.click(
-			await screen.findByRole("button", { name: "Open Personal" }),
+			await screen.findByRole("button", { name: "Open Personal (default)" }),
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/sign in through the default Claude Desktop window/i,
@@ -659,12 +762,14 @@ describe("Claude Desktop quota", () => {
 		renderQuotas();
 		await screen.findByText(/Latest collection/);
 		fireEvent.click(
-			await screen.findByRole("button", { name: "Open Personal" }),
+			await screen.findByRole("button", { name: "Open Personal (work)" }),
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/could not start Claude Desktop/i,
 		);
-		fireEvent.click(screen.getByRole("button", { name: "Open Personal" }));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Open Personal (work)" }),
+		);
 		await waitFor(() => expect(api.openProfile).toHaveBeenCalledTimes(2));
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
@@ -679,7 +784,9 @@ describe("Claude Desktop quota", () => {
 		fireEvent.click(
 			await screen.findByRole("button", { name: /confirm account/i }),
 		);
-		expect(await screen.findByText("Personal")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("region", { name: "Personal (new)" }),
+		).toBeInTheDocument();
 		expect(api.link).toHaveBeenCalledWith("new");
 		expect(api.refresh).not.toHaveBeenCalled();
 	});
@@ -708,7 +815,10 @@ describe("Claude Desktop quota", () => {
 		expect(api.open).not.toHaveBeenCalled();
 	});
 	it("refreshes accounts independently and preserves historical partial values after failure", async () => {
-		const work = { ...historical, account: { display_name: "Work" } };
+		const work = {
+			...historical,
+			account: { display_name: "Work", email: null },
+		};
 		api.list.mockResolvedValue([
 			profile("default", historical, true),
 			profile("work", work),
@@ -720,7 +830,9 @@ describe("Claude Desktop quota", () => {
 		);
 		renderQuotas();
 		expect(await screen.findByText(/identity/i)).toBeInTheDocument();
-		expect(await screen.findByText("Work")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("region", { name: "Work (work)" }),
+		).toBeInTheDocument();
 		expect(screen.getByText(/historical/i)).toBeInTheDocument();
 		const groups = screen.getAllByRole("group", { name: /5 hour/i });
 		expect(within(groups[0]).getByText("0%")).toBeInTheDocument();
@@ -731,13 +843,16 @@ describe("Claude Desktop quota", () => {
 	it("refreshes all only on entry and explicit action without polling", async () => {
 		api.list.mockResolvedValue([
 			profile("default", historical, true),
-			profile("work", { ...historical, account: { display_name: "Work" } }),
+			profile("work", {
+				...historical,
+				account: { display_name: "Work", email: null },
+			}),
 		]);
 		api.refresh.mockImplementation(async (id: string) =>
 			result(
 				"wait",
 				id === "work"
-					? { ...historical, account: { display_name: "Work" } }
+					? { ...historical, account: { display_name: "Work", email: null } }
 					: historical,
 				30,
 			),
@@ -761,7 +876,9 @@ describe("Claude Desktop quota", () => {
 		renderQuotas();
 		expect(await screen.findByRole("alert")).toHaveTextContent(/sign in/i);
 		expect(api.open).not.toHaveBeenCalled();
-		expect(screen.getByRole("button", { name: "Open Personal" })).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Open Personal (expired)" }),
+		).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: /open login/i }));
 		await waitFor(() => expect(api.open).toHaveBeenCalledWith("expired"));
 	});
@@ -779,5 +896,377 @@ describe("Claude Desktop quota", () => {
 		expect(api.refresh).toHaveBeenCalledTimes(1);
 		finish(result("updated"));
 		await screen.findByText(/latest collection/i);
+	});
+});
+
+describe("Claude Desktop preferences", () => {
+	const theme = "ui.theme";
+	const other = "mcp:utility";
+	type PreviewDestination = DesktopPreferencePreview["destinations"][number];
+	const item = (
+		fieldId: string,
+		current = "dark",
+		proposed = "light",
+	): PreviewDestination["items"][number] => ({
+		fieldId,
+		current,
+		proposed,
+		availability: "available",
+		exception: false,
+		reason: null,
+	});
+	const destination = (
+		destinationId: string,
+		items = [
+			item(theme),
+			item(other, "Masked configuration", "Masked configuration"),
+		],
+	): PreviewDestination => ({ destinationId, items, reason: null });
+	const review = (
+		destinations = [destination("work"), destination("personal")],
+		reviewId = "review-1",
+	) => ({ reviewId, destinations, versions: [] });
+	const destinationResult = (
+		destinationId: string,
+	): DesktopPreferenceApply["destinations"][number] => ({
+		destinationId,
+		status: "applied",
+		applied: [theme],
+		stale: [],
+		conflicts: [],
+		reason: null,
+	});
+	const button = (name: string) => screen.getByRole("button", { name });
+	const check = (name: string) => screen.getByRole("checkbox", { name });
+	const start = async () => {
+		renderQuotas();
+		await screen.findByRole("combobox", { name: "Reference profile" });
+	};
+	const preview = async () => {
+		await start();
+		fireEvent.click(check("Select all destinations"));
+		fireEvent.click(button("Preview changes"));
+		return await screen.findByRole("region", { name: "Preferences preview" });
+	};
+	const selectAndConfirm = (scope: HTMLElement, name = theme) => {
+		fireEvent.click(within(scope).getByRole("checkbox", { name }));
+		fireEvent.click(button("Apply selected changes"));
+		expect(
+			screen.getByRole("dialog", { name: "Confirm preference changes" }),
+		).toHaveTextContent(/close Claude Desktop/i);
+		expect(api.applyPreferences).not.toHaveBeenCalled();
+		fireEvent.click(button("Confirm Desktop is closed and apply"));
+	};
+	beforeEach(() => {
+		api.list.mockResolvedValue([
+			profile("default", historical, true),
+			profile("work", {
+				...historical,
+				account: { display_name: "Work", email: null },
+			}),
+			profile("personal"),
+			profile("shared", empty, false, true),
+		]);
+		api.refresh.mockImplementation(async (id: string) =>
+			result(
+				"updated",
+				id === "work"
+					? { ...historical, account: { display_name: "Work", email: null } }
+					: historical,
+			),
+		);
+		api.previewPreferences.mockReset().mockResolvedValue(review());
+		api.setPreferenceException.mockReset().mockResolvedValue(null);
+		api.applyPreferences.mockReset().mockResolvedValue({
+			operationId: "operation-1",
+			destinations: [destinationResult("work")],
+		});
+		api.undoPreferences.mockReset();
+	});
+
+	it("EC1 shows current and proposed values and applies only selected items in reviewed destinations", async () => {
+		const panel = await preview();
+		expect(api.previewPreferences).toHaveBeenCalledWith("default", [
+			"work",
+			"personal",
+			"shared",
+		]);
+		const work = within(panel).getByRole("group", { name: /Work/ });
+		expect(work).toHaveTextContent(/Current: dark.*Proposed: light/);
+		selectAndConfirm(work);
+		expect(await screen.findByText("Applied: ui.theme")).toBeVisible();
+		expect(api.applyPreferences).toHaveBeenCalledExactlyOnceWith("review-1", {
+			work: [theme],
+		});
+	});
+
+	it("EC2 preserves local and unchanged items and changes an exception only on explicit save", async () => {
+		api.previewPreferences.mockResolvedValueOnce(
+			review([
+				{
+					...destination("work"),
+					items: [
+						{ ...item(theme), exception: true },
+						{
+							...item(other),
+							availability: "unchanged",
+							reason: "Only in this destination",
+						},
+					],
+				},
+			]),
+		);
+		const panel = await preview();
+		expect(within(panel).getByRole("checkbox", { name: theme })).toBeDisabled();
+		expect(within(panel).getByRole("checkbox", { name: other })).toBeDisabled();
+		expect(within(panel).getByText(/Only in this destination/)).toBeVisible();
+		expect(api.setPreferenceException).not.toHaveBeenCalled();
+		fireEvent.click(
+			within(panel).getByRole("button", {
+				name: `Remove exception for ${theme}`,
+			}),
+		);
+		await waitFor(() =>
+			expect(api.previewPreferences).toHaveBeenCalledTimes(2),
+		);
+		expect(api.setPreferenceException).toHaveBeenCalledExactlyOnceWith(
+			"review-1",
+			"work",
+			theme,
+			false,
+		);
+		expect(api.applyPreferences).not.toHaveBeenCalled();
+	});
+
+	it("EC3 renders redacted summaries and blocks an MCP with literal credentials", async () => {
+		api.previewPreferences.mockResolvedValueOnce(
+			review([
+				destination("work", [
+					{
+						...item(other, "Masked configuration", "Redacted"),
+						availability: "blocked",
+						reason: "Literal credential",
+					},
+				]),
+			]),
+		);
+		const panel = await preview();
+		expect(within(panel).getByText(/Proposed: Redacted/)).toBeVisible();
+		expect(within(panel).getByText(/Literal credential/)).toBeVisible();
+		expect(within(panel).getByRole("checkbox", { name: other })).toBeDisabled();
+		expect(button("Apply selected changes")).toBeDisabled();
+	});
+
+	it("EC4 explains an incompatible destination and demands fresh review for a stale or open Desktop rejection", async () => {
+		api.previewPreferences.mockResolvedValueOnce(
+			review([
+				destination("work"),
+				{ destinationId: "personal", items: [], reason: "Incompatible format" },
+			]),
+		);
+		api.applyPreferences.mockResolvedValueOnce({
+			operationId: "operation-1",
+			destinations: [
+				{
+					...destinationResult("work"),
+					status: "rejected",
+					applied: [],
+					stale: [theme],
+					reason: "Claude Desktop is open",
+				},
+			],
+		});
+		const panel = await preview();
+		expect(within(panel).getByText("Incompatible format")).toBeVisible();
+		selectAndConfirm(within(panel).getByRole("group", { name: /Work/ }));
+		expect(await screen.findByText("Claude Desktop is open")).toBeVisible();
+		expect(screen.getByText(`Needs a new preview: ${theme}`)).toBeVisible();
+		fireEvent.click(button("Preview again for Work (work)"));
+		await waitFor(() =>
+			expect(api.previewPreferences).toHaveBeenLastCalledWith("default", [
+				"work",
+			]),
+		);
+		expect(api.applyPreferences).toHaveBeenCalledTimes(1);
+	});
+
+	it("EC5 keeps completed destinations and reports rollback or pending recovery per destination", async () => {
+		api.previewPreferences.mockResolvedValueOnce(
+			review([
+				destination("work"),
+				destination("personal"),
+				destination("shared"),
+			]),
+		);
+		api.applyPreferences.mockResolvedValueOnce({
+			operationId: "operation-1",
+			destinations: [
+				destinationResult("work"),
+				{
+					...destinationResult("personal"),
+					status: "rolled_back",
+					applied: [],
+				},
+				{
+					...destinationResult("shared"),
+					status: "recovery_pending",
+					applied: [],
+				},
+			],
+		});
+		const panel = await preview();
+		for (const checkbox of within(panel).getAllByRole("checkbox", {
+			name: theme,
+		}))
+			fireEvent.click(checkbox);
+		fireEvent.click(button("Apply selected changes"));
+		fireEvent.click(button("Confirm Desktop is closed and apply"));
+		expect(await screen.findByText("Applied: ui.theme")).toBeVisible();
+		expect(screen.getByText("Rolled back")).toBeVisible();
+		expect(screen.getByText("Recovery pending")).toBeVisible();
+		expect(button("Undo for Work (work)")).toBeEnabled();
+	});
+
+	it("EC6 undoes only the selected destination and explains fields preserved due to conflicts", async () => {
+		api.undoPreferences.mockResolvedValueOnce({
+			restored: [theme],
+			conflicts: [other],
+		});
+		const panel = await preview();
+		selectAndConfirm(within(panel).getByRole("group", { name: /Work/ }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Undo for Work (work)" }),
+		);
+		expect(await screen.findByText(`Restored: ${theme}`)).toBeVisible();
+		expect(
+			screen.getByText(`Not restored due to conflicts: ${other}`),
+		).toBeVisible();
+		expect(api.undoPreferences).toHaveBeenCalledExactlyOnceWith(
+			"operation-1",
+			"work",
+		);
+	});
+
+	it("invalidates the preview when the reference changes with the same destination", async () => {
+		const profiles = [
+			profile("default", empty, true),
+			profile("work"),
+			profile("personal"),
+		];
+		api.previewPreferences.mockResolvedValueOnce(review([destination("work")]));
+		const { result: state } = renderHook(() =>
+			useDesktopPreferences({ profiles, switching: false }),
+		);
+		act(() => state.current.preview("default", ["work"]));
+		await waitFor(() =>
+			expect(state.current.currentReview?.reviewId).toBe("review-1"),
+		);
+		act(() => {
+			state.current.setSelection({ work: [theme] });
+			state.current.setConfirming(true);
+			state.current.setReference("personal");
+		});
+		expect(state.current.referenceId).toBe("personal");
+		expect(state.current.selectedDestinations).toEqual(["work"]);
+		act(() => state.current.apply());
+		expect(state.current.currentReview).toBeNull();
+		expect(state.current.confirming).toBe(false);
+		expect(api.applyPreferences).not.toHaveBeenCalled();
+	});
+
+	it("invalidates the preview when a destination is added", async () => {
+		const profiles = [
+			profile("default", empty, true),
+			profile("work"),
+			profile("personal"),
+		];
+		api.previewPreferences.mockResolvedValueOnce(review([destination("work")]));
+		const { result: state } = renderHook(() =>
+			useDesktopPreferences({ profiles, switching: false }),
+		);
+		act(() => state.current.preview("default", ["work"]));
+		await waitFor(() =>
+			expect(state.current.currentReview?.reviewId).toBe("review-1"),
+		);
+		act(() => state.current.setDestinations(["work", "personal"]));
+		expect(state.current.currentReview).toBeNull();
+	});
+
+	it("offers only the latest undo per destination and preserves the other results", async () => {
+		api.previewPreferences
+			.mockResolvedValueOnce(review())
+			.mockResolvedValueOnce(review([destination("work")], "review-2"));
+		api.applyPreferences
+			.mockResolvedValueOnce({
+				operationId: "operation-1",
+				destinations: [
+					destinationResult("work"),
+					destinationResult("personal"),
+				],
+			})
+			.mockResolvedValueOnce({
+				operationId: "operation-2",
+				destinations: [{ ...destinationResult("work"), applied: [other] }],
+			});
+		api.undoPreferences.mockResolvedValueOnce({
+			restored: [other],
+			conflicts: [],
+		});
+		const first = await preview();
+		for (const checkbox of within(first).getAllByRole("checkbox", {
+			name: theme,
+		})) {
+			fireEvent.click(checkbox);
+		}
+		fireEvent.click(button("Apply selected changes"));
+		fireEvent.click(button("Confirm Desktop is closed and apply"));
+		expect(
+			await screen.findByRole("button", { name: "Undo for personal" }),
+		).toBeEnabled();
+		fireEvent.click(check("Select all destinations"));
+		fireEvent.click(check("Work (work)"));
+		fireEvent.click(button("Preview changes"));
+		const second = await screen.findByRole("region", {
+			name: "Preferences preview",
+		});
+		fireEvent.click(within(second).getByRole("checkbox", { name: other }));
+		fireEvent.click(button("Apply selected changes"));
+		fireEvent.click(button("Confirm Desktop is closed and apply"));
+		expect(await screen.findByText(`Applied: ${other}`)).toBeVisible();
+		fireEvent.click(button("Undo for Work (work)"));
+		expect(await screen.findByText(`Restored: ${other}`)).toBeVisible();
+		expect(api.undoPreferences).toHaveBeenCalledExactlyOnceWith(
+			"operation-2",
+			"work",
+		);
+		expect(
+			screen.queryByRole("button", { name: "Undo for Work (work)" }),
+		).not.toBeInTheDocument();
+		expect(button("Undo for personal")).toBeEnabled();
+	});
+
+	it("EC7 never writes when changing reference, selecting destinations, cancelling, or switching accounts", async () => {
+		api.previewPreferences.mockResolvedValueOnce(
+			review([destination("personal"), destination("shared")]),
+		);
+		await start();
+		const reference = screen.getByRole("combobox", {
+			name: "Reference profile",
+		});
+		fireEvent.change(reference, { target: { value: "work" } });
+		expect(check("Select all destinations")).toBeEnabled();
+		fireEvent.click(check("Select all destinations"));
+		fireEvent.click(button("Preview changes"));
+		await screen.findByRole("region", { name: "Preferences preview" });
+		expect(api.previewPreferences).toHaveBeenCalledExactlyOnceWith("work", [
+			"personal",
+			"shared",
+		]);
+		fireEvent.click(button("Cancel preference review"));
+		fireEvent.click(button("Open Work (work)"));
+		await waitFor(() => expect(api.openProfile).toHaveBeenCalledWith("work"));
+		expect(api.applyPreferences).not.toHaveBeenCalled();
+		expect(api.setPreferenceException).not.toHaveBeenCalled();
+		expect(api.undoPreferences).not.toHaveBeenCalled();
 	});
 });

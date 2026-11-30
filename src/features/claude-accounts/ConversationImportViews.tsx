@@ -4,6 +4,7 @@ import type {
 	DesktopConversationResult,
 	DesktopQuotaProfile_Serialize,
 } from "@/lib/claude-accounts";
+import { desktopAccountLabel } from "./account-label";
 
 export type Conversation = {
 	id: string;
@@ -12,10 +13,6 @@ export type Conversation = {
 	available: boolean;
 	reason: string | null;
 };
-
-export function profileName(profile: DesktopQuotaProfile_Serialize) {
-	return profile.state.account?.display_name ?? "Default session";
-}
 
 /** Opt-in switch for the import; off by default, and nothing else renders until it is on. */
 export function ImportToggle({
@@ -79,7 +76,7 @@ export function ConversationPairSelector({
 						>
 							{profiles.map((profile) => (
 								<option key={profile.id} value={profile.id}>
-									{profileName(profile)}
+									{desktopAccountLabel(profile)}
 								</option>
 							))}
 						</select>

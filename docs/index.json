@@ -119,7 +119,7 @@
     "path": "docs/adr/0010-sincronizar-configuracoes-do-claude-desktop-por-projecao-explicita.md",
     "layer": "adr",
     "title": "Sincronizar configurações do Claude Desktop por projeção explícita",
-    "status": "proposed",
+    "status": "accepted",
     "builds-on": [
       "ADR-0004",
       "ADR-0005",
@@ -292,7 +292,7 @@
     "path": "docs/specs/0010-aplicar-preferencias-de-interface-e-mcps-entre-perfis-do-claude-desktop.md",
     "layer": "specs",
     "title": "Aplicar preferências de interface e MCPs entre perfis do Claude Desktop",
-    "status": "draft",
+    "status": "accepted",
     "builds-on": [
       "ADR-0010"
     ],

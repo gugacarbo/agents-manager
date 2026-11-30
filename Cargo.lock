@@ -58,6 +58,7 @@ name = "agents-manager-claude-accounts"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "agents-manager-core",
  "base64 0.22.1",
  "cbc",
  "chrono",

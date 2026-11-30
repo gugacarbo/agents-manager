@@ -3,6 +3,7 @@ import type {
 	DesktopQuotaProfile_Serialize,
 	DesktopQuotaWindow_Serialize,
 } from "@/lib/claude-accounts";
+import { desktopAccountLabel } from "./account-label";
 import { type Display, message } from "./desktop-quota-display";
 
 function time(value: string | null | undefined) {
@@ -58,31 +59,20 @@ export function DesktopQuotaProfileView({
 	) => Promise<void>;
 }) {
 	const state = profile.state;
+	const label = desktopAccountLabel(profile);
 	return (
 		<section
 			key={profile.id}
-			aria-label={
-				state.account?.display_name ??
-				(profile.is_default
-					? "Default Desktop account"
-					: "Pending Desktop account")
-			}
+			aria-label={label}
 			className="space-y-3 border-t border-border pt-4"
 		>
 			<div>
-				<p className="font-medium">
-					{state.account?.display_name ??
-						(profile.is_default
-							? "Default Desktop session"
-							: "Pending Desktop account")}
-				</p>
-				<p className="text-sm text-muted-foreground">
-					{profile.is_default
-						? "Default session"
-						: state.account
-							? "Isolated profile"
-							: "Sign-in pending"}
-				</p>
+				<p className="font-medium">{label}</p>
+				{!profile.is_default || !state.account ? (
+					<p className="text-sm text-muted-foreground">
+						{state.account ? "Isolated profile" : "Sign-in pending"}
+					</p>
+				) : null}
 			</div>
 			<div className="flex flex-wrap gap-2">
 				{state.account ? (
@@ -100,9 +90,7 @@ export function DesktopQuotaProfileView({
 							disabled={status?.busy || switching}
 							onClick={() => void action(profile, "switch")}
 						>
-							{isolated
-								? "Open default session"
-								: `Open ${state.account.display_name}`}
+							Open {label}
 						</Button>
 					</>
 				) : null}
@@ -114,7 +102,7 @@ export function DesktopQuotaProfileView({
 							disabled={isolatedStatus?.busy || switching}
 							onClick={() => void action(isolated, "switch")}
 						>
-							Open isolated profile
+							Open {desktopAccountLabel(isolated)}
 						</Button>
 						<Button
 							type="button"

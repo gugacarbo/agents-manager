@@ -21,6 +21,7 @@ pub trait DesktopQuotaSession {
 pub struct DesktopAccountIdentity {
     pub id: String,
     pub display_name: String,
+    pub email: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub struct DesktopQuotaWindows {
@@ -52,6 +53,22 @@ pub enum DesktopQuotaError {
 #[serde(deny_unknown_fields)]
 pub struct DesktopQuotaAccount {
     pub display_name: String,
+    #[serde(default, deserialize_with = "deserialize_email")]
+    #[specta(type = Option<String>)]
+    pub email: Option<String>,
+}
+
+fn normalized_email(email: Option<&str>) -> Option<String> {
+    email
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn deserialize_email<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(|email| normalized_email(email.as_deref()))
 }
 #[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -180,6 +197,7 @@ impl DesktopQuotaService {
         stored.identity = Some(identity.id);
         stored.state.account = Some(DesktopQuotaAccount {
             display_name: identity.display_name,
+            email: normalized_email(identity.email.as_deref()),
         });
         stored.state.error = None;
         self.save(&stored)?;
@@ -218,6 +236,9 @@ impl DesktopQuotaService {
             let identity = session.identity()?;
             if identity.id.is_empty() || identity.id != id {
                 return Err(DesktopQuotaError::IdentityMismatch);
+            }
+            if let Some(account) = &mut stored.state.account {
+                account.email = normalized_email(identity.email.as_deref());
             }
             session.usage()
         })();
@@ -334,13 +355,14 @@ impl DesktopQuotaProfiles {
             .identity
             .filter(|value| !value.trim().is_empty())
             .ok_or(DesktopQuotaError::Unauthenticated)?;
+        let (display_name, email) = stored.state.account.map_or_else(
+            || (identity.clone(), None),
+            |account| (account.display_name, account.email),
+        );
         Ok(DesktopAccountIdentity {
-            display_name: stored
-                .state
-                .account
-                .map(|account| account.display_name)
-                .unwrap_or_else(|| identity.clone()),
             id: identity,
+            display_name,
+            email,
         })
     }
     fn service(&self, id: &str) -> Result<DesktopQuotaService, DesktopQuotaError> {
@@ -464,6 +486,7 @@ impl DesktopQuotaProfiles {
         stored.identity = Some(identity.id);
         stored.state.account = Some(DesktopQuotaAccount {
             display_name: identity.display_name,
+            email: normalized_email(identity.email.as_deref()),
         });
         stored.state.error = None;
         service.save(&stored)?;
@@ -507,6 +530,7 @@ mod tests {
             Ok(DesktopAccountIdentity {
                 id: "acct-1".into(),
                 display_name: "Alice".into(),
+                email: Some("alice@example.test".into()),
             })
         }
         fn usage(&self) -> Result<DesktopQuotaWindows, DesktopQuotaError> {
@@ -526,6 +550,35 @@ mod tests {
     }
 
     #[test]
+    fn loads_legacy_linked_state_and_populates_email_when_refreshing() {
+        let root = tempfile::tempdir().unwrap();
+        let source = Arc::new(Source);
+        let profiles = DesktopQuotaProfiles::new(
+            root.path().to_owned(),
+            Arc::new(move |_: &str| source.clone()),
+            Arc::new(|| 1_000_000),
+        );
+        let dir = profiles.profile_dir("default").unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("state.json"),
+            br#"{"identity":"acct-1","state":{"account":{"display_name":"Alice"}},"last_attempt_epoch_ms":null}"#,
+        )
+        .unwrap();
+        let legacy = profiles.linked_identity("default").unwrap();
+        assert_eq!(legacy.display_name, "Alice");
+        assert_eq!(legacy.email, None);
+
+        let refreshed = profiles.refresh("default").unwrap();
+        assert_eq!(
+            refreshed.state.account.unwrap().email.as_deref(),
+            Some("alice@example.test")
+        );
+        let identity = profiles.linked_identity("default").unwrap();
+        assert_eq!(identity.email.as_deref(), Some("alice@example.test"));
+    }
+
+    #[test]
     fn linked_identity_returns_the_persisted_identity_of_a_linked_profile() {
         let profiles = profiles();
         let draft = profiles.create().unwrap();
@@ -534,6 +587,7 @@ mod tests {
         let identity = profiles.linked_identity(&draft.id).unwrap();
         assert_eq!(identity.id, "acct-1");
         assert_eq!(identity.display_name, "Alice");
+        assert_eq!(identity.email.as_deref(), Some("alice@example.test"));
     }
 
     #[test]

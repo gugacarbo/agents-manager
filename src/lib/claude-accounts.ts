@@ -220,3 +220,118 @@ export async function importClaudeDesktopConversations(
 		throw formatCoreError(err);
 	}
 }
+
+const preferencePreviewSchema = z.object({
+	reviewId: z.string(),
+	destinations: z.array(
+		z.object({
+			destinationId: z.string(),
+			items: z.array(
+				z.object({
+					fieldId: z.string(),
+					current: z.string(),
+					proposed: z.string(),
+					availability: z.enum(["available", "unchanged", "blocked"]),
+					exception: z.boolean(),
+					reason: z.string().nullable(),
+				}),
+			),
+			reason: z.string().nullable(),
+		}),
+	),
+	versions: z.array(
+		z.object({
+			profileId: z.string(),
+			file: z.string(),
+			sha256: z.string().nullable(),
+		}),
+	),
+});
+
+const preferenceApplySchema = z.object({
+	operationId: z.string(),
+	destinations: z.array(
+		z.object({
+			destinationId: z.string(),
+			status: z.enum([
+				"applied",
+				"rolled_back",
+				"recovery_pending",
+				"rejected",
+			]),
+			applied: z.array(z.string()),
+			stale: z.array(z.string()),
+			conflicts: z.array(z.string()),
+			reason: z.string().nullable(),
+		}),
+	),
+});
+
+const preferenceUndoSchema = z.object({
+	restored: z.array(z.string()),
+	conflicts: z.array(z.string()),
+});
+
+export type DesktopPreferencePreview = z.infer<typeof preferencePreviewSchema>;
+export type DesktopPreferenceApply = z.infer<typeof preferenceApplySchema>;
+export type DesktopPreferenceUndo = z.infer<typeof preferenceUndoSchema>;
+
+export async function previewClaudeDesktopPreferences(
+	referenceId: string,
+	destinationIds: string[],
+): Promise<DesktopPreferencePreview> {
+	try {
+		return preferencePreviewSchema.parse(
+			await commands.previewClaudeDesktopPreferences(
+				referenceId,
+				destinationIds,
+			),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function setClaudeDesktopPreferenceException(
+	reviewId: string,
+	destinationId: string,
+	fieldId: string,
+	enabled: boolean,
+): Promise<null> {
+	try {
+		return await commands.setClaudeDesktopPreferenceException(
+			reviewId,
+			destinationId,
+			fieldId,
+			enabled,
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function applyClaudeDesktopPreferences(
+	reviewId: string,
+	selection: Record<string, string[]>,
+): Promise<DesktopPreferenceApply> {
+	try {
+		return preferenceApplySchema.parse(
+			await commands.applyClaudeDesktopPreferences(reviewId, selection),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function undoClaudeDesktopPreferences(
+	operationId: string,
+	destinationId: string,
+): Promise<DesktopPreferenceUndo> {
+	try {
+		return preferenceUndoSchema.parse(
+			await commands.undoClaudeDesktopPreferences(operationId, destinationId),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}

@@ -6,6 +6,7 @@ import {
 	importClaudeDesktopConversations,
 	listClaudeDesktopConversations,
 } from "@/lib/claude-accounts";
+import { desktopAccountLabel } from "./account-label";
 import {
 	ImportConfirmation,
 	ImportOrigins,
@@ -18,7 +19,6 @@ import {
 	ConversationPairSelector,
 	ImportActions,
 	ImportToggle,
-	profileName,
 } from "./ConversationImportViews";
 
 const LIST_FAILURE =
@@ -83,9 +83,9 @@ export function ClaudeDesktopConversationImport({
 		source.id !== destination.id &&
 		!loading &&
 		!importing;
-	const sourceName = source ? profileName(source) : "source";
+	const sourceName = source ? desktopAccountLabel(source) : "source";
 	const destinationName = destination
-		? profileName(destination)
+		? desktopAccountLabel(destination)
 		: "destination";
 
 	function resetSelection() {
