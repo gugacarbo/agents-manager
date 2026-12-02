@@ -99,6 +99,20 @@ impl SessionStore {
         self.order.retain(|existing| existing != handle);
         Some(removed)
     }
+
+    /// Returns deduplicated SSH environments across active sessions in insertion order.
+    pub fn connected_environments(&self) -> Vec<SshEnvironment> {
+        let mut seen = std::collections::HashSet::new();
+        let mut envs = Vec::new();
+        for handle in &self.order {
+            if let Some(session) = self.sessions.get(handle)
+                && seen.insert(session.environment.id.clone())
+            {
+                envs.push(session.environment.clone());
+            }
+        }
+        envs
+    }
 }
 
 fn state_error() -> CoreError {
@@ -172,6 +186,15 @@ impl RemoteState {
         sessions.remove(handle);
         reviews.invalidate(handle);
         Ok(())
+    }
+
+    /// Returns the deduplicated list of SSH environments with active sessions.
+    pub fn connected_environments(&self) -> Result<Vec<SshEnvironment>, CoreError> {
+        Ok(self
+            .sessions
+            .lock()
+            .map_err(|_| state_error())?
+            .connected_environments())
     }
 }
 
@@ -313,5 +336,26 @@ mod tests {
         let (session, content) = state.begin_save(&retained_review).unwrap();
         assert_eq!(content, "draft-1");
         assert!(session.requires_verification);
+    }
+
+    #[test]
+    fn connected_environments_deduplicates_sessions_by_env_id() {
+        let state = RemoteState::default();
+        assert!(state.connected_environments().unwrap().is_empty());
+
+        state
+            .insert_session("s-0".into(), sample_session(0))
+            .unwrap();
+        state
+            .insert_session("s-0-second".into(), sample_session(0))
+            .unwrap();
+        state
+            .insert_session("s-1".into(), sample_session(1))
+            .unwrap();
+
+        let envs = state.connected_environments().unwrap();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(envs[0].id, "env-0");
+        assert_eq!(envs[1].id, "env-1");
     }
 }

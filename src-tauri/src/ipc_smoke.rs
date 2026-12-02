@@ -22,6 +22,11 @@ fn list_agents_ipc_returns_agent_summaries() {
 
     let home = tempdir().expect("create temporary home");
     fs::create_dir(home.path().join(".claude")).expect("create Claude Code fixture");
+    fs::write(
+        home.path().join(".claude.json"),
+        r#"{"mcpServers":{"github":{"command":"npx"},"docs":{"command":"uvx"}}}"#,
+    )
+    .expect("create Claude MCP fixture");
     fs::create_dir_all(home.path().join(".gemini/antigravity"))
         .expect("create Antigravity fixture");
 
@@ -176,4 +181,78 @@ fn assert_list_agents_response(home: &Path) {
     )
     .expect("deserialize set_app_preferences response JSON");
     assert_eq!(prefs_set_payload["minimizeToTray"], false);
+
+    let discover_resp = test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "discover_library_import_candidates".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: webview.url().expect("webview URL"),
+            body: Default::default(),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("discover_library_import_candidates must succeed over IPC");
+    let InvokeResponseBody::Json(discover_json) = discover_resp else {
+        panic!("expected a JSON IPC response, got {discover_resp:?}");
+    };
+    let candidates = tauri::utils::config::parse::parse_json_value(
+        &discover_json,
+        Path::new("discover_library_import_candidates IPC"),
+    )
+    .expect("deserialize discover_library_import_candidates response JSON");
+    let candidate_list = candidates.as_array().expect("array of import candidates");
+    let docs_candidate = candidate_list
+        .iter()
+        .find(|item| item["category"] == "mcps" && item["mcpServerName"] == "docs")
+        .expect("expected docs MCP candidate from .claude.json");
+    assert_eq!(docs_candidate["sourceKind"], "global");
+    assert_eq!(docs_candidate["conflictStatus"], "new");
+
+    let import_body_str = format!(
+        r#"{{"request":{{"items":[{{"candidateId":{cand_id},"category":"mcps","name":"docs","sourceKind":"global","sourcePath":{src_path},"projectId":null,"sshEnvId":null,"mcpServerName":"docs","conflictAction":"rename","confirmLiteralSecrets":null}},{{"candidateId":"missing-ssh","category":"mcps","name":"remote-mcp","sourceKind":"ssh","sourcePath":".claude.json","projectId":null,"sshEnvId":"disconnected-env","mcpServerName":"remote-mcp","conflictAction":"rename","confirmLiteralSecrets":null}}]}}}}"#,
+        cand_id = docs_candidate["candidateId"],
+        src_path = docs_candidate["sourcePath"],
+    );
+    let import_body = tauri::utils::config::parse::parse_json_value(
+        &import_body_str,
+        Path::new("import_to_library IPC"),
+    )
+    .expect("parse import_to_library request");
+    let import_resp = test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "import_to_library".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: webview.url().expect("webview URL"),
+            body: InvokeBody::Json(import_body),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("import_to_library must succeed over IPC");
+    let InvokeResponseBody::Json(import_json) = import_resp else {
+        panic!("expected a JSON IPC response, got {import_resp:?}");
+    };
+    let import_payload = tauri::utils::config::parse::parse_json_value(
+        &import_json,
+        Path::new("import_to_library IPC response"),
+    )
+    .expect("deserialize import_to_library response JSON");
+    assert_eq!(import_payload["importedCount"], 1);
+    assert_eq!(import_payload["failedCount"], 1);
+    assert_eq!(import_payload["skippedCount"], 0);
+    assert_eq!(import_payload["overwrittenCount"], 0);
+    assert!(
+        home.join(".local/share/agents-manager/library/mcps/docs.json")
+            .is_file()
+    );
+    assert!(
+        !home
+            .join(".local/share/agents-manager/library/sync-state.json")
+            .exists()
+    );
 }

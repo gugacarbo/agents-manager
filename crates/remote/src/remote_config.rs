@@ -42,9 +42,10 @@ use crate::ssh::{self, SshTransport};
 use agents_manager_core::{
     config::detect_secrets,
     domain::{
-        AgentKind, ConfigFormat, RemoteConfigEntry, RemoteSaveResult, SshEnvironmentDraft,
-        SshErrorKind,
+        AgentKind, ConfigCategory, ConfigFormat, RemoteConfigEntry, RemoteSaveResult,
+        SshEnvironmentDraft, SshErrorKind,
     },
+    library::ImportSkillFile,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -475,4 +476,183 @@ pub fn save_config(
         sha256: sha.into(),
         backup_path: backup.to_string_lossy().into_owned(),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteLibrarySource {
+    pub agent: AgentKind,
+    pub category: ConfigCategory,
+    pub format: ConfigFormat,
+    pub label: String,
+    pub path: String,
+    pub relative_path: String,
+    pub content: String,
+    pub aux_files: Vec<ImportSkillFile>,
+}
+
+#[derive(Deserialize)]
+struct RawRemoteAuxFile {
+    relative_path: String,
+    content_base64: String,
+}
+
+#[derive(Deserialize)]
+struct RawRemoteLibraryItem {
+    agent: AgentKind,
+    category: ConfigCategory,
+    format: ConfigFormat,
+    label: String,
+    path: String,
+    relative_path: String,
+    content: String,
+    #[serde(default)]
+    aux_files: Vec<RawRemoteAuxFile>,
+}
+
+#[derive(Deserialize)]
+struct RawDiscoverLibraryResponse {
+    items: Vec<RawRemoteLibraryItem>,
+}
+
+#[derive(Deserialize)]
+struct RawRemoteSkillResponse {
+    path: String,
+    content: String,
+    #[serde(default)]
+    aux_files: Vec<RawRemoteAuxFile>,
+}
+
+fn decode_base64_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, CoreError> {
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !bytes.len().is_multiple_of(4) {
+        return Err(err("Invalid base64 payload from remote."));
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = decode_base64_value(chunk[0])
+            .ok_or_else(|| err("Invalid base64 payload from remote."))?;
+        let b = decode_base64_value(chunk[1])
+            .ok_or_else(|| err("Invalid base64 payload from remote."))?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = decode_base64_value(chunk[2])
+                .ok_or_else(|| err("Invalid base64 payload from remote."))?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = decode_base64_value(chunk[3])
+                    .ok_or_else(|| err("Invalid base64 payload from remote."))?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return Err(err("Invalid base64 padding from remote."));
+        }
+    }
+    Ok(out)
+}
+
+fn decode_aux_files(raw: Vec<RawRemoteAuxFile>) -> Result<Vec<ImportSkillFile>, CoreError> {
+    raw.into_iter()
+        .map(|entry| {
+            Ok(ImportSkillFile {
+                relative_path: entry.relative_path,
+                bytes: decode_base64(&entry.content_base64)?,
+            })
+        })
+        .collect()
+}
+
+fn is_safe_relative(relative_path: &str) -> bool {
+    !relative_path.is_empty()
+        && !relative_path.starts_with('/')
+        && !relative_path.contains('\0')
+        && !relative_path.contains('\\')
+        && Path::new(relative_path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+pub fn discover_library_sources(
+    transport: &SshTransport,
+    draft: &SshEnvironmentDraft,
+) -> Result<Vec<RemoteLibrarySource>, CoreError> {
+    let mut session = Session::start(transport, draft)?;
+    let value = session.request(&serde_json::json!({ "op": "discover_library" }), false)?;
+    let parsed: RawDiscoverLibraryResponse =
+        serde_json::from_value(value).map_err(|_| err("Invalid remote library discovery data."))?;
+    let home = Path::new(&session.hello.home);
+    let mut out = Vec::with_capacity(parsed.items.len());
+    for item in parsed.items {
+        if !is_safe_relative(&item.relative_path) {
+            return Err(CoreError::RemoteDestinationChanged);
+        }
+        let expected = home.join(&item.relative_path);
+        if Path::new(&item.path) != expected {
+            return Err(CoreError::RemoteDestinationChanged);
+        }
+        out.push(RemoteLibrarySource {
+            agent: item.agent,
+            category: item.category,
+            format: item.format,
+            label: item.label,
+            path: item.path,
+            relative_path: item.relative_path,
+            content: item.content,
+            aux_files: decode_aux_files(item.aux_files)?,
+        });
+    }
+    Ok(out)
+}
+
+pub fn read_remote_skill_files(
+    transport: &SshTransport,
+    draft: &SshEnvironmentDraft,
+    relative_path: &str,
+) -> Result<(String, Vec<ImportSkillFile>), CoreError> {
+    if !is_safe_relative(relative_path) {
+        return Err(CoreError::PathNotAllowed {
+            path: relative_path.to_owned(),
+        });
+    }
+    let mut session = Session::start(transport, draft)?;
+    let value = session.request(
+        &serde_json::json!({ "op": "read_library_skill", "relative_path": relative_path }),
+        false,
+    )?;
+    let parsed: RawRemoteSkillResponse =
+        serde_json::from_value(value).map_err(|_| err("Invalid remote skill response."))?;
+    let expected = Path::new(&session.hello.home).join(relative_path);
+    if Path::new(&parsed.path) != expected {
+        return Err(CoreError::RemoteDestinationChanged);
+    }
+    let aux_files = decode_aux_files(parsed.aux_files)?;
+    Ok((parsed.content, aux_files))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_decoder_handles_padding_and_rejects_invalid_input() {
+        assert_eq!(decode_base64("").unwrap(), b"");
+        assert_eq!(decode_base64("YQ==").unwrap(), b"a");
+        assert_eq!(decode_base64("YWI=").unwrap(), b"ab");
+        assert_eq!(decode_base64("YWJj").unwrap(), b"abc");
+        assert_eq!(decode_base64("aGVsbG8gd29ybGQ=").unwrap(), b"hello world");
+        assert!(decode_base64("abc").is_err());
+        assert!(decode_base64("!!!!").is_err());
+        assert!(decode_base64("YQ=a").is_err());
+    }
 }

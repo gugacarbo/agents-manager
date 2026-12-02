@@ -1,11 +1,27 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { library } from "@/lib/library";
 import { PromoteButton } from "./PromoteButton";
 
 vi.mock("@/lib/library", () => ({
 	library: { promote: vi.fn(), message: () => "Error" },
 }));
+
 describe("promotion", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
 	it("requires confirmation before promoting literal secrets", () => {
 		render(
 			<PromoteButton
@@ -32,5 +48,144 @@ describe("promotion", () => {
 		expect(
 			screen.getByRole("button", { name: "Confirm promotion" }),
 		).toBeEnabled();
+	});
+
+	it("promotes an individual MCP server from a multi-server MCP JSON file", async () => {
+		vi.mocked(library.promote).mockResolvedValueOnce({
+			id: "mcps/github",
+			category: "mcps",
+			name: "github",
+			sourcePath: "/library/mcps/github.json",
+			hasLiteralSecrets: false,
+			targets: [],
+		});
+		render(
+			<PromoteButton
+				document={{
+					entry: {
+						agent: "claude-code",
+						category: "mcps",
+						label: "Claude MCPs",
+						path: "/home/user/.claude.json",
+						format: "json",
+						exists: true,
+					},
+					content: JSON.stringify({
+						mcpServers: {
+							github: { command: "npx", args: ["-y", "mcp-github"] },
+							filesystem: { command: "npx", args: ["-y", "mcp-fs"] },
+						},
+					}),
+					sha256: "hash",
+					secretSpans: [],
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
+		const selector = screen.getByLabelText("MCP server to promote");
+		fireEvent.change(selector, { target: { value: "github" } });
+
+		expect(screen.getByLabelText("Library item name")).toHaveValue("github");
+
+		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
+		await waitFor(() => {
+			expect(library.promote).toHaveBeenCalledWith({
+				path: "/home/user/.claude.json",
+				category: "mcps",
+				name: "github",
+				confirmLiteralSecrets: false,
+				mcpServerName: "github",
+			});
+		});
+		expect(screen.getByRole("status")).toHaveTextContent("Added to library.");
+	});
+
+	it("promotes all MCP servers when All servers is selected", async () => {
+		vi.mocked(library.promote).mockResolvedValueOnce({
+			id: "mcps/codex-mcps",
+			category: "mcps",
+			name: "Codex MCPs",
+			sourcePath: "/library/mcps/codex-mcps.json",
+			hasLiteralSecrets: false,
+			targets: [],
+		});
+		render(
+			<PromoteButton
+				document={{
+					entry: {
+						agent: "codex",
+						category: "mcps",
+						label: "Codex MCPs",
+						path: "/home/user/.codex/config.toml",
+						format: "toml",
+						exists: true,
+					},
+					content:
+						'[mcp_servers.alpha]\ncommand = "npx"\n[mcp_servers.beta]\nurl = "https://example.com/mcp"\n',
+					sha256: "hash",
+					secretSpans: [],
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
+		const selector = screen.getByLabelText("MCP server to promote");
+		expect(selector).toHaveValue("__all__");
+		expect(screen.getByRole("option", { name: "alpha" })).toBeInTheDocument();
+		expect(screen.getByRole("option", { name: "beta" })).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
+		await waitFor(() => {
+			expect(library.promote).toHaveBeenCalledWith({
+				path: "/home/user/.codex/config.toml",
+				category: "mcps",
+				name: "Codex MCPs",
+				confirmLiteralSecrets: false,
+			});
+		});
+	});
+
+	it("does not render MCP server selector for non-MCP configs", async () => {
+		vi.mocked(library.promote).mockResolvedValueOnce({
+			id: "rules/claude-md",
+			category: "rules",
+			name: "CLAUDE.md",
+			sourcePath: "/library/rules/claude-md.md",
+			hasLiteralSecrets: false,
+			targets: [],
+		});
+		render(
+			<PromoteButton
+				document={{
+					entry: {
+						agent: "claude-code",
+						category: "rules",
+						label: "CLAUDE.md",
+						path: "/home/user/.claude/CLAUDE.md",
+						format: "markdown",
+						exists: true,
+					},
+					content: "# Rules\n",
+					sha256: "hash",
+					secretSpans: [],
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
+		expect(
+			screen.queryByLabelText("MCP server to promote"),
+		).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
+		await waitFor(() => {
+			expect(library.promote).toHaveBeenCalledWith({
+				path: "/home/user/.claude/CLAUDE.md",
+				category: "rules",
+				name: "CLAUDE.md",
+				confirmLiteralSecrets: false,
+			});
+		});
 	});
 });

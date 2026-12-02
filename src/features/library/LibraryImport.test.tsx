@@ -1,0 +1,305 @@
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+	LibraryImportCandidate,
+	LibraryImportResult,
+} from "@/lib/library";
+import { LibraryImportPanel } from "./LibraryImportPanel";
+import { LibraryPage } from "./LibraryPage";
+
+const { listMock, discoverMock, importMock } = vi.hoisted(() => ({
+	listMock: vi.fn(),
+	discoverMock: vi.fn(),
+	importMock: vi.fn(),
+}));
+
+vi.mock("@/lib/library", () => ({
+	library: {
+		list: listMock,
+		discoverImportCandidates: discoverMock,
+		importItems: importMock,
+		message: (err: unknown) =>
+			err instanceof Error ? err.message : String(err),
+	},
+}));
+
+const sampleCandidates: LibraryImportCandidate[] = [
+	{
+		candidateId: "global:claude-code:mcps:github",
+		category: "mcps",
+		name: "github",
+		slug: "github",
+		targetItemId: "mcps--github",
+		agent: "claude-code",
+		sourceKind: "global",
+		sourceLabel: "Global",
+		sourcePath: "/home/user/.claude.json",
+		mcpServerName: "github",
+		conflictStatus: "new",
+		hasLiteralSecrets: false,
+		previewContent: '{"mcpServers":{"github":{"command":"npx"}}}',
+	},
+	{
+		candidateId: "project:codex:mcps:github",
+		category: "mcps",
+		name: "github",
+		slug: "github",
+		targetItemId: "mcps--github",
+		agent: "codex",
+		sourceKind: "project",
+		sourceLabel: "my-app",
+		projectId: "proj-1",
+		sourcePath: "/work/my-app/.codex/config.toml",
+		mcpServerName: "github",
+		conflictStatus: "new",
+		hasLiteralSecrets: false,
+		previewContent: '{"mcpServers":{"github":{"command":"uvx"}}}',
+	},
+	{
+		candidateId: "ssh:antigravity:skills:deploy",
+		category: "skills",
+		name: "deploy",
+		slug: "deploy",
+		targetItemId: "skills--deploy",
+		agent: "antigravity",
+		sourceKind: "ssh",
+		sourceLabel: "prod-box",
+		sshEnvId: "ssh-1",
+		sourcePath: "/remote/.gemini/skills/deploy/SKILL.md",
+		conflictStatus: "existing",
+		hasLiteralSecrets: false,
+		previewContent: "# Deploy skill",
+	},
+	{
+		candidateId: "global:claude-code:settings:claude-settings",
+		category: "settings",
+		name: "claude-settings",
+		slug: "claude-settings",
+		targetItemId: "settings--claude-settings",
+		agent: "claude-code",
+		sourceKind: "global",
+		sourceLabel: "Global",
+		sourcePath: "/home/user/.claude/settings.json",
+		conflictStatus: "new",
+		hasLiteralSecrets: true,
+		previewContent: '{"apiKey":"sk-secret-value-123456"}',
+	},
+];
+
+describe("LibraryImportPanel", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	beforeEach(() => {
+		listMock.mockReset().mockResolvedValue([]);
+		discoverMock.mockReset().mockResolvedValue(sampleCandidates);
+		importMock.mockReset();
+	});
+
+	it("discovers and renders candidates across categories, agents, and sources", async () => {
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		expect(await screen.findByText("deploy")).toBeInTheDocument();
+		expect(screen.getAllByText("github")).toHaveLength(2);
+		expect(screen.getByText(/Project: my-app/)).toBeInTheDocument();
+		expect(screen.getByText(/SSH: prod-box/)).toBeInTheDocument();
+		expect(screen.getByText("Exists in library")).toBeInTheDocument();
+		expect(screen.getByText("Contains secrets")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeDisabled();
+	});
+
+	it("filters by category, agent, source and renders empty state when none match", async () => {
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		await screen.findByText("deploy");
+
+		fireEvent.change(screen.getByLabelText(/^category$/i), {
+			target: { value: "skills" },
+		});
+		expect(screen.getByText("deploy")).toBeInTheDocument();
+		expect(screen.queryByText("claude-settings")).not.toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText(/^source$/i), {
+			target: { value: "project" },
+		});
+		expect(screen.getByText(/no matching configurations/i)).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeDisabled();
+	});
+
+	it("renders empty state when no candidates are discovered at all", async () => {
+		discoverMock.mockResolvedValueOnce([]);
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		expect(
+			await screen.findByText(/no configurations discovered/i),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeDisabled();
+	});
+
+	it("defaults existing items to skip and supports overwrite and rename", async () => {
+		const summary: LibraryImportResult = {
+			results: [
+				{
+					candidateId: "ssh:antigravity:skills:deploy",
+					name: "deploy-prod",
+					status: "imported",
+				},
+			],
+			importedCount: 1,
+			overwrittenCount: 0,
+			skippedCount: 0,
+			failedCount: 0,
+		};
+		importMock.mockResolvedValueOnce(summary);
+		const onImported = vi.fn().mockResolvedValue(undefined);
+
+		render(<LibraryImportPanel onClose={vi.fn()} onImported={onImported} />);
+		await screen.findByText("deploy");
+
+		const actionSelect = screen.getByLabelText(
+			"Conflict action for deploy",
+		) as HTMLSelectElement;
+		expect(actionSelect.value).toBe("skip");
+
+		fireEvent.click(screen.getByLabelText("Select deploy"));
+		fireEvent.change(actionSelect, { target: { value: "rename" } });
+
+		const renameInput = screen.getByLabelText("New name for deploy");
+		fireEvent.change(renameInput, { target: { value: "deploy-prod" } });
+
+		fireEvent.click(screen.getByRole("button", { name: /import selected/i }));
+
+		await waitFor(() => expect(importMock).toHaveBeenCalledTimes(1));
+		expect(importMock).toHaveBeenCalledWith([
+			expect.objectContaining({
+				candidateId: "ssh:antigravity:skills:deploy",
+				name: "deploy-prod",
+				conflictAction: "rename",
+				sourceKind: "ssh",
+				sshEnvId: "ssh-1",
+			}),
+		]);
+		expect(onImported).toHaveBeenCalledTimes(1);
+		expect(await screen.findByText(/Imported: 1/)).toBeInTheDocument();
+	});
+
+	it("blocks submit on duplicate target in selection until renamed or deselected", async () => {
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		await screen.findByText("deploy");
+
+		const githubCheckboxes = screen.getAllByLabelText("Select github");
+		fireEvent.click(githubCheckboxes[0]);
+		fireEvent.click(githubCheckboxes[1]);
+
+		expect(screen.getAllByText("Duplicate in selection")).toHaveLength(2);
+		expect(
+			screen.getByText(/duplicate targets in selection/i),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeDisabled();
+
+		const actionSelects = screen.getAllByLabelText(
+			"Conflict action for github",
+		);
+		fireEvent.change(actionSelects[1], { target: { value: "rename" } });
+		const renameInput = screen.getByLabelText("New name for github");
+		fireEvent.change(renameInput, { target: { value: "github-codex" } });
+
+		expect(
+			screen.queryByText("Duplicate in selection"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeEnabled();
+	});
+
+	it("requires explicit confirmation when selected items contain literal secrets", async () => {
+		importMock.mockResolvedValueOnce({
+			results: [
+				{
+					candidateId: "global:claude-code:settings:claude-settings",
+					name: "claude-settings",
+					status: "imported",
+				},
+			],
+			importedCount: 1,
+			overwrittenCount: 0,
+			skippedCount: 0,
+			failedCount: 0,
+		});
+
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		await screen.findByText("claude-settings");
+
+		fireEvent.click(screen.getByLabelText("Select claude-settings"));
+		expect(screen.getByText(/literal secrets detected/i)).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /import selected/i }),
+		).toBeDisabled();
+
+		fireEvent.click(screen.getByLabelText(/confirm storing literal secrets/i));
+		const importButton = screen.getByRole("button", {
+			name: /import selected/i,
+		});
+		expect(importButton).toBeEnabled();
+
+		fireEvent.click(importButton);
+		await waitFor(() => expect(importMock).toHaveBeenCalledTimes(1));
+		expect(importMock).toHaveBeenCalledWith([
+			expect.objectContaining({
+				candidateId: "global:claude-code:settings:claude-settings",
+				confirmLiteralSecrets: true,
+			}),
+		]);
+	});
+
+	it("opens from LibraryPage and refreshes library list after import", async () => {
+		importMock.mockResolvedValueOnce({
+			results: [
+				{
+					candidateId: "global:claude-code:mcps:github",
+					name: "github",
+					status: "imported",
+				},
+			],
+			importedCount: 1,
+			overwrittenCount: 0,
+			skippedCount: 0,
+			failedCount: 0,
+		});
+
+		render(<LibraryPage />);
+		const openButton = await screen.findByRole("button", {
+			name: /import from agents/i,
+		});
+		fireEvent.click(openButton);
+
+		await screen.findByText("deploy");
+		const githubCheckboxes = screen.getAllByLabelText("Select github");
+		fireEvent.click(githubCheckboxes[0]);
+		fireEvent.click(screen.getByRole("button", { name: /import selected/i }));
+
+		await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
+	});
+});

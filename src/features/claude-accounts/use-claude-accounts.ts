@@ -17,7 +17,7 @@ import {
 	switcherErrorMessage,
 } from "@/lib/claude-accounts";
 
-const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
+export const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
 
 export type PendingAction =
 	| { kind: "add" }

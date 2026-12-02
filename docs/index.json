@@ -325,5 +325,23 @@
     ],
     "superseded-by": null,
     "implemented-by": []
+  },
+  {
+    "id": "SPEC-0012",
+    "path": "docs/specs/0012-importar-configuracoes-de-agentes-para-biblioteca.md",
+    "layer": "specs",
+    "title": "Importar configurações de agentes locais e SSH para a biblioteca compartilhada",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0002",
+      "ADR-0003",
+      "ADR-0004",
+      "ADR-0005",
+      "ADR-0006"
+    ],
+    "superseded-by": null,
+    "implemented-by": [],
+    "design-ref": "docs/UI-PLAN.md"
   }
 ]

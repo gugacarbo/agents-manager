@@ -395,6 +395,15 @@ describe("App", () => {
 		mockIPC((command) => {
 			if (command === "list_ssh_environments") return [];
 			if (command === "get_app_preferences") return { minimizeToTray: true };
+			if (command === "get_claude_switcher_state") {
+				return {
+					accounts: [],
+					activeAccountId: null,
+					sshImport: false,
+					lastSwitchAt: null,
+					desktopRunning: false,
+				};
+			}
 			if (!firstCall) return refresh;
 			firstCall = false;
 			return [

@@ -59,7 +59,10 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
-import { ClaudeAccountsPage } from "@/features/claude-accounts";
+import {
+	ClaudeAccountsPage,
+	ClaudeSidebarAccounts,
+} from "@/features/claude-accounts";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -206,6 +209,7 @@ function RootLayout() {
 								</SidebarMenu>
 							</SidebarGroup>
 						</SidebarContent>
+						{desktop ? <ClaudeSidebarAccounts /> : null}
 						<SidebarFooter>
 							<Monitor
 								className="size-4 shrink-0 text-muted-foreground"

@@ -218,7 +218,7 @@ fn broken_skill_link_is_reported_and_auxiliaries_remain_linked() {
         false,
     )
     .entry;
-    let item = library::promote(&dir, source_entry, "demo", None).unwrap();
+    let item = library::promote(&dir, source_entry, "demo", None, None).unwrap();
     let dest = tmp.path().join("target/demo/SKILL.md");
     let t = target(&dest, ConfigCategory::Skills, ConfigFormat::Markdown, false);
     let p = library::preview_sync(&dir, &item.id, std::slice::from_ref(&t)).unwrap();
@@ -259,6 +259,7 @@ fn skill_copy_fallback_updates_existing_files_with_backups() {
         )
         .entry,
         "demo",
+        None,
         None,
     )
     .unwrap();
@@ -309,6 +310,7 @@ fn skill_auxiliary_external_edit_after_preview_is_conflict() {
         )
         .entry,
         "demo",
+        None,
         None,
     )
     .unwrap();
@@ -376,6 +378,7 @@ fn promotion_rejects_literal_secrets_in_skill_auxiliary_files() {
         )
         .entry,
         "demo",
+        None,
         None,
     );
     assert!(matches!(

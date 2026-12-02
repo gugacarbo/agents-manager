@@ -3,6 +3,7 @@ mod preferences_state;
 mod remote_state;
 mod sync_preview;
 mod tray;
+mod tray_icon;
 mod watcher;
 
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
                 commands::unlink_sync,
                 commands::preview_sync,
                 commands::apply_sync,
+                commands::discover_library_import_candidates,
+                commands::import_to_library,
                 commands::list_ssh_environments,
                 commands::save_ssh_environment,
                 commands::remove_ssh_environment,
@@ -182,6 +185,11 @@ mod tests {
         assert!(content.contains("testSshConnection"));
         assert!(content.contains("inspectSshEnvironment"));
         assert!(content.contains("listAgents"));
+        assert!(content.contains("discoverLibraryImportCandidates"));
+        assert!(content.contains("importToLibrary"));
+        assert!(content.contains("LibraryImportCandidate"));
+        assert!(content.contains("LibraryImportRequest"));
+        assert!(content.contains("LibraryImportResult"));
         assert!(content.contains("getAppPreferences"));
         assert!(content.contains("setAppPreferences"));
         assert!(content.contains("getClaudeSwitcherState"));

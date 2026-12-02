@@ -19,13 +19,28 @@ fn service() -> Result<&'static ClaudeDesktopSwitcher, SwitcherError> {
     Ok(SWITCHER.get_or_init(|| switcher))
 }
 
+pub(crate) fn read_current_state() -> Result<SwitcherStateView, SwitcherError> {
+    service()?.get_state()
+}
+
+pub(crate) fn refresh_active_account_quota() -> Result<SwitcherStateView, SwitcherError> {
+    let switcher = service()?;
+    let state = switcher.get_state()?;
+    match state.active_account_id.as_deref() {
+        Some(id) => switcher.refresh_quotas(Some(id)),
+        None => Ok(state),
+    }
+}
+
 async fn run_switcher<F>(op: F) -> Result<SwitcherStateView, SwitcherError>
 where
     F: FnOnce(&ClaudeDesktopSwitcher) -> Result<SwitcherStateView, SwitcherError> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(move || op(service()?))
+    let state = tauri::async_runtime::spawn_blocking(move || op(service()?))
         .await
-        .map_err(|_| SwitcherError::StorageUnavailable)?
+        .map_err(|_| SwitcherError::StorageUnavailable)??;
+    crate::tray::notify_switcher_state(&state);
+    Ok(state)
 }
 
 /// Returns the current Claude Desktop switcher state and active account.

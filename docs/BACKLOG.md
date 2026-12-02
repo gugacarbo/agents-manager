@@ -37,3 +37,4 @@ never ignored in silence.
 | 0009 | Importar conversas locais e SSH ao trocar contas do Claude Desktop | 2026-11-27 | in use |
 | 0010 | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | 2026-11-27 | in use |
 | 0011 | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | 2026-12-01 | in use |
+| 0012 | importar-configuracoes-de-agentes-para-biblioteca | 2026-12-02 | in use |

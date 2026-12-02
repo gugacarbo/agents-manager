@@ -44,10 +44,68 @@ const preview = z.object({
 	changed: z.boolean(),
 	warnings: z.array(z.string()),
 });
+const importSourceKind = z.enum(["global", "project", "ssh"]);
+const importConflictStatus = z.enum(["new", "existing"]);
+const importConflictAction = z.enum(["skip", "overwrite", "rename"]);
+const importCandidate = z.object({
+	candidateId: z.string(),
+	category,
+	name: z.string(),
+	slug: z.string(),
+	targetItemId: z.string(),
+	agent: agentKindSchema,
+	sourceKind: importSourceKind,
+	sourceLabel: z.string(),
+	projectId: z.string().nullish(),
+	sshEnvId: z.string().nullish(),
+	sourcePath: z.string(),
+	mcpServerName: z.string().nullish(),
+	conflictStatus: importConflictStatus,
+	hasLiteralSecrets: z.boolean(),
+	previewContent: z.string(),
+});
+const importItemStatus = z.enum([
+	"imported",
+	"overwritten",
+	"skipped",
+	"failed",
+]);
+const importItemResult = z.object({
+	candidateId: z.string(),
+	name: z.string(),
+	status: importItemStatus,
+	item: item.nullish(),
+	error: z.unknown().nullish(),
+});
+const importResult = z.object({
+	results: z.array(importItemResult),
+	importedCount: z.number(),
+	overwrittenCount: z.number(),
+	skippedCount: z.number(),
+	failedCount: z.number(),
+});
+
 export type LibraryItem = z.infer<typeof item>;
 export type SyncSelection = z.infer<typeof selection>;
 export type SyncPreview = z.infer<typeof preview>;
 export type Category = z.infer<typeof category>;
+export type ImportSourceKind = z.infer<typeof importSourceKind>;
+export type ImportConflictAction = z.infer<typeof importConflictAction>;
+export type LibraryImportCandidate = z.infer<typeof importCandidate>;
+export type LibraryImportResult = z.infer<typeof importResult>;
+export interface LibraryImportSelection {
+	candidateId: string;
+	category: Category;
+	name: string;
+	sourceKind: ImportSourceKind;
+	sourcePath: string;
+	projectId?: string | null;
+	sshEnvId?: string | null;
+	mcpServerName?: string | null;
+	conflictAction: ImportConflictAction;
+	confirmLiteralSecrets?: boolean | null;
+}
+
 export const library = {
 	list: async () => item.array().parse(await commands.listLibraryItems()),
 	promote: (request: {
@@ -55,6 +113,7 @@ export const library = {
 		category: Category;
 		name: string;
 		confirmLiteralSecrets?: boolean;
+		mcpServerName?: string;
 	}) => commands.promoteToLibrary(request),
 	read: (id: string) => commands.readLibraryItem(id),
 	save: (request: {
@@ -72,5 +131,11 @@ export const library = {
 		itemId: string,
 		targets: { selection: SyncSelection; expectedSha256: string | null }[],
 	) => commands.applySync({ itemId, targets }),
+	discoverImportCandidates: async () =>
+		importCandidate
+			.array()
+			.parse(await commands.discoverLibraryImportCandidates()),
+	importItems: async (items: LibraryImportSelection[]) =>
+		importResult.parse(await commands.importToLibrary({ items })),
 	message: (error: unknown) => formatCoreError(error).message,
 };

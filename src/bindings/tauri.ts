@@ -25,6 +25,8 @@ export const commands = {
 	unlinkSync: (itemId: string, targetPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("unlink_sync", { itemId, targetPath }, options),
 	previewSync: (request: SyncPreviewRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncPreviewItem_Serialize[]>("preview_sync", { request }, options),
 	applySync: (request: SyncApplyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncApplyResult_Serialize[]>("apply_sync", { request }, options),
+	discoverLibraryImportCandidates: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportCandidate_Serialize[]>("discover_library_import_candidates", undefined, options),
+	importToLibrary: (request: LibraryImportRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportResult_Serialize>("import_to_library", { request }, options),
 	listSshEnvironments: (options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment[]>("list_ssh_environments", undefined, options),
 	saveSshEnvironment: (id: string | null, draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment>("save_ssh_environment", { id, draft }, options),
 	removeSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_ssh_environment", { id }, options),
@@ -163,6 +165,126 @@ export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "Prot
 	target: string,
 } }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
 
+export type ImportConflictAction = "skip" | "overwrite" | "rename";
+
+export type ImportConflictStatus = "new" | "existing";
+
+export type ImportSourceKind = "global" | "project" | "ssh";
+
+export type LibraryImportCandidate = LibraryImportCandidate_Serialize | LibraryImportCandidate_Deserialize;
+
+export type LibraryImportCandidate_Deserialize = {
+	candidateId: string,
+	category: ConfigCategory,
+	name: string,
+	slug: string,
+	targetItemId: string,
+	agent: AgentKind,
+	sourceKind: ImportSourceKind,
+	sourceLabel: string,
+	projectId?: string | null,
+	sshEnvId?: string | null,
+	sourcePath: string,
+	mcpServerName?: string | null,
+	conflictStatus: ImportConflictStatus,
+	hasLiteralSecrets: boolean,
+	previewContent: string,
+};
+
+export type LibraryImportCandidate_Serialize = {
+	candidateId: string,
+	category: ConfigCategory,
+	name: string,
+	slug: string,
+	targetItemId: string,
+	agent: AgentKind,
+	sourceKind: ImportSourceKind,
+	sourceLabel: string,
+	projectId: string | null,
+	sshEnvId: string | null,
+	sourcePath: string,
+	mcpServerName: string | null,
+	conflictStatus: ImportConflictStatus,
+	hasLiteralSecrets: boolean,
+	previewContent: string,
+};
+
+export type LibraryImportItemResult = LibraryImportItemResult_Serialize | LibraryImportItemResult_Deserialize;
+
+export type LibraryImportItemResult_Deserialize = {
+	candidateId: string,
+	name: string,
+	status: LibraryImportItemStatus,
+	item?: LibraryItem_Deserialize | null,
+	error?: CoreError | null,
+};
+
+export type LibraryImportItemResult_Serialize = {
+	candidateId: string,
+	name: string,
+	status: LibraryImportItemStatus,
+	item: LibraryItem_Serialize | null,
+	error: CoreError | null,
+};
+
+export type LibraryImportItemStatus = "imported" | "overwritten" | "skipped" | "failed";
+
+export type LibraryImportRequest = LibraryImportRequest_Serialize | LibraryImportRequest_Deserialize;
+
+export type LibraryImportRequest_Deserialize = {
+	items: LibraryImportSelection_Deserialize[],
+};
+
+export type LibraryImportRequest_Serialize = {
+	items: LibraryImportSelection_Serialize[],
+};
+
+export type LibraryImportResult = LibraryImportResult_Serialize | LibraryImportResult_Deserialize;
+
+export type LibraryImportResult_Deserialize = {
+	results: LibraryImportItemResult_Deserialize[],
+	importedCount: number,
+	overwrittenCount: number,
+	skippedCount: number,
+	failedCount: number,
+};
+
+export type LibraryImportResult_Serialize = {
+	results: LibraryImportItemResult_Serialize[],
+	importedCount: number,
+	overwrittenCount: number,
+	skippedCount: number,
+	failedCount: number,
+};
+
+export type LibraryImportSelection = LibraryImportSelection_Serialize | LibraryImportSelection_Deserialize;
+
+export type LibraryImportSelection_Deserialize = {
+	candidateId: string,
+	category: ConfigCategory,
+	name: string,
+	sourceKind: ImportSourceKind,
+	sourcePath: string,
+	projectId?: string | null,
+	sshEnvId?: string | null,
+	mcpServerName?: string | null,
+	conflictAction: ImportConflictAction,
+	confirmLiteralSecrets?: boolean | null,
+};
+
+export type LibraryImportSelection_Serialize = {
+	candidateId: string,
+	category: ConfigCategory,
+	name: string,
+	sourceKind: ImportSourceKind,
+	sourcePath: string,
+	projectId: string | null,
+	sshEnvId: string | null,
+	mcpServerName: string | null,
+	conflictAction: ImportConflictAction,
+	confirmLiteralSecrets: boolean | null,
+};
+
 export type LibraryItem = LibraryItem_Serialize | LibraryItem_Deserialize;
 
 export type LibraryItemContent = {
@@ -234,6 +356,7 @@ export type PromoteLibraryRequest_Deserialize = {
 	category: ConfigCategory,
 	name: string,
 	confirmLiteralSecrets?: boolean | null,
+	mcpServerName?: string | null,
 };
 
 export type PromoteLibraryRequest_Serialize = {
@@ -241,6 +364,7 @@ export type PromoteLibraryRequest_Serialize = {
 	category: ConfigCategory,
 	name: string,
 	confirmLiteralSecrets: boolean | null,
+	mcpServerName: string | null,
 };
 
 export type RemoteConfigEntry = {

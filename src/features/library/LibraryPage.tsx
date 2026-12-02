@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { type LibraryItem, library } from "@/lib/library";
 import { LibraryEditor } from "./LibraryEditor";
+import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibrarySync } from "./LibrarySync";
 export function LibraryPage() {
 	const [items, setItems] = useState<LibraryItem[]>([]);
@@ -10,6 +11,7 @@ export function LibraryPage() {
 	const [error, setError] = useState("");
 	const [selected, setSelected] = useState<LibraryItem | null>(null);
 	const [editing, setEditing] = useState(false);
+	const [importing, setImporting] = useState(false);
 	const refresh = useCallback(async () => {
 		try {
 			const next = await library.list();
@@ -33,14 +35,27 @@ export function LibraryPage() {
 				title="Library"
 				description="Optionally reuse configuration across agents and projects."
 				actions={
-					<Button
-						onClick={() => {
-							setSelected(null);
-							setEditing(true);
-						}}
-					>
-						Create item
-					</Button>
+					<div className="flex flex-wrap gap-2">
+						<Button
+							variant="outline"
+							onClick={() => {
+								setSelected(null);
+								setEditing(false);
+								setImporting(true);
+							}}
+						>
+							Import from agents
+						</Button>
+						<Button
+							onClick={() => {
+								setSelected(null);
+								setImporting(false);
+								setEditing(true);
+							}}
+						>
+							Create item
+						</Button>
+					</div>
 				}
 			/>
 			{error && (
@@ -73,6 +88,7 @@ export function LibraryPage() {
 								onClick={() => {
 									setSelected(item);
 									setEditing(false);
+									setImporting(false);
 								}}
 							>
 								Open {item.name}
@@ -81,7 +97,12 @@ export function LibraryPage() {
 					))}
 				</ul>
 			)}
-			{editing ? (
+			{importing ? (
+				<LibraryImportPanel
+					onClose={() => setImporting(false)}
+					onImported={refresh}
+				/>
+			) : editing ? (
 				<LibraryEditor
 					key={selected?.id ?? "new"}
 					item={selected}
