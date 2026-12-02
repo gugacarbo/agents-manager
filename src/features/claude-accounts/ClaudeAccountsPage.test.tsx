@@ -389,10 +389,24 @@ describe("ClaudeAccountsPage", () => {
 		expect(await screen.findByRole("article", { name: "Extra" })).toBeVisible();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 
-		// Switch to Work
+		// Switch to Work prompts confirmation while Desktop is running
 		const workCard = screen.getByRole("article", { name: "Work" });
 		fireEvent.click(
 			within(workCard).getByRole("button", { name: "Switch to Work" }),
+		);
+		expect(
+			calls.some((call) => call.command === "switch_claude_desktop_account"),
+		).toBe(false);
+		fireEvent.click(within(workCard).getByRole("button", { name: "Cancel" }));
+		expect(
+			within(workCard).queryByRole("button", { name: "Close & switch" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.click(
+			within(workCard).getByRole("button", { name: "Switch to Work" }),
+		);
+		fireEvent.click(
+			within(workCard).getByRole("button", { name: "Close & switch" }),
 		);
 		await waitFor(() =>
 			expect(
@@ -495,6 +509,9 @@ describe("ClaudeAccountsPage", () => {
 		fireEvent.click(
 			within(twoCard).getByRole("button", { name: "Switch to Two" }),
 		);
+		fireEvent.click(
+			within(twoCard).getByRole("button", { name: "Close & switch" }),
+		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/Claude Desktop did not close in time/i,
 		);
@@ -502,6 +519,9 @@ describe("ClaudeAccountsPage", () => {
 		failSwitch = false;
 		fireEvent.click(
 			within(twoCard).getByRole("button", { name: "Switch to Two" }),
+		);
+		fireEvent.click(
+			within(twoCard).getByRole("button", { name: "Close & switch" }),
 		);
 		await waitFor(() =>
 			expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
@@ -634,6 +654,7 @@ describe("ClaudeAccountsPage", () => {
 		expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
 
 		const loaded = makeState({
+			desktopRunning: false,
 			accounts: [
 				makeAccount({ uuid: "acct-1", displayName: "One", active: true }),
 				makeAccount({ uuid: "acct-2", displayName: "Two", active: false }),

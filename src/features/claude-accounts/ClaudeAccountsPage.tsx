@@ -5,7 +5,7 @@ import {
 	RefreshCw,
 	UserPlus,
 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { EmptyState, LoadingState, PageHeader } from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,9 @@ function formatLastSwitch(value: string | null): string {
 /** Unified Claude Desktop account switcher and live quota view. */
 export function ClaudeAccountsPage() {
 	const sshImportId = useId();
+	const [confirmingSwitchId, setConfirmingSwitchId] = useState<string | null>(
+		null,
+	);
 	const {
 		state,
 		isLoading,
@@ -44,6 +47,19 @@ export function ClaudeAccountsPage() {
 	const adding = pendingAction?.kind === "add";
 	const refreshingAll = pendingAction?.kind === "refresh-all";
 	const importingChats = pendingAction?.kind === "import-chats";
+
+	const handleSwitchRequest = (accountId: string) => {
+		if (state?.desktopRunning) {
+			setConfirmingSwitchId(accountId);
+			return;
+		}
+		switchAccount(accountId);
+	};
+
+	const handleConfirmSwitch = (accountId: string) => {
+		setConfirmingSwitchId(null);
+		switchAccount(accountId);
+	};
 
 	return (
 		<div className="max-w-4xl space-y-6">
@@ -148,8 +164,11 @@ export function ClaudeAccountsPage() {
 							key={account.uuid}
 							account={account}
 							isBusy={isBusy}
+							isConfirmingSwitch={confirmingSwitchId === account.uuid}
 							pendingAction={pendingAction}
-							onSwitch={switchAccount}
+							onSwitch={handleSwitchRequest}
+							onConfirmSwitch={handleConfirmSwitch}
+							onCancelSwitch={() => setConfirmingSwitchId(null)}
 							onRefresh={(accountId) => refreshQuotas(accountId)}
 							onRemove={removeAccount}
 						/>

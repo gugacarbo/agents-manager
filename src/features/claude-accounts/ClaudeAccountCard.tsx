@@ -18,8 +18,11 @@ import type { PendingAction } from "./use-claude-accounts";
 interface ClaudeAccountCardProps {
 	account: SwitcherAccount_Serialize;
 	isBusy: boolean;
+	isConfirmingSwitch?: boolean;
 	pendingAction: PendingAction | null;
 	onSwitch: (accountId: string) => void;
+	onConfirmSwitch?: (accountId: string) => void;
+	onCancelSwitch?: () => void;
 	onRefresh: (accountId: string) => void;
 	onRemove: (accountId: string) => void;
 }
@@ -91,8 +94,11 @@ function QuotaSection({ usage }: { usage: AccountUsage_Serialize }) {
 export function ClaudeAccountCard({
 	account,
 	isBusy,
+	isConfirmingSwitch = false,
 	pendingAction,
 	onSwitch,
+	onConfirmSwitch,
+	onCancelSwitch,
 	onRefresh,
 	onRemove,
 }: ClaudeAccountCardProps) {
@@ -170,6 +176,35 @@ export function ClaudeAccountCard({
 				</div>
 			</CardHeader>
 			<CardContent className="space-y-4">
+				{isConfirmingSwitch ? (
+					// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside account card.
+					<div
+						role="group"
+						aria-label={`Confirm switch to ${title}`}
+						className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2"
+					>
+						<p className="text-xs font-medium text-foreground">
+							Claude Desktop is open. Close it and switch to {title}?
+						</p>
+						<div className="flex items-center gap-2">
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={isBusy}
+								onClick={onCancelSwitch}
+							>
+								Cancel
+							</Button>
+							<Button
+								size="sm"
+								disabled={isBusy}
+								onClick={() => (onConfirmSwitch ?? onSwitch)(account.uuid)}
+							>
+								Close & switch
+							</Button>
+						</div>
+					</div>
+				) : null}
 				{account.problem ? (
 					<Alert variant="destructive">
 						<AlertCircle className="size-4" aria-hidden="true" />

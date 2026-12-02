@@ -8,7 +8,7 @@ use tauri::{
 };
 use tempfile::tempdir;
 
-use super::{specta_builder, with_ipc_handler};
+use super::{test_specta_builder as specta_builder, with_ipc_handler};
 
 const CHILD_HOME: &str = "AGENTS_MANAGER_IPC_SMOKE_HOME";
 

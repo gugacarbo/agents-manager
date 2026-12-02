@@ -4,7 +4,9 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "tauri dev",
+		"dev": "bun run gnome-ext:sync && GDK_BACKEND=x11 tauri dev",
+		"gnome-ext:install": "bash extras/gnome-extension/install.sh",
+		"gnome-ext:sync": "bash extras/gnome-extension/install.sh --sync",
 		"dev:web": "vite",
 		"build": "tauri build",
 		"build:web": "vite build",

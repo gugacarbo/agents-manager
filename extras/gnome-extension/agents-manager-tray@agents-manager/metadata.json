@@ -1,0 +1,6 @@
+{
+  "uuid": "agents-manager-tray@agents-manager",
+  "name": "Agents Manager Tray",
+  "description": "Forwards clicks on the Agents Manager panel indicator to SNI ContextMenu with panel coordinates.",
+  "shell-version": ["50"]
+}

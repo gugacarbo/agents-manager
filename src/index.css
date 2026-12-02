@@ -120,7 +120,6 @@ body {
 .workspace-shell {
 	--title-bar-height: 0rem;
 }
-
 .workspace-shell[data-desktop="true"] {
 	--title-bar-height: 3rem;
 }
@@ -145,7 +144,10 @@ body {
 	background: var(--diff-removed);
 	color: var(--diff-removed-foreground);
 }
-
+.text-2xs {
+	font-size: 0.6875rem;
+	line-height: 1rem;
+}
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

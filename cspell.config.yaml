@@ -103,3 +103,7 @@ words:
   - fullscreen
   - prefs
   - testid
+  - dbusmenu
+  - appindicators
+  - dbus
+  - wayland

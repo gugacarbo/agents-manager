@@ -1,6 +1,7 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo } from "react";
+import { TrayMenuView } from "@/features/claude-accounts";
 import { isTauriRuntime } from "./lib/agents";
 import { createAppRouter } from "./router";
 
@@ -49,6 +50,12 @@ function useDesktopWindowCorners() {
 
 export function App() {
 	useDesktopWindowCorners();
+	const isTrayMenu =
+		typeof window !== "undefined" &&
+		window.location.hash.startsWith("#/tray-menu");
 	const router = useMemo(() => createAppRouter(), []);
+	if (isTrayMenu) {
+		return <TrayMenuView />;
+	}
 	return <RouterProvider router={router} />;
 }

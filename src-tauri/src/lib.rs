@@ -1,6 +1,8 @@
 pub mod commands;
 mod preferences_state;
 mod remote_state;
+#[cfg(target_os = "linux")]
+mod sni_tray;
 mod sync_preview;
 mod tray;
 mod tray_icon;
@@ -11,49 +13,55 @@ use std::path::{Path, PathBuf};
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands};
 
-fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
-    macro_rules! build {
-        ($($extra:ident :: $module:ident :: $command:ident),* $(,)?) => {
-            Builder::<R>::new().commands(collect_commands![
-                commands::list_agents,
-                commands::list_agent_configs,
-                commands::read_config_file,
-                commands::save_config_file,
-                commands::watch_config_file,
-                commands::list_projects,
-                commands::register_project,
-                commands::remove_project,
-                commands::list_project_configs,
-                commands::preview_structured_save,
-                commands::save_structured_config,
-                commands::list_library_items,
-                commands::read_library_item,
-                commands::promote_to_library,
-                commands::save_library_item,
-                commands::delete_library_item,
-                commands::unlink_sync,
-                commands::preview_sync,
-                commands::apply_sync,
-                commands::discover_library_import_candidates,
-                commands::import_to_library,
-                commands::list_ssh_environments,
-                commands::save_ssh_environment,
-                commands::remove_ssh_environment,
-                commands::test_ssh_connection,
-                commands::inspect_ssh_environment,
-                commands::remote::list_remote_config_files,
-                commands::remote::open_remote_config,
-                commands::remote::review_remote_config,
-                commands::remote::save_remote_config,
-                commands::remote::verify_remote_config,
-                commands::get_app_preferences,
-                commands::set_app_preferences
-                $(,$extra::$module::$command)*
-            ])
-        };
-    }
+macro_rules! build_specta {
+    ($runtime:path $(, $extra:ident :: $module:ident :: $command:ident)* $(,)?) => {
+        Builder::<$runtime>::new().commands(collect_commands![
+            commands::list_agents,
+            commands::list_agent_configs,
+            commands::read_config_file,
+            commands::save_config_file,
+            commands::watch_config_file,
+            commands::list_projects,
+            commands::register_project,
+            commands::remove_project,
+            commands::list_project_configs,
+            commands::preview_structured_save,
+            commands::save_structured_config,
+            commands::list_library_items,
+            commands::read_library_item,
+            commands::promote_to_library,
+            commands::save_library_item,
+            commands::delete_library_item,
+            commands::unlink_sync,
+            commands::preview_sync,
+            commands::apply_sync,
+            commands::discover_library_import_candidates,
+            commands::import_to_library,
+            commands::list_ssh_environments,
+            commands::save_ssh_environment,
+            commands::remove_ssh_environment,
+            commands::test_ssh_connection,
+            commands::inspect_ssh_environment,
+            commands::remote::list_remote_config_files,
+            commands::remote::open_remote_config,
+            commands::remote::review_remote_config,
+            commands::remote::save_remote_config,
+            commands::remote::verify_remote_config,
+            commands::get_app_preferences,
+            commands::set_app_preferences,
+            commands::open_main_window::<$runtime>,
+            commands::hide_tray_menu::<$runtime>,
+            commands::resize_tray_menu::<$runtime>,
+            commands::quit_app::<$runtime>
+            $(,$extra::$module::$command)*
+        ])
+    };
+}
+
+fn specta_builder() -> Builder<tauri::Wry> {
     #[cfg(target_os = "linux")]
-    return build!(
+    return build_specta!(
+        tauri::Wry,
         commands::claude_switcher::get_claude_switcher_state,
         commands::claude_switcher::add_claude_desktop_account,
         commands::claude_switcher::switch_claude_desktop_account,
@@ -63,7 +71,21 @@ fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
         commands::claude_switcher::remove_claude_desktop_account,
     );
     #[cfg(not(target_os = "linux"))]
-    build!()
+    build_specta!(tauri::Wry)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
+    build_specta!(
+        tauri::test::MockRuntime,
+        commands::claude_switcher::get_claude_switcher_state,
+        commands::claude_switcher::add_claude_desktop_account,
+        commands::claude_switcher::switch_claude_desktop_account,
+        commands::claude_switcher::refresh_claude_desktop_quotas,
+        commands::claude_switcher::import_claude_desktop_chats,
+        commands::claude_switcher::set_claude_ssh_import,
+        commands::claude_switcher::remove_claude_desktop_account,
+    )
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -192,6 +214,10 @@ mod tests {
         assert!(content.contains("LibraryImportResult"));
         assert!(content.contains("getAppPreferences"));
         assert!(content.contains("setAppPreferences"));
+        assert!(content.contains("openMainWindow"));
+        assert!(content.contains("hideTrayMenu"));
+        assert!(content.contains("resizeTrayMenu"));
+        assert!(content.contains("quitApp"));
         assert!(content.contains("getClaudeSwitcherState"));
         assert!(content.contains("switchClaudeDesktopAccount"));
         assert!(content.contains("SwitcherStateView"));

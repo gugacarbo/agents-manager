@@ -7,6 +7,7 @@ mod preferences;
 mod projects;
 pub mod remote;
 mod ssh;
+mod tray;
 
 pub use agents::*;
 pub(crate) use configs::ConfigFileChanged;
@@ -16,6 +17,7 @@ pub(crate) use preferences::load_initial_minimize_to_tray;
 pub use preferences::*;
 pub use projects::*;
 pub use ssh::*;
+pub use tray::*;
 
 use agents_manager_core::domain::{AgentKind, ConfigCategory, ConfigFileEntry};
 use agents_manager_core::error::CoreError;

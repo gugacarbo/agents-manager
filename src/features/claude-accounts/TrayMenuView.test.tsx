@@ -1,0 +1,300 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+	SwitcherAccount_Serialize,
+	SwitcherStateView_Serialize,
+} from "@/lib/claude-accounts";
+import {
+	getClaudeSwitcherState,
+	refreshClaudeDesktopQuotas,
+	switchClaudeDesktopAccount,
+} from "@/lib/claude-accounts";
+import {
+	hideTrayMenu,
+	openMainWindow,
+	quitApp,
+	resizeTrayMenu,
+} from "@/lib/tray";
+import { TrayMenuView } from "./TrayMenuView";
+import {
+	formatHoverQuotaSegment,
+	formatResetCountdown,
+} from "./tray-menu-utils";
+
+vi.mock("@/lib/claude-accounts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/claude-accounts")>();
+	return {
+		...actual,
+		getClaudeSwitcherState: vi.fn(),
+		refreshClaudeDesktopQuotas: vi.fn(),
+		switchClaudeDesktopAccount: vi.fn(),
+	};
+});
+
+vi.mock("@/lib/tray", () => ({
+	openMainWindow: vi.fn(async () => {}),
+	hideTrayMenu: vi.fn(async () => {}),
+	resizeTrayMenu: vi.fn(async () => {}),
+	quitApp: vi.fn(async () => {}),
+}));
+
+const FIXED_NOW = new Date("2026-12-01T13:00:00Z");
+
+function makeAccount(
+	overrides: Partial<SwitcherAccount_Serialize> = {},
+): SwitcherAccount_Serialize {
+	return {
+		uuid: "acct-personal",
+		orgUuid: "org-personal",
+		displayName: "Personal",
+		email: "personal@example.com",
+		plan: "pro",
+		active: true,
+		usage: {
+			session: 42,
+			sessionReset: "2026-12-01T15:15:00Z",
+			weekly: 15,
+			weeklyReset: "2026-12-05T17:00:00Z",
+			checkedAt: "2026-12-01T13:00:00Z",
+		},
+		problem: null,
+		...overrides,
+	};
+}
+
+function makeState(
+	accounts: SwitcherAccount_Serialize[],
+	activeAccountId: string | null = accounts.find((a) => a.active)?.uuid ?? null,
+): SwitcherStateView_Serialize {
+	return {
+		accounts,
+		activeAccountId,
+		sshImport: false,
+		lastSwitchAt: null,
+		desktopRunning: true,
+	};
+}
+
+function renderTrayMenu() {
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false },
+		},
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>
+			<TrayMenuView />
+		</QueryClientProvider>,
+	);
+}
+
+describe("formatResetCountdown", () => {
+	it("formats minutes, hours, days, and elapsed timestamps", () => {
+		const now = FIXED_NOW.getTime();
+		expect(formatResetCountdown(null, now)).toBeNull();
+		expect(formatResetCountdown("invalid", now)).toBeNull();
+		expect(formatResetCountdown("2026-12-01T12:59:00Z", now)).toBe("now");
+		expect(formatResetCountdown("2026-12-01T13:45:00Z", now)).toBe("45min");
+		expect(formatResetCountdown("2026-12-01T15:15:00Z", now)).toBe("2h 15min");
+		expect(formatResetCountdown("2026-12-05T17:00:00Z", now)).toBe("4d 4h");
+	});
+});
+
+describe("TrayMenuView", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(FIXED_NOW);
+	});
+
+	afterEach(() => {
+		cleanup();
+		vi.useRealTimers();
+		vi.clearAllMocks();
+	});
+
+	it("renders progress bars, countdowns, and hover email/reset details without header badge", async () => {
+		const initialState = makeState([
+			makeAccount(),
+			makeAccount({
+				uuid: "acct-work",
+				orgUuid: "org-work",
+				displayName: "Work",
+				email: "work@example.com",
+				plan: "max",
+				active: false,
+				usage: {
+					session: 10,
+					sessionReset: "2026-12-01T13:30:00Z",
+					weekly: 25,
+					weeklyReset: null,
+					checkedAt: "2026-12-01T13:00:00Z",
+				},
+			}),
+		]);
+		const switchedState = makeState(
+			initialState.accounts.map((a) => ({
+				...a,
+				active: a.uuid === "acct-work",
+			})),
+			"acct-work",
+		);
+
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(initialState);
+		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(switchedState);
+		vi.mocked(refreshClaudeDesktopQuotas).mockResolvedValue(initialState);
+
+		const { container } = renderTrayMenu();
+
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Personal (Active)" }),
+			).toBeDisabled();
+		});
+
+		// Header has no plan badge.
+		const header = container.querySelector("header");
+		expect(header).not.toBeNull();
+		if (header) {
+			expect(within(header).queryByText(/pro/i)).not.toBeInTheDocument();
+		}
+
+		// Account cards show percentages, countdowns, emails, and hover reset clock details.
+		const list = screen.getByRole("list", { name: "Claude accounts" });
+		expect(within(list).getByText("42%")).toBeInTheDocument();
+		expect(within(list).getByText("15%")).toBeInTheDocument();
+		expect(within(list).getByText("2h 15min")).toBeInTheDocument();
+		expect(within(list).getByText("4d 4h")).toBeInTheDocument();
+		expect(within(list).getByText("30min")).toBeInTheDocument();
+		expect(within(list).getByText("personal@example.com")).toBeInTheDocument();
+		expect(within(list).getByText("work@example.com")).toBeInTheDocument();
+
+		expect(
+			within(list).getByText(
+				formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false),
+			),
+		).toBeInTheDocument();
+		expect(
+			within(list).getByText(
+				formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true),
+			),
+		).toBeInTheDocument();
+
+		// Switching prompts confirmation when Desktop is running, cancels on Cancel/Escape, and switches on confirm.
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
+		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+		expect(
+			screen.getByText("Close Claude Desktop and switch to Work?"),
+		).toBeInTheDocument();
+
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(hideTrayMenu).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole("button", { name: "Close & switch" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
+		fireEvent.click(screen.getByRole("button", { name: "Close & switch" }));
+		await waitFor(() => {
+			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
+		await waitFor(() => {
+			expect(refreshClaudeDesktopQuotas).toHaveBeenCalledWith(null);
+		});
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Open Agents Manager" }),
+		);
+		expect(openMainWindow).toHaveBeenCalledTimes(1);
+
+		// Quit shows Cancel / Confirm quit instead of exiting immediately.
+		fireEvent.click(screen.getByRole("button", { name: "Quit" }));
+		expect(quitApp).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole("button", { name: "Quit" }),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Confirm quit" }),
+		).toBeInTheDocument();
+
+		// Cancel restores the Quit button without exiting.
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(quitApp).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Quit" })).toBeInTheDocument();
+
+		// Confirming actually quits.
+		fireEvent.click(screen.getByRole("button", { name: "Quit" }));
+		fireEvent.click(screen.getByRole("button", { name: "Confirm quit" }));
+		expect(quitApp).toHaveBeenCalledTimes(1);
+
+		// Escape cancels quit confirmation first, then hides the menu.
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(hideTrayMenu).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Quit" })).toBeInTheDocument();
+
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(hideTrayMenu).toHaveBeenCalledTimes(1);
+	});
+
+	it("switches immediately without confirmation when Desktop is closed", async () => {
+		const closedState = makeState(
+			[
+				makeAccount({ active: true }),
+				makeAccount({
+					uuid: "acct-work",
+					orgUuid: "org-work",
+					displayName: "Work",
+					email: "work@example.com",
+					active: false,
+				}),
+			],
+			"acct-personal",
+		);
+		closedState.desktopRunning = false;
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(closedState);
+		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(closedState);
+
+		renderTrayMenu();
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Switch to Work" }),
+			).toBeEnabled();
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
+		await waitFor(() => {
+			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
+		});
+		expect(
+			screen.queryByRole("button", { name: "Close & switch" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("resizes the tray window to content height capped at 400px", async () => {
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+			makeState([makeAccount()]),
+		);
+		const offsetSpy = vi
+			.spyOn(HTMLElement.prototype, "offsetHeight", "get")
+			.mockReturnValue(285);
+
+		try {
+			renderTrayMenu();
+			await waitFor(() => {
+				expect(resizeTrayMenu).toHaveBeenCalledWith(285);
+			});
+		} finally {
+			offsetSpy.mockRestore();
+		}
+	});
+});

@@ -41,6 +41,14 @@ export const commands = {
 	getAppPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("get_app_preferences", undefined, options),
 	/**  Persists desktop preferences and updates the in-memory tray state immediately. */
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
+	/**  Hides the tray popover and restores focus to the main application window. */
+	openMainWindow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_main_window", undefined, options),
+	/**  Hides the custom tray popover window if it is currently open. */
+	hideTrayMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("hide_tray_menu", undefined, options),
+	/**  Resizes the custom tray popover window height to fit its content up to the maximum height. */
+	resizeTrayMenu: (height: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("resize_tray_menu", { height }, options),
+	/**  Exits the desktop application. */
+	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */
 	getClaudeSwitcherState: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("get_claude_switcher_state", undefined, options),
 	/**  Saves the signed-in Claude Desktop profile, clears active sign-in, and relaunches Desktop. */
