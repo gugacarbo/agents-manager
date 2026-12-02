@@ -22,10 +22,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
 - `crates/remote` (`agents-manager-remote`): encapsula o registro de ambientes e o transporte
   OpenSSH sem shell (`ssh.rs`), bem como a edição remota atômica restrita a alvos fechados
   (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e `CoreError` de `crates/core`.
-- `crates/claude-accounts` (`agents-manager-claude-accounts`): agrupa o isolamento de perfis da CLI
-  do Claude Code no Linux (`accounts.rs`, `accounts/process.rs`) e a coleta de cotas por perfil
-  isolado do Claude Desktop (`desktop_quotas.rs`, `desktop_quotas/source.rs`), isolando dependências
-  de processo, criptografia local e HTTP do núcleo.
+- `crates/claude-accounts` (`agents-manager-claude-accounts`): implementa o switcher unificado de
+  contas, cotas e importação de sessões do Claude Desktop no diretório padrão (`desktop.rs`,
+  `snapshots.rs`, `sessions.rs`, `spaces.rs`, `ssh_import.rs`, `source.rs`, `switcher.rs` e
+  `process.rs` no Linux), isolando controle de processos, descriptografia local, HTTP e descoberta
+  SSH do núcleo.
 - `src-tauri`: mantém o shell desktop **Tauri v2**, handlers IPC em `src-tauri/src/commands/`,
   estado em runtime (`watcher.rs`, `sync_preview.rs`, `remote_state.rs`, `preferences_state.rs`),
   bandeja do sistema (`tray.rs`), resolução XDG via `directories` e capabilities restritas em
@@ -68,19 +69,27 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   `src-tauri/src/commands/remote.rs` mantêm sessões abertas e tokens de revisão no backend,
   vinculando cada escrita à revisão confirmada e sem repetição automática em perda de confirmação.
 
-## Contas Claude Code e Perfis de Cota do Claude Desktop (Linux)
+## Switcher de Contas e Cotas do Claude Desktop (Linux)
 
-- Compilado apenas no Linux, o módulo de contas em `crates/claude-accounts/src/accounts.rs` e
-  `crates/claude-accounts/src/accounts/process.rs` cria perfis privados no XDG de dados e injeta
-  `CLAUDE_CONFIG_DIR` apenas nos processos filhos da CLI oficial (`claude auth login` e
-  `claude auth status`). `is_private_path` bloqueia esses diretórios no editor, na sincronização e
-  nos backups.
-- `crates/claude-accounts/src/desktop_quotas.rs`,
-  `crates/claude-accounts/src/desktop_quotas/source.rs`, `src-tauri/src/claude_desktop_launcher.rs`
-  e `src-tauri/src/commands/claude_desktop_quotas.rs` isolam cada perfil do Claude Desktop em
-  diretórios XDG privados sob `claude-desktop-quotas`, gerenciam a abertura do login isolado, exigem
-  o Desktop fechado durante a leitura, validam a identidade vinculada e mantêm tokens apenas em
-  memória durante a coleta.
+- `crates/claude-accounts` (`ClaudeDesktopSwitcher` em `switcher.rs`, `desktop.rs`, `snapshots.rs`,
+  `process.rs`, `sessions.rs`, `spaces.rs`, `ssh_import.rs`, `source.rs`) opera sobre o diretório
+  padrão `~/.config/Claude` (`ClaudeDesktopDir`), preservando a ordem das chaves em `config.json` e
+  manipulando apenas as chaves de autenticação (`oauth:tokenCache`, `oauth:tokenCacheV2`,
+  `lastKnownAccountUuid`) e os arquivos `Cookies` / `Cookies-journal`.
+- Snapshots por conta (`accounts/<uuid>/`), até 10 backups rotacionados, `state.json`,
+  `ssh-chats.json`, `spaces-seen.json` e `operation.lock` ficam no armazenamento XDG privado
+  `claude-desktop-switcher` (`0o700`/`0o600`), protegido por `is_private_path` (inclusive contra
+  symlinks) fora do editor, da biblioteca, da sincronização e dos backups.
+- No Linux, `DesktopProcessController` (`process.rs`) controla `claude-desktop` via `/proc` (espera
+  de commit de cookies, `SIGTERM` -> `SIGKILL` e relançamento desacoplado sem `unsafe` preservando
+  `desktop_restart_command`), aplicando rollback automático em erros durante trocas ou sincronização
+  de `claude-code-sessions`, `spaces.json` e chats via OpenSSH (`SshRunner`).
+- A leitura de perfil e cotas (`/api/oauth/profile`, `/api/oauth/usage`) via `QuotaApiClient` e
+  descriptografia local (`secret-tool`, `v10`/`v11`) ocorre sem fechar o Desktop, com backoff em
+  HTTP 429 e marcação de conta desconectada em HTTP 401.
+- `src-tauri/src/commands/claude_switcher.rs` expõe os comandos IPC tipados (`tauri-specta`) do
+  switcher omitindo tokens, cookies, segredos descriptografados e stderr bruto do SSH, enquanto
+  `src/features/claude-accounts/` implementa a interface unificada consumindo `src/lib/`.
 
 ## Guardrails de Qualidade e Arquitetura
 

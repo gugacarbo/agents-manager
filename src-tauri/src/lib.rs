@@ -1,8 +1,4 @@
-#[cfg(target_os = "linux")]
-mod claude_desktop_launcher;
 pub mod commands;
-#[cfg(target_os = "linux")]
-mod desktop_preferences_state;
 mod preferences_state;
 mod remote_state;
 mod sync_preview;
@@ -55,22 +51,13 @@ fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
     }
     #[cfg(target_os = "linux")]
     return build!(
-        commands::claude_desktop_conversations::list_claude_desktop_conversations,
-        commands::claude_desktop_conversations::import_claude_desktop_conversations,
-        commands::claude_desktop_preferences::preview_claude_desktop_preferences,
-        commands::claude_desktop_preferences::set_claude_desktop_preference_exception,
-        commands::claude_desktop_preferences::apply_claude_desktop_preferences,
-        commands::claude_desktop_preferences::undo_claude_desktop_preferences,
-        commands::claude_desktop_quotas::list_claude_desktop_quota_profiles,
-        commands::claude_desktop_quotas::create_claude_desktop_quota_profile,
-        commands::claude_desktop_quotas::open_claude_desktop_quota_login,
-        commands::claude_desktop_quotas::open_claude_desktop_quota_profile,
-        commands::claude_desktop_quotas::link_claude_desktop_quota_account,
-        commands::claude_desktop_quotas::refresh_claude_desktop_quota,
-        commands::claude_accounts::list_claude_accounts,
-        commands::claude_accounts::create_claude_account,
-        commands::claude_accounts::start_claude_account_login,
-        commands::claude_accounts::get_claude_account_status,
+        commands::claude_switcher::get_claude_switcher_state,
+        commands::claude_switcher::add_claude_desktop_account,
+        commands::claude_switcher::switch_claude_desktop_account,
+        commands::claude_switcher::refresh_claude_desktop_quotas,
+        commands::claude_switcher::import_claude_desktop_chats,
+        commands::claude_switcher::set_claude_ssh_import,
+        commands::claude_switcher::remove_claude_desktop_account,
     );
     #[cfg(not(target_os = "linux"))]
     build!()
@@ -90,8 +77,6 @@ fn configure_app<R: tauri::Runtime>(
     enable_tray: bool,
 ) -> tauri::Builder<R> {
     use tauri::{Emitter, Manager};
-    #[cfg(target_os = "linux")]
-    let app = app.manage(desktop_preferences_state::DesktopPreferencesState::default());
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())
@@ -199,22 +184,13 @@ mod tests {
         assert!(content.contains("listAgents"));
         assert!(content.contains("getAppPreferences"));
         assert!(content.contains("setAppPreferences"));
+        assert!(content.contains("getClaudeSwitcherState"));
+        assert!(content.contains("switchClaudeDesktopAccount"));
+        assert!(content.contains("SwitcherStateView"));
+        assert!(content.contains("SwitcherError"));
         assert!(content.contains("AppPreferences"));
         assert!(content.contains("AgentSummary"));
         assert!(content.contains("CoreError"));
-        #[cfg(target_os = "linux")]
-        {
-            assert!(content.contains("listClaudeDesktopConversations"));
-            assert!(content.contains("importClaudeDesktopConversations"));
-            for command in [
-                "previewClaudeDesktopPreferences",
-                "setClaudeDesktopPreferenceException",
-                "applyClaudeDesktopPreferences",
-                "undoClaudeDesktopPreferences",
-            ] {
-                assert!(content.contains(command), "missing {command}");
-            }
-        }
     }
 }
 

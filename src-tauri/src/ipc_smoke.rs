@@ -99,23 +99,6 @@ fn assert_list_agents_response(home: &Path) {
     )
     .expect_err("invalid SSH destination must fail over IPC");
     assert_eq!(error["SshError"]["kind"], "invalid-input");
-    let error = test::get_ipc_response(
-        &webview,
-        InvokeRequest {
-            cmd: "apply_claude_desktop_preferences".into(),
-            callback: tauri::ipc::CallbackFn(0),
-            error: tauri::ipc::CallbackFn(1),
-            url: webview.url().expect("webview URL"),
-            body: InvokeBody::Json(serde_json::json!({"reviewId": "unknown", "selection": {}})),
-            headers: Default::default(),
-            invoke_key: test::INVOKE_KEY.into(),
-        },
-    )
-    .expect_err("preference writes require a live review");
-    assert_eq!(
-        error["NotFound"]["target"],
-        "current preference review; create a new preview"
-    );
     // Read the wire keys and values independently of AgentSummary's serde rules.
     let payload =
         tauri::utils::config::parse::parse_json_value(&json, Path::new("list_agents IPC"))

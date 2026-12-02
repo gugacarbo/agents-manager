@@ -1,11 +1,16 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-11-27
 builds-on: [ADR-0010]
 implemented-by: []
 ---
 
 # Aplicar preferências de interface e MCPs entre perfis do Claude Desktop
+
+> Depreciada: substituída pela
+> [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md)
+> e pelo compartilhamento nativo do diretório `~/.config/Claude`
+> ([ADR-0013](../adr/0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md)).
 
 ## Goal
 
@@ -23,9 +28,8 @@ Desktop em outros perfis selecionados no Linux.
 
 ## Contract
 
-- A interface apresenta apenas preferências com suporte verificado. Na v1, o único campo estático
-  verificado é `config.json:/userThemeMode`. Idioma e zoom, assim como os demais candidatos,
-  permanecem indisponíveis até uma prova específica.
+- A interface apresenta apenas preferências com suporte verificado. Tema, idioma e zoom são
+  candidatos para verificação no Desktop, quando a versão oferecer controle local desses valores.
 - Cada destino pode manter exceções persistentes por preferência ou servidor. A operação muda
   somente itens selecionados e elegíveis. Ausência de um item na referência não apaga o item local.
 - A prévia apresenta diferenças sem revelar valores secretos. Um MCP com credencial literal fica
@@ -55,24 +59,9 @@ armazenadas exclusivamente na nuvem e preferências do próprio Agents Manager.
 
 ## Open questions
 
-Nenhuma. A prova de compatibilidade resolveu a lista inicial por campo; candidatos sem evidência
-continuam `Unverified` e fora da v1.
-
-## Verification
-
-A prova foi executada em 2026-11-30 no Linux, com Claude Desktop **6.28899.6**:
-
-| Campo                                    | Resultado                                 | Evidência                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config.json:/userThemeMode`             | **Verificado**                            | Na GUI do perfil A, a chave ausente passou a `"light"`. A escrita manual de `"light"` no perfil B, onde a chave estava ausente, abriu com tema claro; remover a chave restaurou o estado anterior. Um diff redigido confirmou que somente esse campo mudou na escrita reversa. O `app.asar` instalado aceita explicitamente `system`, `light` e `dark`, usados pelo validador enum. |
-| `claude_desktop_config.json:/mcpServers` | **Verificado para projeção por servidor** | O Desktop listou `spec10-probe` e conectou com um servidor MCP stdio funcional usando NDJSON e os métodos `initialize`, `tools/list`, `tools/call` e `ping`. Com `/bin/true`, informou `Server disconnected`, como esperado. O probe não usou `env`, `headers` nem credenciais.                                                                                                     |
-| `config.json:/locale`                    | **Não verificado**                        | Sem prova de aplicação e reversão; permanece fora da v1.                                                                                                                                                                                                                                                                                                                            |
-| Zoom                                     | **Não verificado**                        | `windowControlsZoomFactor` e `Preferences:partition.per_host_zoom_levels` não receberam prova suficiente; permanecem fora da v1.                                                                                                                                                                                                                                                    |
-| Demais candidatos                        | **Não verificados**                       | `bootFrameLayout.sidebarWidth`, `Preferences:spellcheck.*`, `claude_desktop_config.json:preferences.*` e variantes equivalentes permanecem fora da v1.                                                                                                                                                                                                                              |
-
-`bootPlaceholderColors`, caches OAuth, timestamps, `last-good-load.json`, `plan-usage-history.json`,
-`window-state.json`, LevelDB e IndexedDB são efeitos colaterais ou dados privados e nunca entram na
-projeção. `/tmp/spec10` foi usado exclusivamente para fixtures e probes descartáveis.
+- [ ] Identificar a lista inicial de preferências de UI locais e os formatos de MCP que podem ser
+      lidos, aplicados e revertidos com segurança na versão do Desktop para Linux. Registrar
+      evidência por campo, incluindo a verificação de tema, idioma e zoom.
 
 ## Definition of Done
 

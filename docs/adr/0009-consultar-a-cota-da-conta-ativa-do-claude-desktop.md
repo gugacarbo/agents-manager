@@ -1,12 +1,16 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-27
 builds-on: [ADR-0008]
-superseded-by: null
+superseded-by: ADR-0013
 deciders: []
 ---
 
 # Consultar cotas de contas do Claude Desktop por perfil isolado
+
+> CURRENT TRUTH: Perfis XDG isolados do Claude Desktop foram substituídos por snapshots de
+> credenciais e cookies no diretório padrão (`~/.config/Claude`), conforme a
+> [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md).
 
 ## Context and Problem
 

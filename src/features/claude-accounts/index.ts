@@ -1,1 +1,1 @@
-export { ClaudeAccountProfiles } from "./ClaudeAccountProfiles";
+export { ClaudeAccountsPage } from "./ClaudeAccountsPage";

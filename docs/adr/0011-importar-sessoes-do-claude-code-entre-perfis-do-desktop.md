@@ -1,12 +1,16 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-27
 builds-on: [ADR-0004, ADR-0006, ADR-0009]
-superseded-by: null
+superseded-by: ADR-0013
 deciders: []
 ---
 
 # Importar sessões do Claude Code entre perfis do Desktop
+
+> CURRENT TRUTH: A importação entre perfis XDG isolados foi substituída pela sincronização integrada
+> de sessões, `spaces.json` e chats SSH durante trocas no diretório padrão, conforme a
+> [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md).
 
 ## Context and Problem
 

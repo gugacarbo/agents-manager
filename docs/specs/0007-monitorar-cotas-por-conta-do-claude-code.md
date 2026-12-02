@@ -1,11 +1,14 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-11-27
 builds-on: [ADR-0008, ADR-0009]
 implemented-by: []
 ---
 
 # Monitorar cotas de várias contas do Claude Desktop
+
+> Depreciada: substituída pela
+> [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md).
 
 ## Goal
 

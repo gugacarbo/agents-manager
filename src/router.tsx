@@ -59,7 +59,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
-import { ClaudeAccountProfiles } from "@/features/claude-accounts";
+import { ClaudeAccountsPage } from "@/features/claude-accounts";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -94,7 +94,7 @@ function RootLayout() {
 		? ([
 				...navigation,
 				{ to: "/rules", label: "Rules", icon: FileText },
-				{ to: "/accounts/claude", label: "Claude Code accounts", icon: Users },
+				{ to: "/accounts/claude", label: "Claude accounts", icon: Users },
 			] as const)
 		: ([
 				...navigation,
@@ -326,7 +326,7 @@ const claudeAccountsRoute = createRoute({
 	beforeLoad: () => {
 		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
 	},
-	component: ClaudeAccountProfiles,
+	component: ClaudeAccountsPage,
 });
 const routeTree = rootRoute.addChildren([
 	claudeAccountsRoute,

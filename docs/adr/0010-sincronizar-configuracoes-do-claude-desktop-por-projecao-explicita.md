@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-11-27
 builds-on: [ADR-0004, ADR-0005, ADR-0009]
 superseded-by: null
@@ -7,6 +7,10 @@ deciders: []
 ---
 
 # Sincronizar configurações do Claude Desktop por projeção explícita
+
+> CURRENT TRUTH: Depreciada — com a adoção do diretório padrão único (`~/.config/Claude`) na
+> [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md),
+> preferências e MCPs são compartilhados naturalmente entre todas as contas.
 
 ## Context and Problem
 

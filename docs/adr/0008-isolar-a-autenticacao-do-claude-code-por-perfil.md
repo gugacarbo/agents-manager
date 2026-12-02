@@ -1,15 +1,16 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-27
 builds-on: [ADR-0001, ADR-0004, ADR-0005]
-superseded-by: null
+superseded-by: ADR-0013
 deciders: []
 ---
 
 # Isolar a autenticação do Claude Code por perfil
 
-> CURRENT TRUTH: Esta decisão vale apenas para a CLI do Claude Code. O monitoramento prioriza o
-> Claude Desktop (SPEC-0007), sem autorizar acesso ao cache de credenciais ou alterações no login.
+> CURRENT TRUTH: Perfis isolados da CLI foram substituídos pelo modelo unificado de snapshots no
+> diretório padrão do Claude Desktop, conforme a
+> [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md).
 
 ## Context and Problem
 

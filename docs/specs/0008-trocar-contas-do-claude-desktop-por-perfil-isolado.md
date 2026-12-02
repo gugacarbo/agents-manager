@@ -1,11 +1,14 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-11-27
 builds-on: [ADR-0009, SPEC-0007]
 implemented-by: []
 ---
 
 # Trocar contas do Claude Desktop por perfil isolado
+
+> Depreciada: substituída pela
+> [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md).
 
 ## Goal
 

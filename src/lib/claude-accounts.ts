@@ -1,337 +1,140 @@
 import { z } from "zod";
 import {
-	type AccountError,
-	type AccountStatus_Serialize,
-	type ClaudeAccount,
+	type AccountUsage_Serialize,
 	commands,
-	type DesktopQuotaProfile_Serialize,
-	type DesktopQuotaRefresh_Serialize,
-	type DesktopQuotaState_Serialize,
-	type DesktopQuotaWindow_Serialize,
+	type SwitcherAccount_Serialize,
+	type SwitcherError,
+	type SwitcherStateView_Serialize,
 } from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc-errors";
 
 export type {
-	AccountError,
-	AccountStatus_Serialize,
-	ClaudeAccount,
-	DesktopQuotaProfile_Serialize,
-	DesktopQuotaRefresh_Serialize,
-	DesktopQuotaState_Serialize,
-	DesktopQuotaWindow_Serialize,
+	AccountUsage_Serialize,
+	SwitcherAccount_Serialize,
+	SwitcherError,
+	SwitcherStateView_Serialize,
 };
 
-const claudeAccountSchema = z.object({
-	id: z.string(),
+const accountUsageSchema = z.object({
+	session: z.number().nullable(),
+	sessionReset: z.string().nullable(),
+	weekly: z.number().nullable(),
+	weeklyReset: z.string().nullable(),
+	checkedAt: z.string(),
+}) satisfies z.ZodType<AccountUsage_Serialize>;
+
+const switcherAccountSchema = z.object({
+	uuid: z.string(),
+	orgUuid: z.string(),
 	displayName: z.string(),
-}) satisfies z.ZodType<ClaudeAccount>;
+	email: z.string(),
+	plan: z.string(),
+	active: z.boolean(),
+	usage: accountUsageSchema.nullable(),
+	problem: z.string().nullable(),
+}) satisfies z.ZodType<SwitcherAccount_Serialize>;
 
-const accountErrorSchema = z.enum([
-	"invalidDisplayName",
-	"profileNotFound",
-	"storageUnavailable",
-	"cliUnavailable",
-	"statusTimeout",
-	"statusInvalid",
-	"terminalUnavailable",
-	"loginFailed",
-]) satisfies z.ZodType<AccountError>;
+const switcherStateSchema = z.object({
+	accounts: switcherAccountSchema.array(),
+	activeAccountId: z.string().nullable(),
+	sshImport: z.boolean(),
+	lastSwitchAt: z.string().nullable(),
+	desktopRunning: z.boolean(),
+}) satisfies z.ZodType<SwitcherStateView_Serialize>;
 
-const accountStatusSchema = z
-	.object({
-		profileId: z.string(),
-		state: z.enum([
-			"pending",
-			"connected",
-			"disconnected",
-			"verificationFailed",
-		]),
-		errorCode: accountErrorSchema.nullish(),
-	})
-	.transform(
-		({ profileId, state, errorCode }): AccountStatus_Serialize =>
-			errorCode == null
-				? { profileId, state }
-				: { profileId, state, errorCode },
+const SWITCHER_ERROR_MESSAGES = {
+	storageUnavailable:
+		"Local account storage is unavailable. Check access to the app data directory.",
+	keyringUnavailable:
+		"Could not access the Linux keyring. Unlock it and check that secret-tool is installed.",
+	operationInProgress:
+		"Another Claude Desktop account operation is already in progress. Try again shortly.",
+	accountNotFound:
+		"This account is no longer saved. Refresh the list and try again.",
+	cannotRemoveActiveAccount:
+		"Cannot remove the currently active account. Switch to another account first.",
+	profileSnapshotMissing:
+		"Saved sign-in snapshot is missing for this account. Remove it and add it again.",
+	unauthenticated:
+		"No valid Claude Desktop sign-in was found. Sign in to Claude Desktop and try again.",
+	rateLimited:
+		"Anthropic API rate limit reached. Wait a few minutes before refreshing again.",
+	apiUnavailable:
+		"Anthropic API is currently unavailable. Check your connection and try again.",
+	desktopNotFound: "Could not find the Claude Desktop application.",
+	desktopQuitFailed:
+		"Claude Desktop did not close in time. Close it manually and try again.",
+	desktopLaunchFailed:
+		"Could not launch Claude Desktop. Check your installation and try again.",
+	invalidConfig: "Claude Desktop configuration is unreadable or invalid.",
+	sshImportFailed:
+		"Could not import SSH chats. Check your SSH hosts and try again.",
+} satisfies Record<SwitcherError, string>;
+
+async function invokeSwitcherState(
+	call: () => Promise<unknown>,
+): Promise<SwitcherStateView_Serialize> {
+	try {
+		return switcherStateSchema.parse(await call());
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export function getClaudeSwitcherState(): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() => commands.getClaudeSwitcherState());
+}
+
+export function addClaudeDesktopAccount(): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() => commands.addClaudeDesktopAccount());
+}
+
+export function switchClaudeDesktopAccount(
+	accountId: string,
+): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() =>
+		commands.switchClaudeDesktopAccount(accountId),
 	);
-
-export async function listClaudeAccounts(): Promise<ClaudeAccount[]> {
-	try {
-		return claudeAccountSchema
-			.array()
-			.parse(await commands.listClaudeAccounts());
-	} catch (err) {
-		throw formatCoreError(err);
-	}
 }
 
-export async function createClaudeAccount(
-	displayName: string,
-): Promise<ClaudeAccount> {
-	try {
-		return claudeAccountSchema.parse(
-			await commands.createClaudeAccount(displayName),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
+export function refreshClaudeDesktopQuotas(
+	accountId: string | null,
+): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() =>
+		commands.refreshClaudeDesktopQuotas(accountId),
+	);
 }
 
-export async function startClaudeAccountLogin(
-	profileId: string,
-): Promise<AccountStatus_Serialize> {
-	try {
-		return accountStatusSchema.parse(
-			await commands.startClaudeAccountLogin(profileId),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
+export function importClaudeDesktopChats(): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() => commands.importClaudeDesktopChats());
 }
 
-export async function getClaudeAccountStatus(
-	profileId: string,
-): Promise<AccountStatus_Serialize> {
-	try {
-		return accountStatusSchema.parse(
-			await commands.getClaudeAccountStatus(profileId),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function listClaudeDesktopQuotaProfiles(): Promise<
-	DesktopQuotaProfile_Serialize[]
-> {
-	try {
-		return await commands.listClaudeDesktopQuotaProfiles();
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function createClaudeDesktopQuotaProfile(): Promise<DesktopQuotaProfile_Serialize> {
-	try {
-		return await commands.createClaudeDesktopQuotaProfile();
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function openClaudeDesktopQuotaLogin(
-	profileId: string,
-): Promise<null> {
-	try {
-		return await commands.openClaudeDesktopQuotaLogin(profileId);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function openClaudeDesktopQuotaProfile(
-	profileId: string,
-): Promise<null> {
-	try {
-		return await commands.openClaudeDesktopQuotaProfile(profileId);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function linkClaudeDesktopQuotaAccount(
-	profileId: string,
-): Promise<DesktopQuotaProfile_Serialize> {
-	try {
-		return await commands.linkClaudeDesktopQuotaAccount(profileId);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function refreshClaudeDesktopQuota(
-	profileId: string,
-): Promise<DesktopQuotaRefresh_Serialize> {
-	try {
-		return await commands.refreshClaudeDesktopQuota(profileId);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-const desktopConversationsSchema = z.object({
-	sessions: z.array(
-		z.object({
-			id: z.string(),
-			title: z.string(),
-			origin: z.string(),
-			available: z.boolean(),
-			reason: z.string().nullable(),
-		}),
-	),
-	unavailableOrigins: z.array(z.string()),
-});
-
-const conversationResultsSchema = z.array(
-	z.object({
-		id: z.string(),
-		status: z.enum(["imported", "skipped", "unavailable"]),
-		reason: z.string().nullable(),
-	}),
-);
-
-export type DesktopConversationList = z.infer<
-	typeof desktopConversationsSchema
->;
-export type DesktopConversationResult = z.infer<
-	typeof conversationResultsSchema
->[number];
-
-export async function listClaudeDesktopConversations(
-	sourceProfileId: string,
-	destinationProfileId: string,
-): Promise<DesktopConversationList> {
-	try {
-		return desktopConversationsSchema.parse(
-			await commands.listClaudeDesktopConversations(
-				sourceProfileId,
-				destinationProfileId,
-			),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function importClaudeDesktopConversations(
-	sourceProfileId: string,
-	destinationProfileId: string,
-	sessionIds: string[],
-): Promise<DesktopConversationResult[]> {
-	try {
-		return conversationResultsSchema.parse(
-			await commands.importClaudeDesktopConversations(
-				sourceProfileId,
-				destinationProfileId,
-				sessionIds,
-			),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-const preferencePreviewSchema = z.object({
-	reviewId: z.string(),
-	destinations: z.array(
-		z.object({
-			destinationId: z.string(),
-			items: z.array(
-				z.object({
-					fieldId: z.string(),
-					current: z.string(),
-					proposed: z.string(),
-					availability: z.enum(["available", "unchanged", "blocked"]),
-					exception: z.boolean(),
-					reason: z.string().nullable(),
-				}),
-			),
-			reason: z.string().nullable(),
-		}),
-	),
-	versions: z.array(
-		z.object({
-			profileId: z.string(),
-			file: z.string(),
-			sha256: z.string().nullable(),
-		}),
-	),
-});
-
-const preferenceApplySchema = z.object({
-	operationId: z.string(),
-	destinations: z.array(
-		z.object({
-			destinationId: z.string(),
-			status: z.enum([
-				"applied",
-				"rolled_back",
-				"recovery_pending",
-				"rejected",
-			]),
-			applied: z.array(z.string()),
-			stale: z.array(z.string()),
-			conflicts: z.array(z.string()),
-			reason: z.string().nullable(),
-		}),
-	),
-});
-
-const preferenceUndoSchema = z.object({
-	restored: z.array(z.string()),
-	conflicts: z.array(z.string()),
-});
-
-export type DesktopPreferencePreview = z.infer<typeof preferencePreviewSchema>;
-export type DesktopPreferenceApply = z.infer<typeof preferenceApplySchema>;
-export type DesktopPreferenceUndo = z.infer<typeof preferenceUndoSchema>;
-
-export async function previewClaudeDesktopPreferences(
-	referenceId: string,
-	destinationIds: string[],
-): Promise<DesktopPreferencePreview> {
-	try {
-		return preferencePreviewSchema.parse(
-			await commands.previewClaudeDesktopPreferences(
-				referenceId,
-				destinationIds,
-			),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
-}
-
-export async function setClaudeDesktopPreferenceException(
-	reviewId: string,
-	destinationId: string,
-	fieldId: string,
+export function setClaudeSshImport(
 	enabled: boolean,
-): Promise<null> {
-	try {
-		return await commands.setClaudeDesktopPreferenceException(
-			reviewId,
-			destinationId,
-			fieldId,
-			enabled,
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
+): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() => commands.setClaudeSshImport(enabled));
 }
 
-export async function applyClaudeDesktopPreferences(
-	reviewId: string,
-	selection: Record<string, string[]>,
-): Promise<DesktopPreferenceApply> {
-	try {
-		return preferenceApplySchema.parse(
-			await commands.applyClaudeDesktopPreferences(reviewId, selection),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
-	}
+export function removeClaudeDesktopAccount(
+	accountId: string,
+): Promise<SwitcherStateView_Serialize> {
+	return invokeSwitcherState(() =>
+		commands.removeClaudeDesktopAccount(accountId),
+	);
 }
 
-export async function undoClaudeDesktopPreferences(
-	operationId: string,
-	destinationId: string,
-): Promise<DesktopPreferenceUndo> {
-	try {
-		return preferenceUndoSchema.parse(
-			await commands.undoClaudeDesktopPreferences(operationId, destinationId),
-		);
-	} catch (err) {
-		throw formatCoreError(err);
+export function switcherErrorMessage(err: unknown, fallback: string): string {
+	if (err instanceof z.ZodError) {
+		return fallback;
 	}
+	const code =
+		typeof err === "string" ? err : err instanceof Error ? err.message : null;
+	if (code !== null && Object.hasOwn(SWITCHER_ERROR_MESSAGES, code)) {
+		return SWITCHER_ERROR_MESSAGES[code as SwitcherError];
+	}
+	const formatted = formatCoreError(err).message;
+	if (!formatted || formatted === "Unknown IPC error") {
+		return fallback || formatted;
+	}
+	return formatted;
 }

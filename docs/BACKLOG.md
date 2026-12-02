@@ -20,6 +20,7 @@ never ignored in silence.
 | 0010 | Sincronizar configurações do Claude Desktop por projeção explícita | 2026-11-27 | in use |
 | 0011 | Importar sessões do Claude Code entre perfis do Desktop | 2026-11-27 | in use |
 | 0012 | separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados | 2026-11-27 | in use |
+| 0013 | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | 2026-12-01 | in use |
 
 ## Spec Reservations
 
@@ -35,3 +36,4 @@ never ignored in silence.
 | 0008 | Trocar contas do Claude Desktop por perfil isolado | 2026-11-27 | in use |
 | 0009 | Importar conversas locais e SSH ao trocar contas do Claude Desktop | 2026-11-27 | in use |
 | 0010 | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | 2026-11-27 | in use |
+| 0011 | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | 2026-12-01 | in use |

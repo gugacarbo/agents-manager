@@ -1,12 +1,6 @@
 mod agents;
 #[cfg(target_os = "linux")]
-pub mod claude_accounts;
-#[cfg(target_os = "linux")]
-pub mod claude_desktop_conversations;
-#[cfg(target_os = "linux")]
-pub mod claude_desktop_preferences;
-#[cfg(target_os = "linux")]
-pub mod claude_desktop_quotas;
+pub mod claude_switcher;
 mod configs;
 mod library;
 mod preferences;
@@ -71,13 +65,14 @@ pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
     #[cfg(target_os = "linux")]
     {
-        Ok(agents_manager_claude_accounts::accounts::is_private_path(
-            &claude_accounts::private_store()?,
-            path,
-        ) || agents_manager_claude_accounts::accounts::is_private_path(
-            &claude_desktop_quotas::private_store()?,
-            path,
-        ))
+        let data = data_dir()?;
+        Ok([
+            claude_switcher::private_store()?,
+            data.join("claude-accounts"),
+            data.join("claude-desktop-quotas"),
+        ]
+        .iter()
+        .any(|store| agents_manager_claude_accounts::is_private_path(store, path)))
     }
     #[cfg(not(target_os = "linux"))]
     {

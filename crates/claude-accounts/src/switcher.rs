@@ -1,0 +1,942 @@
+use crate::desktop::{
+    COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
+    ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
+};
+use crate::sessions::sync_sessions;
+use crate::snapshots::{backup, clear_sign_in, restore_backup, restore_profile, save_profile};
+use crate::source::{
+    AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
+};
+use crate::spaces::sync_spaces;
+use crate::ssh_import::{
+    SshRunner, fetch_ssh_chats, keep_failed_hosts, load_ssh_cache, save_ssh_cache, tidy_chats,
+    write_ssh_chats,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::collections::HashMap;
+use std::fmt;
+use std::fs::{self, File, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const SIGNED_OUT_PROBLEM: &str = "signed out, add it again";
+const BASE_BACKOFF: Duration = Duration::from_secs(120);
+const MAX_BACKOFF: Duration = Duration::from_secs(1800);
+const SSH_SWITCH_WAIT: Duration = Duration::from_secs(20);
+const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
+
+#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountUsage {
+    pub session: Option<f64>,
+    pub session_reset: Option<String>,
+    pub weekly: Option<f64>,
+    pub weekly_reset: Option<String>,
+    pub checked_at: String,
+}
+
+impl AccountUsage {
+    fn from_windows(windows: QuotaWindows, now: SystemTime) -> Self {
+        Self {
+            session: windows.five_hour.as_ref().and_then(|w| w.utilization),
+            session_reset: windows.five_hour.and_then(|w| w.resets_at),
+            weekly: windows.seven_day.as_ref().and_then(|w| w.utilization),
+            weekly_reset: windows.seven_day.and_then(|w| w.resets_at),
+            checked_at: format_rfc3339(now),
+        }
+    }
+
+    /// Zeroes out windows whose reset timestamp has already elapsed.
+    pub fn current(&self, now: SystemTime) -> Self {
+        let mut copy = self.clone();
+        let now_dt: DateTime<Utc> = now.into();
+        if let Some(ref reset) = copy.session_reset
+            && let Ok(dt) = DateTime::parse_from_rfc3339(reset)
+            && now_dt > dt.with_timezone(&Utc)
+            && copy.session.is_some()
+        {
+            copy.session = Some(0.0);
+        }
+        if let Some(ref reset) = copy.weekly_reset
+            && let Ok(dt) = DateTime::parse_from_rfc3339(reset)
+            && now_dt > dt.with_timezone(&Utc)
+            && copy.weekly.is_some()
+        {
+            copy.weekly = Some(0.0);
+        }
+        copy
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherAccount {
+    pub uuid: String,
+    pub org_uuid: String,
+    pub display_name: String,
+    pub email: String,
+    pub plan: String,
+    pub active: bool,
+    pub usage: Option<AccountUsage>,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherStateView {
+    pub accounts: Vec<SwitcherAccount>,
+    pub active_account_id: Option<String>,
+    pub ssh_import: bool,
+    pub last_switch_at: Option<String>,
+    pub desktop_running: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SwitcherError {
+    StorageUnavailable,
+    KeyringUnavailable,
+    OperationInProgress,
+    AccountNotFound,
+    CannotRemoveActiveAccount,
+    ProfileSnapshotMissing,
+    Unauthenticated,
+    RateLimited,
+    ApiUnavailable,
+    DesktopNotFound,
+    DesktopQuitFailed,
+    DesktopLaunchFailed,
+    InvalidConfig,
+    SshImportFailed,
+}
+
+impl fmt::Display for SwitcherError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StorageUnavailable => write!(f, "switcher storage is unavailable"),
+            Self::KeyringUnavailable => write!(f, "desktop keyring is unavailable"),
+            Self::OperationInProgress => write!(f, "an operation is already in progress"),
+            Self::AccountNotFound => write!(f, "account not found"),
+            Self::CannotRemoveActiveAccount => write!(f, "cannot remove the active account"),
+            Self::ProfileSnapshotMissing => write!(f, "no saved sign-in snapshot for account"),
+            Self::Unauthenticated => write!(f, "no valid sign-in found"),
+            Self::RateLimited => write!(f, "rate limited by Anthropic API"),
+            Self::ApiUnavailable => write!(f, "Anthropic API is unavailable"),
+            Self::DesktopNotFound => write!(f, "could not find the Claude Desktop app"),
+            Self::DesktopQuitFailed => write!(f, "Claude Desktop did not quit in time"),
+            Self::DesktopLaunchFailed => write!(f, "could not launch Claude Desktop"),
+            Self::InvalidConfig => write!(f, "Claude Desktop config is unreadable or invalid"),
+            Self::SshImportFailed => write!(f, "SSH chat import failed"),
+        }
+    }
+}
+
+impl std::error::Error for SwitcherError {}
+
+impl From<ProcessError> for SwitcherError {
+    fn from(err: ProcessError) -> Self {
+        match err {
+            ProcessError::NotFound => Self::DesktopNotFound,
+            ProcessError::QuitTimeout => Self::DesktopQuitFailed,
+            ProcessError::LaunchFailed => Self::DesktopLaunchFailed,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PersistedAccount {
+    uuid: String,
+    org_uuid: String,
+    display_name: String,
+    email: String,
+    plan: String,
+    usage: Option<AccountUsage>,
+    problem: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PersistedState {
+    accounts: Vec<PersistedAccount>,
+    ssh_import: bool,
+    last_switch_at: Option<String>,
+    app_exe: Option<PathBuf>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    backoff_until_ms: HashMap<String, i64>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    strikes: HashMap<String, u32>,
+}
+
+#[derive(Default)]
+struct RuntimeTracking {
+    looked: bool,
+    last_seen_active: Option<String>,
+    signed_in_at: Option<SystemTime>,
+}
+
+/// Manages Claude Desktop credential snapshots, quota polling, and session/SSH sync.
+pub struct ClaudeDesktopSwitcher {
+    store_dir: PathBuf,
+    desktop: ClaudeDesktopDir,
+    process: Arc<dyn DesktopProcessController>,
+    api: Arc<dyn QuotaApiClient>,
+    ssh: Arc<dyn SshRunner>,
+    clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    tracking: Mutex<RuntimeTracking>,
+}
+
+impl ClaudeDesktopSwitcher {
+    pub fn new(
+        store_dir: PathBuf,
+        desktop: ClaudeDesktopDir,
+        process: Arc<dyn DesktopProcessController>,
+        api: Arc<dyn QuotaApiClient>,
+        ssh: Arc<dyn SshRunner>,
+    ) -> Self {
+        Self {
+            store_dir,
+            desktop,
+            process,
+            api,
+            ssh,
+            clock: Arc::new(SystemTime::now),
+            tracking: Mutex::new(RuntimeTracking::default()),
+        }
+    }
+
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> SystemTime + Send + Sync>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn system(store_dir: PathBuf) -> Result<Self, SwitcherError> {
+        let desktop = ClaudeDesktopDir::default_linux().ok_or(SwitcherError::StorageUnavailable)?;
+        let api =
+            crate::source::HttpQuotaApiClient::new().map_err(|_| SwitcherError::ApiUnavailable)?;
+        Ok(Self::new(
+            store_dir,
+            desktop,
+            Arc::new(crate::process::LinuxDesktopProcessController),
+            Arc::new(api),
+            Arc::new(crate::ssh_import::SystemSshRunner),
+        ))
+    }
+
+    fn state_path(&self) -> PathBuf {
+        self.store_dir.join("state.json")
+    }
+
+    fn lock_path(&self) -> PathBuf {
+        self.store_dir.join("operation.lock")
+    }
+
+    fn profile_dir(&self, uuid: &str) -> PathBuf {
+        self.store_dir.join("accounts").join(uuid)
+    }
+
+    fn backups_dir(&self) -> PathBuf {
+        self.store_dir.join("backups")
+    }
+
+    fn spaces_seen_path(&self) -> PathBuf {
+        self.store_dir.join("spaces-seen.json")
+    }
+
+    fn ssh_cache_path(&self) -> PathBuf {
+        self.store_dir.join("ssh-chats.json")
+    }
+
+    fn superseded_dir(&self) -> PathBuf {
+        self.store_dir.join("superseded-chats")
+    }
+
+    fn now(&self) -> SystemTime {
+        (self.clock)()
+    }
+
+    fn now_ms(&self) -> Result<i64, SwitcherError> {
+        let ms = self
+            .now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SwitcherError::StorageUnavailable)?
+            .as_millis();
+        i64::try_from(ms).map_err(|_| SwitcherError::StorageUnavailable)
+    }
+
+    fn try_operation_lock(&self) -> Result<Option<File>, SwitcherError> {
+        create_private_dir_all(&self.store_dir).map_err(|_| SwitcherError::StorageUnavailable)?;
+        let mut opts = fs::OpenOptions::new();
+        opts.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts
+            .open(self.lock_path())
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(_)) => Err(SwitcherError::StorageUnavailable),
+        }
+    }
+
+    fn acquire_operation_lock(&self) -> Result<File, SwitcherError> {
+        self.try_operation_lock()?
+            .ok_or(SwitcherError::OperationInProgress)
+    }
+
+    fn load_state(&self) -> Result<PersistedState, SwitcherError> {
+        match fs::read(self.state_path()) {
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).map_err(|_| SwitcherError::StorageUnavailable)
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(PersistedState::default()),
+            Err(_) => Err(SwitcherError::StorageUnavailable),
+        }
+    }
+
+    fn save_state(&self, state: &PersistedState) -> Result<(), SwitcherError> {
+        let data =
+            serde_json::to_vec_pretty(state).map_err(|_| SwitcherError::StorageUnavailable)?;
+        write_file_atomic(&self.state_path(), &data).map_err(|_| SwitcherError::StorageUnavailable)
+    }
+
+    fn read_active_account(&self) -> Result<Option<String>, SwitcherError> {
+        match self.desktop.active_account() {
+            Ok(id) => Ok(id),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(SwitcherError::InvalidConfig),
+        }
+    }
+
+    fn notice_sign_in(&self, active: Option<&str>, now: SystemTime) {
+        if let Ok(mut tracking) = self.tracking.lock() {
+            if tracking.looked
+                && let Some(id) = active
+                && tracking.last_seen_active.as_deref() != Some(id)
+            {
+                tracking.signed_in_at = Some(now);
+            }
+            tracking.last_seen_active = active.map(ToOwned::to_owned);
+            tracking.looked = true;
+        }
+    }
+
+    fn record_active_without_sign_in(&self, active: Option<&str>) {
+        if let Ok(mut tracking) = self.tracking.lock() {
+            tracking.last_seen_active = active.map(ToOwned::to_owned);
+            tracking.looked = true;
+        }
+    }
+
+    fn clear_signed_in_at(&self) {
+        if let Ok(mut tracking) = self.tracking.lock() {
+            tracking.signed_in_at = None;
+        }
+    }
+
+    fn settle_sign_in(&self) {
+        let since = self
+            .tracking
+            .lock()
+            .ok()
+            .and_then(|tracking| tracking.signed_in_at);
+        let Some(since) = since else {
+            return;
+        };
+        if !self.process.is_running() {
+            return;
+        }
+        let max_wait = COOKIE_COMMIT_EVERY + COOKIE_SLACK;
+        let real_start = Instant::now();
+        while self.process.is_running()
+            && !cookies_saved(&self.desktop, since, self.now())
+            && real_start.elapsed() < max_wait
+        {
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn build_view(&self, state: &PersistedState, active: Option<&str>) -> SwitcherStateView {
+        let now = self.now();
+        let accounts = state
+            .accounts
+            .iter()
+            .map(|acct| SwitcherAccount {
+                uuid: acct.uuid.clone(),
+                org_uuid: acct.org_uuid.clone(),
+                display_name: acct.display_name.clone(),
+                email: acct.email.clone(),
+                plan: acct.plan.clone(),
+                active: active == Some(acct.uuid.as_str()),
+                usage: acct.usage.as_ref().map(|u| u.current(now)),
+                problem: acct.problem.clone(),
+            })
+            .collect();
+        SwitcherStateView {
+            accounts,
+            active_account_id: active.map(ToOwned::to_owned),
+            ssh_import: state.ssh_import,
+            last_switch_at: state.last_switch_at.clone(),
+            desktop_running: self.process.is_running(),
+        }
+    }
+
+    fn is_rate_limited(&self, state: &PersistedState, uuid: &str, now_ms: i64) -> bool {
+        state
+            .backoff_until_ms
+            .get(uuid)
+            .is_some_and(|&until_ms| now_ms < until_ms)
+    }
+
+    fn record_rate_limit(
+        &self,
+        state: &mut PersistedState,
+        uuid: &str,
+        retry_after_secs: Option<u64>,
+        now_ms: i64,
+    ) {
+        let strikes = state.strikes.entry(uuid.to_owned()).or_insert(0);
+        *strikes = strikes.saturating_add(1);
+        let wait = match retry_after_secs {
+            Some(secs) if secs > 0 => Duration::from_secs(secs),
+            _ => {
+                let shift = (*strikes - 1).min(10);
+                let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
+                BASE_BACKOFF
+                    .checked_mul(factor)
+                    .unwrap_or(MAX_BACKOFF)
+                    .min(MAX_BACKOFF)
+            }
+        };
+        let wait_ms = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
+        state
+            .backoff_until_ms
+            .insert(uuid.to_owned(), now_ms.saturating_add(wait_ms));
+    }
+
+    fn clear_rate_limit(&self, state: &mut PersistedState, uuid: &str) {
+        state.strikes.remove(uuid);
+        state.backoff_until_ms.remove(uuid);
+    }
+
+    fn token_for(&self, uuid: &str, active: Option<&str>) -> Result<String, SourceError> {
+        let config_path = if active == Some(uuid) {
+            self.desktop.config_path()
+        } else {
+            self.profile_dir(uuid).join("config.json")
+        };
+        let now_ms = self.now_ms().map_err(|_| SourceError::Unavailable)?;
+        access_token_from_config(&config_path, uuid, now_ms)
+    }
+
+    fn auto_discover_active(
+        &self,
+        state: &mut PersistedState,
+        active_uuid: &str,
+    ) -> Result<bool, SwitcherError> {
+        if !is_valid_account_id(active_uuid) || state.accounts.iter().any(|a| a.uuid == active_uuid)
+        {
+            return Ok(false);
+        }
+        let now_ms = self.now_ms()?;
+        if self.is_rate_limited(state, active_uuid, now_ms) {
+            return Ok(false);
+        }
+        let Ok(token) = self.token_for(active_uuid, Some(active_uuid)) else {
+            return Ok(false);
+        };
+        let profile = match self.api.fetch_profile(&token) {
+            Ok(profile) => profile,
+            Err(SourceError::RateLimited { retry_after_secs }) => {
+                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
+                return Ok(true);
+            }
+            Err(_) => return Ok(false),
+        };
+        if profile.uuid != active_uuid || !is_valid_account_id(&profile.org_uuid) {
+            return Ok(false);
+        }
+
+        let mut usage = None;
+        let mut problem = None;
+        match self.api.fetch_usage(&token) {
+            Ok(windows) => {
+                usage = Some(AccountUsage::from_windows(windows, self.now()));
+                self.clear_rate_limit(state, active_uuid);
+            }
+            Err(SourceError::RateLimited { retry_after_secs }) => {
+                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
+            }
+            Err(SourceError::Unauthenticated) => {
+                problem = Some(SIGNED_OUT_PROBLEM.to_owned());
+            }
+            Err(_) => {}
+        }
+
+        if save_profile(&self.desktop, &self.profile_dir(active_uuid)).is_err() {
+            return Err(SwitcherError::StorageUnavailable);
+        }
+
+        state
+            .accounts
+            .push(account_from_profile(profile, usage, problem));
+        Ok(true)
+    }
+
+    /// Reads current switcher state and active Desktop account; auto-discovers any newly
+    /// signed-in account via `/api/oauth/profile`, saves its initial snapshot, and fetches usage.
+    pub fn get_state(&self) -> Result<SwitcherStateView, SwitcherError> {
+        let active = self.read_active_account()?;
+        let now = self.now();
+        self.notice_sign_in(active.as_deref(), now);
+
+        let mut state = self.load_state()?;
+        if let Some(ref uuid) = active
+            && !state.accounts.iter().any(|a| a.uuid == *uuid)
+            && let Some(_lock) = self.try_operation_lock()?
+        {
+            state = self.load_state()?;
+            if self.auto_discover_active(&mut state, uuid)? {
+                self.save_state(&state)?;
+            }
+        }
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    fn restart_desktop(
+        &self,
+        launch: &DesktopLaunch,
+        fallback_exe: Option<&Path>,
+    ) -> Result<(), SwitcherError> {
+        let exe = launch.exe.as_deref().or(fallback_exe);
+        self.process.start(exe, &launch.args).map_err(Into::into)
+    }
+
+    fn run_ssh_fetch(&self, timeout: Duration) {
+        let (fresh, failed) = fetch_ssh_chats(
+            &*self.ssh,
+            self.desktop.dir(),
+            &self.desktop.sessions_dir(),
+            timeout,
+        );
+        let merged = if failed.is_empty() {
+            fresh
+        } else {
+            let cached = load_ssh_cache(&self.ssh_cache_path()).unwrap_or_default();
+            keep_failed_hosts(fresh, &cached, &failed)
+        };
+        let _ = save_ssh_cache(&self.ssh_cache_path(), &merged);
+    }
+
+    fn sync_target_chats(&self, account: &PersistedAccount) -> Result<(), SwitcherError> {
+        if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
+            return Err(SwitcherError::InvalidConfig);
+        }
+        sync_sessions(
+            &self.desktop.sessions_dir(),
+            &account.uuid,
+            &account.org_uuid,
+        )
+        .map_err(|_| SwitcherError::StorageUnavailable)?;
+        let _ = sync_spaces(
+            &self.desktop.spaces_dir(),
+            &account.uuid,
+            &account.org_uuid,
+            &self.spaces_seen_path(),
+        );
+        Ok(())
+    }
+
+    fn import_ssh_and_tidy(&self, ssh_import: bool, account: &PersistedAccount) {
+        if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
+            return;
+        }
+        if ssh_import && let Ok(chats) = load_ssh_cache(&self.ssh_cache_path()) {
+            let now_dt: DateTime<Utc> = self.now().into();
+            let _ = write_ssh_chats(
+                &self.desktop.sessions_dir(),
+                &account.uuid,
+                &account.org_uuid,
+                &chats,
+                now_dt,
+            );
+        }
+        let _ = tidy_chats(
+            &self.desktop.sessions_dir(),
+            &self.superseded_dir(),
+            &account.uuid,
+            &account.org_uuid,
+        );
+    }
+
+    /// Saves the currently signed-in account snapshot, clears Desktop sign-in, and relaunches Desktop.
+    pub fn add_account(&self) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        let mut state = self.load_state()?;
+
+        if let Some(uuid) = self.read_active_account()?
+            && !state.accounts.iter().any(|a| a.uuid == uuid)
+            && self.auto_discover_active(&mut state, &uuid)?
+        {
+            self.save_state(&state)?;
+        }
+
+        self.settle_sign_in();
+        let launch = self.process.restart_launch();
+        if let Some(ref exe) = launch.exe {
+            state.app_exe = Some(exe.clone());
+            self.save_state(&state)?;
+        }
+
+        self.process.quit()?;
+        self.clear_signed_in_at();
+
+        let bk = backup(&self.desktop, &self.backups_dir())
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
+
+        let mutation = (|| -> Result<(), SwitcherError> {
+            let active = self.read_active_account()?;
+            if let Some(ref uuid) = active {
+                if !is_valid_account_id(uuid) {
+                    return Err(SwitcherError::InvalidConfig);
+                }
+                save_profile(&self.desktop, &self.profile_dir(uuid))
+                    .map_err(|_| SwitcherError::StorageUnavailable)?;
+            }
+            clear_sign_in(&self.desktop).map_err(|_| SwitcherError::StorageUnavailable)?;
+            Ok(())
+        })();
+
+        if let Err(err) = mutation {
+            let _ = restore_backup(&self.desktop, &bk);
+            let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
+            return Err(err);
+        }
+
+        self.restart_desktop(&launch, state.app_exe.as_deref())?;
+        let active = self.read_active_account()?;
+        self.record_active_without_sign_in(active.as_deref());
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
+    pub fn switch_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        if !is_valid_account_id(account_id) {
+            return Err(SwitcherError::AccountNotFound);
+        }
+        let mut state = self.load_state()?;
+        let target = state
+            .accounts
+            .iter()
+            .find(|a| a.uuid == account_id)
+            .cloned()
+            .ok_or(SwitcherError::AccountNotFound)?;
+
+        let current_active = self.read_active_account()?;
+        if current_active.as_deref() == Some(account_id) {
+            return Ok(self.build_view(&state, current_active.as_deref()));
+        }
+        if !self.profile_dir(account_id).join("config.json").is_file() {
+            return Err(SwitcherError::ProfileSnapshotMissing);
+        }
+
+        self.settle_sign_in();
+        if state.ssh_import {
+            self.run_ssh_fetch(SSH_SWITCH_WAIT);
+        }
+
+        let launch = self.process.restart_launch();
+        if let Some(ref exe) = launch.exe {
+            state.app_exe = Some(exe.clone());
+            self.save_state(&state)?;
+        }
+
+        self.process.quit()?;
+        self.clear_signed_in_at();
+
+        let bk = backup(&self.desktop, &self.backups_dir())
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
+
+        let mutation = (|| -> Result<(), SwitcherError> {
+            let active = self.read_active_account()?;
+            if active.as_deref() != Some(account_id) {
+                if let Some(ref prev) = active {
+                    if !is_valid_account_id(prev) {
+                        return Err(SwitcherError::InvalidConfig);
+                    }
+                    save_profile(&self.desktop, &self.profile_dir(prev))
+                        .map_err(|_| SwitcherError::StorageUnavailable)?;
+                }
+                restore_profile(&self.desktop, &self.profile_dir(account_id))
+                    .map_err(|_| SwitcherError::StorageUnavailable)?;
+                self.sync_target_chats(&target)?;
+                self.import_ssh_and_tidy(state.ssh_import, &target);
+            }
+            Ok(())
+        })();
+
+        if let Err(err) = mutation {
+            let _ = restore_backup(&self.desktop, &bk);
+            let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
+            return Err(err);
+        }
+
+        state.last_switch_at = Some(format_rfc3339(self.now()));
+        self.save_state(&state)?;
+
+        self.restart_desktop(&launch, state.app_exe.as_deref())?;
+        let _ = self.refresh_account_in_state(&mut state, account_id, Some(account_id));
+        self.save_state(&state)?;
+
+        let active = self.read_active_account()?;
+        self.record_active_without_sign_in(active.as_deref());
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    fn map_source_error(
+        &self,
+        state: &mut PersistedState,
+        uuid: &str,
+        now_ms: i64,
+        err: SourceError,
+    ) -> Result<Option<SwitcherError>, SwitcherError> {
+        match err {
+            SourceError::Unauthenticated => {
+                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
+                    acct.problem = Some(SIGNED_OUT_PROBLEM.to_owned());
+                }
+                Ok(None)
+            }
+            SourceError::KeyringUnavailable => Err(SwitcherError::KeyringUnavailable),
+            SourceError::RateLimited { retry_after_secs } => {
+                self.record_rate_limit(state, uuid, retry_after_secs, now_ms);
+                Ok(Some(SwitcherError::RateLimited))
+            }
+            SourceError::Unavailable => Ok(Some(SwitcherError::ApiUnavailable)),
+            SourceError::Incompatible => Ok(Some(SwitcherError::InvalidConfig)),
+        }
+    }
+
+    fn refresh_account_in_state(
+        &self,
+        state: &mut PersistedState,
+        uuid: &str,
+        active: Option<&str>,
+    ) -> Result<Option<SwitcherError>, SwitcherError> {
+        let now_ms = self.now_ms()?;
+        if self.is_rate_limited(state, uuid, now_ms) {
+            return Ok(Some(SwitcherError::RateLimited));
+        }
+        let token = match self.token_for(uuid, active) {
+            Ok(token) => token,
+            Err(err) => return self.map_source_error(state, uuid, now_ms, err),
+        };
+
+        match self.api.fetch_usage(&token) {
+            Ok(windows) => {
+                self.clear_rate_limit(state, uuid);
+                let usage = AccountUsage::from_windows(windows, self.now());
+                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
+                    acct.usage = Some(usage);
+                    acct.problem = None;
+                }
+                Ok(None)
+            }
+            Err(err) => self.map_source_error(state, uuid, now_ms, err),
+        }
+    }
+
+    /// Refreshes usage quotas for `account_id` (or all saved accounts when `None`) without
+    /// requiring Claude Desktop to be closed.
+    pub fn refresh_quotas(
+        &self,
+        account_id: Option<&str>,
+    ) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        let active = self.read_active_account()?;
+        let mut state = self.load_state()?;
+
+        let mut discovered_uuid: Option<String> = None;
+        if let Some(ref uuid) = active
+            && self.auto_discover_active(&mut state, uuid)?
+        {
+            discovered_uuid = Some(uuid.clone());
+        }
+
+        let target_ids: Vec<String> = match account_id {
+            Some(id) => {
+                if !state.accounts.iter().any(|a| a.uuid == id) {
+                    if discovered_uuid.is_some() {
+                        self.save_state(&state)?;
+                    }
+                    return Err(SwitcherError::AccountNotFound);
+                }
+                vec![id.to_owned()]
+            }
+            None => state
+                .accounts
+                .iter()
+                .filter(|a| discovered_uuid.as_deref() != Some(a.uuid.as_str()))
+                .map(|a| a.uuid.clone())
+                .collect(),
+        };
+
+        let mut single_error: Option<SwitcherError> = None;
+        for uuid in target_ids {
+            match self.refresh_account_in_state(&mut state, &uuid, active.as_deref()) {
+                Ok(None) => {}
+                Ok(Some(err)) => {
+                    if account_id.is_some() && single_error.is_none() {
+                        single_error = Some(err);
+                    }
+                }
+                Err(err) => {
+                    self.save_state(&state)?;
+                    return Err(err);
+                }
+            }
+        }
+        self.save_state(&state)?;
+        if let Some(err) = single_error {
+            return Err(err);
+        }
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    /// Syncs sessions, spaces, and optional SSH chats into the currently signed-in account.
+    pub fn import_chats(&self) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        let mut state = self.load_state()?;
+
+        self.settle_sign_in();
+        if state.ssh_import {
+            self.run_ssh_fetch(SSH_IMPORT_WAIT);
+        }
+
+        let launch = self.process.restart_launch();
+        if let Some(ref exe) = launch.exe {
+            state.app_exe = Some(exe.clone());
+            self.save_state(&state)?;
+        }
+
+        self.process.quit()?;
+        self.clear_signed_in_at();
+
+        let bk = backup(&self.desktop, &self.backups_dir())
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
+
+        let mutation = (|| -> Result<(), SwitcherError> {
+            let active = self
+                .read_active_account()?
+                .ok_or(SwitcherError::Unauthenticated)?;
+            if !is_valid_account_id(&active) {
+                return Err(SwitcherError::InvalidConfig);
+            }
+            let acct = state
+                .accounts
+                .iter()
+                .find(|a| a.uuid == active)
+                .cloned()
+                .ok_or(SwitcherError::AccountNotFound)?;
+            if !is_valid_account_id(&acct.uuid) || !is_valid_account_id(&acct.org_uuid) {
+                return Err(SwitcherError::InvalidConfig);
+            }
+            save_profile(&self.desktop, &self.profile_dir(&active))
+                .map_err(|_| SwitcherError::StorageUnavailable)?;
+            self.sync_target_chats(&acct)?;
+            self.import_ssh_and_tidy(state.ssh_import, &acct);
+            Ok(())
+        })();
+
+        if let Err(err) = mutation {
+            let _ = restore_backup(&self.desktop, &bk);
+            let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
+            return Err(err);
+        }
+
+        self.restart_desktop(&launch, state.app_exe.as_deref())?;
+        let active = self.read_active_account()?;
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    /// Enables or disables automatic SSH chat discovery during switches and imports.
+    pub fn set_ssh_import(&self, enabled: bool) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        let active = self.read_active_account()?;
+        let mut state = self.load_state()?;
+        state.ssh_import = enabled;
+        self.save_state(&state)?;
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+
+    /// Deletes a saved account snapshot and removes it from `state.json`.
+    /// Rejects removing the currently active account.
+    pub fn remove_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
+        let _lock = self.acquire_operation_lock()?;
+        if !is_valid_account_id(account_id) {
+            return Err(SwitcherError::AccountNotFound);
+        }
+        let active = self.read_active_account()?;
+        if active.as_deref() == Some(account_id) {
+            return Err(SwitcherError::CannotRemoveActiveAccount);
+        }
+        let mut state = self.load_state()?;
+        let prev_len = state.accounts.len();
+        state.accounts.retain(|a| a.uuid != account_id);
+        if state.accounts.len() == prev_len {
+            return Err(SwitcherError::AccountNotFound);
+        }
+        self.clear_rate_limit(&mut state, account_id);
+
+        let dir = self.profile_dir(account_id);
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err(SwitcherError::StorageUnavailable),
+        }
+        self.save_state(&state)?;
+        Ok(self.build_view(&state, active.as_deref()))
+    }
+}
+
+fn account_from_profile(
+    profile: AccountProfile,
+    usage: Option<AccountUsage>,
+    problem: Option<String>,
+) -> PersistedAccount {
+    PersistedAccount {
+        uuid: profile.uuid,
+        org_uuid: profile.org_uuid,
+        display_name: profile.display_name,
+        email: profile.email,
+        plan: profile.plan,
+        usage,
+        problem,
+    }
+}
+
+fn is_valid_account_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn format_rfc3339(time: SystemTime) -> String {
+    let dt: DateTime<Utc> = time.into();
+    dt.to_rfc3339()
+}

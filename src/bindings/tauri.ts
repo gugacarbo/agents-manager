@@ -39,41 +39,39 @@ export const commands = {
 	getAppPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("get_app_preferences", undefined, options),
 	/**  Persists desktop preferences and updates the in-memory tray state immediately. */
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
-	listClaudeDesktopConversations: (sourceProfileId: string, destinationProfileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopConversationList_Serialize>("list_claude_desktop_conversations", { sourceProfileId, destinationProfileId }, options),
-	importClaudeDesktopConversations: (sourceProfileId: string, destinationProfileId: string, sessionIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<DesktopConversationResult_Serialize[]>("import_claude_desktop_conversations", { sourceProfileId, destinationProfileId, sessionIds }, options),
-	previewClaudeDesktopPreferences: (referenceId: string, destinationIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferencePreview_Serialize>("preview_claude_desktop_preferences", { referenceId, destinationIds }, options),
-	setClaudeDesktopPreferenceException: (reviewId: string, destinationId: string, fieldId: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_claude_desktop_preference_exception", { reviewId, destinationId, fieldId, enabled }, options),
-	applyClaudeDesktopPreferences: (reviewId: string, selection: { [key in string]: string[] }, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferenceApply_Serialize>("apply_claude_desktop_preferences", { reviewId, selection }, options),
-	undoClaudeDesktopPreferences: (operationId: string, destinationId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferenceUndo>("undo_claude_desktop_preferences", { operationId, destinationId }, options),
-	listClaudeDesktopQuotaProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaProfile_Serialize[]>("list_claude_desktop_quota_profiles", undefined, options),
-	createClaudeDesktopQuotaProfile: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaProfile_Serialize>("create_claude_desktop_quota_profile", undefined, options),
-	openClaudeDesktopQuotaLogin: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_claude_desktop_quota_login", { profileId }, options),
-	openClaudeDesktopQuotaProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_claude_desktop_quota_profile", { profileId }, options),
-	linkClaudeDesktopQuotaAccount: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaProfile_Serialize>("link_claude_desktop_quota_account", { profileId }, options),
-	refreshClaudeDesktopQuota: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopQuotaRefresh_Serialize>("refresh_claude_desktop_quota", { profileId }, options),
-	listClaudeAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<ClaudeAccount[]>("list_claude_accounts", undefined, options),
-	createClaudeAccount: (displayName: string, options?: InvokeOptions) => __TAURI_INVOKE<ClaudeAccount>("create_claude_account", { displayName }, options),
-	startClaudeAccountLogin: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<AccountStatus_Serialize>("start_claude_account_login", { profileId }, options),
-	getClaudeAccountStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<AccountStatus_Serialize>("get_claude_account_status", { profileId }, options),
+	/**  Returns the current Claude Desktop switcher state and active account. */
+	getClaudeSwitcherState: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("get_claude_switcher_state", undefined, options),
+	/**  Saves the signed-in Claude Desktop profile, clears active sign-in, and relaunches Desktop. */
+	addClaudeDesktopAccount: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("add_claude_desktop_account", undefined, options),
+	/**  Switches Claude Desktop to the saved account identified by `account_id`. */
+	switchClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("switch_claude_desktop_account", { accountId }, options),
+	/**  Refreshes usage quotas for `account_id`, or all saved accounts when `None`. */
+	refreshClaudeDesktopQuotas: (accountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("refresh_claude_desktop_quotas", { accountId }, options),
+	/**  Syncs local sessions, spaces, and optional SSH chats into the active account. */
+	importClaudeDesktopChats: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("import_claude_desktop_chats", undefined, options),
+	/**  Enables or disables automatic SSH chat discovery during switches and imports. */
+	setClaudeSshImport: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("set_claude_ssh_import", { enabled }, options),
+	/**  Removes a saved non-active Claude Desktop account snapshot and state entry. */
+	removeClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("remove_claude_desktop_account", { accountId }, options),
 };
 
 /* Types */
-export type AccountError = "invalidDisplayName" | "profileNotFound" | "storageUnavailable" | "cliUnavailable" | "statusTimeout" | "statusInvalid" | "terminalUnavailable" | "loginFailed";
+export type AccountUsage = AccountUsage_Serialize | AccountUsage_Deserialize;
 
-export type AccountState = "pending" | "connected" | "disconnected" | "verificationFailed";
-
-export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
-
-export type AccountStatus_Deserialize = {
-	profileId: string,
-	state: AccountState,
-	errorCode?: AccountError | null,
+export type AccountUsage_Deserialize = {
+	session?: number | null,
+	sessionReset?: string | null,
+	weekly?: number | null,
+	weeklyReset?: string | null,
+	checkedAt: string,
 };
 
-export type AccountStatus_Serialize = {
-	profileId: string,
-	state: AccountState,
-	errorCode?: AccountError,
+export type AccountUsage_Serialize = {
+	session: number | null,
+	sessionReset: string | null,
+	weekly: number | null,
+	weeklyReset: string | null,
+	checkedAt: string,
 };
 
 /**  Supported coding agent backends. */
@@ -109,11 +107,6 @@ export type AppPreferences_Deserialize = {
 /**  User preferences for desktop window and tray behavior. */
 export type AppPreferences_Serialize = {
 	minimizeToTray: boolean,
-};
-
-export type ClaudeAccount = {
-	id: string,
-	displayName: string,
 };
 
 export type ConfigCategory = "mcps" | "skills" | "rules" | "settings";
@@ -170,174 +163,6 @@ export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "Prot
 	target: string,
 } }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
 
-export type DesktopConversationList = DesktopConversationList_Serialize | DesktopConversationList_Deserialize;
-
-export type DesktopConversationList_Deserialize = {
-	sessions: DesktopConversationSession_Deserialize[],
-	unavailableOrigins: string[],
-};
-
-export type DesktopConversationList_Serialize = {
-	sessions: DesktopConversationSession_Serialize[],
-	unavailableOrigins: string[],
-};
-
-export type DesktopConversationResult = DesktopConversationResult_Serialize | DesktopConversationResult_Deserialize;
-
-export type DesktopConversationResult_Deserialize = {
-	id: string,
-	status: DesktopConversationStatus,
-	reason?: string | null,
-};
-
-export type DesktopConversationResult_Serialize = {
-	id: string,
-	status: DesktopConversationStatus,
-	reason: string | null,
-};
-
-export type DesktopConversationSession = DesktopConversationSession_Serialize | DesktopConversationSession_Deserialize;
-
-export type DesktopConversationSession_Deserialize = {
-	id: string,
-	title: string,
-	origin: string,
-	available: boolean,
-	reason?: string | null,
-};
-
-export type DesktopConversationSession_Serialize = {
-	id: string,
-	title: string,
-	origin: string,
-	available: boolean,
-	reason: string | null,
-};
-
-export type DesktopConversationStatus = "imported" | "skipped" | "unavailable";
-
-export type DesktopPreferenceApply = DesktopPreferenceApply_Serialize | DesktopPreferenceApply_Deserialize;
-
-export type DesktopPreferenceApply_Deserialize = {
-	operationId: string,
-	destinations: PreferenceApplyDestination_Deserialize[],
-};
-
-export type DesktopPreferenceApply_Serialize = {
-	operationId: string,
-	destinations: PreferenceApplyDestination_Serialize[],
-};
-
-export type DesktopPreferencePreview = DesktopPreferencePreview_Serialize | DesktopPreferencePreview_Deserialize;
-
-export type DesktopPreferencePreview_Deserialize = {
-	reviewId: string,
-	destinations: PreferenceDestination_Deserialize[],
-	versions: PreferenceVersion_Deserialize[],
-};
-
-export type DesktopPreferencePreview_Serialize = {
-	reviewId: string,
-	destinations: PreferenceDestination_Serialize[],
-	versions: PreferenceVersion_Serialize[],
-};
-
-export type DesktopPreferenceUndo = {
-	restored: string[],
-	conflicts: string[],
-};
-
-export type DesktopQuotaAccount = DesktopQuotaAccount_Serialize | DesktopQuotaAccount_Deserialize;
-
-export type DesktopQuotaAccount_Deserialize = {
-	display_name: string,
-	email?: string | null,
-};
-
-export type DesktopQuotaAccount_Serialize = {
-	display_name: string,
-	email: string | null,
-};
-
-export type DesktopQuotaError = "desktop_running" | "unauthenticated" | "source_unavailable" | "source_incompatible" | "identity_mismatch" | "rate_limited" | "not_linked" | "storage_unavailable" | "keyring_unavailable" | "duplicate_account" | "profile_not_found";
-
-/**  Persisted profile registry. The default slot keeps the original state location. */
-export type DesktopQuotaProfile = DesktopQuotaProfile_Serialize | DesktopQuotaProfile_Deserialize;
-
-/**  Persisted profile registry. The default slot keeps the original state location. */
-export type DesktopQuotaProfile_Deserialize = {
-	id: string,
-	is_default: boolean,
-	shares_default_quota: boolean,
-	state: DesktopQuotaState_Deserialize,
-};
-
-/**  Persisted profile registry. The default slot keeps the original state location. */
-export type DesktopQuotaProfile_Serialize = {
-	id: string,
-	is_default: boolean,
-	shares_default_quota: boolean,
-	state: DesktopQuotaState_Serialize,
-};
-
-export type DesktopQuotaReading = DesktopQuotaReading_Serialize | DesktopQuotaReading_Deserialize;
-
-export type DesktopQuotaReading_Deserialize = {
-	collected_at: string,
-	five_hour?: DesktopQuotaWindow_Deserialize | null,
-	seven_day?: DesktopQuotaWindow_Deserialize | null,
-};
-
-export type DesktopQuotaReading_Serialize = {
-	collected_at: string,
-	five_hour: DesktopQuotaWindow_Serialize | null,
-	seven_day: DesktopQuotaWindow_Serialize | null,
-};
-
-export type DesktopQuotaRefresh = DesktopQuotaRefresh_Serialize | DesktopQuotaRefresh_Deserialize;
-
-export type DesktopQuotaRefreshStatus = "updated" | "failed" | "in_progress" | "wait";
-
-export type DesktopQuotaRefresh_Deserialize = {
-	status: DesktopQuotaRefreshStatus,
-	state: DesktopQuotaState_Deserialize,
-	retry_after_seconds?: number | null,
-};
-
-export type DesktopQuotaRefresh_Serialize = {
-	status: DesktopQuotaRefreshStatus,
-	state: DesktopQuotaState_Serialize,
-	retry_after_seconds: number | null,
-};
-
-export type DesktopQuotaState = DesktopQuotaState_Serialize | DesktopQuotaState_Deserialize;
-
-export type DesktopQuotaState_Deserialize = {
-	account?: DesktopQuotaAccount_Deserialize | null,
-	last_attempt_at?: string | null,
-	last_success?: DesktopQuotaReading_Deserialize | null,
-	error?: DesktopQuotaError | null,
-};
-
-export type DesktopQuotaState_Serialize = {
-	account: DesktopQuotaAccount_Serialize | null,
-	last_attempt_at: string | null,
-	last_success: DesktopQuotaReading_Serialize | null,
-	error: DesktopQuotaError | null,
-};
-
-export type DesktopQuotaWindow = DesktopQuotaWindow_Serialize | DesktopQuotaWindow_Deserialize;
-
-export type DesktopQuotaWindow_Deserialize = {
-	utilization?: number | null,
-	resets_at?: string | null,
-};
-
-export type DesktopQuotaWindow_Serialize = {
-	utilization: number | null,
-	resets_at: string | null,
-};
-
 export type LibraryItem = LibraryItem_Serialize | LibraryItem_Deserialize;
 
 export type LibraryItemContent = {
@@ -393,78 +218,6 @@ export type McpServerConfig_Serialize = {
 };
 
 export type McpTransport = "stdio" | "http";
-
-export type PreferenceApplyDestination = PreferenceApplyDestination_Serialize | PreferenceApplyDestination_Deserialize;
-
-export type PreferenceApplyDestination_Deserialize = {
-	destinationId: string,
-	status: PreferenceApplyStatus,
-	applied: string[],
-	stale: string[],
-	conflicts: string[],
-	reason?: string | null,
-};
-
-export type PreferenceApplyDestination_Serialize = {
-	destinationId: string,
-	status: PreferenceApplyStatus,
-	applied: string[],
-	stale: string[],
-	conflicts: string[],
-	reason: string | null,
-};
-
-export type PreferenceApplyStatus = "applied" | "rolled_back" | "recovery_pending" | "rejected";
-
-export type PreferenceAvailability = "available" | "unchanged" | "blocked";
-
-export type PreferenceDestination = PreferenceDestination_Serialize | PreferenceDestination_Deserialize;
-
-export type PreferenceDestination_Deserialize = {
-	destinationId: string,
-	items: PreferenceItem_Deserialize[],
-	reason?: string | null,
-};
-
-export type PreferenceDestination_Serialize = {
-	destinationId: string,
-	items: PreferenceItem_Serialize[],
-	reason: string | null,
-};
-
-export type PreferenceItem = PreferenceItem_Serialize | PreferenceItem_Deserialize;
-
-export type PreferenceItem_Deserialize = {
-	fieldId: string,
-	current: string,
-	proposed: string,
-	availability: PreferenceAvailability,
-	exception: boolean,
-	reason?: string | null,
-};
-
-export type PreferenceItem_Serialize = {
-	fieldId: string,
-	current: string,
-	proposed: string,
-	availability: PreferenceAvailability,
-	exception: boolean,
-	reason: string | null,
-};
-
-export type PreferenceVersion = PreferenceVersion_Serialize | PreferenceVersion_Deserialize;
-
-export type PreferenceVersion_Deserialize = {
-	profileId: string,
-	file: string,
-	sha256?: string | null,
-};
-
-export type PreferenceVersion_Serialize = {
-	profileId: string,
-	file: string,
-	sha256: string | null,
-};
 
 export type ProjectSummary = {
 	id: string,
@@ -617,6 +370,50 @@ export type StructuredSaveRequest_Serialize = {
 	mcpServers: McpServerConfig_Serialize[] | null,
 	settingsPatch: { [key in string]: unknown } | null,
 	forceOverwrite: boolean | null,
+};
+
+export type SwitcherAccount = SwitcherAccount_Serialize | SwitcherAccount_Deserialize;
+
+export type SwitcherAccount_Deserialize = {
+	uuid: string,
+	orgUuid: string,
+	displayName: string,
+	email: string,
+	plan: string,
+	active: boolean,
+	usage?: AccountUsage_Deserialize | null,
+	problem?: string | null,
+};
+
+export type SwitcherAccount_Serialize = {
+	uuid: string,
+	orgUuid: string,
+	displayName: string,
+	email: string,
+	plan: string,
+	active: boolean,
+	usage: AccountUsage_Serialize | null,
+	problem: string | null,
+};
+
+export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed";
+
+export type SwitcherStateView = SwitcherStateView_Serialize | SwitcherStateView_Deserialize;
+
+export type SwitcherStateView_Deserialize = {
+	accounts: SwitcherAccount_Deserialize[],
+	activeAccountId?: string | null,
+	sshImport: boolean,
+	lastSwitchAt?: string | null,
+	desktopRunning: boolean,
+};
+
+export type SwitcherStateView_Serialize = {
+	accounts: SwitcherAccount_Serialize[],
+	activeAccountId: string | null,
+	sshImport: boolean,
+	lastSwitchAt: string | null,
+	desktopRunning: boolean,
 };
 
 export type SyncApplyRequest = SyncApplyRequest_Serialize | SyncApplyRequest_Deserialize;
