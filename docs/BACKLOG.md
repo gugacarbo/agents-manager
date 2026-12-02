@@ -21,6 +21,7 @@ never ignored in silence.
 | 0011 | Importar sessões do Claude Code entre perfis do Desktop | 2026-11-27 | in use |
 | 0012 | separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados | 2026-11-27 | in use |
 | 0013 | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | 2026-12-01 | in use |
+| 0014 | Posicionar popover da bandeja no GNOME Wayland via extensão | 2026-12-02 | in use |
 
 ## Spec Reservations
 

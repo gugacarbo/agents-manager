@@ -29,8 +29,9 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   SSH do núcleo.
 - `src-tauri`: mantém o shell desktop **Tauri v2**, handlers IPC em `src-tauri/src/commands/`,
   estado em runtime (`watcher.rs`, `sync_preview.rs`, `remote_state.rs`, `preferences_state.rs`),
-  bandeja do sistema (`tray.rs`), resolução XDG via `directories` e capabilities restritas em
-  `src-tauri/capabilities/default.json`.
+  bandeja do sistema (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e
+  extensão opcional GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e
+  capabilities restritas em `src-tauri/capabilities/default.json`.
 
 ## Fronteira IPC Tauri v2 e `tauri-specta`
 
