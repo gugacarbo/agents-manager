@@ -1,18 +1,20 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, FolderOpen, FolderPlus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { toast } from "sonner";
 import {
 	EmptyState,
 	ErrorState,
+	ListRow,
 	LoadingState,
-	PageHeader,
+	PageShell,
+	SectionCard,
 } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { type Project, projects } from "@/lib/projects";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
@@ -49,6 +51,7 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 			]);
 			setPath("");
 			setError("");
+			toast.success("Project added");
 		} catch (err) {
 			setError(projects.message(err));
 		}
@@ -58,16 +61,16 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 			await projects.remove(id);
 			setItems((old) => old.filter((project) => project.id !== id));
 			setError("");
+			toast.success("Project removed");
 		} catch (err) {
 			setError(projects.message(err));
 		}
 	}
 	return (
-		<div className="space-y-6">
-			<PageHeader
-				title="Projects"
-				description="Register folders to inspect agent configuration within each project."
-			/>
+		<PageShell
+			title="Projects"
+			description="Register folders to inspect agent configuration within each project."
+		>
 			{preview ? (
 				<EmptyState
 					title="Projects are managed in the desktop app"
@@ -87,14 +90,14 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 									</FieldLabel>
 									<Input
 										id={pathInputId}
-										className="h-10 font-mono text-xs"
+										className="font-mono text-xs"
 										value={path}
 										onChange={(event) => setPath(event.target.value)}
 										placeholder="/home/user/project"
 										required
 									/>
 								</Field>
-								<Button type="submit" className="h-10">
+								<Button type="submit">
 									<FolderPlus className="size-4" aria-hidden="true" />
 									Add project
 								</Button>
@@ -118,46 +121,49 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 							/>
 						)
 					) : (
-						<ul
-							aria-label="Registered projects"
-							className="divide-y divide-border rounded-xl border border-border bg-card"
+						<SectionCard
+							title="Registered projects"
+							meta={`${items.length} ${items.length === 1 ? "project" : "projects"}`}
+							flush
 						>
-							{items.map((item) => (
-								<li key={item.id} className="space-y-4 p-4 sm:p-5">
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<div className="flex min-w-0 items-center gap-3">
-											<span className="grid size-10 shrink-0 place-items-center rounded-md bg-selection text-selection-foreground">
-												<FolderOpen className="size-4" aria-hidden="true" />
-											</span>
-											<div className="min-w-0 space-y-0.5">
-												<h2 className="font-semibold wrap-anywhere">
-													{item.name}
-												</h2>
-												<p className="font-mono text-xs text-muted-foreground wrap-anywhere">
+							<ul
+								aria-label="Registered projects"
+								className="divide-y divide-border border-t border-border"
+							>
+								{items.map((item) => (
+									<li key={item.id}>
+										<ListRow
+											leading={
+												<span className="grid size-9 shrink-0 place-items-center rounded-md bg-selection text-selection-foreground">
+													<FolderOpen className="size-4" aria-hidden="true" />
+												</span>
+											}
+											title={<span className="wrap-anywhere">{item.name}</span>}
+											description={
+												<span className="font-mono wrap-anywhere">
 													{item.rootPath}
-												</p>
-											</div>
-										</div>
-										<div className="flex flex-wrap items-center gap-2">
-											{!item.available && (
-												<Badge variant="muted">Unavailable</Badge>
-											)}
-											<Button
-												variant="outline"
-												size="sm"
-												onClick={() => void remove(item.id)}
-												aria-label={`Remove from list: ${item.name}`}
-											>
-												Remove from list
-											</Button>
-										</div>
-									</div>
-									{item.available && (
-										<>
-											<Separator />
+												</span>
+											}
+											meta={
+												!item.available ? (
+													<Badge variant="muted">Unavailable</Badge>
+												) : undefined
+											}
+											actions={
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={() => void remove(item.id)}
+													aria-label={`Remove from list: ${item.name}`}
+												>
+													Remove from list
+												</Button>
+											}
+										/>
+										{item.available && (
 											<nav
 												aria-label={`Agents in ${item.name}`}
-												className="flex flex-wrap gap-2"
+												className="flex flex-wrap gap-2 px-4 pb-3 sm:px-6"
 											>
 												{(
 													[
@@ -185,14 +191,14 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 													</Button>
 												))}
 											</nav>
-										</>
-									)}
-								</li>
-							))}
-						</ul>
+										)}
+									</li>
+								))}
+							</ul>
+						</SectionCard>
 					)}
 				</>
 			)}
-		</div>
+		</PageShell>
 	);
 }

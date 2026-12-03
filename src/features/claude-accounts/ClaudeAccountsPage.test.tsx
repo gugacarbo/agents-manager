@@ -130,7 +130,7 @@ describe("ClaudeAccountsPage", () => {
 		).toBeVisible();
 		expect(
 			screen.getByText(
-				/importing chats restarts Claude Desktop automatically/i,
+				"Switch Claude Desktop accounts and monitor live usage quotas.",
 			),
 		).toBeVisible();
 		expect(

@@ -1,10 +1,15 @@
 import { AlertCircle, Download, RefreshCw, UserPlus } from "lucide-react";
 import { useId, useState } from "react";
-import { EmptyState, LoadingState, PageHeader } from "@/components/patterns";
+import {
+	ActionToolbar,
+	ConfirmDialog,
+	EmptyState,
+	LoadingState,
+	PageShell,
+} from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -57,79 +62,92 @@ export function ClaudeAccountsPage() {
 		switchAccount(accountId);
 	};
 
+	const confirmingSwitchAccount =
+		confirmingSwitchId === null
+			? null
+			: (accounts.find((account) => account.uuid === confirmingSwitchId) ??
+				null);
+	const confirmingAccountTitle = confirmingSwitchAccount
+		? confirmingSwitchAccount.displayName.trim() ||
+			confirmingSwitchAccount.email ||
+			confirmingSwitchAccount.uuid
+		: "";
+
 	return (
-		<div className="max-w-4xl space-y-6">
-			<PageHeader
-				title="Claude accounts"
-				description="Switch Claude Desktop accounts while sharing your ~/.config/Claude preferences and MCPs. Live quotas are read without closing Desktop; adding, switching accounts, or importing chats restarts Claude Desktop automatically."
-				actions={
-					state ? (
-						<div className="flex flex-wrap items-center gap-2.5">
-							<Badge
-								role="status"
-								variant={state.desktopRunning ? "success" : "muted"}
-							>
-								{state.desktopRunning ? "Desktop running" : "Desktop closed"}
-							</Badge>
-							<span className="text-xs text-muted-foreground">
-								Last switch: {formatLastSwitch(state.lastSwitchAt)}
-							</span>
-						</div>
-					) : undefined
-				}
-			/>
-
-			<Card>
-				<CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
-					<div className="flex flex-wrap items-center gap-2">
-						<Button disabled={isBusy || !state} onClick={addAccount}>
-							{adding ? (
-								<Spinner aria-hidden="true" />
-							) : (
-								<UserPlus className="size-4" aria-hidden="true" />
-							)}
-							<span>Add account</span>
-						</Button>
-						<Button
-							variant="outline"
-							disabled={isBusy || !state}
-							onClick={() => refreshQuotas(null)}
+		<PageShell
+			width="narrow"
+			title="Claude accounts"
+			description="Switch Claude Desktop accounts and monitor live usage quotas."
+			actions={
+				state ? (
+					<div className="flex flex-wrap items-center gap-2.5">
+						<Badge
+							role="status"
+							variant={state.desktopRunning ? "success" : "muted"}
 						>
-							{refreshingAll ? (
-								<Spinner aria-hidden="true" />
-							) : (
-								<RefreshCw className="size-4" aria-hidden="true" />
-							)}
-							<span>Refresh all</span>
-						</Button>
-						<Button
-							variant="outline"
-							disabled={isBusy || !state?.activeAccountId}
-							onClick={importChats}
-						>
-							{importingChats ? (
-								<Spinner aria-hidden="true" />
-							) : (
-								<Download className="size-4" aria-hidden="true" />
-							)}
-							<span>Import chats</span>
-						</Button>
+							{state.desktopRunning ? "Desktop running" : "Desktop closed"}
+						</Badge>
+						<span className="text-xs text-muted-foreground">
+							Last switch: {formatLastSwitch(state.lastSwitchAt)}
+						</span>
 					</div>
-
-					<Field orientation="horizontal" className="w-auto gap-2">
-						<Switch
-							id={sshImportId}
-							checked={state?.sshImport ?? false}
-							disabled={isBusy || !state}
-							onCheckedChange={(checked) => setSshImport(checked)}
-						/>
-						<FieldLabel htmlFor={sshImportId}>
-							Import SSH chats on switch
-						</FieldLabel>
-					</Field>
-				</CardContent>
-			</Card>
-
+				) : undefined
+			}
+			toolbar={
+				<ActionToolbar
+					surface="card"
+					start={
+						<>
+							<Button disabled={isBusy || !state} onClick={addAccount}>
+								{adding ? (
+									<Spinner aria-hidden="true" />
+								) : (
+									<UserPlus className="size-4" aria-hidden="true" />
+								)}
+								<span>Add account</span>
+							</Button>
+							<Button
+								variant="outline"
+								disabled={isBusy || !state}
+								onClick={() => refreshQuotas(null)}
+							>
+								{refreshingAll ? (
+									<Spinner aria-hidden="true" />
+								) : (
+									<RefreshCw className="size-4" aria-hidden="true" />
+								)}
+								<span>Refresh all</span>
+							</Button>
+							<Button
+								variant="outline"
+								disabled={isBusy || !state?.activeAccountId}
+								onClick={importChats}
+							>
+								{importingChats ? (
+									<Spinner aria-hidden="true" />
+								) : (
+									<Download className="size-4" aria-hidden="true" />
+								)}
+								<span>Import chats</span>
+							</Button>
+						</>
+					}
+					end={
+						<Field orientation="horizontal" className="w-auto gap-2">
+							<Switch
+								id={sshImportId}
+								checked={state?.sshImport ?? false}
+								disabled={isBusy || !state}
+								onCheckedChange={(checked) => setSshImport(checked)}
+							/>
+							<FieldLabel htmlFor={sshImportId}>
+								Import SSH chats on switch
+							</FieldLabel>
+						</Field>
+					}
+				/>
+			}
+		>
 			{errorMessage ? (
 				<Alert variant="destructive">
 					<AlertCircle className="size-4" aria-hidden="true" />
@@ -164,17 +182,30 @@ export function ClaudeAccountsPage() {
 							key={account.uuid}
 							account={account}
 							isBusy={isBusy}
-							isConfirmingSwitch={confirmingSwitchId === account.uuid}
 							pendingAction={pendingAction}
 							onSwitch={handleSwitchRequest}
-							onConfirmSwitch={handleConfirmSwitch}
-							onCancelSwitch={() => setConfirmingSwitchId(null)}
 							onRefresh={(accountId) => refreshQuotas(accountId)}
 							onRemove={removeAccount}
 						/>
 					))}
 				</section>
 			) : null}
-		</div>
+
+			<ConfirmDialog
+				open={confirmingSwitchAccount !== null}
+				onOpenChange={(open) => {
+					if (!open) setConfirmingSwitchId(null);
+				}}
+				title="Switch Claude Desktop account?"
+				description={`Claude Desktop is open. Close it and switch to ${confirmingAccountTitle}?`}
+				confirmLabel="Close & switch"
+				pending={isBusy}
+				onConfirm={() => {
+					if (confirmingSwitchAccount) {
+						handleConfirmSwitch(confirmingSwitchAccount.uuid);
+					}
+				}}
+			/>
+		</PageShell>
 	);
 }

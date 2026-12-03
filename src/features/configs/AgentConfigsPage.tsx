@@ -6,7 +6,7 @@ import {
 	SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ErrorState, LoadingState, PageHeader } from "@/components/patterns";
+import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type ConfigDocument, type ConfigEntry, configs } from "@/lib/configs";
@@ -86,15 +86,14 @@ export function AgentConfigsPage({
 		}
 	}
 	return (
-		<div className="space-y-6">
-			<PageHeader
-				title={`${names[agentKind]} · ${projectId ? (project?.name ?? "Project") : "Global"}`}
-				description={
-					project
-						? `${project.rootPath} · Project configuration`
-						: "Inspect and edit native configuration files."
-				}
-			/>
+		<PageShell
+			title={`${names[agentKind]} · ${projectId ? (project?.name ?? "Project") : "Global"}`}
+			description={
+				project
+					? `${project.rootPath} · Project configuration`
+					: "Inspect and edit native configuration files."
+			}
+		>
 			{error && (
 				<ErrorState title="Could not open configuration" message={error} />
 			)}
@@ -150,7 +149,7 @@ export function AgentConfigsPage({
 					<PromoteButton document={doc} />
 				</div>
 			)}
-		</div>
+		</PageShell>
 	);
 }
 

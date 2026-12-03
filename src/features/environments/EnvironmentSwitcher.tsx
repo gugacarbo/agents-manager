@@ -1,15 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -159,26 +150,15 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 				)}
 			</div>
 			{selected && (
-				<AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-					<AlertDialogContent>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Remove SSH environment?</AlertDialogTitle>
-							<AlertDialogDescription>
-								Remove {selected.name} from this app? The server will not be
-								changed.
-							</AlertDialogDescription>
-						</AlertDialogHeader>
-						<AlertDialogFooter>
-							<AlertDialogCancel>Cancel</AlertDialogCancel>
-							<AlertDialogAction
-								variant="destructive"
-								onClick={() => void remove()}
-							>
-								Confirm removal
-							</AlertDialogAction>
-						</AlertDialogFooter>
-					</AlertDialogContent>
-				</AlertDialog>
+				<ConfirmDialog
+					open={confirmRemove}
+					onOpenChange={setConfirmRemove}
+					title="Remove SSH environment?"
+					description={`Remove ${selected.name} from this app? The server will not be changed.`}
+					confirmLabel="Confirm removal"
+					variant="destructive"
+					onConfirm={() => void remove()}
+				/>
 			)}
 			{form && (
 				<ConnectionForm

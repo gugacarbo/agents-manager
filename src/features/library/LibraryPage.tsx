@@ -3,7 +3,7 @@ import {
 	EmptyState,
 	ErrorState,
 	LoadingState,
-	PageHeader,
+	PageShell,
 } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,34 +36,33 @@ export function LibraryPage() {
 		void refresh();
 	}, [refresh]);
 	return (
-		<div className="space-y-5">
-			<PageHeader
-				title="Library"
-				description="Optionally reuse configuration across agents and projects."
-				actions={
-					<div className="flex flex-wrap gap-2">
-						<Button
-							variant="outline"
-							onClick={() => {
-								setSelected(null);
-								setEditing(false);
-								setImporting(true);
-							}}
-						>
-							Import from agents
-						</Button>
-						<Button
-							onClick={() => {
-								setSelected(null);
-								setImporting(false);
-								setEditing(true);
-							}}
-						>
-							Create item
-						</Button>
-					</div>
-				}
-			/>
+		<PageShell
+			title="Library"
+			description="Optionally reuse configuration across agents and projects."
+			actions={
+				<div className="flex flex-wrap gap-2">
+					<Button
+						variant="outline"
+						onClick={() => {
+							setSelected(null);
+							setEditing(false);
+							setImporting(true);
+						}}
+					>
+						Import from agents
+					</Button>
+					<Button
+						onClick={() => {
+							setSelected(null);
+							setImporting(false);
+							setEditing(true);
+						}}
+					>
+						Create item
+					</Button>
+				</div>
+			}
+		>
 			{error && <ErrorState title="Could not load library" message={error} />}
 			{loading ? (
 				<LoadingState message="Loading library…" />
@@ -128,6 +127,6 @@ export function LibraryPage() {
 					/>
 				)
 			)}
-		</div>
+		</PageShell>
 	);
 }

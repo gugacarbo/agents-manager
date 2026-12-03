@@ -5,10 +5,10 @@ import {
 	EmptyState,
 	ErrorState,
 	LoadingState,
-	PageHeader,
+	PageShell,
+	SectionCard,
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { isTauriRuntime, listAgents } from "@/lib/agents";
 import { AgentFilterForm, type AgentFilterValues } from "./AgentFilterForm";
@@ -41,22 +41,21 @@ export function AgentsPage() {
 	}
 
 	return (
-		<section aria-labelledby="agents-title" className="space-y-6">
-			<PageHeader
-				title="Local agents"
-				titleId="agents-title"
-				description="Find the native configuration folders for your coding agents."
-				actions={
-					<Button className="h-10" disabled={isFetching} onClick={refresh}>
-						{data && isFetching ? (
-							<Spinner aria-hidden="true" />
-						) : (
-							<RefreshCw className="size-4" aria-hidden="true" />
-						)}
-						{data && isFetching ? "Refreshing…" : "Refresh"}
-					</Button>
-				}
-			/>
+		<PageShell
+			title="Local agents"
+			titleId="agents-title"
+			description="Find the native configuration folders for your coding agents."
+			actions={
+				<Button disabled={isFetching} onClick={refresh}>
+					{data && isFetching ? (
+						<Spinner aria-hidden="true" />
+					) : (
+						<RefreshCw className="size-4" aria-hidden="true" />
+					)}
+					{data && isFetching ? "Refreshing…" : "Refresh"}
+				</Button>
+			}
+		>
 			{!data && !isError && (
 				<LoadingState
 					message="Checking local configuration folders…"
@@ -85,56 +84,55 @@ export function AgentsPage() {
 			)}
 
 			{data && matches && (
-				<Card aria-labelledby="inventory-title">
-					<CardHeader className="space-y-4 px-4 py-5 sm:px-6">
-						<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-							<CardTitle id="inventory-title" className="text-base">
-								Configuration folders
-							</CardTitle>
-							<p role="status" className="text-xs text-muted-foreground">
-								{isFetching && <span className="sr-only">Refreshing… </span>}
-								<span>
-									{data.filter((agent) => agent.detected).length} of{" "}
-									{data.length} configurations detected
-								</span>
-								{hasFilters && ` · ${matches.length} matching`}
-							</p>
-						</div>
+				<SectionCard
+					title="Configuration folders"
+					titleId="inventory-title"
+					meta={
+						<p role="status">
+							{isFetching && <span className="sr-only">Refreshing… </span>}
+							<span>
+								{data.filter((agent) => agent.detected).length} of {data.length}{" "}
+								configurations detected
+							</span>
+							{hasFilters && ` · ${matches.length} matching`}
+						</p>
+					}
+					toolbar={
 						<AgentFilterForm
 							values={filter}
 							onFilterChange={setFilter}
 							searchRef={searchRef}
 						/>
-					</CardHeader>
-					<CardContent className="p-0">
-						{matches.length > 0 ? (
-							<AgentInventory agents={matches} />
-						) : (
-							<EmptyState
-								className="mx-4 mb-4 border-dashed bg-background sm:mx-6 sm:mb-6"
-								title={
-									hasFilters
-										? "No agents match your filters."
-										: "No supported agents were returned."
-								}
-								action={
-									hasFilters && (
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={() => {
-												setFilter(initialFilters);
-												searchRef.current?.focus();
-											}}
-										>
-											Clear filters
-										</Button>
-									)
-								}
-							/>
-						)}
-					</CardContent>
-				</Card>
+					}
+					flush
+				>
+					{matches.length > 0 ? (
+						<AgentInventory agents={matches} />
+					) : (
+						<EmptyState
+							className="mx-4 mb-4 border-dashed bg-background sm:mx-6 sm:mb-6"
+							title={
+								hasFilters
+									? "No agents match your filters."
+									: "No supported agents were returned."
+							}
+							action={
+								hasFilters && (
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => {
+											setFilter(initialFilters);
+											searchRef.current?.focus();
+										}}
+									>
+										Clear filters
+									</Button>
+								)
+							}
+						/>
+					)}
+				</SectionCard>
 			)}
 			{!isTauriRuntime() && (
 				<p className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -142,6 +140,6 @@ export function AgentsPage() {
 					Local configuration folders are detected in the desktop app.
 				</p>
 			)}
-		</section>
+		</PageShell>
 	);
 }

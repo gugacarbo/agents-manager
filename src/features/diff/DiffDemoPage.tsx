@@ -3,11 +3,12 @@ import { Text } from "@codemirror/state";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CodeEditor } from "@/components/CodeEditor";
-import { PageHeader } from "@/components/patterns";
+import { PageShell, SplitWorkspace } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
 const INITIAL_ORIGINAL = `{
   "mcpServers": {
@@ -37,7 +38,13 @@ function changedLines(doc: Text, from: number, end: number, sign: string) {
 		.join("\n");
 }
 
-function SampleDiff({ draft }: { draft: string }) {
+function SampleDiff({
+	draft,
+	className,
+}: {
+	draft: string;
+	className?: string;
+}) {
 	const edited = Text.of(draft.split("\n"));
 	const chunks = Chunk.build(originalDoc, edited, {
 		scanLimit: 500,
@@ -46,7 +53,10 @@ function SampleDiff({ draft }: { draft: string }) {
 	return (
 		<section
 			aria-label="Changes from original"
-			className="demo-editor-height rounded-lg border border-border bg-card"
+			className={cn(
+				"demo-editor-height rounded-lg border border-border bg-card",
+				className,
+			)}
 		>
 			<ScrollArea className="h-full p-3">
 				{chunks.length === 0 ? (
@@ -104,39 +114,49 @@ export function DiffDemoPage() {
 	const isDirty = draft !== INITIAL_DRAFT;
 
 	return (
-		<div className="space-y-4">
-			<PageHeader
-				title="Diff demo"
-				description="Sample JSON only. No local files are changed. The draft is discarded when you leave this demo."
-				actions={
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={!isDirty}
-						onClick={() => setDraft(INITIAL_DRAFT)}
-					>
-						<RotateCcw className="size-3.5" aria-hidden="true" />
-						<span>Reset sample</span>
-					</Button>
-				}
-			/>
-
+		<PageShell
+			title="Diff demo"
+			description="Sample JSON only. Local files are never modified."
+			width="wide"
+			actions={
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={!isDirty}
+					onClick={() => setDraft(INITIAL_DRAFT)}
+				>
+					<RotateCcw className="size-3.5" aria-hidden="true" />
+					<span>Reset sample</span>
+				</Button>
+			}
+		>
 			{isWide ? (
-				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="min-w-0">
-						<h3 className="mb-2 text-sm font-medium">Sample editor</h3>
-						<CodeEditor
-							value={draft}
-							onChange={setDraft}
-							ariaLabel="Sample editor"
-							className="demo-editor-height"
-						/>
-					</div>
-					<div className="min-w-0">
-						<h3 className="mb-2 text-sm font-medium">Changes from original</h3>
-						<SampleDiff draft={draft} />
-					</div>
-				</div>
+				<SplitWorkspace
+					defaultPrimarySize={50}
+					minPrimarySize={25}
+					maxPrimarySize={75}
+					primary={
+						<div className="flex h-full min-w-0 flex-col">
+							<h3 className="border-b border-border px-4 py-2.5 text-sm font-medium">
+								Sample editor
+							</h3>
+							<CodeEditor
+								value={draft}
+								onChange={setDraft}
+								ariaLabel="Sample editor"
+								className="demo-editor-height rounded-none border-0"
+							/>
+						</div>
+					}
+					secondary={
+						<div className="flex h-full min-w-0 flex-col">
+							<h3 className="border-b border-border px-4 py-2.5 text-sm font-medium">
+								Changes from original
+							</h3>
+							<SampleDiff draft={draft} className="rounded-none border-0" />
+						</div>
+					}
+				/>
 			) : (
 				<Tabs
 					value={activeTab}
@@ -172,6 +192,6 @@ export function DiffDemoPage() {
 					</TabsContent>
 				</Tabs>
 			)}
-		</div>
+		</PageShell>
 	);
 }

@@ -86,7 +86,7 @@ test("shows the sample diff alongside the editor in a wide window", async ({
 	await page.setViewportSize({ width: 1200, height: 800 });
 	await page.goto("/");
 	await page.getByRole("link", { name: "Diff demo" }).click();
-	await expect(page.getByText(/No local files are changed/)).toBeVisible();
+	await expect(page.getByText(/Local files are never modified/)).toBeVisible();
 	await expect(
 		page.getByRole("textbox", { name: "Sample editor" }),
 	).toBeVisible();
