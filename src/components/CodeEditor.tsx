@@ -108,6 +108,7 @@ export function CodeEditor({
 			}),
 			parent,
 		});
+		view.scrollDOM.tabIndex = 0;
 
 		viewRef.current = view;
 
@@ -195,6 +196,8 @@ export function DiffViewer({
 			highlightChanges: true,
 			gutter: true,
 		});
+		mergeView.a.scrollDOM.tabIndex = 0;
+		mergeView.b.scrollDOM.tabIndex = 0;
 
 		return () => {
 			mergeView.destroy();

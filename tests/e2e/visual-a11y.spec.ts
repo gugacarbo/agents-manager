@@ -1,0 +1,133 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+const THEME_STORAGE_KEY = "agents-manager-theme";
+
+const ROUTES = [
+	{ name: "agents", path: "/", heading: "Local agents" },
+	{ name: "projects", path: "/projects", heading: "Projects" },
+	{ name: "library", path: "/library", heading: "Library" },
+	{ name: "diff-demo", path: "/demo", heading: "Diff demo" },
+] as const;
+
+const THEMES = ["light", "dark"] as const;
+
+type Theme = (typeof THEMES)[number];
+
+interface AxeViolationSummary {
+	id: string;
+	impact?: string | null | undefined;
+	help: string;
+	helpUrl: string;
+	nodes: {
+		target: unknown[];
+		failureSummary?: string;
+	}[];
+}
+
+function formatViolations(violations: AxeViolationSummary[]): string {
+	return violations
+		.map((violation) => {
+			const nodes = violation.nodes
+				.map(
+					(node) =>
+						`  - target: ${JSON.stringify(node.target)}${
+							node.failureSummary ? `\n    ${node.failureSummary}` : ""
+						}`,
+				)
+				.join("\n");
+			return `[${violation.impact ?? "unknown"}] ${violation.id}: ${violation.help} (${violation.helpUrl})\n${nodes}`;
+		})
+		.join("\n\n");
+}
+
+async function applyTheme(page: Page, theme: Theme) {
+	await page.addInitScript(
+		({ key, value }) => {
+			window.localStorage.setItem(key, value);
+		},
+		{ key: THEME_STORAGE_KEY, value: theme },
+	);
+}
+
+async function assertNoBlockingA11yViolations(
+	page: Page,
+	contextLabel: string,
+) {
+	const results = await new AxeBuilder({ page })
+		.withTags(["wcag2a", "wcag2aa"])
+		.analyze();
+	const blocking = results.violations.filter(
+		(violation) =>
+			violation.impact === "critical" || violation.impact === "serious",
+	);
+	expect(
+		blocking,
+		`Expected no critical or serious axe violations on ${contextLabel}, found:\n${formatViolations(blocking)}`,
+	).toEqual([]);
+}
+
+for (const route of ROUTES) {
+	for (const theme of THEMES) {
+		test(`${route.name} (${theme}) passes layout overflow and wcag2a/wcag2aa checks at 1280x800`, async ({
+			page,
+		}, testInfo) => {
+			await page.setViewportSize({ width: 1280, height: 800 });
+			await applyTheme(page, theme);
+			await page.goto(`/#${route.path}`);
+
+			const root = page.locator("html");
+			if (theme === "dark") {
+				await expect(root).toHaveClass(/\bdark\b/);
+			} else {
+				await expect(root).not.toHaveClass(/\bdark\b/);
+			}
+
+			await expect(
+				page.getByRole("heading", { name: route.heading, level: 1 }),
+			).toBeVisible();
+
+			const scrollWidth = await page.evaluate(
+				() => document.documentElement.scrollWidth,
+			);
+			expect(
+				scrollWidth,
+				`Expected zero horizontal overflow on ${route.name} (${theme}) at 1280px`,
+			).toBeLessThanOrEqual(1280);
+
+			await assertNoBlockingA11yViolations(
+				page,
+				`${route.name} (${theme}) at 1280x800`,
+			);
+
+			const screenshot = await page.screenshot({ fullPage: true });
+			await testInfo.attach(`${route.name}-${theme}`, {
+				body: screenshot,
+				contentType: "image/png",
+			});
+		});
+	}
+}
+
+test("agents (dark) passes layout overflow and wcag2a/wcag2aa checks at compact 900x700 viewport", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 900, height: 700 });
+	await applyTheme(page, "dark");
+	await page.goto("/#/");
+
+	await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+	await expect(
+		page.getByRole("heading", { name: "Local agents", level: 1 }),
+	).toBeVisible();
+
+	const scrollWidth = await page.evaluate(
+		() => document.documentElement.scrollWidth,
+	);
+	expect(
+		scrollWidth,
+		"Expected zero horizontal overflow on agents (dark) at 900px",
+	).toBeLessThanOrEqual(900);
+
+	await assertNoBlockingA11yViolations(page, "agents (dark) at 900x700");
+});
