@@ -1,13 +1,21 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-const GUARD_SCRIPTS = [
-	"scripts/check-feature-boundaries.ts",
+const UI_GUARD_SCRIPTS = [
 	"scripts/check-component-size.ts",
 	"scripts/check-style-drift.ts",
+	"scripts/check-raw-colors.ts",
+	"scripts/check-css-var-usage.ts",
+	"scripts/check-css-files.ts",
+	"scripts/check-ui-conventions.ts",
 	"scripts/check-story-coverage.ts",
-	"scripts/check-tanstack-conventions.ts",
 	"scripts/check-design-system.ts",
+];
+
+const GUARD_SCRIPTS = [
+	"scripts/check-feature-boundaries.ts",
+	...UI_GUARD_SCRIPTS,
+	"scripts/check-tanstack-conventions.ts",
 ];
 
 function runStep(label: string, command: string, args: string[]): boolean {
@@ -24,9 +32,9 @@ function runStep(label: string, command: string, args: string[]): boolean {
 	return result.status === 0;
 }
 
-function runGuards(): boolean {
+function runGuardSet(scripts: readonly string[]): boolean {
 	const failed: string[] = [];
-	for (const script of GUARD_SCRIPTS) {
+	for (const script of scripts) {
 		const name = path.basename(script, ".ts");
 		if (!runStep(name, "bun", [script])) {
 			failed.push(script);
@@ -40,6 +48,10 @@ function runGuards(): boolean {
 		return false;
 	}
 	return true;
+}
+
+function runGuards(): boolean {
+	return runGuardSet(GUARD_SCRIPTS);
 }
 
 function runFast(): boolean {
@@ -112,6 +124,9 @@ function main(): void {
 		case "guards":
 			ok = runGuards();
 			break;
+		case "guards:ui":
+			ok = runGuardSet(UI_GUARD_SCRIPTS);
+			break;
 		case "fast":
 			ok = runFast();
 			break;
@@ -120,7 +135,7 @@ function main(): void {
 			break;
 		default:
 			console.error(
-				`Unknown validation profile "${profile}". Expected one of: guards, fast, local.`,
+				`Unknown validation profile "${profile}". Expected one of: guards, guards:ui, fast, local.`,
 			);
 			process.exit(1);
 	}

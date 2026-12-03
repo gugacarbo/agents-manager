@@ -97,15 +97,23 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
 - `scripts/docs-check`: valida `AGENTS.md` (metadados CASA, DoD global, ponteiros em `Context map` e
   limite de 150 linhas), frontmatter, grafo causal, imutabilidade de ADRs aceitas e índices gerados
   (`docs/index.json`, `docs/adr/README.md`, `docs/specs/README.md`).
-- `scripts/validate.ts`: executa `guards`, `fast` e `local`. Os seis guardrails em `scripts/`
-  cobrem: `check-feature-boundaries.ts` (sem imports profundos/cruzados entre `src/features/*`, sem
+- `scripts/validate.ts`: executa `guards`, `fast` e `local`. Os dez guardrails em `scripts/` cobrem:
+  `check-feature-boundaries.ts` (sem imports profundos/cruzados entre `src/features/*`, sem
   `@tauri-apps/api/core` direto em UI/router e sem imports não-tipo de `src/bindings/` em camadas de
   UI/router), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de `src/components/` e
   `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem `style={{...}}`,
-  classes arbitrárias Tailwind ou `<button>` nativo em `src/features/` e `src/router.tsx`),
+  classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`, `src/components/patterns/`,
+  componentes de produto em `src/components/*.tsx` e `src/router.tsx`), `check-raw-colors.ts`
+  (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de allowlists),
+  `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades customizadas
+  inline fora do design system), `check-css-files.ts` (garante `src/index.css` como stylesheet única
+  e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy Budget de até
+  110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em `<PageShell>` ou
+  overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
   `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes compartilhados),
   `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige `tableFeatures(...)`
-  no topo do módulo) e `check-design-system.ts` (máximo de 160 linhas e tokens obrigatórios em
+  no topo do módulo) e `check-design-system.ts` (máximo de 160 linhas, tokens obrigatórios, paridade
+  `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
   `src/index.css`).
 - `bun run check` complementa os guardrails com Biome (`biome.json`: máximo de 400 linhas fora de
   testes e `noConsole`), `tsc --noEmit`, `cargo fmt --all -- --check` e `cargo clippy`.

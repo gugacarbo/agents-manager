@@ -5,18 +5,31 @@ const ROOT = process.cwd();
 
 const INLINE_STYLE_RE = /\bstyle=\{\{/;
 const ARBITRARY_TAILWIND_RE =
-	/\b(?:bg|text|border|w|h|min-w|min-h|max-w|max-h|p|px|py|pt|pb|pl|pr|m|mx|my|gap)-\[[^\]]+\]/;
+	/\b(?:bg|text|border|w|h|min-w|min-h|max-w|max-h|p|px|py|pt|pb|pl|pr|m|mx|my|gap|rounded|size|space-x|space-y|shadow|ring|leading|tracking|z|fill|stroke)-\[[^\]]+\]/;
 const RAW_BUTTON_RE = /<button\b/;
 
 function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join("/");
 }
 
+function isTestOrStory(relPath: string): boolean {
+	return /\.(?:test|stories)\.[^.]+$/.test(relPath);
+}
+
 export function isStyleDriftCheckedFile(relPath: string): boolean {
 	if (!/\.(?:ts|tsx)$/.test(relPath)) {
 		return false;
 	}
-	return relPath === "src/router.tsx" || relPath.startsWith("src/features/");
+	if (relPath === "src/router.tsx" || relPath.startsWith("src/features/")) {
+		return true;
+	}
+	if (isTestOrStory(relPath)) {
+		return false;
+	}
+	if (relPath.startsWith("src/components/patterns/")) {
+		return true;
+	}
+	return /^src\/components\/[^/]+\.tsx$/.test(relPath);
 }
 
 export function findStyleDriftViolations(
@@ -53,7 +66,7 @@ export function findStyleDriftViolations(
 	return violations;
 }
 
-function collectFiles(dir: string): string[] {
+function collectCheckedFiles(dir: string): string[] {
 	if (!fs.existsSync(dir)) {
 		return [];
 	}
@@ -61,16 +74,22 @@ function collectFiles(dir: string): string[] {
 	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = path.join(dir, entry.name);
 		if (entry.isDirectory()) {
-			results.push(...collectFiles(fullPath));
-		} else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
-			results.push(fullPath);
+			results.push(...collectCheckedFiles(fullPath));
+		} else if (entry.isFile()) {
+			const relPath = toPosix(path.relative(ROOT, fullPath));
+			if (isStyleDriftCheckedFile(relPath)) {
+				results.push(fullPath);
+			}
 		}
 	}
 	return results.sort();
 }
 
 function main(): void {
-	const files = collectFiles(path.join(ROOT, "src", "features"));
+	const files = [
+		...collectCheckedFiles(path.join(ROOT, "src", "features")),
+		...collectCheckedFiles(path.join(ROOT, "src", "components")),
+	];
 	const routerPath = path.join(ROOT, "src", "router.tsx");
 	if (fs.existsSync(routerPath)) {
 		files.push(routerPath);

@@ -84,9 +84,10 @@ bun run validate:fast      # exit 0 — gate rápido executado no pre-push
 <!-- Index of chapters (docs/context/), each stating WHEN to load it.
      Chapter = current, imperative, timeless state. Dated decision = ADR. -->
 
-| Chapter                        | When to load                                                                      |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `docs/context/architecture.md` | ao alterar fronteiras Rust/IPC, adapters, SSH remoto, perfis Claude ou guardrails |
+| Chapter                         | When to load                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `docs/context/architecture.md`  | ao alterar fronteiras Rust/IPC, adapters, SSH remoto, perfis Claude ou guardrails                       |
+| `docs/context/ui-guidelines.md` | ao criar ou alterar telas, layouts, copy de interface ou componentes em src/components/ e src/features/ |
 
 ## Docs map
 

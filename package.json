@@ -20,9 +20,14 @@
 		"check:boundaries": "bun scripts/check-feature-boundaries.ts",
 		"check:component-size": "bun scripts/check-component-size.ts",
 		"check:style-drift": "bun scripts/check-style-drift.ts",
+		"check:raw-colors": "bun scripts/check-raw-colors.ts",
+		"check:css-var-usage": "bun scripts/check-css-var-usage.ts",
+		"check:css-files": "bun scripts/check-css-files.ts",
+		"check:ui-conventions": "bun scripts/check-ui-conventions.ts",
 		"check:story-coverage": "bun scripts/check-story-coverage.ts",
 		"check:tanstack": "bun scripts/check-tanstack-conventions.ts",
 		"check:design-system": "bun scripts/check-design-system.ts",
+		"check:guards:ui": "bun scripts/validate.ts guards:ui",
 		"check:guards": "bun scripts/validate.ts guards",
 		"generate:ui-catalog": "bun scripts/generate-ui-catalog.ts",
 		"test:ts": "vitest run",
@@ -78,6 +83,7 @@
 		"zod": "^4"
 	},
 	"devDependencies": {
+		"@axe-core/playwright": "^4.14.1",
 		"@biomejs/biome": "^2.5.13",
 		"@commitlint/cli": "^21.2.4",
 		"@commitlint/config-conventional": "^21.2.4",
