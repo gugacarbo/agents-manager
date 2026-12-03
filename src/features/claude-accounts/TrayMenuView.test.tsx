@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/claude-accounts";
 import {
 	hideTrayMenu,
+	listenTrayPointerLeave,
 	openMainWindow,
 	quitApp,
 	resizeTrayMenu,
@@ -44,6 +46,7 @@ vi.mock("@/lib/tray", () => ({
 	hideTrayMenu: vi.fn(async () => {}),
 	resizeTrayMenu: vi.fn(async () => {}),
 	quitApp: vi.fn(async () => {}),
+	listenTrayPointerLeave: vi.fn(async () => () => {}),
 }));
 
 const FIXED_NOW = new Date("2026-12-01T13:00:00Z");
@@ -310,5 +313,72 @@ describe("TrayMenuView", () => {
 		} finally {
 			offsetSpy.mockRestore();
 		}
+	});
+
+	it("clears hovered card and menu pointer state when pointer leaves rapidly", async () => {
+		let triggerNativeLeave: (() => void) | null = null;
+		vi.mocked(listenTrayPointerLeave).mockImplementation(async (onLeave) => {
+			triggerNativeLeave = onLeave;
+			return () => {};
+		});
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+			makeState([
+				makeAccount(),
+				makeAccount({
+					uuid: "acct-work",
+					orgUuid: "org-work",
+					displayName: "Work",
+					email: "work@example.com",
+					active: false,
+				}),
+			]),
+		);
+
+		const { container } = renderTrayMenu();
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Switch to Work" }),
+			).toBeInTheDocument();
+		});
+
+		const trayRoot = container.querySelector<HTMLElement>(".group\\/tray");
+		const personalCard = container.querySelector<HTMLElement>(
+			'[data-account-id="acct-personal"]',
+		);
+		const workCard = container.querySelector<HTMLElement>(
+			'[data-account-id="acct-work"]',
+		);
+		expect(trayRoot).not.toBeNull();
+		expect(personalCard).not.toBeNull();
+		expect(workCard).not.toBeNull();
+		if (!trayRoot || !personalCard || !workCard) return;
+
+		fireEvent.mouseMove(workCard);
+		expect(trayRoot).toHaveAttribute("data-pointer-inside", "true");
+		expect(workCard).toHaveAttribute("data-hovered", "true");
+		expect(personalCard).not.toHaveAttribute("data-hovered");
+
+		// Moving directly to the header clears item hover without leaving the menu.
+		fireEvent.mouseMove(
+			screen.getByRole("button", { name: "Open Agents Manager" }),
+		);
+		expect(trayRoot).toHaveAttribute("data-pointer-inside", "true");
+		expect(workCard).not.toHaveAttribute("data-hovered");
+
+		// Leaving the document clears both card and menu pointer-inside flags.
+		fireEvent.mouseMove(personalCard);
+		expect(personalCard).toHaveAttribute("data-hovered", "true");
+		fireEvent.mouseLeave(document.documentElement);
+		expect(trayRoot).not.toHaveAttribute("data-pointer-inside");
+		expect(personalCard).not.toHaveAttribute("data-hovered");
+
+		// Native GTK pointer-leave notification clears hover even without DOM leave events.
+		fireEvent.mouseMove(workCard);
+		expect(workCard).toHaveAttribute("data-hovered", "true");
+		act(() => {
+			triggerNativeLeave?.();
+		});
+		expect(trayRoot).not.toHaveAttribute("data-pointer-inside");
+		expect(workCard).not.toHaveAttribute("data-hovered");
 	});
 });

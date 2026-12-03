@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { commands } from "@/bindings/tauri";
 import { isTauriRuntime } from "./agents";
 import { formatCoreError } from "./ipc-errors";
@@ -36,4 +37,13 @@ export async function quitApp(): Promise<void> {
 	} catch (err) {
 		throw formatCoreError(err);
 	}
+}
+
+export async function listenTrayPointerLeave(
+	onLeave: () => void,
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {};
+	return listen("tray-menu-pointer-leave", () => {
+		onLeave();
+	});
 }

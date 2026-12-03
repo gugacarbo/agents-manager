@@ -40,6 +40,7 @@ export function TrayAccountItem({
 	account,
 	nowMs,
 	isBusy,
+	isHovered,
 	isSwitching,
 	isConfirmingSwitch,
 	onSwitch,
@@ -49,6 +50,7 @@ export function TrayAccountItem({
 	account: SwitcherAccount_Serialize;
 	nowMs: number;
 	isBusy: boolean;
+	isHovered: boolean;
 	isSwitching: boolean;
 	isConfirmingSwitch: boolean;
 	onSwitch: (accountId: string) => void;
@@ -81,13 +83,18 @@ export function TrayAccountItem({
 
 	return (
 		<div
+			data-account-id={account.uuid}
+			data-hovered={isHovered ? "true" : undefined}
 			className={cn(
 				"group relative flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 transition-colors",
 				account.active
 					? "border-primary/70 bg-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
 					: isConfirmingSwitch
 						? "border-border bg-card"
-						: "border-border bg-muted/30 hover:bg-accent/70 has-focus-visible:ring-2 has-focus-visible:ring-ring",
+						: cn(
+								"border-border bg-muted/30 has-focus-visible:ring-2 has-focus-visible:ring-ring",
+								isHovered && "bg-accent/70",
+							),
 			)}
 		>
 			<div className="flex items-center justify-between gap-2">
@@ -195,7 +202,7 @@ export function TrayAccountItem({
 					) : null}
 
 					<div className="grid w-full">
-						<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-hover:invisible group-hover:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
+						<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
 							<div className="text-2xs flex h-4 items-center gap-2 text-muted-foreground">
 								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
 									5h
@@ -222,7 +229,7 @@ export function TrayAccountItem({
 							</div>
 						</div>
 
-						<div className="text-2xs invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 text-muted-foreground tabular-nums opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
+						<div className="text-2xs invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
 							<span className="truncate leading-4">{fiveHourHover}</span>
 							<span className="truncate leading-4">{sevenDayHover}</span>
 						</div>

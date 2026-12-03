@@ -131,10 +131,49 @@ pub(crate) fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) 
 }
 
 pub(crate) fn hide_tray_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Emitter;
+
     if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
+        let _ = window.emit("tray-menu-pointer-leave", ());
         let _ = window.hide();
     }
 }
+
+#[cfg(target_os = "linux")]
+fn attach_leave_listener_to_widget<R: tauri::Runtime>(
+    widget: &gtk::Widget,
+    window: &tauri::WebviewWindow<R>,
+) {
+    use gtk::prelude::{Cast, ContainerExt, WidgetExt, WidgetExtManual};
+    use tauri::Emitter;
+
+    widget.add_events(gdk::EventMask::LEAVE_NOTIFY_MASK);
+    let emit_win = window.clone();
+    widget.connect_leave_notify_event(move |_, ev| {
+        if ev.mode() == gdk::CrossingMode::Normal && ev.detail() != gdk::NotifyType::Inferior {
+            let _ = emit_win.emit("tray-menu-pointer-leave", ());
+        }
+        gtk::glib::Propagation::Proceed
+    });
+
+    if let Some(container) = widget.downcast_ref::<gtk::Container>() {
+        container.foreach(|child| {
+            attach_leave_listener_to_widget(child, window);
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_tray_pointer_leave_listener<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gtk::prelude::Cast;
+
+    if let Ok(gtk_win) = window.gtk_window() {
+        attach_leave_listener_to_widget(gtk_win.upcast_ref::<gtk::Widget>(), window);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_tray_pointer_leave_listener<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>) {}
 
 #[cfg(target_os = "linux")]
 fn present_tray_window_with_server_time<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
@@ -185,7 +224,7 @@ fn ensure_tray_menu_window<R: tauri::Runtime>(
     }
 
     let max_height = f64::from(TRAY_MENU_MAX_HEIGHT_PX);
-    tauri::WebviewWindowBuilder::new(
+    let window = tauri::WebviewWindowBuilder::new(
         app,
         TRAY_MENU_LABEL,
         tauri::WebviewUrl::App("index.html#/tray-menu".into()),
@@ -199,7 +238,10 @@ fn ensure_tray_menu_window<R: tauri::Runtime>(
     .always_on_top(true)
     .skip_taskbar(true)
     .visible(false)
-    .build()
+    .build()?;
+
+    install_tray_pointer_leave_listener(&window);
+    Ok(window)
 }
 
 fn compute_popover_position(
@@ -542,7 +584,10 @@ pub fn handle_window_event<R: tauri::Runtime>(
                 }
             }
             tauri::WindowEvent::Focused(false) => {
+                use tauri::Emitter;
+
                 record_tray_blur_hide();
+                let _ = window.emit("tray-menu-pointer-leave", ());
                 let _ = window.hide();
             }
             tauri::WindowEvent::CloseRequested { api, .. } => {

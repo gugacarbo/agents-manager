@@ -26,6 +26,8 @@ export function TrayMenuView() {
 	const [confirmingSwitchId, setConfirmingSwitchId] = useState<string | null>(
 		null,
 	);
+	const [isPointerInside, setIsPointerInside] = useState(false);
+	const [hoveredAccountId, setHoveredAccountId] = useState<string | null>(null);
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
@@ -36,6 +38,19 @@ export function TrayMenuView() {
 		setIsConfirmingQuit(false);
 		setConfirmingSwitchId(null);
 	}, []);
+	const clearPointerHover = useCallback(() => {
+		setIsPointerInside(false);
+		setHoveredAccountId(null);
+	}, []);
+	const syncHoveredTarget = useCallback((target: EventTarget | null) => {
+		setIsPointerInside(true);
+		const card =
+			target instanceof Element
+				? target.closest<HTMLElement>("[data-account-id]")
+				: null;
+		const nextId = card?.dataset.accountId ?? null;
+		setHoveredAccountId((prev) => (prev === nextId ? prev : nextId));
+	}, []);
 
 	useTrayWindowLifecycle({
 		containerRef,
@@ -43,6 +58,7 @@ export function TrayMenuView() {
 		mainContentRef,
 		hasPendingConfirmation: isConfirmingQuit || confirmingSwitchId !== null,
 		onDismissConfirmation: dismissConfirmation,
+		onPointerLeaveMenu: clearPointerHover,
 		onRefreshClock: refreshClock,
 	});
 
@@ -63,9 +79,15 @@ export function TrayMenuView() {
 
 	return (
 		<ThemeProvider>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: tracks active pointer location to clear hover when WebKitGTK drops fast exit crossing events. */}
 			<div
 				ref={containerRef}
-				className="flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground"
+				data-pointer-inside={isPointerInside ? "true" : undefined}
+				onMouseMove={(event) => syncHoveredTarget(event.target)}
+				onPointerMove={(event) => syncHoveredTarget(event.target)}
+				onMouseLeave={clearPointerHover}
+				onPointerLeave={clearPointerHover}
+				className="group/tray flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground select-none"
 			>
 				<header
 					data-tauri-drag-region=""
@@ -78,7 +100,7 @@ export function TrayMenuView() {
 						aria-label="Open Agents Manager"
 						title="Open Agents Manager"
 						onClick={() => void openMainWindow()}
-						className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight"
+						className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 					>
 						<BrandMark className="size-5 shrink-0" />
 						<span className="truncate text-xs">Agents Manager</span>
@@ -95,7 +117,7 @@ export function TrayMenuView() {
 						aria-label="Refresh quotas"
 						title="Refresh quotas"
 						onClick={() => refreshQuotas(null)}
-						className="size-7 shrink-0 p-0"
+						className="size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 					>
 						<RefreshCw
 							className={cn("size-3.5", isRefreshing && "animate-spin")}
@@ -134,6 +156,9 @@ export function TrayMenuView() {
 											account={account}
 											nowMs={nowMs}
 											isBusy={isBusy}
+											isHovered={
+												isPointerInside && hoveredAccountId === account.uuid
+											}
 											isSwitching={
 												pendingAction?.kind === "switch" &&
 												pendingAction.accountId === account.uuid
@@ -180,7 +205,7 @@ export function TrayMenuView() {
 							variant="ghost"
 							size="sm"
 							onClick={() => setIsConfirmingQuit(true)}
-							className="text-2xs h-7 w-full justify-start gap-2 px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive"
+							className="text-2xs h-7 w-full justify-start gap-2 px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground group-data-[pointer-inside=true]/tray:hover:bg-destructive/10 group-data-[pointer-inside=true]/tray:hover:text-destructive focus-visible:text-destructive"
 						>
 							<Power className="size-3.5 shrink-0" aria-hidden="true" />
 							Quit
