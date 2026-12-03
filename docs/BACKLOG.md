@@ -22,6 +22,7 @@ never ignored in silence.
 | 0012 | separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados | 2026-11-27 | in use |
 | 0013 | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | 2026-12-01 | in use |
 | 0014 | Posicionar popover da bandeja no GNOME Wayland via extensão | 2026-12-02 | in use |
+| 0015 | Integrar contas do Codex pelo App Server com perfis isolados | 2026-12-03 | in use |
 
 ## Spec Reservations
 
@@ -39,3 +40,4 @@ never ignored in silence.
 | 0010 | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | 2026-11-27 | in use |
 | 0011 | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | 2026-12-01 | in use |
 | 0012 | importar-configuracoes-de-agentes-para-biblioteca | 2026-12-02 | in use |
+| 0013 | Cadastrar e monitorar cotas de contas do Codex | 2026-12-03 | in use |

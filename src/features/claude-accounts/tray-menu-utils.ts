@@ -19,13 +19,6 @@ export function computeDesiredTrayHeight(
 	);
 }
 
-export function toUsedPercent(used: number | null | undefined): number | null {
-	if (used === null || used === undefined || Number.isNaN(used)) {
-		return null;
-	}
-	return Math.max(0, Math.min(100, Math.round(used)));
-}
-
 export function accountLabel(account: SwitcherAccount_Serialize): string {
 	return account.displayName.trim() || account.email.trim() || account.uuid;
 }

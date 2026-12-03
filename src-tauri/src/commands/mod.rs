@@ -1,6 +1,8 @@
 mod agents;
 #[cfg(target_os = "linux")]
 pub mod claude_switcher;
+#[cfg(target_os = "linux")]
+pub mod codex_accounts;
 mod configs;
 mod library;
 mod preferences;
@@ -10,6 +12,8 @@ mod ssh;
 mod tray;
 
 pub use agents::*;
+#[cfg(target_os = "linux")]
+pub use codex_accounts::*;
 pub(crate) use configs::ConfigFileChanged;
 pub use configs::*;
 pub use library::*;
@@ -68,19 +72,26 @@ fn account_private_path(path: &Path) -> Result<bool, CoreError> {
     #[cfg(target_os = "linux")]
     {
         let data = data_dir()?;
-        Ok([
+        let stores = [
             claude_switcher::private_store()?,
             data.join("claude-accounts"),
             data.join("claude-desktop-quotas"),
-        ]
-        .iter()
-        .any(|store| agents_manager_claude_accounts::is_private_path(store, path)))
+            data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
+        ];
+        Ok(matches_private_store(path, &stores))
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = path;
         Ok(false)
     }
+}
+
+#[cfg(target_os = "linux")]
+fn matches_private_store(path: &Path, stores: &[PathBuf]) -> bool {
+    stores
+        .iter()
+        .any(|store| agents_manager_claude_accounts::is_private_path(store, path))
 }
 
 pub(crate) fn reject_account_path(path: &Path) -> Result<(), CoreError> {
@@ -158,6 +169,25 @@ pub(crate) fn authorized_in(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn codex_account_storage_is_private_through_symlink_aliases() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join(crate::codex_accounts::PRIVATE_STORE_NAME);
+        let profile = store.join("profile");
+        std::fs::create_dir_all(&profile).unwrap();
+        let alias = temp.path().join("alias");
+        std::os::unix::fs::symlink(&profile, &alias).unwrap();
+        let stores = [store];
+
+        assert!(matches_private_store(&profile.join("auth.json"), &stores));
+        assert!(matches_private_store(&alias.join("auth.json"), &stores));
+        assert!(!matches_private_store(
+            &temp.path().join("config.toml"),
+            &stores
+        ));
+    }
 
     #[test]
     fn project_removal_revokes_authorization_immediately() {

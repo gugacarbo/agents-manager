@@ -85,7 +85,7 @@ test("registers a project and previews a structured edit by keyboard", async ({
 	await page.getByRole("link", { name: "Projects", exact: true }).click();
 	await page.getByLabel("Project folder path").fill("/test/project");
 	await page.getByRole("button", { name: "Add project" }).click();
-	await page.getByRole("link", { name: "Codex" }).click();
+	await page.getByRole("link", { name: "Codex", exact: true }).click();
 	await page.getByRole("button", { name: /MCP config/ }).click();
 	await page.getByRole("button", { name: "Structured" }).click();
 	await page.getByLabel("Command", { exact: true }).fill("bun");

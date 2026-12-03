@@ -186,6 +186,20 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0015",
+    "path": "docs/adr/0015-integrar-contas-do-codex-pelo-app-server-com-perfis-isolados.md",
+    "layer": "adr",
+    "title": "Integrar contas do Codex pelo App Server com perfis isolados",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0004",
+      "ADR-0005"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -356,5 +370,17 @@
     "superseded-by": null,
     "implemented-by": [],
     "design-ref": "docs/UI-PLAN.md"
+  },
+  {
+    "id": "SPEC-0013",
+    "path": "docs/specs/0013-cadastrar-e-monitorar-cotas-de-contas-do-codex.md",
+    "layer": "specs",
+    "title": "Cadastrar e monitorar cotas de contas do Codex",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0015"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
   }
 ]

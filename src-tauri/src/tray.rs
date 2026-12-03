@@ -507,7 +507,7 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
                 open_main_cb,
             ));
         }
-        spawn_tray_usage_sync(handle);
+        spawn_tray_usage_sync(app.handle().clone(), handle);
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
 
@@ -782,22 +782,27 @@ pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnaps
 }
 
 #[cfg(target_os = "linux")]
-fn spawn_tray_usage_sync(handle: crate::sni_tray::SniTrayHandle) {
+fn spawn_tray_usage_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    handle: crate::sni_tray::SniTrayHandle,
+) {
+    use crate::commands::claude_switcher::{
+        publish_switcher_state, read_current_state, refresh_active_account_quota,
+    };
     let _ = std::thread::Builder::new()
         .name("tray-usage-sync".to_owned())
         .spawn(move || {
-            if let Ok(state) = crate::commands::claude_switcher::read_current_state() {
-                notify_switcher_state(&state);
+            if let Ok(state) = read_current_state() {
+                publish_switcher_state(&app, &state);
             }
 
             loop {
                 if handle.is_closed() {
                     break;
                 }
-                if let Ok(state) = crate::commands::claude_switcher::refresh_active_account_quota()
-                    .or_else(|_| crate::commands::claude_switcher::read_current_state())
+                if let Ok(state) = refresh_active_account_quota().or_else(|_| read_current_state())
                 {
-                    notify_switcher_state(&state);
+                    publish_switcher_state(&app, &state);
                 }
                 std::thread::sleep(Duration::from_secs(300));
             }

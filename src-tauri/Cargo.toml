@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 agents-manager-adapters = { version = "0.1.0", path = "../crates/adapters" }
 agents-manager-core = { version = "0.1.0", path = "../crates/core" }
 agents-manager-remote = { version = "0.1.0", path = "../crates/remote" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 directories = "6"
 notify = "8"
 serde = { version = "1", features = ["derive"] }
@@ -28,9 +29,11 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-specta = { version = "2.0.0-rc.29", features = ["typescript"] }
 
 tempfile = "3"
+url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 agents-manager-claude-accounts = { version = "0.1.0", path = "../crates/claude-accounts" }
+nix = { version = "0.30", features = ["process", "signal"] }
 gdk = "0.18"
 gdkx11 = "0.18"
 gtk = "0.18"

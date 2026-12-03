@@ -3,7 +3,26 @@ use agents_manager_claude_accounts::switcher::{
     ClaudeDesktopSwitcher, SwitcherError, SwitcherStateView,
 };
 use agents_manager_core::error::CoreError;
-use std::{path::PathBuf, sync::OnceLock};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+#[derive(Default)]
+pub(crate) struct PublishedSwitcherState(Mutex<Option<SwitcherStateView>>);
+
+pub(crate) fn publish_switcher_state<R: Runtime>(app: &AppHandle<R>, state: &SwitcherStateView) {
+    let published = app.state::<PublishedSwitcherState>();
+    if let Ok(mut previous) = published.0.lock() {
+        if previous.as_ref() == Some(state) {
+            return;
+        }
+        *previous = Some(state.clone());
+    }
+    crate::tray::notify_switcher_state(state);
+    let _ = app.emit("claude-switcher-state-changed", ());
+}
 
 pub(super) fn private_store() -> Result<PathBuf, CoreError> {
     Ok(super::data_dir()?.join(STORE_NAME))
@@ -32,70 +51,97 @@ pub(crate) fn refresh_active_account_quota() -> Result<SwitcherStateView, Switch
     }
 }
 
-async fn run_switcher<F>(op: F) -> Result<SwitcherStateView, SwitcherError>
+async fn run_switcher<R, F>(app: AppHandle<R>, op: F) -> Result<SwitcherStateView, SwitcherError>
 where
+    R: Runtime,
     F: FnOnce(&ClaudeDesktopSwitcher) -> Result<SwitcherStateView, SwitcherError> + Send + 'static,
 {
-    let state = tauri::async_runtime::spawn_blocking(move || op(service()?))
-        .await
-        .map_err(|_| SwitcherError::StorageUnavailable)??;
-    crate::tray::notify_switcher_state(&state);
-    Ok(state)
+    tauri::async_runtime::spawn_blocking(move || {
+        let switcher = service()?;
+        let result = op(switcher);
+        match &result {
+            Ok(state) => publish_switcher_state(&app, state),
+            // A failed refresh can still save usage or a problem for an account.
+            Err(_) => {
+                if let Ok(state) = switcher.get_state() {
+                    publish_switcher_state(&app, &state);
+                }
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|_| SwitcherError::StorageUnavailable)?
 }
 
 /// Returns the current Claude Desktop switcher state and active account.
 #[tauri::command]
 #[specta::specta]
-pub async fn get_claude_switcher_state() -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(ClaudeDesktopSwitcher::get_state).await
+pub async fn get_claude_switcher_state<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<SwitcherStateView, SwitcherError> {
+    run_switcher(app, ClaudeDesktopSwitcher::get_state).await
 }
 
 /// Saves the signed-in Claude Desktop profile, clears active sign-in, and relaunches Desktop.
 #[tauri::command]
 #[specta::specta]
-pub async fn add_claude_desktop_account() -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(ClaudeDesktopSwitcher::add_account).await
+pub async fn add_claude_desktop_account<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<SwitcherStateView, SwitcherError> {
+    run_switcher(app, ClaudeDesktopSwitcher::add_account).await
 }
 
 /// Switches Claude Desktop to the saved account identified by `account_id`.
 #[tauri::command]
 #[specta::specta]
-pub async fn switch_claude_desktop_account(
+pub async fn switch_claude_desktop_account<R: Runtime>(
+    app: AppHandle<R>,
     account_id: String,
 ) -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(move |switcher| switcher.switch_account(&account_id)).await
+    run_switcher(app, move |switcher| switcher.switch_account(&account_id)).await
 }
 
 /// Refreshes usage quotas for `account_id`, or all saved accounts when `None`.
 #[tauri::command]
 #[specta::specta]
-pub async fn refresh_claude_desktop_quotas(
+pub async fn refresh_claude_desktop_quotas<R: Runtime>(
+    app: AppHandle<R>,
     account_id: Option<String>,
 ) -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(move |switcher| switcher.refresh_quotas(account_id.as_deref())).await
+    run_switcher(app, move |switcher| {
+        switcher.refresh_quotas(account_id.as_deref())
+    })
+    .await
 }
 
 /// Syncs local sessions, spaces, and optional SSH chats into the active account.
 #[tauri::command]
 #[specta::specta]
-pub async fn import_claude_desktop_chats() -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(ClaudeDesktopSwitcher::import_chats).await
+pub async fn import_claude_desktop_chats<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<SwitcherStateView, SwitcherError> {
+    run_switcher(app, ClaudeDesktopSwitcher::import_chats).await
 }
 
 /// Enables or disables automatic SSH chat discovery during switches and imports.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_claude_ssh_import(enabled: bool) -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(move |switcher| switcher.set_ssh_import(enabled)).await
+pub async fn set_claude_ssh_import<R: Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> Result<SwitcherStateView, SwitcherError> {
+    run_switcher(app, move |switcher| switcher.set_ssh_import(enabled)).await
 }
 
 /// Removes a saved non-active Claude Desktop account snapshot and state entry.
 #[tauri::command]
 #[specta::specta]
-pub async fn remove_claude_desktop_account(
+pub async fn remove_claude_desktop_account<R: Runtime>(
+    app: AppHandle<R>,
     account_id: String,
 ) -> Result<SwitcherStateView, SwitcherError> {
-    run_switcher(move |switcher| switcher.remove_account(&account_id)).await
+    run_switcher(app, move |switcher| switcher.remove_account(&account_id)).await
 }
 
 #[cfg(test)]
@@ -105,6 +151,32 @@ mod tests {
     use agents_manager_claude_accounts::switcher::{AccountUsage, SwitcherAccount};
     use std::path::Path;
     use tauri::ipc::{InvokeError, InvokeResponse, InvokeResponseBody};
+
+    #[test]
+    fn switcher_publication_notifies_windows_only_when_the_state_changes() {
+        use tauri::Listener;
+
+        let app = tauri::test::mock_app();
+        app.manage(PublishedSwitcherState::default());
+        let (events, received) = std::sync::mpsc::channel();
+        app.listen("claude-switcher-state-changed", move |event| {
+            events.send(event.payload().to_string()).unwrap();
+        });
+        let mut state = SwitcherStateView {
+            accounts: vec![],
+            active_account_id: None,
+            ssh_import: false,
+            last_switch_at: None,
+            desktop_running: false,
+        };
+
+        publish_switcher_state(app.handle(), &state);
+        publish_switcher_state(app.handle(), &state);
+        state.ssh_import = true;
+        publish_switcher_state(app.handle(), &state);
+
+        assert_eq!(received.try_iter().collect::<Vec<_>>(), ["null", "null"]);
+    }
 
     #[test]
     fn private_store_uses_switcher_store_name() {

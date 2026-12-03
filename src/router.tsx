@@ -64,6 +64,7 @@ import {
 	ClaudeAccountsPage,
 	ClaudeSidebarAccounts,
 } from "@/features/claude-accounts";
+import { CodexAccountsPage } from "@/features/codex-accounts";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -110,16 +111,20 @@ function RootLayout() {
 	}, [desktop, trayShortcut]);
 	const section = pathname.split("/")[1];
 	const isClaudeAccounts = pathname === "/accounts/claude";
+	const isCodexAccounts = pathname === "/accounts/codex";
 	const activeSection = isClaudeAccounts
 		? "/accounts/claude"
-		: section === "agents"
-			? "/"
-			: `/${section}`;
+		: isCodexAccounts
+			? "/accounts/codex"
+			: section === "agents"
+				? "/"
+				: `/${section}`;
 	const links = desktop
 		? ([
 				...navigation,
 				{ to: "/rules", label: "Rules", icon: FileText },
 				{ to: "/accounts/claude", label: "Claude accounts", icon: Users },
+				{ to: "/accounts/codex", label: "Codex accounts", icon: Users },
 			] as const)
 		: ([
 				...navigation,
@@ -268,7 +273,7 @@ function RootLayout() {
 								tabIndex={-1}
 								className="mx-auto max-w-7xl px-4 py-7 focus-visible:-outline-offset-2 sm:px-8 sm:py-9 lg:px-12 lg:py-11"
 							>
-								{isClaudeAccounts ? (
+								{isClaudeAccounts || isCodexAccounts ? (
 									<Outlet />
 								) : (
 									<EnvironmentSwitcher>
@@ -354,8 +359,17 @@ const claudeAccountsRoute = createRoute({
 	},
 	component: ClaudeAccountsPage,
 });
+const codexAccountsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/accounts/codex",
+	beforeLoad: () => {
+		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
+	},
+	component: CodexAccountsPage,
+});
 const routeTree = rootRoute.addChildren([
 	claudeAccountsRoute,
+	codexAccountsRoute,
 	indexRoute,
 	editorRoute,
 	demoRoute,

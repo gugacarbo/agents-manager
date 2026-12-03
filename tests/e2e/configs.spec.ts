@@ -74,7 +74,7 @@ for (const width of [1200, 900]) {
 			});
 		});
 		await page.goto("/");
-		await page.getByRole("link", { name: "Codex" }).click();
+		await page.getByRole("link", { name: "Codex", exact: true }).click();
 		await page
 			.getByRole("button", { name: /Configuration.*config.toml/ })
 			.click();

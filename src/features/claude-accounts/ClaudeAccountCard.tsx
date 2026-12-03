@@ -19,6 +19,7 @@ import type {
 	AccountUsage_Serialize,
 	SwitcherAccount_Serialize,
 } from "@/lib/claude-accounts";
+import { toQuotaProgress, toUsedPercent } from "./quota-usage";
 import type { PendingAction } from "./use-claude-accounts";
 
 interface ClaudeAccountCardProps {
@@ -31,12 +32,6 @@ interface ClaudeAccountCardProps {
 	onCancelSwitch?: () => void;
 	onRefresh: (accountId: string) => void;
 	onRemove: (accountId: string) => void;
-}
-
-function formatPercent(value: number | null): string {
-	if (value === null) return "Unavailable";
-	const rounded = Math.round(value * 10) / 10;
-	return `${rounded}%`;
 }
 
 function formatTimestamp(value: string | null): string {
@@ -54,10 +49,7 @@ function QuotaWindow({
 	used: number | null;
 	resetAt: string | null;
 }) {
-	const pct =
-		used === null || Number.isNaN(used)
-			? 0
-			: Math.max(0, Math.min(100, Math.round(used)));
+	const pct = toUsedPercent(used);
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: non-form quota summary group; <fieldset> belongs to forms. */}
@@ -68,9 +60,13 @@ function QuotaWindow({
 			>
 				<p className="text-xs font-medium text-muted-foreground">{label}</p>
 				<p className="text-lg font-semibold tracking-tight text-foreground">
-					{formatPercent(used)}
+					{pct === null ? "Unavailable" : `${pct}%`}
 				</p>
-				<Progress aria-hidden="true" value={pct} className="h-1.5" />
+				<Progress
+					aria-hidden="true"
+					value={toQuotaProgress(pct)}
+					className="h-1.5"
+				/>
 				<p className="text-xs text-muted-foreground">
 					Resets: {formatTimestamp(resetAt)}
 				</p>

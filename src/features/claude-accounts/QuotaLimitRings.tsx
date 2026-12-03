@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { toQuotaProgress } from "./quota-usage";
 
 const RING_RADIUS = 9;
 const COLLAPSED_OUTER_RADIUS = 11.5;
@@ -28,7 +29,7 @@ function RingArc({
 	hasProblem: boolean;
 }) {
 	const circumference = 2 * Math.PI * radius;
-	const ratio = used === null ? 0 : used / 100;
+	const ratio = toQuotaProgress(used) / 100;
 	const dashOffset = circumference * (1 - ratio);
 
 	return (

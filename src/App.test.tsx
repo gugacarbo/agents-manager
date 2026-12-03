@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -94,6 +96,78 @@ describe("agentSummarySchema", () => {
 });
 
 describe("App", () => {
+	it.each([
+		["main", "#/accounts/claude", "group", "5-hour quota", "Refresh all"],
+		["tray-menu", "#/tray-menu", "list", "Claude accounts", "Refresh quotas"],
+	])(
+		"updates the open %s window when a quota read completes elsewhere",
+		async (label, hash, role, name, refreshLabel) => {
+			let session = 81;
+			let finishRefresh = () => {};
+			let startedRefresh = false;
+			window.location.hash = hash;
+			mockWindows(label);
+			mockIPC(
+				(command) => {
+					if (
+						command !== "get_claude_switcher_state" &&
+						command !== "refresh_claude_desktop_quotas"
+					)
+						return null;
+					const state = {
+						accounts: [
+							{
+								uuid: "personal",
+								orgUuid: "org-personal",
+								displayName: "Personal",
+								email: "personal@example.com",
+								plan: "pro",
+								active: true,
+								usage: {
+									session,
+									sessionReset: null,
+									weekly: 77,
+									weeklyReset: null,
+									checkedAt: "2026-12-03T16:38:44Z",
+								},
+								problem: null,
+							},
+						],
+						activeAccountId: "personal",
+						sshImport: false,
+						lastSwitchAt: null,
+						desktopRunning: false,
+					};
+					if (command === "get_claude_switcher_state") return state;
+					return new Promise<typeof state>((resolve) => {
+						startedRefresh = true;
+						finishRefresh = () => resolve(state);
+					});
+				},
+				{ shouldMockEvents: true },
+			);
+			renderApp();
+			const quotas = within(await screen.findByRole(role, { name }));
+			expect(await quotas.findByText("81%")).toBeInTheDocument();
+			fireEvent.click(screen.getByRole("button", { name: refreshLabel }));
+			await waitFor(() => expect(startedRefresh).toBe(true));
+
+			session = 83.4;
+			await act(() => emit("claude-switcher-state-changed"));
+
+			expect(await quotas.findByText("83.4%")).toBeInTheDocument();
+
+			await act(async () => finishRefresh());
+			await waitFor(() =>
+				expect(
+					screen.getByRole("button", { name: refreshLabel }),
+				).toBeEnabled(),
+			);
+			expect(quotas.getByText("83.4%")).toBeInTheDocument();
+			expect(quotas.queryByText("81%")).not.toBeInTheDocument();
+		},
+	);
+
 	it("rounds only the restored desktop window as its native state changes", async () => {
 		let maximized = false;
 		let fullscreen = false;
@@ -497,6 +571,7 @@ describe("App", () => {
 					desktopRunning: false,
 				};
 			}
+			if (command !== "list_agents") return null;
 			if (!firstCall) return refresh;
 			firstCall = false;
 			return [

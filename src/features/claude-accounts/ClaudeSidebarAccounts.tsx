@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -8,20 +7,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-	getClaudeSwitcherState,
-	type SwitcherAccount_Serialize,
-} from "@/lib/claude-accounts";
+import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
 import { cn } from "@/lib/utils";
 import { CircularLimitRing, NestedLimitRings } from "./QuotaLimitRings";
-import { CLAUDE_SWITCHER_QUERY_KEY } from "./use-claude-accounts";
-
-function toUsedPercent(used: number | null | undefined): number | null {
-	if (used === null || used === undefined || Number.isNaN(used)) {
-		return null;
-	}
-	return Math.max(0, Math.min(100, Math.round(used)));
-}
+import { toUsedPercent } from "./quota-usage";
+import { useClaudeSwitcherState } from "./use-claude-accounts";
 
 function SidebarAccountRow({
 	account,
@@ -96,12 +86,7 @@ function SidebarAccountRow({
 
 /** Compact bottom-sidebar widget showing Claude accounts with circular quota-usage rings. */
 export function ClaudeSidebarAccounts() {
-	const stateQuery = useQuery({
-		queryKey: CLAUDE_SWITCHER_QUERY_KEY,
-		queryFn: getClaudeSwitcherState,
-		refetchOnWindowFocus: true,
-		refetchOnReconnect: false,
-	});
+	const stateQuery = useClaudeSwitcherState();
 
 	const accounts = stateQuery.data?.accounts ?? [];
 	if (accounts.length === 0) {

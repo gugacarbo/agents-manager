@@ -4,11 +4,18 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { type RefObject, useCallback, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	addClaudeDesktopAccount,
 	getClaudeSwitcherState,
 	importClaudeDesktopChats,
+	listenClaudeSwitcherStateChanged,
 	refreshClaudeDesktopQuotas,
 	removeClaudeDesktopAccount,
 	type SwitcherStateView_Serialize,
@@ -17,7 +24,54 @@ import {
 	switcherErrorMessage,
 } from "@/lib/claude-accounts";
 
-export const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
+const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
+
+export function useClaudeSwitcherState() {
+	return useQuery({
+		queryKey: CLAUDE_SWITCHER_QUERY_KEY,
+		queryFn: getClaudeSwitcherState,
+		refetchOnWindowFocus: true,
+		refetchOnReconnect: false,
+	});
+}
+
+/** Keeps the Claude account cache current in this window. */
+export function useClaudeSwitcherSync() {
+	const queryClient = useQueryClient();
+
+	useEffect(() => {
+		const query = { queryKey: CLAUDE_SWITCHER_QUERY_KEY };
+		let disposed = false;
+		let unlisten: (() => void) | undefined;
+		const refresh = async () => {
+			await queryClient.cancelQueries(query);
+			if (!disposed) await queryClient.invalidateQueries(query);
+		};
+
+		void listenClaudeSwitcherStateChanged(() => {
+			if (!disposed) void refresh();
+		})
+			.then((stopListening) => {
+				if (!stopListening) return;
+				if (disposed) {
+					stopListening();
+				} else {
+					unlisten = stopListening;
+					// Catch updates that landed before the asynchronous subscription was ready.
+					if (queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY))
+						void refresh();
+				}
+			})
+			.catch(() => {
+				// Reads on focus still work if the desktop event listener is unavailable.
+			});
+
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	}, [queryClient]);
+}
 
 export type PendingAction =
 	| { kind: "add" }
@@ -41,19 +95,27 @@ function useSwitcherAction<TArg>(
 	setActionError: (message: string | null) => void,
 	config: SwitcherActionConfig<TArg>,
 ) {
+	const query = { queryKey: CLAUDE_SWITCHER_QUERY_KEY };
 	const { mutate } = useMutation({
 		mutationFn: config.mutationFn,
 		onMutate: async (arg) => {
 			setActionError(null);
 			setPendingAction(config.describe(arg));
-			await queryClient.cancelQueries({ queryKey: CLAUDE_SWITCHER_QUERY_KEY });
+			await queryClient.cancelQueries(query);
+			return queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY)
+				?.dataUpdateCount;
 		},
-		onSuccess: (nextState) => {
+		onSuccess: (nextState, _arg, dataUpdateCount) => {
+			setActionError(null);
+			const current = queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY);
+			if (current?.dataUpdateCount !== dataUpdateCount) {
+				// A read completed while this action was pending. Reconcile with the shared state.
+				return queryClient.invalidateQueries(query);
+			}
 			queryClient.setQueryData<SwitcherStateView_Serialize>(
 				CLAUDE_SWITCHER_QUERY_KEY,
 				nextState,
 			);
-			setActionError(null);
 		},
 		onError: (err) => {
 			setActionError(switcherErrorMessage(err, config.fallback));
@@ -83,12 +145,7 @@ export function useClaudeAccounts() {
 	);
 	const [actionError, setActionError] = useState<string | null>(null);
 
-	const stateQuery = useQuery({
-		queryKey: CLAUDE_SWITCHER_QUERY_KEY,
-		queryFn: getClaudeSwitcherState,
-		refetchOnWindowFocus: true,
-		refetchOnReconnect: false,
-	});
+	const stateQuery = useClaudeSwitcherState();
 
 	const runAdd = useSwitcherAction<void>(
 		queryClient,

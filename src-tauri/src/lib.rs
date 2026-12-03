@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod codex_accounts;
 pub mod commands;
 mod preferences_state;
 mod remote_state;
@@ -55,25 +57,35 @@ macro_rules! build_specta {
             commands::resize_tray_menu::<$runtime>,
             commands::toggle_tray_menu::<$runtime>,
             commands::quit_app::<$runtime>
-            $(,$extra::$module::$command)*
+            $(,$extra::$module::$command::<$runtime>)*
         ])
     };
 }
 
 fn specta_builder() -> Builder<tauri::Wry> {
     #[cfg(target_os = "linux")]
-    return build_specta!(
-        tauri::Wry,
-        commands::claude_switcher::get_claude_switcher_state,
-        commands::claude_switcher::add_claude_desktop_account,
-        commands::claude_switcher::switch_claude_desktop_account,
-        commands::claude_switcher::refresh_claude_desktop_quotas,
-        commands::claude_switcher::import_claude_desktop_chats,
-        commands::claude_switcher::set_claude_ssh_import,
-        commands::claude_switcher::remove_claude_desktop_account,
-    );
+    {
+        build_specta!(
+            tauri::Wry,
+            commands::claude_switcher::get_claude_switcher_state,
+            commands::claude_switcher::add_claude_desktop_account,
+            commands::claude_switcher::switch_claude_desktop_account,
+            commands::claude_switcher::refresh_claude_desktop_quotas,
+            commands::claude_switcher::import_claude_desktop_chats,
+            commands::claude_switcher::set_claude_ssh_import,
+            commands::claude_switcher::remove_claude_desktop_account,
+            commands::codex_accounts::get_codex_accounts,
+            commands::codex_accounts::start_codex_login,
+            commands::codex_accounts::complete_codex_login,
+            commands::codex_accounts::cancel_codex_login,
+            commands::codex_accounts::refresh_codex_account_quotas,
+            commands::codex_accounts::refresh_all_codex_account_quotas,
+        )
+    }
     #[cfg(not(target_os = "linux"))]
-    build_specta!(tauri::Wry)
+    {
+        build_specta!(tauri::Wry)
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -87,6 +99,12 @@ fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
         commands::claude_switcher::import_claude_desktop_chats,
         commands::claude_switcher::set_claude_ssh_import,
         commands::claude_switcher::remove_claude_desktop_account,
+        commands::codex_accounts::get_codex_accounts,
+        commands::codex_accounts::start_codex_login,
+        commands::codex_accounts::complete_codex_login,
+        commands::codex_accounts::cancel_codex_login,
+        commands::codex_accounts::refresh_codex_account_quotas,
+        commands::codex_accounts::refresh_all_codex_account_quotas,
     )
 }
 
@@ -104,6 +122,10 @@ fn configure_app<R: tauri::Runtime>(
     enable_tray: bool,
 ) -> tauri::Builder<R> {
     use tauri::{Emitter, Manager};
+    #[cfg(target_os = "linux")]
+    let app = app.manage(commands::claude_switcher::PublishedSwitcherState::default());
+    #[cfg(target_os = "linux")]
+    let app = app.manage(codex_accounts::CodexAccountsState::default());
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())

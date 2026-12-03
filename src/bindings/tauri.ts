@@ -65,6 +65,12 @@ export const commands = {
 	setClaudeSshImport: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("set_claude_ssh_import", { enabled }, options),
 	/**  Removes a saved non-active Claude Desktop account snapshot and state entry. */
 	removeClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("remove_claude_desktop_account", { accountId }, options),
+	getCodexAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("get_codex_accounts", undefined, options),
+	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
+	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
+	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
+	refreshCodexAccountQuotas: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId }, options),
+	refreshAllCodexAccountQuotas: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", undefined, options),
 };
 
 /* Types */
@@ -121,6 +127,97 @@ export type AppPreferences_Deserialize = {
 export type AppPreferences_Serialize = {
 	minimizeToTray: boolean,
 	trayShortcut: string | null,
+};
+
+export type CodexAccount = CodexAccount_Serialize | CodexAccount_Deserialize;
+
+export type CodexAccountStatus = "ready" | "loginRequired" | "unavailable";
+
+export type CodexAccount_Deserialize = {
+	id: string,
+	email?: string | null,
+	plan?: string | null,
+	status: CodexAccountStatus,
+	quota?: CodexQuotaSnapshot_Deserialize | null,
+	stale: boolean,
+	error?: string | null,
+};
+
+export type CodexAccount_Serialize = {
+	id: string,
+	email: string | null,
+	plan: string | null,
+	status: CodexAccountStatus,
+	quota: CodexQuotaSnapshot_Serialize | null,
+	stale: boolean,
+	error: string | null,
+};
+
+export type CodexIdentity = CodexIdentity_Serialize | CodexIdentity_Deserialize;
+
+export type CodexIdentity_Deserialize = {
+	email?: string | null,
+	plan?: string | null,
+	workspaceId?: string | null,
+};
+
+export type CodexIdentity_Serialize = {
+	email: string | null,
+	plan: string | null,
+	workspaceId: string | null,
+};
+
+export type CodexLoginAttempt = {
+	attemptId: string,
+	authUrl: string,
+};
+
+export type CodexLoginCompletion = CodexLoginCompletion_Serialize | CodexLoginCompletion_Deserialize;
+
+export type CodexLoginCompletion_Deserialize = { status: "pending" } | { status: "completed"; account: CodexAccount_Deserialize } | { status: "confirmationRequired"; candidate: CodexIdentity_Deserialize } | { status: "failed"; message: string };
+
+export type CodexLoginCompletion_Serialize = { status: "pending" } | { status: "completed"; account: CodexAccount_Serialize } | { status: "confirmationRequired"; candidate: CodexIdentity_Serialize } | { status: "failed"; message: string };
+
+export type CodexQuotaGroup = CodexQuotaGroup_Serialize | CodexQuotaGroup_Deserialize;
+
+export type CodexQuotaGroup_Deserialize = {
+	id: string,
+	name?: string | null,
+	primary?: CodexQuotaWindow_Deserialize | null,
+	secondary?: CodexQuotaWindow_Deserialize | null,
+};
+
+export type CodexQuotaGroup_Serialize = {
+	id: string,
+	name: string | null,
+	primary: CodexQuotaWindow_Serialize | null,
+	secondary: CodexQuotaWindow_Serialize | null,
+};
+
+export type CodexQuotaSnapshot = CodexQuotaSnapshot_Serialize | CodexQuotaSnapshot_Deserialize;
+
+export type CodexQuotaSnapshot_Deserialize = {
+	fetchedAt: string,
+	groups: CodexQuotaGroup_Deserialize[],
+};
+
+export type CodexQuotaSnapshot_Serialize = {
+	fetchedAt: string,
+	groups: CodexQuotaGroup_Serialize[],
+};
+
+export type CodexQuotaWindow = CodexQuotaWindow_Serialize | CodexQuotaWindow_Deserialize;
+
+export type CodexQuotaWindow_Deserialize = {
+	usedPercent: number,
+	windowDurationMins?: number | null,
+	resetsAt?: number | null,
+};
+
+export type CodexQuotaWindow_Serialize = {
+	usedPercent: number,
+	windowDurationMins: number | null,
+	resetsAt: number | null,
 };
 
 export type ConfigCategory = "mcps" | "skills" | "rules" | "settings";

@@ -5,13 +5,13 @@ import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
 import { cn } from "@/lib/utils";
+import { toQuotaProgress, toUsedPercent } from "./quota-usage";
 import {
 	accountLabel,
 	formatHoverQuotaSegment,
 	formatPercentText,
 	formatPlanLabel,
 	formatResetCountdown,
-	toUsedPercent,
 } from "./tray-menu-utils";
 
 function QuotaProgressBar({
@@ -21,7 +21,7 @@ function QuotaProgressBar({
 	used: number | null;
 	hasProblem: boolean;
 }) {
-	const pct = used ?? 0;
+	const pct = toQuotaProgress(used);
 	return (
 		<Progress
 			aria-hidden="true"
@@ -207,7 +207,7 @@ export function TrayAccountItem({
 								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
 									5h
 								</span>
-								<span className="w-8 shrink-0 text-right tabular-nums">
+								<span className="w-10 shrink-0 text-right tabular-nums">
 									{formatPercentText(fiveHour)}
 								</span>
 								<QuotaProgressBar used={fiveHour} hasProblem={hasProblem} />
@@ -219,7 +219,7 @@ export function TrayAccountItem({
 								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
 									7d
 								</span>
-								<span className="w-8 shrink-0 text-right tabular-nums">
+								<span className="w-10 shrink-0 text-right tabular-nums">
 									{formatPercentText(sevenDay)}
 								</span>
 								<QuotaProgressBar used={sevenDay} hasProblem={hasProblem} />

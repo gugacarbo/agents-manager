@@ -16,3 +16,4 @@
 | [SPEC-0010](0010-aplicar-preferencias-de-interface-e-mcps-entre-perfis-do-claude-desktop.md) | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | deprecated |
 | [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md) | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | draft |
 | [SPEC-0012](0012-importar-configuracoes-de-agentes-para-biblioteca.md) | Importar configurações de agentes locais e SSH para a biblioteca compartilhada | accepted |
+| [SPEC-0013](0013-cadastrar-e-monitorar-cotas-de-contas-do-codex.md) | Cadastrar e monitorar cotas de contas do Codex | accepted |

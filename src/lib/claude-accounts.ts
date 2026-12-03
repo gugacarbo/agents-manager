@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { z } from "zod";
 import {
 	type AccountUsage_Serialize,
@@ -6,6 +7,7 @@ import {
 	type SwitcherError,
 	type SwitcherStateView_Serialize,
 } from "@/bindings/tauri";
+import { isTauriRuntime } from "@/lib/agents";
 import { formatCoreError } from "@/lib/ipc-errors";
 
 export type {
@@ -79,6 +81,11 @@ async function invokeSwitcherState(
 	} catch (err) {
 		throw formatCoreError(err);
 	}
+}
+
+export async function listenClaudeSwitcherStateChanged(onChange: () => void) {
+	if (!isTauriRuntime()) return;
+	return listen("claude-switcher-state-changed", onChange);
 }
 
 export function getClaudeSwitcherState(): Promise<SwitcherStateView_Serialize> {
