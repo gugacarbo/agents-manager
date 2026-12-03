@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createHashHistory,
 	createRootRoute,
@@ -20,6 +20,7 @@ import {
 	Monitor,
 	Users,
 } from "lucide-react";
+import { useEffect } from "react";
 import { AppPreferencesMenu } from "@/components/app-preferences-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
@@ -70,7 +71,10 @@ import { LibraryPage } from "@/features/library";
 import { ProjectsPage } from "@/features/projects";
 import { RulesPage } from "@/features/rules";
 import { isTauriRuntime } from "@/lib/agents";
+import { appPreferencesQueryKey, getAppPreferences } from "@/lib/preferences";
 import { agentKindSchema } from "@/lib/schemas";
+import { matchesShortcut } from "@/lib/shortcut";
+import { toggleTrayMenu } from "@/lib/tray";
 
 const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";
@@ -86,6 +90,24 @@ function RootLayout() {
 	const queryClient = useQueryClient();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const desktop = isTauriRuntime();
+	const { data: preferences } = useQuery({
+		queryKey: appPreferencesQueryKey,
+		queryFn: getAppPreferences,
+		enabled: desktop,
+	});
+	const trayShortcut = preferences?.trayShortcut ?? null;
+
+	useEffect(() => {
+		if (!desktop || !trayShortcut) return;
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (document.querySelector('[data-shortcut-recorder="true"]')) return;
+			if (!matchesShortcut(event, trayShortcut)) return;
+			event.preventDefault();
+			void toggleTrayMenu();
+		};
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [desktop, trayShortcut]);
 	const section = pathname.split("/")[1];
 	const isClaudeAccounts = pathname === "/accounts/claude";
 	const activeSection = isClaudeAccounts

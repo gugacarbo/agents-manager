@@ -13,7 +13,7 @@ pub use agents::*;
 pub(crate) use configs::ConfigFileChanged;
 pub use configs::*;
 pub use library::*;
-pub(crate) use preferences::load_initial_minimize_to_tray;
+pub(crate) use preferences::load_initial_preferences;
 pub use preferences::*;
 pub use projects::*;
 pub use ssh::*;

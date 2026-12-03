@@ -5,6 +5,7 @@ import { formatCoreError } from "./ipc-errors";
 
 const appPreferencesSchema = z.object({
 	minimizeToTray: z.boolean(),
+	trayShortcut: z.string().nullable().default(null),
 });
 
 export type AppPreferences = z.infer<typeof appPreferencesSchema>;
@@ -13,7 +14,7 @@ export const appPreferencesQueryKey = ["app-preferences"] as const;
 
 export async function getAppPreferences(): Promise<AppPreferences> {
 	if (!isTauriRuntime()) {
-		return { minimizeToTray: true };
+		return { minimizeToTray: true, trayShortcut: null };
 	}
 
 	try {

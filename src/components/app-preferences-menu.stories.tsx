@@ -29,7 +29,10 @@ export const Desktop: Story = {
 	render: () => (
 		<ThemeProvider defaultTheme="dark" storageKey="storybook-prefs-desktop">
 			<QueryClientProvider
-				client={createStoryQueryClient({ minimizeToTray: true })}
+				client={createStoryQueryClient({
+					minimizeToTray: true,
+					trayShortcut: "Ctrl+Shift+A",
+				})}
 			>
 				<div className="flex justify-end p-8">
 					<AppPreferencesMenu showTrayOption />
@@ -43,7 +46,10 @@ export const BrowserPreview: Story = {
 	render: () => (
 		<ThemeProvider defaultTheme="light" storageKey="storybook-prefs-web">
 			<QueryClientProvider
-				client={createStoryQueryClient({ minimizeToTray: false })}
+				client={createStoryQueryClient({
+					minimizeToTray: false,
+					trayShortcut: null,
+				})}
 			>
 				<div className="flex justify-end p-8">
 					<AppPreferencesMenu showTrayOption={false} />

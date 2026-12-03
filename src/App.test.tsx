@@ -241,21 +241,30 @@ describe("App", () => {
 				name: /Run in background/i,
 			}),
 		).not.toBeInTheDocument();
+		expect(
+			within(menu).queryByRole("menuitem", {
+				name: /Tray shortcut/i,
+			}),
+		).not.toBeInTheDocument();
 	});
 
 	it("toggles minimize-to-tray preference via Tauri IPC in desktop mode", async () => {
 		let minimizeToTray = true;
+		let trayShortcut: string | null = null;
 		const setCalls: unknown[] = [];
 		mockWindows("main");
 		mockIPC((cmd, args) => {
 			if (cmd === "get_app_preferences") {
-				return { minimizeToTray };
+				return { minimizeToTray, trayShortcut };
 			}
 			if (cmd === "set_app_preferences") {
 				setCalls.push(args);
-				const payload = args as { preferences: { minimizeToTray: boolean } };
+				const payload = args as {
+					preferences: { minimizeToTray: boolean; trayShortcut: string | null };
+				};
 				minimizeToTray = payload.preferences.minimizeToTray;
-				return { minimizeToTray };
+				trayShortcut = payload.preferences.trayShortcut;
+				return { minimizeToTray, trayShortcut };
 			}
 			return [];
 		});
@@ -277,7 +286,91 @@ describe("App", () => {
 				screen.getByRole("menuitemcheckbox", { name: /Run in background/i }),
 			).toHaveAttribute("aria-checked", "false"),
 		);
-		expect(setCalls).toEqual([{ preferences: { minimizeToTray: false } }]);
+		expect(setCalls).toEqual([
+			{ preferences: { minimizeToTray: false, trayShortcut: null } },
+		]);
+	});
+
+	it("configures, triggers, and clears the tray menu shortcut from the preferences menu", async () => {
+		let minimizeToTray = true;
+		let trayShortcut: string | null = null;
+		const toggleCalls: string[] = [];
+		mockWindows("main");
+		mockIPC((cmd, args) => {
+			if (cmd === "get_app_preferences") {
+				return { minimizeToTray, trayShortcut };
+			}
+			if (cmd === "set_app_preferences") {
+				const payload = args as {
+					preferences: { minimizeToTray: boolean; trayShortcut: string | null };
+				};
+				minimizeToTray = payload.preferences.minimizeToTray;
+				trayShortcut = payload.preferences.trayShortcut;
+				return { minimizeToTray, trayShortcut };
+			}
+			if (cmd === "toggle_tray_menu") {
+				toggleCalls.push(cmd);
+				return null;
+			}
+			return [];
+		});
+		renderApp();
+
+		fireEvent.pointerDown(
+			await screen.findByRole("button", { name: "App preferences" }),
+			{ button: 0, ctrlKey: false },
+		);
+		const shortcutItem = await screen.findByRole("menuitem", {
+			name: /Tray shortcut/i,
+		});
+		expect(within(shortcutItem).getByText("Not set")).toBeInTheDocument();
+		fireEvent.click(shortcutItem);
+
+		const recorder = await screen.findByRole("button", {
+			name: "Shortcut recorder",
+		});
+		fireEvent.keyDown(recorder, { key: "a" });
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Include a modifier key",
+		);
+
+		fireEvent.keyDown(recorder, {
+			key: "a",
+			code: "KeyA",
+			ctrlKey: true,
+			shiftKey: true,
+		});
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Tray menu shortcut" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(trayShortcut).toBe("Ctrl+Shift+A");
+
+		fireEvent.keyDown(window, {
+			key: "a",
+			code: "KeyA",
+			ctrlKey: true,
+			shiftKey: true,
+		});
+		await waitFor(() => expect(toggleCalls).toEqual(["toggle_tray_menu"]));
+
+		fireEvent.pointerDown(
+			screen.getByRole("button", { name: "App preferences" }),
+			{ button: 0, ctrlKey: false },
+		);
+		const updatedItem = await screen.findByRole("menuitem", {
+			name: /Tray shortcut/i,
+		});
+		expect(within(updatedItem).getByText("Ctrl+Shift+A")).toBeInTheDocument();
+		fireEvent.click(updatedItem);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(trayShortcut).toBeNull());
 	});
 
 	it("lists each supported agent once when no configurations are detected", async () => {

@@ -18,16 +18,13 @@ fn preferences_path() -> Result<PathBuf, CoreError> {
     Ok(data_dir()?.join("preferences.json"))
 }
 
-pub(crate) fn load_initial_minimize_to_tray() -> bool {
+pub(crate) fn load_initial_preferences() -> AppPreferences {
     let Ok(_guard) = preferences_lock() else {
-        return AppPreferences::default().minimize_to_tray;
+        return AppPreferences::default();
     };
     preferences_path()
         .and_then(|path| agents_manager_core::preferences::load_preferences(&path))
-        .map_or_else(
-            |_| AppPreferences::default().minimize_to_tray,
-            |prefs| prefs.minimize_to_tray,
-        )
+        .unwrap_or_default()
 }
 
 /// Reads persisted desktop preferences and refreshes the in-memory tray state.
@@ -38,7 +35,7 @@ pub fn get_app_preferences(
 ) -> Result<AppPreferences, CoreError> {
     let _guard = preferences_lock()?;
     let prefs = agents_manager_core::preferences::load_preferences(&preferences_path()?)?;
-    state.set_minimize_to_tray(prefs.minimize_to_tray);
+    state.update(&prefs);
     Ok(prefs)
 }
 
@@ -46,12 +43,18 @@ pub fn get_app_preferences(
 #[tauri::command]
 #[specta::specta]
 pub fn set_app_preferences(
-    preferences: AppPreferences,
+    mut preferences: AppPreferences,
     state: tauri::State<'_, crate::preferences_state::PreferencesState>,
 ) -> Result<AppPreferences, CoreError> {
     let _guard = preferences_lock()?;
+    preferences.tray_shortcut = agents_manager_core::preferences::normalize_tray_shortcut(
+        preferences.tray_shortcut.as_deref(),
+    )?;
+    if state.os_shortcut_sync_enabled() {
+        crate::tray_shortcut::sync_tray_shortcut(preferences.tray_shortcut.as_deref())?;
+    }
     let saved =
         agents_manager_core::preferences::save_preferences(&preferences_path()?, preferences)?;
-    state.set_minimize_to_tray(saved.minimize_to_tray);
+    state.update(&saved);
     Ok(saved)
 }

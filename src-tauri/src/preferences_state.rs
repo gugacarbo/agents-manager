@@ -1,16 +1,25 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+use agents_manager_core::domain::AppPreferences;
 
 /// In-memory desktop preference state shared with window event handlers.
 #[derive(Debug)]
 pub struct PreferencesState {
     minimize_to_tray: AtomicBool,
+    tray_shortcut: Mutex<Option<String>>,
+    os_shortcut_sync_enabled: AtomicBool,
 }
 
 impl PreferencesState {
-    /// Creates a new [`PreferencesState`] initialized with `minimize_to_tray`.
-    pub fn new(minimize_to_tray: bool) -> Self {
+    /// Creates a new [`PreferencesState`] initialized from persisted preferences.
+    pub fn new(preferences: AppPreferences, os_shortcut_sync_enabled: bool) -> Self {
         Self {
-            minimize_to_tray: AtomicBool::new(minimize_to_tray),
+            minimize_to_tray: AtomicBool::new(preferences.minimize_to_tray),
+            tray_shortcut: Mutex::new(preferences.tray_shortcut),
+            os_shortcut_sync_enabled: AtomicBool::new(os_shortcut_sync_enabled),
         }
     }
 
@@ -19,8 +28,25 @@ impl PreferencesState {
         self.minimize_to_tray.load(Ordering::Relaxed)
     }
 
-    /// Updates the cached `minimize_to_tray` setting.
-    pub fn set_minimize_to_tray(&self, enabled: bool) {
-        self.minimize_to_tray.store(enabled, Ordering::Relaxed);
+    /// Returns the currently configured tray menu shortcut, if any.
+    pub fn tray_shortcut(&self) -> Option<String> {
+        self.tray_shortcut
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    /// Returns whether OS-level global shortcut synchronization is active.
+    pub fn os_shortcut_sync_enabled(&self) -> bool {
+        self.os_shortcut_sync_enabled.load(Ordering::Relaxed)
+    }
+
+    /// Updates cached desktop preferences.
+    pub fn update(&self, preferences: &AppPreferences) {
+        self.minimize_to_tray
+            .store(preferences.minimize_to_tray, Ordering::Relaxed);
+        if let Ok(mut guard) = self.tray_shortcut.lock() {
+            *guard = preferences.tray_shortcut.clone();
+        }
     }
 }

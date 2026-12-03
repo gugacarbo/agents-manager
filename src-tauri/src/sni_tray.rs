@@ -34,15 +34,18 @@ struct TrayData {
 enum TrayMsg {
     Update { icon: ArgbIcon, tooltip: String },
     DismissNativeAndToggle,
+    Shutdown,
 }
 
-type ToggleCallback = Arc<dyn Fn(Option<(i32, i32)>) + Send + Sync>;
-type OpenMainCallback = Arc<dyn Fn() + Send + Sync>;
+pub(crate) type ToggleCallback = Arc<dyn Fn(Option<(i32, i32)>) + Send + Sync>;
+pub(crate) type OpenMainCallback = Arc<dyn Fn() + Send + Sync>;
 type LayoutItem = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
 type Pixmap = (i32, i32, Vec<u8>);
 type SniToolTip = (String, Vec<Pixmap>, String, String);
 
 struct StatusNotifierItem {
+    id: String,
+    title: String,
     data: Arc<Mutex<TrayData>>,
     on_toggle: ToggleCallback,
 }
@@ -68,12 +71,12 @@ impl StatusNotifierItem {
 
     #[zbus(property)]
     fn id(&self) -> &str {
-        "dev.agentsmanager.app"
+        &self.id
     }
 
     #[zbus(property)]
     fn title(&self) -> &str {
-        "Agents Manager"
+        &self.title
     }
 
     #[zbus(property)]
@@ -273,6 +276,26 @@ impl SniTrayHandle {
         on_toggle: ToggleCallback,
         on_open_main: OpenMainCallback,
     ) -> Self {
+        Self::spawn_named(
+            "dev.agentsmanager.app".to_owned(),
+            "Agents Manager".to_owned(),
+            "1".to_owned(),
+            initial_icon,
+            initial_tooltip,
+            on_toggle,
+            on_open_main,
+        )
+    }
+
+    pub fn spawn_named(
+        sni_id: String,
+        title: String,
+        bus_suffix: String,
+        initial_icon: ArgbIcon,
+        initial_tooltip: String,
+        on_toggle: ToggleCallback,
+        on_open_main: OpenMainCallback,
+    ) -> Self {
         let (tx, mut rx) = tauri::async_runtime::channel::<TrayMsg>(16);
         let menu_tx = tx.clone();
         let data = Arc::new(Mutex::new(TrayData {
@@ -282,8 +305,13 @@ impl SniTrayHandle {
         }));
 
         tauri::async_runtime::spawn(async move {
-            let bus_name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
+            let bus_name = format!(
+                "org.kde.StatusNotifierItem-{}-{bus_suffix}",
+                std::process::id()
+            );
             let sni = StatusNotifierItem {
+                id: sni_id,
+                title,
                 data: Arc::clone(&data),
                 on_toggle: Arc::clone(&on_toggle),
             };
@@ -374,8 +402,25 @@ impl SniTrayHandle {
 
                         (on_toggle)(None);
                     }
+                    TrayMsg::Shutdown => {
+                        if let Ok(mut guard) = data.lock() {
+                            guard.status = "Passive".to_owned();
+                        }
+                        if let Ok(iface) = conn
+                            .object_server()
+                            .interface::<_, StatusNotifierItem>("/StatusNotifierItem")
+                            .await
+                        {
+                            let emitter = iface.signal_emitter();
+                            let _ = iface.get().await.status_changed(emitter).await;
+                            let _ = StatusNotifierItem::new_status(emitter, "Passive").await;
+                        }
+                        break;
+                    }
                 }
             }
+
+            let _ = conn.close().await;
         });
 
         Self { tx }
@@ -383,6 +428,10 @@ impl SniTrayHandle {
 
     pub fn update(&self, icon: ArgbIcon, tooltip: String) {
         let _ = self.tx.try_send(TrayMsg::Update { icon, tooltip });
+    }
+
+    pub fn shutdown(&self) {
+        let _ = self.tx.try_send(TrayMsg::Shutdown);
     }
 
     pub fn is_closed(&self) -> bool {

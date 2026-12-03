@@ -6,6 +6,7 @@ mod sni_tray;
 mod sync_preview;
 mod tray;
 mod tray_icon;
+mod tray_shortcut;
 mod watcher;
 
 use std::path::{Path, PathBuf};
@@ -52,6 +53,7 @@ macro_rules! build_specta {
             commands::open_main_window::<$runtime>,
             commands::hide_tray_menu::<$runtime>,
             commands::resize_tray_menu::<$runtime>,
+            commands::toggle_tray_menu::<$runtime>,
             commands::quit_app::<$runtime>
             $(,$extra::$module::$command)*
         ])
@@ -106,7 +108,8 @@ fn configure_app<R: tauri::Runtime>(
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())
         .manage(preferences_state::PreferencesState::new(
-            commands::load_initial_minimize_to_tray(),
+            commands::load_initial_preferences(),
+            enable_tray,
         ))
         .on_window_event(tray::handle_window_event)
         .setup(move |app| {
@@ -217,6 +220,7 @@ mod tests {
         assert!(content.contains("openMainWindow"));
         assert!(content.contains("hideTrayMenu"));
         assert!(content.contains("resizeTrayMenu"));
+        assert!(content.contains("toggleTrayMenu"));
         assert!(content.contains("quitApp"));
         assert!(content.contains("getClaudeSwitcherState"));
         assert!(content.contains("switchClaudeDesktopAccount"));

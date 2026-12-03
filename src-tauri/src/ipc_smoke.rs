@@ -153,9 +153,10 @@ fn assert_list_agents_response(home: &Path) {
     )
     .expect("deserialize get_app_preferences response JSON");
     assert_eq!(prefs_payload["minimizeToTray"], true);
+    assert!(prefs_payload["trayShortcut"].is_null());
 
     let update_prefs = tauri::utils::config::parse::parse_json_value(
-        r#"{"preferences":{"minimizeToTray":false}}"#,
+        r#"{"preferences":{"minimizeToTray":false,"trayShortcut":"shift+ctrl+a"}}"#,
         Path::new("set_app_preferences IPC"),
     )
     .expect("parse set_app_preferences request");
@@ -181,6 +182,7 @@ fn assert_list_agents_response(home: &Path) {
     )
     .expect("deserialize set_app_preferences response JSON");
     assert_eq!(prefs_set_payload["minimizeToTray"], false);
+    assert_eq!(prefs_set_payload["trayShortcut"], "Ctrl+Shift+A");
 
     let discover_resp = test::get_ipc_response(
         &webview,

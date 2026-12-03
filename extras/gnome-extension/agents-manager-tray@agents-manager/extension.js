@@ -181,7 +181,7 @@ export default class AgentsManagerTrayExtension extends Extension {
                 continue;
             }
 
-            if (indicator.id !== TARGET_SNI_ID || !indicator.busName)
+            if (!this._isTargetIndicator(indicator))
                 continue;
 
             if (this._hookedActors.has(actor))
@@ -232,7 +232,7 @@ export default class AgentsManagerTrayExtension extends Extension {
             return Clutter.EVENT_PROPAGATE;
 
         const indicator = actor._indicator;
-        if (!indicator || indicator.id !== TARGET_SNI_ID || !indicator.busName)
+        if (!this._isTargetIndicator(indicator))
             return Clutter.EVENT_PROPAGATE;
 
         const [actorX, actorY] = actor.get_transformed_position();
@@ -286,12 +286,15 @@ export default class AgentsManagerTrayExtension extends Extension {
 
     _activatePendingTrayWindow(metaWindow) {
         const now = GLib.get_monotonic_time();
-        if (now > this._pendingFocusUntil)
-            return;
+        const timestamp =
+            now <= this._pendingFocusUntil && this._pendingFocusTimestamp
+                ? this._pendingFocusTimestamp
+                : global.get_current_time();
 
         this._pendingFocusUntil = 0;
-        this._suppressBlurUntil = now + 250_000;
-        metaWindow.activate(this._pendingFocusTimestamp || global.get_current_time());
+        this._pendingFocusTimestamp = 0;
+        this._suppressBlurUntil = now + 400_000;
+        metaWindow.activate(timestamp);
     }
 
     _onFocusWindowChanged() {
@@ -347,6 +350,15 @@ export default class AgentsManagerTrayExtension extends Extension {
                 return metaWindow;
         }
         return null;
+    }
+
+    _isTargetIndicator(indicator) {
+        const id = indicator?.id;
+        return Boolean(
+            id &&
+                indicator?.busName &&
+                (id === TARGET_SNI_ID || id.startsWith(`${TARGET_SNI_ID}.`)),
+        );
     }
 
     _isHookedActorTarget(target) {

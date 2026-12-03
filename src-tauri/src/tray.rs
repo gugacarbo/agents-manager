@@ -1,7 +1,8 @@
 use std::{
+    collections::HashMap,
     sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -12,7 +13,7 @@ use tauri::{Manager, image::Image};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 #[cfg(target_os = "linux")]
-use agents_manager_claude_accounts::switcher::SwitcherStateView;
+use agents_manager_claude_accounts::switcher::{SwitcherAccount, SwitcherStateView};
 
 use crate::preferences_state::PreferencesState;
 #[cfg(target_os = "linux")]
@@ -33,10 +34,16 @@ const SCREEN_EDGE_MARGIN: i32 = 12;
 const POPOVER_ANCHOR_GAP: i32 = 6;
 const TRAY_POSITION_FILE: &str = "tray-position.json";
 const BLUR_REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
+const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(400);
+const PROGRAMMATIC_HIDE_BLUR_GUARD: Duration = Duration::from_millis(150);
 
 static LAST_TRAY_BLUR_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_TRAY_CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_PROGRAMMATIC_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
 static PINNED_TRAY_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static PROGRAMMATIC_MOVE: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static NEXT_SNI_BUS_SEQ: AtomicU64 = AtomicU64::new(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct PersistedTrayPos {
@@ -109,6 +116,9 @@ fn save_pinned_tray_pos(pos: (i32, i32)) {
 }
 
 fn record_tray_blur_hide() {
+    if recently_programmatically_hidden() {
+        return;
+    }
     if let Ok(mut guard) = LAST_TRAY_BLUR_HIDE.lock() {
         *guard = Some(Instant::now());
     }
@@ -120,6 +130,54 @@ fn recently_blurred() -> bool {
         .ok()
         .and_then(|guard| *guard)
         .is_some_and(|instant| instant.elapsed() < BLUR_REOPEN_COOLDOWN)
+}
+
+fn record_programmatic_hide() {
+    if let Ok(mut guard) = LAST_PROGRAMMATIC_HIDE.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
+fn recently_programmatically_hidden() -> bool {
+    LAST_PROGRAMMATIC_HIDE
+        .lock()
+        .ok()
+        .and_then(|guard| *guard)
+        .is_some_and(|instant| instant.elapsed() < PROGRAMMATIC_HIDE_BLUR_GUARD)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayClickAction {
+    Ignore,
+    OpenMenu,
+    CloseMenu,
+    ToggleExtraAccounts,
+}
+
+fn decide_tray_click_action(
+    now: Instant,
+    menu_visible: bool,
+    is_recently_blurred: bool,
+    last_click_at: &mut Option<Instant>,
+) -> TrayClickAction {
+    if let Some(prev) = *last_click_at
+        && now.saturating_duration_since(prev) < DOUBLE_CLICK_WINDOW
+    {
+        *last_click_at = None;
+        return TrayClickAction::ToggleExtraAccounts;
+    }
+
+    if menu_visible {
+        *last_click_at = Some(now);
+        return TrayClickAction::CloseMenu;
+    }
+
+    if is_recently_blurred {
+        return TrayClickAction::Ignore;
+    }
+
+    *last_click_at = Some(now);
+    TrayClickAction::OpenMenu
 }
 
 pub(crate) fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -134,6 +192,7 @@ pub(crate) fn hide_tray_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Emitter;
 
     if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
+        record_programmatic_hide();
         let _ = window.emit("tray-menu-pointer-leave", ());
         let _ = window.hide();
     }
@@ -299,24 +358,12 @@ fn find_monitor_for_point<R: tauri::Runtime>(
         .or_else(|| window.current_monitor().ok().flatten())
 }
 
-pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
+fn show_tray_menu<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
     click: Option<(i32, i32)>,
 ) {
-    let Ok(window) = ensure_tray_menu_window(app) else {
-        return;
-    };
-
-    if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
-        return;
-    }
-
-    if recently_blurred() {
-        return;
-    }
-
-    let monitor = find_monitor_for_point(app, &window, click);
+    let monitor = find_monitor_for_point(app, window, click);
     let (work_pos, work_size) = match monitor {
         Some(m) => {
             let work = m.work_area();
@@ -375,6 +422,62 @@ pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
     });
 }
 
+pub(crate) fn toggle_tray_menu_from_shortcut<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Ok(window) = ensure_tray_menu_window(&app_handle) else {
+            return;
+        };
+        if window.is_visible().unwrap_or(false) {
+            hide_tray_menu(&app_handle);
+        } else {
+            show_tray_menu(&app_handle, &window, None);
+        }
+    });
+}
+
+pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    click: Option<(i32, i32)>,
+) {
+    let Ok(window) = ensure_tray_menu_window(app) else {
+        return;
+    };
+
+    let menu_visible = window.is_visible().unwrap_or(false);
+    let blurred = recently_blurred();
+    let action = match LAST_TRAY_CLICK_AT.lock() {
+        Ok(mut guard) => {
+            decide_tray_click_action(Instant::now(), menu_visible, blurred, &mut guard)
+        }
+        Err(_) => {
+            if menu_visible {
+                TrayClickAction::CloseMenu
+            } else if blurred {
+                TrayClickAction::Ignore
+            } else {
+                TrayClickAction::OpenMenu
+            }
+        }
+    };
+
+    match action {
+        TrayClickAction::Ignore => return,
+        TrayClickAction::CloseMenu => {
+            hide_tray_menu(app);
+            return;
+        }
+        TrayClickAction::ToggleExtraAccounts => {
+            hide_tray_menu(app);
+            toggle_extra_account_icons();
+            return;
+        }
+        TrayClickAction::OpenMenu => {}
+    }
+
+    show_tray_menu(app, &window, click);
+}
+
 /// Registers the desktop system tray icon and custom React popover window.
 pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let _ = load_pinned_tray_pos();
@@ -385,36 +488,49 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         let initial_snapshot = TrayUsageSnapshot::Offline;
         let toggle_app = app.handle().clone();
         let open_app = app.handle().clone();
+        let toggle_cb: crate::sni_tray::ToggleCallback = Arc::new(move |click| {
+            toggle_tray_menu(&toggle_app, click);
+        });
+        let open_main_cb: crate::sni_tray::OpenMainCallback = Arc::new(move || {
+            restore_main_window(&open_app);
+        });
         let handle = crate::sni_tray::SniTrayHandle::spawn(
             crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&initial_snapshot), ICON_SIZE),
             format_tray_tooltip(&initial_snapshot),
-            std::sync::Arc::new(move |click| {
-                toggle_tray_menu(&toggle_app, click);
-            }),
-            std::sync::Arc::new(move || {
-                restore_main_window(&open_app);
-            }),
+            Arc::clone(&toggle_cb),
+            Arc::clone(&open_main_cb),
         );
-        let update_handle = handle.clone();
-        let _ = TRAY_UPDATER.set(Box::new(move |state| {
-            update_sni_from_switcher_state(&update_handle, state);
-        }));
+        if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
+            *guard = Some(TraySniController::new(
+                handle.clone(),
+                toggle_cb,
+                open_main_cb,
+            ));
+        }
         spawn_tray_usage_sync(handle);
+        crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
+
+    let initial_shortcut = app.state::<PreferencesState>().tray_shortcut();
+    let _ = crate::tray_shortcut::sync_tray_shortcut(initial_shortcut.as_deref());
 
     #[cfg(not(target_os = "linux"))]
     {
         let mut tray = TrayIconBuilder::with_id(TRAY_ID)
             .tooltip("Agents Manager")
-            .on_tray_icon_event(|tray, event| {
-                if let TrayIconEvent::Click {
+            .on_tray_icon_event(|tray, event| match event {
+                TrayIconEvent::Click {
                     button: MouseButton::Left | MouseButton::Right,
                     button_state: MouseButtonState::Up,
                     ..
-                } = event
-                {
+                }
+                | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => {
                     toggle_tray_menu(tray.app_handle(), None);
                 }
+                _ => {}
             });
 
         let tray_icon = Image::from_bytes(TRAY_ICON_PNG)
@@ -440,49 +556,185 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-type TrayUpdater = Box<dyn Fn(&SwitcherStateView) + Send + Sync>;
+struct TraySniController {
+    primary: crate::sni_tray::SniTrayHandle,
+    extras_expanded: bool,
+    extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
+    latest_state: Option<SwitcherStateView>,
+    toggle_cb: crate::sni_tray::ToggleCallback,
+    open_main_cb: crate::sni_tray::OpenMainCallback,
+}
 
 #[cfg(target_os = "linux")]
-static TRAY_UPDATER: std::sync::OnceLock<TrayUpdater> = std::sync::OnceLock::new();
+impl TraySniController {
+    fn new(
+        primary: crate::sni_tray::SniTrayHandle,
+        toggle_cb: crate::sni_tray::ToggleCallback,
+        open_main_cb: crate::sni_tray::OpenMainCallback,
+    ) -> Self {
+        Self {
+            primary,
+            extras_expanded: false,
+            extra_handles: Vec::new(),
+            latest_state: None,
+            toggle_cb,
+            open_main_cb,
+        }
+    }
+
+    fn sync_state(&mut self, state: SwitcherStateView) {
+        let primary_snapshot = snapshot_from_switcher_state(&state);
+        let primary_tooltip = format_tray_tooltip(&primary_snapshot);
+        let icon =
+            crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&primary_snapshot), ICON_SIZE);
+        self.primary.update(icon, primary_tooltip);
+        self.latest_state = Some(state);
+        self.reconcile_extras();
+    }
+
+    fn toggle_extras(&mut self) {
+        self.extras_expanded = !self.extras_expanded;
+        self.reconcile_extras();
+    }
+
+    fn reconcile_extras(&mut self) {
+        if !self.extras_expanded {
+            for (_, handle) in self.extra_handles.drain(..) {
+                handle.shutdown();
+            }
+            return;
+        }
+
+        let desired = self
+            .latest_state
+            .as_ref()
+            .map(build_extra_account_icons)
+            .unwrap_or_default();
+
+        let mut existing: HashMap<String, crate::sni_tray::SniTrayHandle> =
+            self.extra_handles.drain(..).collect();
+
+        for (uuid, label, snapshot, tooltip) in desired {
+            let icon = crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&snapshot), ICON_SIZE);
+            if let Some(handle) = existing.remove(&uuid) {
+                handle.update(icon, tooltip);
+                self.extra_handles.push((uuid, handle));
+            } else {
+                let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
+                let handle = crate::sni_tray::SniTrayHandle::spawn_named(
+                    format!("dev.agentsmanager.app.account.{uuid}"),
+                    format!("Agents Manager — {label}"),
+                    seq.to_string(),
+                    icon,
+                    tooltip,
+                    Arc::clone(&self.toggle_cb),
+                    Arc::clone(&self.open_main_cb),
+                );
+                self.extra_handles.push((uuid, handle));
+            }
+        }
+
+        for (_, stale) in existing {
+            stale.shutdown();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+static TRAY_CONTROLLER: Mutex<Option<TraySniController>> = Mutex::new(None);
+
+#[cfg(target_os = "linux")]
+fn toggle_extra_account_icons() {
+    let needs_state = TRAY_CONTROLLER
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|c| c.latest_state.is_none()))
+        .unwrap_or(false);
+    let fallback_state = if needs_state {
+        crate::commands::claude_switcher::read_current_state().ok()
+    } else {
+        None
+    };
+
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        if controller.latest_state.is_none()
+            && let Some(state) = fallback_state
+        {
+            controller.sync_state(state);
+        }
+        controller.toggle_extras();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn toggle_extra_account_icons() {}
 
 /// Updates the system tray icon and tooltip if the tray has been initialized.
 #[cfg(target_os = "linux")]
 pub fn notify_switcher_state(state: &SwitcherStateView) {
-    if let Some(updater) = TRAY_UPDATER.get() {
-        updater(state);
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.sync_state(state.clone());
     }
 }
 
-/// Converts a Claude switcher state view into a tray usage snapshot.
 #[cfg(target_os = "linux")]
-pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
-    let active_account = state.accounts.iter().find(|a| a.active).or_else(|| {
+fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {
+    state.accounts.iter().find(|a| a.active).or_else(|| {
         state
             .active_account_id
             .as_deref()
             .and_then(|id| state.accounts.iter().find(|a| a.uuid == id))
-    });
+    })
+}
 
-    let Some(account) = active_account else {
-        return TrayUsageSnapshot::Offline;
-    };
+#[cfg(target_os = "linux")]
+fn base_account_label(account: &SwitcherAccount) -> String {
+    let display_name = account.display_name.trim();
+    let email = account.email.trim();
+    if !display_name.is_empty() {
+        display_name.to_owned()
+    } else if !email.is_empty() {
+        email.to_owned()
+    } else {
+        account.uuid.clone()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn count_base_labels(accounts: &[SwitcherAccount]) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for account in accounts {
+        *counts.entry(base_account_label(account)).or_insert(0) += 1;
+    }
+    counts
+}
+
+#[cfg(target_os = "linux")]
+fn disambiguated_account_label(
+    account: &SwitcherAccount,
+    label_counts: &HashMap<String, usize>,
+) -> String {
+    let base = base_account_label(account);
+    let email = account.email.trim();
+    if label_counts.get(&base).copied().unwrap_or(0) > 1 && !email.is_empty() && email != base {
+        format!("{base} ({email})")
+    } else {
+        base
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn snapshot_from_account(account: &SwitcherAccount, account_label: String) -> TrayUsageSnapshot {
     let Some(usage) = account.usage.as_ref() else {
         return TrayUsageSnapshot::Offline;
     };
     if usage.session.is_none() && usage.weekly.is_none() {
         return TrayUsageSnapshot::Offline;
     }
-
-    let display_name = account.display_name.trim();
-    let email = account.email.trim();
-    let account_label = if !display_name.is_empty() {
-        display_name.to_owned()
-    } else if !email.is_empty() {
-        email.to_owned()
-    } else {
-        account.uuid.clone()
-    };
-
     TrayUsageSnapshot::Active {
         account_label,
         five_hour: usage.session,
@@ -491,14 +743,42 @@ pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnaps
 }
 
 #[cfg(target_os = "linux")]
-fn update_sni_from_switcher_state(
-    handle: &crate::sni_tray::SniTrayHandle,
+fn tooltip_for_account(label: &str, snapshot: &TrayUsageSnapshot) -> String {
+    match snapshot {
+        TrayUsageSnapshot::Offline => format!("Agents Manager — {label}"),
+        TrayUsageSnapshot::Active { .. } => format_tray_tooltip(snapshot),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn build_extra_account_icons(
     state: &SwitcherStateView,
-) {
-    let snapshot = snapshot_from_switcher_state(state);
-    let icon = crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&snapshot), ICON_SIZE);
-    let tooltip = format_tray_tooltip(&snapshot);
-    handle.update(icon, tooltip);
+) -> Vec<(String, String, TrayUsageSnapshot, String)> {
+    let active_uuid = find_active_account(state).map(|a| a.uuid.as_str());
+    let counts = count_base_labels(&state.accounts);
+
+    state
+        .accounts
+        .iter()
+        .filter(|account| Some(account.uuid.as_str()) != active_uuid)
+        .map(|account| {
+            let label = disambiguated_account_label(account, &counts);
+            let snapshot = snapshot_from_account(account, label.clone());
+            let tooltip = tooltip_for_account(&label, &snapshot);
+            (account.uuid.clone(), label, snapshot, tooltip)
+        })
+        .collect()
+}
+
+/// Converts a Claude switcher state view into a tray usage snapshot.
+#[cfg(target_os = "linux")]
+pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
+    let Some(account) = find_active_account(state) else {
+        return TrayUsageSnapshot::Offline;
+    };
+    let counts = count_base_labels(&state.accounts);
+    let label = disambiguated_account_label(account, &counts);
+    snapshot_from_account(account, label)
 }
 
 #[cfg(target_os = "linux")]
@@ -507,7 +787,7 @@ fn spawn_tray_usage_sync(handle: crate::sni_tray::SniTrayHandle) {
         .name("tray-usage-sync".to_owned())
         .spawn(move || {
             if let Ok(state) = crate::commands::claude_switcher::read_current_state() {
-                update_sni_from_switcher_state(&handle, &state);
+                notify_switcher_state(&state);
             }
 
             loop {
@@ -517,7 +797,7 @@ fn spawn_tray_usage_sync(handle: crate::sni_tray::SniTrayHandle) {
                 if let Ok(state) = crate::commands::claude_switcher::refresh_active_account_quota()
                     .or_else(|_| crate::commands::claude_switcher::read_current_state())
                 {
-                    update_sni_from_switcher_state(&handle, &state);
+                    notify_switcher_state(&state);
                 }
                 std::thread::sleep(Duration::from_secs(300));
             }
@@ -886,5 +1166,84 @@ mod snapshot_tests {
                 seven_day: Some(20.0),
             }
         );
+    }
+
+    #[test]
+    fn double_click_toggles_extra_accounts_instead_of_open_close() {
+        let base = Instant::now();
+        let mut last_click = None;
+
+        assert_eq!(
+            decide_tray_click_action(base, false, false, &mut last_click),
+            TrayClickAction::OpenMenu
+        );
+        assert_eq!(
+            decide_tray_click_action(
+                base + Duration::from_millis(180),
+                true,
+                false,
+                &mut last_click
+            ),
+            TrayClickAction::ToggleExtraAccounts
+        );
+        assert!(last_click.is_none());
+
+        // Single click >= DOUBLE_CLICK_WINDOW closes an open menu cleanly.
+        assert_eq!(
+            decide_tray_click_action(
+                base + Duration::from_millis(700),
+                false,
+                false,
+                &mut last_click
+            ),
+            TrayClickAction::OpenMenu
+        );
+        assert_eq!(
+            decide_tray_click_action(
+                base + Duration::from_millis(1_300),
+                true,
+                false,
+                &mut last_click
+            ),
+            TrayClickAction::CloseMenu
+        );
+    }
+
+    #[test]
+    fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names() {
+        let state = make_state(
+            vec![
+                make_account(
+                    "acct-1",
+                    "Gustavo",
+                    "guga_carbo@hotmail.com",
+                    true,
+                    Some(make_usage(Some(83.0), Some(51.0))),
+                ),
+                make_account(
+                    "acct-2",
+                    "Gustavo",
+                    "guga.legnaghi@gmail.com",
+                    false,
+                    Some(make_usage(Some(59.0), Some(48.0))),
+                ),
+                make_account("acct-3", "Work", "work@example.com", false, None),
+            ],
+            Some("acct-1"),
+        );
+
+        let extras = build_extra_account_icons(&state);
+        assert_eq!(extras.len(), 2);
+        assert_eq!(extras[0].0, "acct-2");
+        assert_eq!(extras[0].1, "Gustavo (guga.legnaghi@gmail.com)");
+        assert_eq!(
+            extras[0].3,
+            "Agents Manager — Gustavo (guga.legnaghi@gmail.com) (5h: 59% · 7d: 48%)"
+        );
+
+        assert_eq!(extras[1].0, "acct-3");
+        assert_eq!(extras[1].1, "Work");
+        assert_eq!(extras[1].2, TrayUsageSnapshot::Offline);
+        assert_eq!(extras[1].3, "Agents Manager — Work");
     }
 }

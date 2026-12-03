@@ -26,6 +26,14 @@ pub fn resize_tray_menu<R: tauri::Runtime>(
     Ok(())
 }
 
+/// Toggles visibility of the custom tray popover window.
+#[tauri::command]
+#[specta::specta]
+pub fn toggle_tray_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    crate::tray::toggle_tray_menu_from_shortcut(&app);
+    Ok(())
+}
+
 /// Exits the desktop application.
 #[tauri::command]
 #[specta::specta]

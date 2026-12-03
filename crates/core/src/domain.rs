@@ -450,17 +450,20 @@ fn default_minimize_to_tray() -> bool {
 }
 
 /// User preferences for desktop window and tray behavior.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferences {
     #[serde(default = "default_minimize_to_tray")]
     pub minimize_to_tray: bool,
+    #[serde(default)]
+    pub tray_shortcut: Option<String>,
 }
 
 impl Default for AppPreferences {
     fn default() -> Self {
         Self {
             minimize_to_tray: default_minimize_to_tray(),
+            tray_shortcut: None,
         }
     }
 }

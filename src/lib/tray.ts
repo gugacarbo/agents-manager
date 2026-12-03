@@ -30,6 +30,15 @@ export async function resizeTrayMenu(height: number): Promise<void> {
 	}
 }
 
+export async function toggleTrayMenu(): Promise<void> {
+	if (!isTauriRuntime()) return;
+	try {
+		await commands.toggleTrayMenu();
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 export async function quitApp(): Promise<void> {
 	if (!isTauriRuntime()) return;
 	try {

@@ -47,6 +47,8 @@ export const commands = {
 	hideTrayMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("hide_tray_menu", undefined, options),
 	/**  Resizes the custom tray popover window height to fit its content up to the maximum height. */
 	resizeTrayMenu: (height: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("resize_tray_menu", { height }, options),
+	/**  Toggles visibility of the custom tray popover window. */
+	toggleTrayMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("toggle_tray_menu", undefined, options),
 	/**  Exits the desktop application. */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */
@@ -112,11 +114,13 @@ export type AppPreferences = AppPreferences_Serialize | AppPreferences_Deseriali
 /**  User preferences for desktop window and tray behavior. */
 export type AppPreferences_Deserialize = {
 	minimizeToTray?: boolean,
+	trayShortcut?: string | null,
 };
 
 /**  User preferences for desktop window and tray behavior. */
 export type AppPreferences_Serialize = {
 	minimizeToTray: boolean,
+	trayShortcut: string | null,
 };
 
 export type ConfigCategory = "mcps" | "skills" | "rules" | "settings";
