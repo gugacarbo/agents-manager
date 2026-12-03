@@ -225,7 +225,7 @@ describe("App", () => {
 
 	it("hides the background execution menu item outside the desktop runtime", async () => {
 		renderApp();
-		await screen.findByRole("list", { name: "Agent inventory" });
+		await screen.findByRole("table", { name: "Agent inventory" });
 		fireEvent.pointerDown(
 			screen.getByRole("button", { name: "App preferences" }),
 			{ button: 0, ctrlKey: false },
@@ -282,15 +282,15 @@ describe("App", () => {
 
 	it("lists each supported agent once when no configurations are detected", async () => {
 		renderApp();
-		const list = await screen.findByRole("list", { name: "Agent inventory" });
+		const table = await screen.findByRole("table", { name: "Agent inventory" });
 		expect(
 			screen.queryByRole("group", { name: "Window controls" }),
 		).not.toBeInTheDocument();
-		expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+		expect(within(table).getAllByRole("row").slice(1)).toHaveLength(3);
 		for (const name of ["Claude Code", "Codex", "Antigravity"]) {
 			expect(screen.getAllByText(name, { exact: true })).toHaveLength(1);
 		}
-		expect(within(list).getAllByText("Not detected")).toHaveLength(3);
+		expect(within(table).getAllByText("Not detected")).toHaveLength(3);
 		expect(
 			screen.getByText("0 of 3 configurations detected"),
 		).toBeInTheDocument();
@@ -311,9 +311,9 @@ describe("App", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 		expect(search).toHaveValue("");
 		expect(
-			within(
-				screen.getByRole("list", { name: "Agent inventory" }),
-			).getAllByRole("listitem"),
+			within(screen.getByRole("table", { name: "Agent inventory" }))
+				.getAllByRole("row")
+				.slice(1),
 		).toHaveLength(3);
 	});
 
@@ -351,17 +351,17 @@ describe("App", () => {
 			screen.getAllByText("/home/dev/.gemini/antigravity"),
 		).not.toHaveLength(0);
 
-		const list = screen.getByRole("list", { name: "Agent inventory" });
-		expect(within(list).getAllByText("Detected")).toHaveLength(2);
-		expect(within(list).getAllByText("Not detected")).toHaveLength(1);
+		const table = screen.getByRole("table", { name: "Agent inventory" });
+		expect(within(table).getAllByText("Detected")).toHaveLength(2);
+		expect(within(table).getAllByText("Not detected")).toHaveLength(1);
 		expect(
 			screen.getByText("2 of 3 configurations detected"),
 		).toBeInTheDocument();
 		fireEvent.change(screen.getByRole("searchbox"), {
 			target: { value: "/home/dev/.claude" },
 		});
-		expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-		expect(within(list).getByText("Claude Code")).toBeInTheDocument();
+		expect(within(table).getAllByRole("row").slice(1)).toHaveLength(1);
+		expect(within(table).getByText("Claude Code")).toBeInTheDocument();
 	});
 
 	it("retries the first failed detection without presenting it as zero detections", async () => {

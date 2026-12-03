@@ -4,9 +4,16 @@ import {
 	fireEvent,
 	render,
 	screen,
+	waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnvironmentSwitcher } from "./EnvironmentSwitcher";
+
+async function selectByLabel(label: string, optionName: string) {
+	const trigger = screen.getByLabelText(label);
+	fireEvent.keyDown(trigger, { key: "Enter" });
+	fireEvent.click(await screen.findByRole("option", { name: optionName }));
+}
 
 const { api } = vi.hoisted(() => ({
 	api: {
@@ -46,14 +53,10 @@ describe("environment switcher", () => {
 				<p>Local content</p>
 			</EnvironmentSwitcher>,
 		);
-		await screen.findByRole("option", { name: "Remote" });
-		fireEvent.change(screen.getByLabelText("Environment"), {
-			target: { value: "remote" },
-		});
+		await waitFor(() => expect(api.list).toHaveBeenCalled());
+		await selectByLabel("Environment", "Remote");
 		expect(await screen.findByText(/Checking remote/)).toBeInTheDocument();
-		fireEvent.change(screen.getByLabelText("Environment"), {
-			target: { value: "local" },
-		});
+		await selectByLabel("Environment", "Local");
 		await act(async () =>
 			resolve({
 				host: "old-host",
@@ -118,9 +121,7 @@ describe("environment switcher", () => {
 			connection: { mode: "alias", alias: "work" },
 		});
 		expect(api.save).not.toHaveBeenCalled();
-		fireEvent.change(screen.getByLabelText("Connection mode"), {
-			target: { value: "manual" },
-		});
+		await selectByLabel("Connection mode", "Host, user and port");
 		fireEvent.change(screen.getByLabelText("Host"), {
 			target: { value: "server.example" },
 		});
@@ -155,10 +156,8 @@ describe("environment switcher", () => {
 				<p>Local</p>
 			</EnvironmentSwitcher>,
 		);
-		await screen.findByRole("option", { name: "Remote" });
-		fireEvent.change(screen.getByLabelText("Environment"), {
-			target: { value: "r" },
-		});
+		await waitFor(() => expect(api.list).toHaveBeenCalled());
+		await selectByLabel("Environment", "Remote");
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Host key verification failed",
 		);
@@ -201,7 +200,7 @@ describe("environment switcher", () => {
 		);
 		expect(screen.queryByText(/stale-host/)).not.toBeInTheDocument();
 	});
-	it("rejects an invalid manual port before testing", () => {
+	it("rejects an invalid manual port before testing", async () => {
 		api.list.mockResolvedValue([]);
 		render(
 			<EnvironmentSwitcher>
@@ -214,9 +213,7 @@ describe("environment switcher", () => {
 		fireEvent.change(screen.getByLabelText("Display name"), {
 			target: { value: "Work" },
 		});
-		fireEvent.change(screen.getByLabelText("Connection mode"), {
-			target: { value: "manual" },
-		});
+		await selectByLabel("Connection mode", "Host, user and port");
 		fireEvent.change(screen.getByLabelText("Host"), {
 			target: { value: "host" },
 		});
@@ -285,10 +282,8 @@ describe("environment switcher", () => {
 				<p>Local</p>
 			</EnvironmentSwitcher>,
 		);
-		await screen.findByRole("option", { name: "Remote" });
-		fireEvent.change(screen.getByLabelText("Environment"), {
-			target: { value: "r" },
-		});
+		await waitFor(() => expect(api.list).toHaveBeenCalled());
+		await selectByLabel("Environment", "Remote");
 		fireEvent.click(screen.getByRole("button", { name: "Edit environment" }));
 		fireEvent.change(screen.getByLabelText("SSH alias"), {
 			target: { value: "changed" },
@@ -320,10 +315,8 @@ describe("environment switcher", () => {
 				<p>Local content</p>
 			</EnvironmentSwitcher>,
 		);
-		await screen.findByRole("option", { name: "Remote" });
-		fireEvent.change(screen.getByLabelText("Environment"), {
-			target: { value: "r" },
-		});
+		await waitFor(() => expect(api.list).toHaveBeenCalled());
+		await selectByLabel("Environment", "Remote");
 		fireEvent.click(screen.getByRole("button", { name: "Remove environment" }));
 		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
 		expect(await screen.findByText("Local content")).toBeInTheDocument();

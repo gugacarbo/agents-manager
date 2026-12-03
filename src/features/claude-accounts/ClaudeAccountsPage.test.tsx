@@ -362,14 +362,14 @@ describe("ClaudeAccountsPage", () => {
 		await screen.findByRole("article", { name: "Personal" });
 
 		// Toggle SSH import false -> true and true -> false
-		const sshCheckbox = screen.getByRole("checkbox", {
+		const sshSwitch = screen.getByRole("switch", {
 			name: "Import SSH chats on switch",
 		});
-		expect(sshCheckbox).not.toBeChecked();
-		fireEvent.click(sshCheckbox);
-		await waitFor(() => expect(sshCheckbox).toBeChecked());
-		fireEvent.click(sshCheckbox);
-		await waitFor(() => expect(sshCheckbox).not.toBeChecked());
+		expect(sshSwitch).not.toBeChecked();
+		fireEvent.click(sshSwitch);
+		await waitFor(() => expect(sshSwitch).toBeChecked());
+		fireEvent.click(sshSwitch);
+		await waitFor(() => expect(sshSwitch).not.toBeChecked());
 		expect(
 			calls
 				.filter((call) => call.command === "set_claude_ssh_import")
@@ -397,16 +397,17 @@ describe("ClaudeAccountsPage", () => {
 		expect(
 			calls.some((call) => call.command === "switch_claude_desktop_account"),
 		).toBe(false);
-		fireEvent.click(within(workCard).getByRole("button", { name: "Cancel" }));
-		expect(
-			within(workCard).queryByRole("button", { name: "Close & switch" }),
-		).not.toBeInTheDocument();
+		const workDialog = screen.getByRole("alertdialog");
+		fireEvent.click(within(workDialog).getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
 		fireEvent.click(
 			within(workCard).getByRole("button", { name: "Switch to Work" }),
 		);
 		fireEvent.click(
-			within(workCard).getByRole("button", { name: "Close & switch" }),
+			within(screen.getByRole("alertdialog")).getByRole("button", {
+				name: "Close & switch",
+			}),
 		);
 		await waitFor(() =>
 			expect(
@@ -510,7 +511,9 @@ describe("ClaudeAccountsPage", () => {
 			within(twoCard).getByRole("button", { name: "Switch to Two" }),
 		);
 		fireEvent.click(
-			within(twoCard).getByRole("button", { name: "Close & switch" }),
+			within(screen.getByRole("alertdialog")).getByRole("button", {
+				name: "Close & switch",
+			}),
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			/Claude Desktop did not close in time/i,
@@ -521,7 +524,9 @@ describe("ClaudeAccountsPage", () => {
 			within(twoCard).getByRole("button", { name: "Switch to Two" }),
 		);
 		fireEvent.click(
-			within(twoCard).getByRole("button", { name: "Close & switch" }),
+			within(screen.getByRole("alertdialog")).getByRole("button", {
+				name: "Close & switch",
+			}),
 		);
 		await waitFor(() =>
 			expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
@@ -675,7 +680,7 @@ describe("ClaudeAccountsPage", () => {
 		expect(screen.getByRole("button", { name: "Refresh all" })).toBeDisabled();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 		expect(
-			screen.getByRole("checkbox", { name: "Import SSH chats on switch" }),
+			screen.getByRole("switch", { name: "Import SSH chats on switch" }),
 		).toBeDisabled();
 		expect(
 			within(twoCard).getByRole("button", { name: "Switch to Two" }),

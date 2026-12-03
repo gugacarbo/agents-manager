@@ -44,8 +44,8 @@ for (const width of [1200, 900]) {
 		}, configPath);
 		await page.goto("/");
 		const row = page
-			.getByRole("list", { name: "Agent inventory" })
-			.getByRole("listitem");
+			.getByRole("table", { name: "Agent inventory" })
+			.locator("tbody tr");
 		await expect(row.getByText("Detected", { exact: true })).toBeVisible();
 		const path = row.getByText(configPath, { exact: true });
 		await expect(path).toBeVisible();

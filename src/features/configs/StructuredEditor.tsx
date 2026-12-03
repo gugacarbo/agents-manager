@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { FieldSet } from "@/components/ui/field";
 import { parseStructured, type Server } from "@/lib/structured";
 import { McpForm } from "./McpForm";
 import { SettingsForm } from "./SettingsForm";
@@ -65,44 +68,46 @@ export function StructuredEditor({
 		}
 	}
 	return (
-		<div className="space-y-4 rounded-lg border border-border bg-card p-4">
-			<fieldset disabled={busy}>
-				{category === "mcps" ? (
-					<McpForm
-						existingNames={initial.servers.map((server) => server.name)}
-						servers={servers}
-						onChange={(value) => {
-							setServers(value);
-							onChange();
-						}}
-					/>
-				) : (
-					<SettingsForm
-						settings={settings}
-						onChange={(value) => {
-							setSettings(value);
-							onChange();
-						}}
-					/>
+		<Card className="rounded-lg">
+			<CardContent className="space-y-4 p-4">
+				<FieldSet disabled={busy}>
+					{category === "mcps" ? (
+						<McpForm
+							existingNames={initial.servers.map((server) => server.name)}
+							servers={servers}
+							onChange={(value) => {
+								setServers(value);
+								onChange();
+							}}
+						/>
+					) : (
+						<SettingsForm
+							settings={settings}
+							onChange={(value) => {
+								setSettings(value);
+								onChange();
+							}}
+						/>
+					)}
+				</FieldSet>
+				{error && (
+					<Alert variant="destructive">
+						<AlertDescription>{error}</AlertDescription>
+					</Alert>
 				)}
-			</fieldset>
-			{error && (
-				<p role="alert" className="text-destructive">
-					{error}
-				</p>
-			)}
-			<div className="flex flex-wrap gap-2">
-				<Button disabled={busy} onClick={() => void preview(false)}>
-					Preview changes
-				</Button>
-				<Button
-					variant="outline"
-					disabled={busy}
-					onClick={() => void preview(true)}
-				>
-					Switch to Raw
-				</Button>
-			</div>
-		</div>
+				<div className="flex flex-wrap gap-2">
+					<Button disabled={busy} onClick={() => void preview(false)}>
+						Preview changes
+					</Button>
+					<Button
+						variant="outline"
+						disabled={busy}
+						onClick={() => void preview(true)}
+					>
+						Switch to Raw
+					</Button>
+				</div>
+			</CardContent>
+		</Card>
 	);
 }

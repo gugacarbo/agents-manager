@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Toggle } from "@/components/ui/toggle";
 import { validateConfig } from "@/lib/config-validation";
 import {
 	type ConfigDocument,
@@ -156,7 +159,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 			aria-label="Configuration editing"
 			className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
 		>
-			<div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 space-y-1">
 					<h2
 						ref={editorHeading}
@@ -170,18 +173,23 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					<Button variant="outline" onClick={() => setReveal(!reveal)}>
+					<Toggle
+						variant="outline"
+						pressed={reveal}
+						onPressedChange={setReveal}
+					>
 						{reveal ? "Hide secrets" : "Reveal secrets"}
-					</Button>
+					</Toggle>
 					<Button disabled={!canSave} onClick={() => void save()}>
 						{reviewing ? "Confirm overwrite" : "Save"}
 					</Button>
 				</div>
 			</div>
+			<Separator />
 			{error && (
-				<p role="alert" className="text-destructive">
-					{error}
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription>{error}</AlertDescription>
+				</Alert>
 			)}
 			{conflict && (
 				<ConflictBanner
@@ -212,9 +220,11 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 					</Button>
 				)}
 			{syntax && (
-				<p role="alert" className="text-destructive">
-					Invalid {base.entry.format}: {syntax}
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription>
+						Invalid {base.entry.format}: {syntax}
+					</AlertDescription>
+				</Alert>
 			)}
 			<ConfigPanels
 				base={base}

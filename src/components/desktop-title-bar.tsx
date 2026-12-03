@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 
 interface DesktopTitleBarProps {
 	leading?: ReactNode;
@@ -104,7 +105,7 @@ export function DesktopTitleBar({
 				<div className="flex shrink-0 items-center gap-1.5 pl-2">
 					{leading}
 					{breadcrumb ? (
-						<div className="h-4 w-px bg-border" aria-hidden="true" />
+						<Separator orientation="vertical" className="h-4" />
 					) : null}
 				</div>
 			) : null}
@@ -141,7 +142,7 @@ export function DesktopTitleBar({
 			{actions ? (
 				<div className="flex shrink-0 items-center gap-1.5 px-2">
 					{actions}
-					<div className="ml-1 h-4 w-px bg-border" aria-hidden="true" />
+					<Separator orientation="vertical" className="ml-1 h-4" />
 				</div>
 			) : null}
 			<fieldset
@@ -150,7 +151,7 @@ export function DesktopTitleBar({
 			>
 				<Button
 					variant="ghost"
-					className="size-8 p-0"
+					size="icon-sm"
 					aria-label="Minimize window"
 					title="Minimize window"
 					onClick={() => {
@@ -161,7 +162,7 @@ export function DesktopTitleBar({
 				</Button>
 				<Button
 					variant="ghost"
-					className="size-8 p-0"
+					size="icon-sm"
 					aria-label={expandLabel}
 					title={expandLabel}
 					onClick={() => {
@@ -176,7 +177,8 @@ export function DesktopTitleBar({
 				</Button>
 				<Button
 					variant="ghost"
-					className="size-8 p-0 hover:bg-destructive hover:text-destructive-foreground"
+					size="icon-sm"
+					className="hover:bg-destructive hover:text-destructive-foreground"
 					aria-label="Close window"
 					title="Close window"
 					onClick={() => {

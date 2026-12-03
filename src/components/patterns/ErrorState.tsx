@@ -1,5 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 
 interface ErrorStateProps {
@@ -16,26 +17,18 @@ export function ErrorState({
 	className,
 }: ErrorStateProps) {
 	return (
-		<div
-			role="alert"
-			className={cn(
-				"space-y-3 rounded-lg border border-destructive/40 bg-card p-4 text-sm text-foreground",
-				className,
-			)}
+		<Alert
+			variant="destructive"
+			className={cn("border-destructive/40 bg-card p-4", className)}
 		>
-			<div className="flex items-start gap-2.5">
-				<AlertCircle
-					className="mt-0.5 size-4 shrink-0 text-destructive"
-					aria-hidden="true"
-				/>
-				<div className="space-y-1">
-					<p className="font-medium text-destructive">{title}</p>
-					<p className="text-muted-foreground [overflow-wrap:anywhere]">
-						{message}
-					</p>
-				</div>
-			</div>
-			{action ? <div>{action}</div> : null}
-		</div>
+			<AlertCircle aria-hidden="true" />
+			<AlertTitle className="line-clamp-none text-destructive">
+				{title}
+			</AlertTitle>
+			<AlertDescription className="text-muted-foreground [overflow-wrap:anywhere]">
+				<p>{message}</p>
+				{action ? <div className="mt-2">{action}</div> : null}
+			</AlertDescription>
+		</Alert>
 	);
 }

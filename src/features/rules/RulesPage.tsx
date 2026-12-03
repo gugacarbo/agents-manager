@@ -6,6 +6,10 @@ import { useState } from "react";
 import { CodeEditor } from "@/components/CodeEditor";
 import { ErrorState, PageHeader } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { isTauriRuntime } from "@/lib/agents";
 import {
 	type RuleReview,
@@ -20,34 +24,36 @@ function RuleDiff({ review }: { review: RuleReview }) {
 	const chunks = Chunk.build(original, edited, { scanLimit: 500, timeout: 30 });
 	return (
 		<section
-			className="max-h-80 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-sm"
+			className="rounded-lg border border-border bg-card font-mono text-sm"
 			// biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll the diff.
 			tabIndex={0}
 			aria-label="Reviewed changes"
 		>
-			{chunks.length === 0 && <p>No visible text changes.</p>}
-			{chunks.map((chunk) => (
-				<div key={`${chunk.fromA}:${chunk.fromB}`}>
-					{chunk.fromA !== chunk.toA && (
-						<pre className="diff-removed whitespace-pre-wrap wrap-anywhere">
-							{original
-								.sliceString(chunk.fromA, chunk.endA)
-								.split("\n")
-								.map((line) => `- ${line}`)
-								.join("\n")}
-						</pre>
-					)}
-					{chunk.fromB !== chunk.toB && (
-						<pre className="diff-added whitespace-pre-wrap wrap-anywhere">
-							{edited
-								.sliceString(chunk.fromB, chunk.endB)
-								.split("\n")
-								.map((line) => `+ ${line}`)
-								.join("\n")}
-						</pre>
-					)}
-				</div>
-			))}
+			<ScrollArea className="max-h-80 p-3">
+				{chunks.length === 0 && <p>No visible text changes.</p>}
+				{chunks.map((chunk) => (
+					<div key={`${chunk.fromA}:${chunk.fromB}`}>
+						{chunk.fromA !== chunk.toA && (
+							<pre className="diff-removed whitespace-pre-wrap wrap-anywhere">
+								{original
+									.sliceString(chunk.fromA, chunk.endA)
+									.split("\n")
+									.map((line) => `- ${line}`)
+									.join("\n")}
+							</pre>
+						)}
+						{chunk.fromB !== chunk.toB && (
+							<pre className="diff-added whitespace-pre-wrap wrap-anywhere">
+								{edited
+									.sliceString(chunk.fromB, chunk.endB)
+									.split("\n")
+									.map((line) => `+ ${line}`)
+									.join("\n")}
+							</pre>
+						)}
+					</div>
+				))}
+			</ScrollArea>
 		</section>
 	);
 }
@@ -133,8 +139,12 @@ export function RulesPage() {
 				</Button>
 			</fieldset>
 			{busy && (
-				<p role="status" className="text-sm text-muted-foreground">
-					Working…
+				<p
+					role="status"
+					className="flex items-center gap-2 text-sm text-muted-foreground"
+				>
+					<Spinner aria-hidden="true" />
+					<span>Working…</span>
 				</p>
 			)}
 			{error && (
@@ -149,15 +159,12 @@ export function RulesPage() {
 				</p>
 			)}
 			{active && (
-				<section
-					aria-label="Rule editor"
-					className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
-				>
-					<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+				<Card aria-label="Rule editor" className="space-y-4 p-4 sm:p-5">
+					<CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 p-0">
 						<div className="min-w-0 space-y-1">
-							<h2 className="font-semibold">
+							<CardTitle className="text-base">
 								{active.scope === "global" ? "Global" : "Project"} · CLAUDE.md
-							</h2>
+							</CardTitle>
 							<code className="wrap-anywhere text-sm text-muted-foreground">
 								{active.file.path}
 							</code>
@@ -170,54 +177,57 @@ export function RulesPage() {
 						>
 							Reload file
 						</Button>
-					</div>
-					<CodeEditor
-						key={active.file.path}
-						value={draft}
-						onChange={(value) => {
-							setDraft(value);
-							setReview(undefined);
-							setStatus("");
-						}}
-						readOnly={busy}
-						language="markdown"
-						ariaLabel="Claude Code rules"
-						className="demo-editor-height"
-					/>
-					<Button
-						disabled={!dirty || busy}
-						onClick={() =>
-							void run(async () =>
-								setReview(await rules.review(active.file.version, draft)),
-							)
-						}
-					>
-						Review changes
-					</Button>
-					{review && (
-						<section className="space-y-3" aria-label="Review before saving">
-							<h3 className="font-medium">Review before saving</h3>
-							<p className="wrap-anywhere font-mono text-sm text-muted-foreground">
-								{active.file.path}
-							</p>
-							<RuleDiff review={review} />
-							<Button
-								disabled={busy}
-								onClick={() =>
-									void run(async () => {
-										const file = await rules.save(review.reviewId);
-										setActive({ ...active, file });
-										setDraft(file.content);
-										setReview(undefined);
-										setStatus("Rules saved.");
-									})
-								}
-							>
-								Save changes
-							</Button>
-						</section>
-					)}
-				</section>
+					</CardHeader>
+					<Separator />
+					<CardContent className="space-y-4 p-0">
+						<CodeEditor
+							key={active.file.path}
+							value={draft}
+							onChange={(value) => {
+								setDraft(value);
+								setReview(undefined);
+								setStatus("");
+							}}
+							readOnly={busy}
+							language="markdown"
+							ariaLabel="Claude Code rules"
+							className="demo-editor-height"
+						/>
+						<Button
+							disabled={!dirty || busy}
+							onClick={() =>
+								void run(async () =>
+									setReview(await rules.review(active.file.version, draft)),
+								)
+							}
+						>
+							Review changes
+						</Button>
+						{review && (
+							<section className="space-y-3" aria-label="Review before saving">
+								<h3 className="font-medium">Review before saving</h3>
+								<p className="wrap-anywhere font-mono text-sm text-muted-foreground">
+									{active.file.path}
+								</p>
+								<RuleDiff review={review} />
+								<Button
+									disabled={busy}
+									onClick={() =>
+										void run(async () => {
+											const file = await rules.save(review.reviewId);
+											setActive({ ...active, file });
+											setDraft(file.content);
+											setReview(undefined);
+											setStatus("Rules saved.");
+										})
+									}
+								>
+									Save changes
+								</Button>
+							</section>
+						)}
+					</CardContent>
+				</Card>
 			)}
 		</div>
 	);

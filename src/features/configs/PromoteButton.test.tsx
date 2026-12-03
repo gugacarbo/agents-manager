@@ -84,7 +84,8 @@ describe("promotion", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
 		const selector = screen.getByLabelText("MCP server to promote");
-		fireEvent.change(selector, { target: { value: "github" } });
+		fireEvent.keyDown(selector, { key: "Enter" });
+		fireEvent.click(await screen.findByRole("option", { name: "github" }));
 
 		expect(screen.getByLabelText("Library item name")).toHaveValue("github");
 
@@ -131,9 +132,13 @@ describe("promotion", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
 		const selector = screen.getByLabelText("MCP server to promote");
-		expect(selector).toHaveValue("__all__");
-		expect(screen.getByRole("option", { name: "alpha" })).toBeInTheDocument();
+		expect(selector).toHaveTextContent("All servers");
+		fireEvent.keyDown(selector, { key: "Enter" });
+		expect(
+			await screen.findByRole("option", { name: "alpha" }),
+		).toBeInTheDocument();
 		expect(screen.getByRole("option", { name: "beta" })).toBeInTheDocument();
+		fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
 
 		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
 		await waitFor(() => {

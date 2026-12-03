@@ -1,17 +1,13 @@
-import {
-	AlertCircle,
-	Download,
-	Loader2,
-	RefreshCw,
-	UserPlus,
-} from "lucide-react";
+import { AlertCircle, Download, RefreshCw, UserPlus } from "lucide-react";
 import { useId, useState } from "react";
 import { EmptyState, LoadingState, PageHeader } from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { ClaudeAccountCard } from "./ClaudeAccountCard";
 import { useClaudeAccounts } from "./use-claude-accounts";
 
@@ -83,52 +79,56 @@ export function ClaudeAccountsPage() {
 				}
 			/>
 
-			<div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-				<div className="flex flex-wrap items-center gap-2">
-					<Button disabled={isBusy || !state} onClick={addAccount}>
-						{adding ? (
-							<Loader2 className="size-4 animate-spin" aria-hidden="true" />
-						) : (
-							<UserPlus className="size-4" aria-hidden="true" />
-						)}
-						<span>Add account</span>
-					</Button>
-					<Button
-						variant="outline"
-						disabled={isBusy || !state}
-						onClick={() => refreshQuotas(null)}
-					>
-						{refreshingAll ? (
-							<Loader2 className="size-4 animate-spin" aria-hidden="true" />
-						) : (
-							<RefreshCw className="size-4" aria-hidden="true" />
-						)}
-						<span>Refresh all</span>
-					</Button>
-					<Button
-						variant="outline"
-						disabled={isBusy || !state?.activeAccountId}
-						onClick={importChats}
-					>
-						{importingChats ? (
-							<Loader2 className="size-4 animate-spin" aria-hidden="true" />
-						) : (
-							<Download className="size-4" aria-hidden="true" />
-						)}
-						<span>Import chats</span>
-					</Button>
-				</div>
+			<Card>
+				<CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+					<div className="flex flex-wrap items-center gap-2">
+						<Button disabled={isBusy || !state} onClick={addAccount}>
+							{adding ? (
+								<Spinner aria-hidden="true" />
+							) : (
+								<UserPlus className="size-4" aria-hidden="true" />
+							)}
+							<span>Add account</span>
+						</Button>
+						<Button
+							variant="outline"
+							disabled={isBusy || !state}
+							onClick={() => refreshQuotas(null)}
+						>
+							{refreshingAll ? (
+								<Spinner aria-hidden="true" />
+							) : (
+								<RefreshCw className="size-4" aria-hidden="true" />
+							)}
+							<span>Refresh all</span>
+						</Button>
+						<Button
+							variant="outline"
+							disabled={isBusy || !state?.activeAccountId}
+							onClick={importChats}
+						>
+							{importingChats ? (
+								<Spinner aria-hidden="true" />
+							) : (
+								<Download className="size-4" aria-hidden="true" />
+							)}
+							<span>Import chats</span>
+						</Button>
+					</div>
 
-				<div className="flex items-center gap-2">
-					<Checkbox
-						id={sshImportId}
-						checked={state?.sshImport ?? false}
-						disabled={isBusy || !state}
-						onCheckedChange={(checked) => setSshImport(checked === true)}
-					/>
-					<Label htmlFor={sshImportId}>Import SSH chats on switch</Label>
-				</div>
-			</div>
+					<Field orientation="horizontal" className="w-auto gap-2">
+						<Switch
+							id={sshImportId}
+							checked={state?.sshImport ?? false}
+							disabled={isBusy || !state}
+							onCheckedChange={(checked) => setSshImport(checked)}
+						/>
+						<FieldLabel htmlFor={sshImportId}>
+							Import SSH chats on switch
+						</FieldLabel>
+					</Field>
+				</CardContent>
+			</Card>
 
 			{errorMessage ? (
 				<Alert variant="destructive">

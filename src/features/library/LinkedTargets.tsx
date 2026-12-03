@@ -1,4 +1,7 @@
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import type { LibraryItem, SyncSelection } from "@/lib/library";
 
 const statuses = {
@@ -17,12 +20,14 @@ export function LinkedTargets({
 	onUnlink: (path: string) => void;
 }) {
 	return (
-		<div>
+		<div className="space-y-2">
 			<h3 className="font-medium">Linked targets</h3>
 			{item.targets.length === 0 ? (
-				<p className="text-sm text-muted-foreground">
-					Not linked to any targets.
-				</p>
+				<Empty className="items-start border-none p-0 text-left md:p-0">
+					<EmptyHeader className="items-start text-left">
+						<EmptyDescription>Not linked to any targets.</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			) : (
 				<ul className="divide-y divide-border">
 					{item.targets.map((target) => (
@@ -30,10 +35,15 @@ export function LinkedTargets({
 							key={target.path}
 							className="flex flex-wrap items-center justify-between gap-2 py-2"
 						>
-							<span className="text-sm">
-								{target.path} · {statuses[target.status]}
-							</span>
-							<div className="flex gap-2">
+							<div className="flex flex-wrap items-center gap-2 text-sm">
+								<span>{target.path}</span>
+								<Badge
+									variant={target.status === "in-sync" ? "success" : "muted"}
+								>
+									{statuses[target.status]}
+								</Badge>
+							</div>
+							<ButtonGroup>
 								{(target.status === "drifted" ||
 									target.status === "broken-symlink") && (
 									<Button
@@ -59,7 +69,7 @@ export function LinkedTargets({
 								>
 									Unlink
 								</Button>
-							</div>
+							</ButtonGroup>
 						</li>
 					))}
 				</ul>

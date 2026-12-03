@@ -1,11 +1,15 @@
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-	NativeSelect,
-	NativeSelectOption,
-} from "@/components/ui/native-select";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import type {
 	ImportAgentFilter,
 	ImportCategoryFilter,
@@ -40,68 +44,70 @@ export function LibraryImportFilters({
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 				<div className="space-y-1">
 					<Label htmlFor={`${id}-category`}>Category</Label>
-					<NativeSelect
-						id={`${id}-category`}
-						size="sm"
-						wrapperClassName="w-full"
+					<Select
 						value={filters.category}
-						onChange={(e) =>
+						onValueChange={(category) =>
 							onChange({
 								...filters,
-								category: e.target.value as ImportCategoryFilter,
+								category: category as ImportCategoryFilter,
 							})
 						}
 					>
-						<NativeSelectOption value="all">All categories</NativeSelectOption>
-						<NativeSelectOption value="mcps">MCPs</NativeSelectOption>
-						<NativeSelectOption value="skills">Skills</NativeSelectOption>
-						<NativeSelectOption value="rules">Rules</NativeSelectOption>
-						<NativeSelectOption value="settings">Settings</NativeSelectOption>
-					</NativeSelect>
+						<SelectTrigger id={`${id}-category`} size="sm" className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All categories</SelectItem>
+							<SelectItem value="mcps">MCPs</SelectItem>
+							<SelectItem value="skills">Skills</SelectItem>
+							<SelectItem value="rules">Rules</SelectItem>
+							<SelectItem value="settings">Settings</SelectItem>
+						</SelectContent>
+					</Select>
 				</div>
 				<div className="space-y-1">
 					<Label htmlFor={`${id}-agent`}>Agent</Label>
-					<NativeSelect
-						id={`${id}-agent`}
-						size="sm"
-						wrapperClassName="w-full"
+					<Select
 						value={filters.agent}
-						onChange={(e) =>
+						onValueChange={(agent) =>
 							onChange({
 								...filters,
-								agent: e.target.value as ImportAgentFilter,
+								agent: agent as ImportAgentFilter,
 							})
 						}
 					>
-						<NativeSelectOption value="all">All agents</NativeSelectOption>
-						<NativeSelectOption value="claude-code">
-							Claude Code
-						</NativeSelectOption>
-						<NativeSelectOption value="codex">Codex</NativeSelectOption>
-						<NativeSelectOption value="antigravity">
-							Antigravity
-						</NativeSelectOption>
-					</NativeSelect>
+						<SelectTrigger id={`${id}-agent`} size="sm" className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All agents</SelectItem>
+							<SelectItem value="claude-code">Claude Code</SelectItem>
+							<SelectItem value="codex">Codex</SelectItem>
+							<SelectItem value="antigravity">Antigravity</SelectItem>
+						</SelectContent>
+					</Select>
 				</div>
 				<div className="space-y-1">
 					<Label htmlFor={`${id}-source`}>Source</Label>
-					<NativeSelect
-						id={`${id}-source`}
-						size="sm"
-						wrapperClassName="w-full"
+					<Select
 						value={filters.source}
-						onChange={(e) =>
+						onValueChange={(source) =>
 							onChange({
 								...filters,
-								source: e.target.value as ImportSourceFilter,
+								source: source as ImportSourceFilter,
 							})
 						}
 					>
-						<NativeSelectOption value="all">All sources</NativeSelectOption>
-						<NativeSelectOption value="global">Global</NativeSelectOption>
-						<NativeSelectOption value="project">Project</NativeSelectOption>
-						<NativeSelectOption value="ssh">SSH</NativeSelectOption>
-					</NativeSelect>
+						<SelectTrigger id={`${id}-source`} size="sm" className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All sources</SelectItem>
+							<SelectItem value="global">Global</SelectItem>
+							<SelectItem value="project">Project</SelectItem>
+							<SelectItem value="ssh">SSH</SelectItem>
+						</SelectContent>
+					</Select>
 				</div>
 				<div className="space-y-1">
 					<Label htmlFor={`${id}-search`}>Search</Label>
@@ -119,7 +125,7 @@ export function LibraryImportFilters({
 				</div>
 			</div>
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap gap-2">
+				<ButtonGroup>
 					<Button
 						size="sm"
 						variant="outline"
@@ -136,7 +142,7 @@ export function LibraryImportFilters({
 					>
 						Clear selection
 					</Button>
-				</div>
+				</ButtonGroup>
 				<Button
 					size="sm"
 					variant="outline"

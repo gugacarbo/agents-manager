@@ -124,15 +124,6 @@ body {
 	--title-bar-height: 3rem;
 }
 
-.agent-inventory-grid {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-@media (min-width: 64rem) {
-	.agent-inventory-grid {
-		grid-template-columns: minmax(9rem, 0.9fr) minmax(0, 1.5fr) 8rem;
-	}
-}
-
 .demo-editor-height {
 	height: clamp(16rem, 55vh, 32rem);
 }

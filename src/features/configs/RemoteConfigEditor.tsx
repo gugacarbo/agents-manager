@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CodeEditor } from "@/components/CodeEditor";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
 import { validateConfig } from "@/lib/config-validation";
 import {
 	assertRemoteEntry,
@@ -12,9 +12,16 @@ import {
 	reviewMatches,
 	sameRemoteTarget,
 } from "@/lib/remote-configs";
-
+import { RemoteDraftSection } from "./RemoteDraftSection";
 import { RemoteFileList } from "./RemoteFileList";
-import { RemoteReview } from "./RemoteReview";
+
+function errorNextState(err: unknown, fallback: "idle" | "failed") {
+	if (err === "ExternalConflict") return "conflict" as const;
+	if (err === "RemoteUnconfirmed") return "unconfirmed" as const;
+	if (err === "RemoteDestinationChanged") return "destination-changed" as const;
+	return fallback;
+}
+
 export function RemoteConfigEditor({
 	environmentId,
 	agent,
@@ -105,11 +112,9 @@ export function RemoteConfigEditor({
 			if (token === sequence.current) {
 				setError(remoteConfigs.message(err));
 				setState(
-					err === "ExternalConflict"
-						? "conflict"
-						: err === "RemoteDestinationChanged"
-							? "destination-changed"
-							: "idle",
+					err === "ExternalConflict" || err === "RemoteDestinationChanged"
+						? errorNextState(err, "idle")
+						: "idle",
 				);
 			}
 		}
@@ -129,11 +134,7 @@ export function RemoteConfigEditor({
 			}
 		} catch (err) {
 			if (token !== sequence.current) return;
-			if (err === "ExternalConflict") setState("conflict");
-			else if (err === "RemoteUnconfirmed") setState("unconfirmed");
-			else if (err === "RemoteDestinationChanged")
-				setState("destination-changed");
-			else setState("failed");
+			setState(errorNextState(err, "failed"));
 			setError(remoteConfigs.message(err));
 		}
 	}
@@ -172,7 +173,8 @@ export function RemoteConfigEditor({
 		? protectedProjects(doc.content, draft, doc.entry)
 		: false;
 	return (
-		<div className="space-y-3 border-t border-border pt-4">
+		<div className="space-y-3">
+			<Separator />
 			<RemoteFileList
 				entries={entries}
 				listing={listing}
@@ -180,69 +182,33 @@ export function RemoteConfigEditor({
 				onOpen={(entry) => void open(entry)}
 			/>
 			{error && (
-				<p role="alert" className="text-destructive">
-					{error}
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription>{error}</AlertDescription>
+				</Alert>
 			)}
 			{notice && <p role="status">{notice}</p>}
 			{doc && (
-				<>
-					<p className="font-mono text-sm wrap-anywhere">
-						{doc.user}@{doc.host}:{doc.port} · {doc.path}
-					</p>
-					<Button variant="outline" onClick={() => setReveal(!reveal)}>
-						{reveal ? "Hide secrets" : "Reveal secrets"}
-					</Button>
-					<CodeEditor
-						ariaLabel="Remote configuration editor"
-						value={draft}
-						language={doc.entry.format}
-						secretSpans={editorSpans}
-						revealSecrets={reveal}
-						readOnly={
-							state === "busy" ||
-							state === "unconfirmed" ||
-							state === "destination-changed"
-						}
-						onChange={(value) => {
-							sequence.current++;
-							setDraft(value);
-							setReview(null);
-							setNotice("");
-						}}
-					/>
-					{syntax && (
-						<p role="alert" className="text-destructive">
-							Invalid {doc.entry.format}: {syntax}
-						</p>
-					)}
-					{protectedChange && (
-						<p role="alert" className="text-destructive">
-							Project settings in this shared file cannot be changed remotely.
-						</p>
-					)}
-					<RemoteReview
-						state={state}
-						notice={notice}
-						review={review}
-						reveal={reveal}
-						format={doc.entry.format}
-						onReread={() => void reread()}
-						onSave={() => void save()}
-					/>
-					<Button
-						variant="outline"
-						disabled={
-							state !== "idle" ||
-							!!syntax ||
-							protectedChange ||
-							draft === doc.content
-						}
-						onClick={() => void preview()}
-					>
-						Review remote diff
-					</Button>
-				</>
+				<RemoteDraftSection
+					doc={doc}
+					draft={draft}
+					editorSpans={editorSpans}
+					reveal={reveal}
+					state={state}
+					notice={notice}
+					review={review}
+					syntax={syntax}
+					protectedChange={protectedChange}
+					onRevealChange={setReveal}
+					onDraftChange={(value) => {
+						sequence.current++;
+						setDraft(value);
+						setReview(null);
+						setNotice("");
+					}}
+					onReread={() => void reread()}
+					onSave={() => void save()}
+					onPreview={() => void preview()}
+				/>
 			)}
 		</div>
 	);

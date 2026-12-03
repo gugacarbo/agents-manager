@@ -13,6 +13,11 @@ import type {
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryPage } from "./LibraryPage";
 
+async function chooseSelectOption(trigger: HTMLElement, optionName: string) {
+	fireEvent.keyDown(trigger, { key: "Enter" });
+	fireEvent.click(await screen.findByRole("option", { name: optionName }));
+}
+
 const { listMock, discoverMock, importMock } = vi.hoisted(() => ({
 	listMock: vi.fn(),
 	discoverMock: vi.fn(),
@@ -124,15 +129,11 @@ describe("LibraryImportPanel", () => {
 		);
 		await screen.findByText("deploy");
 
-		fireEvent.change(screen.getByLabelText(/^category$/i), {
-			target: { value: "skills" },
-		});
+		await chooseSelectOption(screen.getByLabelText(/^category$/i), "Skills");
 		expect(screen.getByText("deploy")).toBeInTheDocument();
 		expect(screen.queryByText("claude-settings")).not.toBeInTheDocument();
 
-		fireEvent.change(screen.getByLabelText(/^source$/i), {
-			target: { value: "project" },
-		});
+		await chooseSelectOption(screen.getByLabelText(/^source$/i), "Project");
 		expect(screen.getByText(/no matching configurations/i)).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: /import selected/i }),
@@ -172,13 +173,11 @@ describe("LibraryImportPanel", () => {
 		render(<LibraryImportPanel onClose={vi.fn()} onImported={onImported} />);
 		await screen.findByText("deploy");
 
-		const actionSelect = screen.getByLabelText(
-			"Conflict action for deploy",
-		) as HTMLSelectElement;
-		expect(actionSelect.value).toBe("skip");
+		const actionSelect = screen.getByLabelText("Conflict action for deploy");
+		expect(actionSelect).toHaveTextContent("Skip");
 
 		fireEvent.click(screen.getByLabelText("Select deploy"));
-		fireEvent.change(actionSelect, { target: { value: "rename" } });
+		await chooseSelectOption(actionSelect, "Rename");
 
 		const renameInput = screen.getByLabelText("New name for deploy");
 		fireEvent.change(renameInput, { target: { value: "deploy-prod" } });
@@ -220,7 +219,7 @@ describe("LibraryImportPanel", () => {
 		const actionSelects = screen.getAllByLabelText(
 			"Conflict action for github",
 		);
-		fireEvent.change(actionSelects[1], { target: { value: "rename" } });
+		await chooseSelectOption(actionSelects[1], "Rename");
 		const renameInput = screen.getByLabelText("New name for github");
 		fireEvent.change(renameInput, { target: { value: "github-codex" } });
 

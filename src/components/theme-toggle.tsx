@@ -10,7 +10,7 @@ export function ThemeToggle() {
 	return (
 		<Button
 			variant="outline"
-			size="sm"
+			size="icon-sm"
 			onClick={toggleTheme}
 			aria-label={label}
 			title={label}

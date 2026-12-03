@@ -1,14 +1,20 @@
-import {
-	AlertCircle,
-	ArrowRightLeft,
-	Loader2,
-	RefreshCw,
-	Trash2,
-} from "lucide-react";
+import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
 import type {
 	AccountUsage_Serialize,
 	SwitcherAccount_Serialize,
@@ -48,18 +54,23 @@ function QuotaWindow({
 	used: number | null;
 	resetAt: string | null;
 }) {
+	const pct =
+		used === null || Number.isNaN(used)
+			? 0
+			: Math.max(0, Math.min(100, Math.round(used)));
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: non-form quota summary group; <fieldset> belongs to forms. */}
 			<div
 				role="group"
 				aria-label={label}
-				className="space-y-1 rounded-lg border border-border bg-background/50 p-3"
+				className="space-y-1.5 rounded-lg border border-border bg-background/50 p-3"
 			>
 				<p className="text-xs font-medium text-muted-foreground">{label}</p>
 				<p className="text-lg font-semibold tracking-tight text-foreground">
 					{formatPercent(used)}
 				</p>
+				<Progress aria-hidden="true" value={pct} className="h-1.5" />
 				<p className="text-xs text-muted-foreground">
 					Resets: {formatTimestamp(resetAt)}
 				</p>
@@ -139,7 +150,7 @@ export function ClaudeAccountCard({
 						onClick={() => onSwitch(account.uuid)}
 					>
 						{isSwitching ? (
-							<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+							<Spinner className="size-3.5" aria-hidden="true" />
 						) : (
 							<ArrowRightLeft className="size-3.5" aria-hidden="true" />
 						)}
@@ -153,7 +164,7 @@ export function ClaudeAccountCard({
 						onClick={() => onRefresh(account.uuid)}
 					>
 						{isRefreshing ? (
-							<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+							<Spinner className="size-3.5" aria-hidden="true" />
 						) : (
 							<RefreshCw className="size-3.5" aria-hidden="true" />
 						)}
@@ -167,7 +178,7 @@ export function ClaudeAccountCard({
 						onClick={() => onRemove(account.uuid)}
 					>
 						{isRemoving ? (
-							<Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+							<Spinner className="size-3.5" aria-hidden="true" />
 						) : (
 							<Trash2 className="size-3.5" aria-hidden="true" />
 						)}
@@ -176,35 +187,32 @@ export function ClaudeAccountCard({
 				</div>
 			</CardHeader>
 			<CardContent className="space-y-4">
-				{isConfirmingSwitch ? (
-					// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside account card.
-					<div
-						role="group"
-						aria-label={`Confirm switch to ${title}`}
-						className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2"
-					>
-						<p className="text-xs font-medium text-foreground">
-							Claude Desktop is open. Close it and switch to {title}?
-						</p>
-						<div className="flex items-center gap-2">
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={isBusy}
-								onClick={onCancelSwitch}
-							>
-								Cancel
-							</Button>
-							<Button
-								size="sm"
+				<AlertDialog
+					open={isConfirmingSwitch}
+					onOpenChange={(open) => {
+						if (!open) onCancelSwitch?.();
+					}}
+				>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>
+								Switch Claude Desktop account?
+							</AlertDialogTitle>
+							<AlertDialogDescription>
+								Claude Desktop is open. Close it and switch to {title}?
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
+							<AlertDialogAction
 								disabled={isBusy}
 								onClick={() => (onConfirmSwitch ?? onSwitch)(account.uuid)}
 							>
 								Close & switch
-							</Button>
-						</div>
-					</div>
-				) : null}
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
 				{account.problem ? (
 					<Alert variant="destructive">
 						<AlertCircle className="size-4" aria-hidden="true" />

@@ -2,12 +2,20 @@ import { useId, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-	NativeSelect,
-	NativeSelectOption,
-} from "@/components/ui/native-select";
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import type { ConfigDocument } from "@/lib/configs";
 import { library } from "@/lib/library";
 import { parseStructured } from "@/lib/structured";
@@ -80,71 +88,69 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 		}
 	}
 	return (
-		<div className="space-y-2">
-			<Button variant="outline" onClick={() => setOpen(!open)}>
-				Promote to library
-			</Button>
+		<Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
+			<CollapsibleTrigger asChild>
+				<Button variant="outline">Promote to library</Button>
+			</CollapsibleTrigger>
 			{done && <p role="status">Added to library.</p>}
-			{open && (
-				<div className="space-y-2 rounded-lg border border-border p-3">
-					<p className="text-sm">The saved file on disk will be promoted.</p>
-					{mcpServerNames.length > 0 && (
-						<div className="space-y-1.5">
-							<Label htmlFor={`${id}-mcp-server`}>MCP server to promote</Label>
-							<NativeSelect
-								id={`${id}-mcp-server`}
-								wrapperClassName="w-full"
-								value={selectedServer}
-								onChange={(event) => handleServerChange(event.target.value)}
-							>
-								<NativeSelectOption value={ALL_MCP_SERVERS}>
-									All servers
-								</NativeSelectOption>
+			<CollapsibleContent className="space-y-2 rounded-lg border border-border p-3">
+				<p className="text-sm">The saved file on disk will be promoted.</p>
+				{mcpServerNames.length > 0 && (
+					<Field className="gap-1.5">
+						<FieldLabel htmlFor={`${id}-mcp-server`}>
+							MCP server to promote
+						</FieldLabel>
+						<Select value={selectedServer} onValueChange={handleServerChange}>
+							<SelectTrigger id={`${id}-mcp-server`} className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL_MCP_SERVERS}>All servers</SelectItem>
 								{mcpServerNames.map((serverName) => (
-									<NativeSelectOption key={serverName} value={serverName}>
+									<SelectItem key={serverName} value={serverName}>
 										{serverName}
-									</NativeSelectOption>
+									</SelectItem>
 								))}
-							</NativeSelect>
-						</div>
-					)}
-					<div className="space-y-1.5">
-						<Label htmlFor={`${id}-name`}>Library item name</Label>
-						<Input
-							id={`${id}-name`}
-							value={name}
-							onChange={(event) => {
-								setCustomName(true);
-								setName(event.target.value);
-							}}
+							</SelectContent>
+						</Select>
+					</Field>
+				)}
+				<Field className="gap-1.5">
+					<FieldLabel htmlFor={`${id}-name`}>Library item name</FieldLabel>
+					<Input
+						id={`${id}-name`}
+						value={name}
+						onChange={(event) => {
+							setCustomName(true);
+							setName(event.target.value);
+						}}
+					/>
+				</Field>
+				{needsConfirmation && (
+					<Field orientation="horizontal" className="items-start gap-2">
+						<Checkbox
+							id={`${id}-confirm`}
+							checked={confirmed}
+							onCheckedChange={(checked) => setConfirmed(checked === true)}
 						/>
-					</div>
-					{needsConfirmation && (
-						<div className="flex items-start gap-2">
-							<Checkbox
-								id={`${id}-confirm`}
-								checked={confirmed}
-								onCheckedChange={(checked) => setConfirmed(checked === true)}
-							/>
-							<Label htmlFor={`${id}-confirm`} className="font-normal">
-								This file contains literal secrets. Consider using {`\${VAR};`}{" "}
-								I confirm storing them in the library.
-							</Label>
-						</div>
-					)}
-					{error && (
-						<Alert variant="destructive">
-							<AlertDescription>{error}</AlertDescription>
-						</Alert>
-					)}
-					<Button
-						disabled={!name.trim() || (needsConfirmation && !confirmed)}
-						onClick={() => void promote()}
-					>
-						Confirm promotion
-					</Button>
-				</div>
-			)}
-		</div>
+						<FieldLabel htmlFor={`${id}-confirm`} className="font-normal">
+							This file contains literal secrets. Consider using {`\${VAR};`} I
+							confirm storing them in the library.
+						</FieldLabel>
+					</Field>
+				)}
+				{error && (
+					<Alert variant="destructive">
+						<AlertDescription>{error}</AlertDescription>
+					</Alert>
+				)}
+				<Button
+					disabled={!name.trim() || (needsConfirmation && !confirmed)}
+					onClick={() => void promote()}
+				>
+					Confirm promotion
+				</Button>
+			</CollapsibleContent>
+		</Collapsible>
 	);
 }

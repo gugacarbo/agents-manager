@@ -1,18 +1,31 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
-	NativeSelect,
-	NativeSelectOption,
-} from "@/components/ui/native-select";
-import { RemoteConfigBrowser } from "@/features/configs";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import {
 	environments,
 	type SshEnvironment,
 	type SshInventory,
 } from "@/lib/environments";
 import { ConnectionForm } from "./ConnectionForm";
+import { RemoteInventoryPanel } from "./RemoteInventoryPanel";
 export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 	const environmentSelectId = useId();
 	const [items, setItems] = useState<SshEnvironment[]>([]);
@@ -98,19 +111,19 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 			<div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3">
 				<div className="min-w-48 flex-1 space-y-1.5">
 					<Label htmlFor={environmentSelectId}>Environment</Label>
-					<NativeSelect
-						id={environmentSelectId}
-						wrapperClassName="w-full"
-						value={active}
-						onChange={(event) => switchTo(event.target.value)}
-					>
-						<NativeSelectOption value="local">Local</NativeSelectOption>
-						{items.map((item) => (
-							<NativeSelectOption key={item.id} value={item.id}>
-								{item.name}
-							</NativeSelectOption>
-						))}
-					</NativeSelect>
+					<Select value={active} onValueChange={switchTo}>
+						<SelectTrigger id={environmentSelectId} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="local">Local</SelectItem>
+							{items.map((item) => (
+								<SelectItem key={item.id} value={item.id}>
+									{item.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 				<Button
 					variant="outline"
@@ -145,14 +158,27 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 					</>
 				)}
 			</div>
-			{confirmRemove && selected && (
-				<div className="space-y-2 rounded-md border border-border p-3">
-					<p>
-						Remove {selected.name} from this app? The server will not be
-						changed.
-					</p>
-					<Button onClick={() => void remove()}>Confirm removal</Button>
-				</div>
+			{selected && (
+				<AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>Remove SSH environment?</AlertDialogTitle>
+							<AlertDialogDescription>
+								Remove {selected.name} from this app? The server will not be
+								changed.
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel>Cancel</AlertDialogCancel>
+							<AlertDialogAction
+								variant="destructive"
+								onClick={() => void remove()}
+							>
+								Confirm removal
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
 			)}
 			{form && (
 				<ConnectionForm
@@ -184,66 +210,20 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 			{active === "local" ? (
 				children
 			) : (
-				<section
-					aria-label="Remote agent inventory"
-					className="space-y-4 rounded-lg border border-border bg-card p-4"
-				>
-					<div className="flex flex-wrap justify-between gap-2">
-						<div>
-							<h1 className="text-xl font-semibold">
-								{selected?.name ?? "SSH environment"}
-							</h1>
-							<p className="text-sm text-muted-foreground">
-								SSH · Agent detection checks executables in the non-interactive
-								PATH and in ~/.local/bin. Agent sign-in is not checked.
-							</p>
-						</div>
-						<Button
-							variant="outline"
-							disabled={loading || !!form}
-							onClick={() => setVersion((value) => value + 1)}
-						>
-							Refresh inventory
-						</Button>
-					</div>
-					{loading && <p role="status">Checking remote agent inventory…</p>}
-					{error && (
-						<Alert variant="destructive">
-							<AlertDescription>{error}</AlertDescription>
-						</Alert>
-					)}
-					{inventory && (
-						<>
-							<p className="font-mono text-sm wrap-anywhere">
-								{inventory.user}@{inventory.host}:{inventory.port}
-							</p>
-							<ul className="divide-y divide-border">
-								{(
-									[
-										["Claude Code", inventory.claude],
-										["Codex", inventory.codex],
-									] as const
-								).map(([name, found]) => (
-									<li key={name} className="flex justify-between gap-2 py-2">
-										<span>{name}</span>
-										<span>{found ? "Detected" : "Not detected"}</span>
-									</li>
-								))}
-							</ul>
-							<RemoteConfigBrowser
-								key={active}
-								environmentId={active}
-								claude={inventory.claude}
-								codex={inventory.codex}
-							/>
-						</>
-					)}
-				</section>
+				<RemoteInventoryPanel
+					environmentId={active}
+					selected={selected}
+					inventory={inventory}
+					loading={loading}
+					error={error}
+					formOpen={!!form}
+					onRefresh={() => setVersion((value) => value + 1)}
+				/>
 			)}
 			{active === "local" && error && (
-				<p role="alert" className="text-destructive">
-					{error}
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription>{error}</AlertDescription>
+				</Alert>
 			)}
 		</div>
 	);

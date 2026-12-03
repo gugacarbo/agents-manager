@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyState, LoadingState } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	type LibraryImportCandidate,
 	type LibraryImportResult,
@@ -227,6 +228,7 @@ export function LibraryImportPanel({
 				</p>
 				<div className="flex gap-2">
 					<Button disabled={!canSubmit} onClick={() => void runImport()}>
+						{importing ? <Spinner aria-hidden="true" /> : null}
 						{importing ? "Importing…" : "Import selected"}
 					</Button>
 					<Button variant="outline" onClick={onClose}>

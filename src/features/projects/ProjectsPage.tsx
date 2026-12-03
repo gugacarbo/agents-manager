@@ -9,8 +9,10 @@ import {
 } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { type Project, projects } from "@/lib/projects";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
@@ -73,26 +75,32 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 				/>
 			) : (
 				<>
-					<form
-						onSubmit={(event) => void add(event)}
-						className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4 sm:p-5"
-					>
-						<div className="flex w-full min-w-0 flex-col gap-2 sm:flex-1">
-							<Label htmlFor={pathInputId}>Project folder path</Label>
-							<Input
-								id={pathInputId}
-								className="h-10 font-mono text-xs"
-								value={path}
-								onChange={(event) => setPath(event.target.value)}
-								placeholder="/home/user/project"
-								required
-							/>
-						</div>
-						<Button type="submit" className="h-10">
-							<FolderPlus className="size-4" aria-hidden="true" />
-							Add project
-						</Button>
-					</form>
+					<Card>
+						<CardContent className="p-4 sm:p-5">
+							<form
+								onSubmit={(event) => void add(event)}
+								className="flex flex-wrap items-end gap-3"
+							>
+								<Field className="w-full min-w-0 gap-2 sm:flex-1">
+									<FieldLabel htmlFor={pathInputId}>
+										Project folder path
+									</FieldLabel>
+									<Input
+										id={pathInputId}
+										className="h-10 font-mono text-xs"
+										value={path}
+										onChange={(event) => setPath(event.target.value)}
+										placeholder="/home/user/project"
+										required
+									/>
+								</Field>
+								<Button type="submit" className="h-10">
+									<FolderPlus className="size-4" aria-hidden="true" />
+									Add project
+								</Button>
+							</form>
+						</CardContent>
+					</Card>
 					{error && (
 						<ErrorState
 							title="Could not complete project operation"
@@ -145,31 +153,39 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 										</div>
 									</div>
 									{item.available && (
-										<nav
-											aria-label={`Agents in ${item.name}`}
-											className="flex flex-wrap gap-2 border-t border-border pt-3"
-										>
-											{(
-												[
-													["claude-code", "Claude Code"],
-													["codex", "Codex"],
-													["antigravity", "Antigravity"],
-												] as const
-											).map(([kind, name]) => (
-												<Link
-													key={kind}
-													to="/projects/$projectId/agents/$agentKind"
-													params={{ projectId: item.id, agentKind: kind }}
-													className="flex min-h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium transition-colors hover:bg-accent"
-												>
-													{name}
-													<ArrowUpRight
-														className="size-3 text-muted-foreground"
-														aria-hidden="true"
-													/>
-												</Link>
-											))}
-										</nav>
+										<>
+											<Separator />
+											<nav
+												aria-label={`Agents in ${item.name}`}
+												className="flex flex-wrap gap-2"
+											>
+												{(
+													[
+														["claude-code", "Claude Code"],
+														["codex", "Codex"],
+														["antigravity", "Antigravity"],
+													] as const
+												).map(([kind, name]) => (
+													<Button
+														key={kind}
+														variant="outline"
+														size="sm"
+														asChild
+													>
+														<Link
+															to="/projects/$projectId/agents/$agentKind"
+															params={{ projectId: item.id, agentKind: kind }}
+														>
+															{name}
+															<ArrowUpRight
+																className="size-3 text-muted-foreground"
+																aria-hidden="true"
+															/>
+														</Link>
+													</Button>
+												))}
+											</nav>
+										</>
 									)}
 								</li>
 							))}

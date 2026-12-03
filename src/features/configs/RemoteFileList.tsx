@@ -1,4 +1,6 @@
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import type { RemoteEntry } from "@/lib/remote-configs";
 export function RemoteFileList({
 	entries,
@@ -27,10 +29,20 @@ export function RemoteFileList({
 						</Button>
 					))}
 				</div>
-			) : (
-				<p className="text-sm text-muted-foreground">
-					{listing ? "Loading remote files…" : "No supported files found."}
+			) : listing ? (
+				<p
+					role="status"
+					className="flex items-center gap-2 text-sm text-muted-foreground"
+				>
+					<Spinner aria-hidden="true" />
+					<span>Loading remote files…</span>
 				</p>
+			) : (
+				<Empty className="items-start border-none p-0 text-left md:p-0">
+					<EmptyHeader className="items-start text-left">
+						<EmptyDescription>No supported files found.</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			)}
 		</>
 	);

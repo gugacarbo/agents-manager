@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { PageHeader } from "@/components/patterns";
+import {
+	EmptyState,
+	ErrorState,
+	LoadingState,
+	PageHeader,
+} from "@/components/patterns";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type LibraryItem, library } from "@/lib/library";
 import { LibraryEditor } from "./LibraryEditor";
@@ -58,18 +64,14 @@ export function LibraryPage() {
 					</div>
 				}
 			/>
-			{error && (
-				<p role="alert" className="text-destructive">
-					{error}
-				</p>
-			)}
+			{error && <ErrorState title="Could not load library" message={error} />}
 			{loading ? (
-				<p role="status">Loading library…</p>
+				<LoadingState message="Loading library…" />
 			) : items.length === 0 ? (
-				<p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-					No library items yet. Create an item or promote a native configuration
-					to get started.
-				</p>
+				<EmptyState
+					title="No library items yet."
+					description="Create an item or promote a native configuration to get started."
+				/>
 			) : (
 				<ul className="divide-y divide-border rounded-lg border border-border bg-card">
 					{items.map((item) => (
@@ -77,10 +79,13 @@ export function LibraryPage() {
 							key={item.id}
 							className="flex flex-wrap items-center justify-between gap-2 p-3"
 						>
-							<div>
-								<p className="font-medium">{item.name}</p>
+							<div className="space-y-1">
+								<div className="flex items-center gap-2">
+									<p className="font-medium">{item.name}</p>
+									<Badge variant="muted">{item.category}</Badge>
+								</div>
 								<p className="text-xs text-muted-foreground">
-									{item.category} · {item.sourcePath}
+									{item.sourcePath}
 								</p>
 							</div>
 							<Button

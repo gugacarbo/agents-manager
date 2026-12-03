@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RemoteConfigEditor } from "./RemoteConfigEditor";
 export function RemoteConfigBrowser({
 	environmentId,
@@ -13,18 +13,25 @@ export function RemoteConfigBrowser({
 	const [agent, setAgent] = useState<"claude-code" | "codex" | null>(null);
 	return (
 		<div className="space-y-3">
-			<div className="flex flex-wrap gap-2">
+			<ToggleGroup
+				type="single"
+				variant="outline"
+				value={agent ?? ""}
+				onValueChange={(value) => {
+					if (value === "claude-code" || value === "codex") setAgent(value);
+				}}
+			>
 				{claude && (
-					<Button variant="outline" onClick={() => setAgent("claude-code")}>
+					<ToggleGroupItem value="claude-code">
 						Open Claude Code configurations
-					</Button>
+					</ToggleGroupItem>
 				)}
 				{codex && (
-					<Button variant="outline" onClick={() => setAgent("codex")}>
+					<ToggleGroupItem value="codex">
 						Open Codex configurations
-					</Button>
+					</ToggleGroupItem>
 				)}
-			</div>
+			</ToggleGroup>
 			{agent && (
 				<RemoteConfigEditor
 					key={`${environmentId}:${agent}`}

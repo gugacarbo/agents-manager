@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Toggle } from "@/components/ui/toggle";
 export function SettingsForm({
 	settings,
 	onChange,
@@ -16,16 +17,21 @@ export function SettingsForm({
 		<div className="space-y-3">
 			<div className="flex items-center justify-between">
 				<h3 className="font-medium">Settings</h3>
-				<Button variant="outline" size="sm" onClick={() => setReveal(!reveal)}>
+				<Toggle
+					variant="outline"
+					size="sm"
+					pressed={reveal}
+					onPressedChange={setReveal}
+				>
 					{reveal ? "Hide values" : "Reveal values"}
-				</Button>
+				</Toggle>
 			</div>
-			<p className="text-xs text-muted-foreground">
+			<FieldDescription className="text-xs">
 				Values use JSON syntax. Existing keys and nested objects are preserved.
-			</p>
+			</FieldDescription>
 			{Object.entries(settings).map(([name, value]) => (
-				<div key={name} className="space-y-1.5">
-					<Label htmlFor={`${id}-setting-${name}`}>{name}</Label>
+				<Field key={name} className="gap-1.5">
+					<FieldLabel htmlFor={`${id}-setting-${name}`}>{name}</FieldLabel>
 					<Input
 						id={`${id}-setting-${name}`}
 						className="font-mono"
@@ -35,17 +41,17 @@ export function SettingsForm({
 							onChange({ ...settings, [name]: event.target.value })
 						}
 					/>
-				</div>
+				</Field>
 			))}
 			<div className="flex items-end gap-2">
-				<div className="flex-1 space-y-1.5">
-					<Label htmlFor={`${id}-new-key`}>New setting key</Label>
+				<Field className="flex-1 gap-1.5">
+					<FieldLabel htmlFor={`${id}-new-key`}>New setting key</FieldLabel>
 					<Input
 						id={`${id}-new-key`}
 						value={key}
 						onChange={(event) => setKey(event.target.value)}
 					/>
-				</div>
+				</Field>
 				<Button
 					variant="outline"
 					disabled={!key.trim() || key in settings}

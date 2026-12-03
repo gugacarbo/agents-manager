@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import {
 	Tooltip,
 	TooltipContent,
@@ -108,16 +111,19 @@ export function ClaudeSidebarAccounts() {
 	return (
 		<section
 			aria-label="Claude account limits"
-			className="hidden shrink-0 border-t border-border px-2 py-2.5 md:block"
+			className="hidden shrink-0 px-2 py-2.5 md:block"
 		>
-			<p className="mb-1.5 px-2 text-xs font-medium text-muted-foreground group-data-[state=collapsed]/sidebar:md:hidden">
+			<Separator className="-mx-2 mb-2.5 w-auto" />
+			<SidebarGroupLabel className="mb-1.5 h-auto px-2 py-0">
 				Claude limits
-			</p>
-			<ul className="max-h-44 space-y-1 overflow-y-auto">
-				{accounts.map((account) => (
-					<SidebarAccountRow key={account.uuid} account={account} />
-				))}
-			</ul>
+			</SidebarGroupLabel>
+			<ScrollArea className="max-h-44">
+				<ul className="space-y-1">
+					{accounts.map((account) => (
+						<SidebarAccountRow key={account.uuid} account={account} />
+					))}
+				</ul>
+			</ScrollArea>
 		</section>
 	);
 }

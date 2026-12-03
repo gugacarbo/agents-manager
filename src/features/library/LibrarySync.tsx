@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
 	type LibraryItem,
 	library,
@@ -12,17 +12,9 @@ import {
 import { type Project, projects } from "@/lib/projects";
 import { DeleteConfirmation } from "./DeleteConfirmation";
 import { LinkedTargets } from "./LinkedTargets";
+import { SyncDestinations, selectionKey } from "./SyncDestinations";
 import { SyncPreviewList } from "./SyncPreviewList";
 
-const agents = [
-	["claude-code", "Claude Code"],
-	["codex", "Codex"],
-	["antigravity", "Antigravity"],
-] as const;
-
-function key(selection: SyncSelection) {
-	return `${selection.agent}:${selection.scope}:${selection.projectId ?? ""}`;
-}
 export function LibrarySync({
 	item,
 	onEdit,
@@ -34,7 +26,6 @@ export function LibrarySync({
 	onRefresh: () => Promise<void>;
 	onClose: () => void;
 }) {
-	const id = useId();
 	const [projectList, setProjectList] = useState<Project[]>([]);
 	const [targets, setTargets] = useState<SyncSelection[]>([]);
 	const [preview, setPreview] = useState<SyncPreview[] | null>(null);
@@ -48,20 +39,10 @@ export function LibrarySync({
 			.then(setProjectList)
 			.catch((err) => setError(library.message(err)));
 	}, []);
-	const options: SyncSelection[] = agents.flatMap(([agent]) => [
-		{ agent, scope: "global" as const },
-		...projectList
-			.filter((project) => project.available)
-			.map((project) => ({
-				agent,
-				scope: "project" as const,
-				projectId: project.id,
-			})),
-	]);
 	function toggle(option: SyncSelection) {
 		setTargets((old) =>
-			old.some((value) => key(value) === key(option))
-				? old.filter((value) => key(value) !== key(option))
+			old.some((value) => selectionKey(value) === selectionKey(option))
+				? old.filter((value) => selectionKey(value) !== selectionKey(option))
 				: [...old, option],
 		);
 		setPreview(null);
@@ -139,24 +120,28 @@ export function LibrarySync({
 			className="space-y-4 rounded-lg border border-border bg-card p-4"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
-					<h2 className="font-semibold">{item.name}</h2>
-					<p className="text-xs text-muted-foreground">
-						{item.category} · {item.sourcePath}
-					</p>
+				<div className="space-y-1">
+					<div className="flex items-center gap-2">
+						<h2 className="font-semibold">{item.name}</h2>
+						<Badge variant="muted">{item.category}</Badge>
+					</div>
+					<p className="text-xs text-muted-foreground">{item.sourcePath}</p>
 				</div>
-				<div className="flex gap-2">
+				<ButtonGroup>
 					<Button variant="outline" onClick={onEdit}>
 						Edit item
 					</Button>
 					<Button variant="outline" onClick={() => setDeleting(!deleting)}>
 						Delete item
 					</Button>
-				</div>
+				</ButtonGroup>
 			</div>
-			{deleting && (
-				<DeleteConfirmation item={item} onConfirm={() => void remove()} />
-			)}
+			<DeleteConfirmation
+				item={item}
+				open={deleting}
+				onOpenChange={setDeleting}
+				onConfirm={() => void remove()}
+			/>
 			<LinkedTargets
 				item={item}
 				onInspect={(selection) => {
@@ -165,54 +150,23 @@ export function LibrarySync({
 				}}
 				onUnlink={(path) => void unlink(path)}
 			/>
-			<fieldset disabled={busy} className="space-y-2">
-				<legend className="font-medium">Sync destinations</legend>
-				{options.map((option) => {
-					const optId = `${id}-opt-${key(option)}`;
-					const targetLabel = `${agents.find(([agent]) => agent === option.agent)?.[1]} · ${option.scope === "global" ? "Global" : projectList.find((project) => project.id === option.projectId)?.name}`;
-					return (
-						<div key={key(option)} className="flex items-center gap-2">
-							<Checkbox
-								id={optId}
-								checked={targets.some((value) => key(value) === key(option))}
-								onCheckedChange={() => toggle(option)}
-							/>
-							<Label htmlFor={optId} className="font-normal">
-								{targetLabel}
-							</Label>
-						</div>
+			<SyncDestinations
+				category={item.category}
+				busy={busy}
+				projectList={projectList}
+				targets={targets}
+				onToggle={toggle}
+				onCopyChange={(option, copy) => {
+					setTargets((old) =>
+						old.map((value) =>
+							selectionKey(value) === selectionKey(option)
+								? { ...value, copy }
+								: value,
+						),
 					);
-				})}
-				{(item.category === "skills" || item.category === "rules") &&
-					targets.map((option) => {
-						const copyId = `${id}-copy-${key(option)}`;
-						const copyLabel = `Use copy for ${agents.find(([agent]) => agent === option.agent)?.[1]} · ${option.scope === "global" ? "Global" : projectList.find((project) => project.id === option.projectId)?.name} (explicit fallback)`;
-						return (
-							<div
-								key={`copy:${key(option)}`}
-								className="flex items-center gap-2"
-							>
-								<Checkbox
-									id={copyId}
-									checked={option.copy ?? false}
-									onCheckedChange={(checked) => {
-										setTargets((old) =>
-											old.map((value) =>
-												key(value) === key(option)
-													? { ...value, copy: checked === true }
-													: value,
-											),
-										);
-										setPreview(null);
-									}}
-								/>
-								<Label htmlFor={copyId} className="font-normal">
-									{copyLabel}
-								</Label>
-							</div>
-						);
-					})}
-			</fieldset>
+					setPreview(null);
+				}}
+			/>
 			{error && (
 				<Alert variant="destructive">
 					<AlertDescription>{error}</AlertDescription>

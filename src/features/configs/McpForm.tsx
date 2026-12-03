@@ -1,13 +1,19 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-	NativeSelect,
-	NativeSelectOption,
-} from "@/components/ui/native-select";
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { Toggle } from "@/components/ui/toggle";
 import { envVar, type Server } from "@/lib/structured";
 
 export function McpForm({
@@ -53,19 +59,23 @@ export function McpForm({
 				</Button>
 			</div>
 			{servers.length === 0 && (
-				<p className="text-sm text-muted-foreground">
-					No MCP servers configured.
-				</p>
+				<Empty className="items-start border-none p-0 text-left md:p-0">
+					<EmptyHeader className="items-start text-left">
+						<EmptyDescription>No MCP servers configured.</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			)}
 			{servers.map((server, index) => {
 				const prefix = `${formId}-srv-${index}`;
 				return (
-					<fieldset
+					<FieldSet
 						// biome-ignore lint/suspicious/noArrayIndexKey: Entries are append-only while editing.
 						key={index}
-						className="space-y-3 rounded-md border border-border p-3"
+						className="gap-3 rounded-md border border-border p-3"
 					>
-						<legend className="px-1 text-sm">Server {index + 1}</legend>
+						<FieldLegend className="mb-0 px-1 text-sm font-normal">
+							Server {index + 1}
+						</FieldLegend>
 						<div className="space-y-1.5">
 							<Label htmlFor={`${prefix}-name`}>Name</Label>
 							<Input
@@ -79,24 +89,25 @@ export function McpForm({
 						</div>
 						<div className="space-y-1.5">
 							<Label htmlFor={`${prefix}-transport`}>Transport</Label>
-							<NativeSelect
-								id={`${prefix}-transport`}
-								wrapperClassName="w-full"
+							<Select
 								value={server.transport}
-								onChange={(event) =>
+								onValueChange={(transport) =>
 									update(index, {
-										transport: event.target.value as Server["transport"],
-										...(event.target.value === "http"
+										transport: transport as Server["transport"],
+										...(transport === "http"
 											? { command: undefined, args: undefined }
 											: { url: undefined }),
 									})
 								}
 							>
-								<NativeSelectOption value="stdio">
-									Standard input/output
-								</NativeSelectOption>
-								<NativeSelectOption value="http">HTTP</NativeSelectOption>
-							</NativeSelect>
+								<SelectTrigger id={`${prefix}-transport`} className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="stdio">Standard input/output</SelectItem>
+									<SelectItem value="http">HTTP</SelectItem>
+								</SelectContent>
+							</Select>
 						</div>
 						{server.transport === "stdio" ? (
 							<>
@@ -136,11 +147,11 @@ export function McpForm({
 							</div>
 						)}
 						<div className="flex items-center gap-2">
-							<Checkbox
+							<Switch
 								id={`${prefix}-enabled`}
 								checked={server.enabled}
 								onCheckedChange={(checked) =>
-									update(index, { enabled: checked === true })
+									update(index, { enabled: checked })
 								}
 							/>
 							<Label htmlFor={`${prefix}-enabled`} className="font-normal">
@@ -150,13 +161,14 @@ export function McpForm({
 						<div className="flex items-center justify-between">
 							<span className="text-sm font-medium">Environment</span>
 							<div className="flex gap-2">
-								<Button
+								<Toggle
 									variant="outline"
 									size="sm"
-									onClick={() => setReveal(!reveal)}
+									pressed={reveal}
+									onPressedChange={setReveal}
 								>
 									{reveal ? "Hide" : "Reveal"}
-								</Button>
+								</Toggle>
 								<Button
 									variant="outline"
 									size="sm"
@@ -214,12 +226,12 @@ export function McpForm({
 						{server.env.some(
 							(variable) => variable.value && !variable.isEnvRef,
 						) && (
-							<p className="text-xs text-muted-foreground">
+							<FieldDescription className="text-xs">
 								Consider an environment variable reference such as {`\${VAR}`}{" "}
 								instead of a literal value.
-							</p>
+							</FieldDescription>
 						)}
-					</fieldset>
+					</FieldSet>
 				);
 			})}
 		</div>

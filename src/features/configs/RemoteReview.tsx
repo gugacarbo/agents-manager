@@ -1,4 +1,5 @@
 import { DiffViewer } from "@/components/CodeEditor";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { maskedConfig } from "@/lib/editor-secrets";
 import type { RemoteReview as RemoteReviewData } from "@/lib/remote-configs";
@@ -22,42 +23,50 @@ export function RemoteReview({
 	return (
 		<>
 			{state === "conflict" && (
-				<div role="alert" className="space-y-2">
-					<p>
-						The remote file changed. Reload the current version; your draft will
-						be preserved.
-					</p>
-					<Button variant="outline" onClick={() => onReread()}>
-						Reload from remote
-					</Button>
-				</div>
+				<Alert>
+					<AlertDescription className="space-y-2">
+						<p>
+							The remote file changed. Reload the current version; your draft
+							will be preserved.
+						</p>
+						<Button variant="outline" onClick={() => onReread()}>
+							Reload from remote
+						</Button>
+					</AlertDescription>
+				</Alert>
 			)}
 			{state === "failed" && (
-				<div role="alert" className="space-y-2">
-					<p>
-						Save failed. Reload the current remote version before reviewing
-						again; your draft will be preserved.
-					</p>
-					<Button variant="outline" onClick={onReread}>
-						Reload from remote
-					</Button>
-				</div>
+				<Alert variant="destructive">
+					<AlertDescription className="space-y-2">
+						<p>
+							Save failed. Reload the current remote version before reviewing
+							again; your draft will be preserved.
+						</p>
+						<Button variant="outline" onClick={onReread}>
+							Reload from remote
+						</Button>
+					</AlertDescription>
+				</Alert>
 			)}
 			{state === "unconfirmed" && (
-				<div role="alert" className="space-y-2">
-					<p>
-						The save result is unconfirmed. Verify the current remote content
-						before taking further action; no retry has been made.
-					</p>
-					<Button variant="outline" onClick={() => onReread()}>
-						Verify remote content
-					</Button>
-				</div>
+				<Alert>
+					<AlertDescription className="space-y-2">
+						<p>
+							The save result is unconfirmed. Verify the current remote content
+							before taking further action; no retry has been made.
+						</p>
+						<Button variant="outline" onClick={() => onReread()}>
+							Verify remote content
+						</Button>
+					</AlertDescription>
+				</Alert>
 			)}
 			{state === "destination-changed" && !notice && (
-				<p role="alert">
-					The remote destination changed. Open the file again before editing.
-				</p>
+				<Alert variant="destructive">
+					<AlertDescription>
+						The remote destination changed. Open the file again before editing.
+					</AlertDescription>
+				</Alert>
 			)}
 			{review && (
 				<section aria-label="Remote save review" className="space-y-2">

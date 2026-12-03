@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { CodeEditor } from "@/components/CodeEditor";
 import { PageHeader } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const INITIAL_ORIGINAL = `{
@@ -44,30 +46,34 @@ function SampleDiff({ draft }: { draft: string }) {
 	return (
 		<section
 			aria-label="Changes from original"
-			className="demo-editor-height overflow-auto rounded-lg border border-border bg-card p-3"
+			className="demo-editor-height rounded-lg border border-border bg-card"
 		>
-			{chunks.length === 0 ? (
-				<p className="text-sm text-muted-foreground">
-					No changes from the original.
-				</p>
-			) : (
-				<div className="space-y-3 font-mono text-sm">
-					{chunks.map((chunk) => (
-						<div key={`${chunk.fromA}:${chunk.fromB}`}>
-							{chunk.fromA !== chunk.toA && (
-								<pre className="diff-removed whitespace-pre-wrap wrap-anywhere px-2 py-1">
-									{changedLines(originalDoc, chunk.fromA, chunk.endA, "-")}
-								</pre>
-							)}
-							{chunk.fromB !== chunk.toB && (
-								<pre className="diff-added whitespace-pre-wrap wrap-anywhere px-2 py-1">
-									{changedLines(edited, chunk.fromB, chunk.endB, "+")}
-								</pre>
-							)}
-						</div>
-					))}
-				</div>
-			)}
+			<ScrollArea className="h-full p-3">
+				{chunks.length === 0 ? (
+					<Empty className="items-start border-none p-0 text-left md:p-0">
+						<EmptyHeader className="items-start text-left">
+							<EmptyDescription>No changes from the original.</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : (
+					<div className="space-y-3 font-mono text-sm">
+						{chunks.map((chunk) => (
+							<div key={`${chunk.fromA}:${chunk.fromB}`}>
+								{chunk.fromA !== chunk.toA && (
+									<pre className="diff-removed whitespace-pre-wrap wrap-anywhere px-2 py-1">
+										{changedLines(originalDoc, chunk.fromA, chunk.endA, "-")}
+									</pre>
+								)}
+								{chunk.fromB !== chunk.toB && (
+									<pre className="diff-added whitespace-pre-wrap wrap-anywhere px-2 py-1">
+										{changedLines(edited, chunk.fromB, chunk.endB, "+")}
+									</pre>
+								)}
+							</div>
+						))}
+					</div>
+				)}
+			</ScrollArea>
 		</section>
 	);
 }

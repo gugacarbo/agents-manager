@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Moon, PanelBottomClose, SlidersHorizontal, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "@/components/theme-provider";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -56,7 +57,7 @@ export function AppPreferencesMenu({
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
-					size="sm"
+					size="icon-sm"
 					aria-label="App preferences"
 					title="App preferences"
 				>
@@ -85,9 +86,9 @@ export function AppPreferencesMenu({
 						)}
 						<span>Theme</span>
 					</span>
-					<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+					<Badge variant="muted" className="rounded px-1.5 py-0.5">
 						{isDark ? "Dark" : "Light"}
-					</span>
+					</Badge>
 				</DropdownMenuItem>
 				{showTrayOption ? (
 					<DropdownMenuCheckboxItem
