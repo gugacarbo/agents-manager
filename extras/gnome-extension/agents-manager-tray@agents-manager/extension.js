@@ -16,12 +16,27 @@ export default class AgentsManagerTrayExtension extends Extension {
     enable() {
         this._hookedActors = new Map();
         this._pendingIndicators = new Map();
+        this._trayWindowSignals = new Map();
         this._boxSignals = [];
         this._dbusSignalIds = [];
         this._syncIdleId = 0;
+        this._pendingFocusTimestamp = 0;
+        this._pendingFocusUntil = 0;
+        this._suppressBlurUntil = 0;
         this._stageCaptureId = global.stage.connect('captured-event', (_stage, event) =>
             this._onStageCapturedEvent(event),
         );
+        this._windowCreatedId = global.display.connect('window-created', (_display, win) =>
+            this._watchTrayWindow(win),
+        );
+        this._focusWindowId = global.display.connect('notify::focus-window', () =>
+            this._onFocusWindowChanged(),
+        );
+
+        for (const actor of global.get_window_actors()) {
+            if (actor.meta_window)
+                this._watchTrayWindow(actor.meta_window);
+        }
 
         for (const box of this._getPanelBoxes()) {
             const addedId = box.connect('child-added', () => this._scheduleSync());
@@ -53,6 +68,22 @@ export default class AgentsManagerTrayExtension extends Extension {
             global.stage.disconnect(this._stageCaptureId);
             this._stageCaptureId = 0;
         }
+
+        if (this._windowCreatedId) {
+            global.display.disconnect(this._windowCreatedId);
+            this._windowCreatedId = 0;
+        }
+
+        if (this._focusWindowId) {
+            global.display.disconnect(this._focusWindowId);
+            this._focusWindowId = 0;
+        }
+
+        for (const [obj, signalIds] of this._trayWindowSignals) {
+            for (const id of signalIds)
+                obj.disconnect(id);
+        }
+        this._trayWindowSignals.clear();
 
         if (this._syncIdleId) {
             GLib.source_remove(this._syncIdleId);
@@ -220,8 +251,62 @@ export default class AgentsManagerTrayExtension extends Extension {
             y = Math.round(actorY + actorH);
         }
 
+        if (!this._findVisibleTrayWindow()) {
+            const time = event.get_time() || global.get_current_time();
+            const now = GLib.get_monotonic_time();
+            this._pendingFocusTimestamp = time;
+            this._pendingFocusUntil = now + 1_500_000;
+            this._suppressBlurUntil = now + 400_000;
+        }
+
         this._invokeContextMenu(indicator, x, y);
         return Clutter.EVENT_STOP;
+    }
+
+    _watchTrayWindow(metaWindow) {
+        if (!metaWindow || metaWindow.title !== TRAY_WINDOW_TITLE)
+            return;
+
+        const actor = metaWindow.get_compositor_private?.();
+        if (!actor || this._trayWindowSignals.has(actor))
+            return;
+
+        const visibleId = actor.connect('notify::visible', () => {
+            if (actor.visible)
+                this._activatePendingTrayWindow(metaWindow);
+        });
+        const destroyId = actor.connect('destroy', () => {
+            this._trayWindowSignals.delete(actor);
+        });
+        this._trayWindowSignals.set(actor, [visibleId, destroyId]);
+
+        if (actor.visible)
+            this._activatePendingTrayWindow(metaWindow);
+    }
+
+    _activatePendingTrayWindow(metaWindow) {
+        const now = GLib.get_monotonic_time();
+        if (now > this._pendingFocusUntil)
+            return;
+
+        this._pendingFocusUntil = 0;
+        this._suppressBlurUntil = now + 250_000;
+        metaWindow.activate(this._pendingFocusTimestamp || global.get_current_time());
+    }
+
+    _onFocusWindowChanged() {
+        const trayWindow = this._findVisibleTrayWindow();
+        if (!trayWindow)
+            return;
+
+        const focusWindow = global.display.focus_window;
+        if (focusWindow === trayWindow)
+            return;
+
+        if (GLib.get_monotonic_time() < this._suppressBlurUntil)
+            return;
+
+        trayWindow.delete(global.get_current_time());
     }
 
     _onStageCapturedEvent(event) {

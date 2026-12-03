@@ -136,6 +136,37 @@ pub(crate) fn hide_tray_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn present_tray_window_with_server_time<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gdk::prelude::Cast;
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+
+    let Ok(gtk_win) = window.gtk_window() else {
+        let _ = window.set_focus();
+        return;
+    };
+    gtk_win.set_accept_focus(true);
+    gtk_win.set_focus_on_map(true);
+    gtk_win.show_all();
+
+    if let Some(gdk_win) = gtk_win.window()
+        && let Some(x11_win) = gdk_win.downcast_ref::<gdkx11::X11Window>()
+    {
+        let server_time = gdkx11::functions::x11_get_server_time(x11_win);
+        x11_win.set_user_time(server_time);
+        gdk_win.focus(server_time);
+        gtk_win.present_with_time(server_time);
+        return;
+    }
+
+    gtk_win.present();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn present_tray_window_with_server_time<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let _ = window.set_focus();
+}
+
 pub(crate) fn resize_tray_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>, height: u32) {
     let clamped = height.clamp(TRAY_MENU_MIN_HEIGHT_PX, TRAY_MENU_MAX_HEIGHT_PX);
     if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
@@ -275,7 +306,16 @@ pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_position(pos);
-    let _ = window.set_focus();
+
+    let immediate_app = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = immediate_app.get_webview_window(TRAY_MENU_LABEL)
+            && w.is_visible().unwrap_or(false)
+        {
+            let _ = w.set_position(pos);
+            present_tray_window_with_server_time(&w);
+        }
+    });
 
     let app_handle = app.clone();
     std::thread::spawn(move || {
@@ -286,7 +326,7 @@ pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
                 && w.is_visible().unwrap_or(false)
             {
                 let _ = w.set_position(pos);
-                let _ = w.set_focus();
+                present_tray_window_with_server_time(&w);
             }
             PROGRAMMATIC_MOVE.store(false, Ordering::Relaxed);
         });
