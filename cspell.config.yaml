@@ -107,3 +107,6 @@ words:
   - appindicators
   - dbus
   - wayland
+  - embla
+  - cartesian
+  - autoscrolling
