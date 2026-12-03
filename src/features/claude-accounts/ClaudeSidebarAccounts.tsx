@@ -8,6 +8,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
 import { CircularLimitRing, NestedLimitRings } from "./QuotaLimitRings";
 import { toUsedPercent } from "./quota-usage";
@@ -21,9 +22,14 @@ function SidebarAccountRow({
 	const title = account.displayName.trim() || account.email || account.uuid;
 	const fiveHour = toUsedPercent(account.usage?.session);
 	const sevenDay = toUsedPercent(account.usage?.weekly);
+	const preference = useQuotaDisplay();
+	const five = displayQuota(fiveHour, preference, "claude");
+	const seven = displayQuota(sevenDay, preference, "claude");
 	const hasProblem = Boolean(account.problem);
-	const fiveHourText = fiveHour === null ? "Unavailable" : `${fiveHour}% used`;
-	const sevenDayText = sevenDay === null ? "Unavailable" : `${sevenDay}% used`;
+	const fiveHourText =
+		five.value === null ? "Unavailable" : `${five.value}% ${five.label}`;
+	const sevenDayText =
+		seven.value === null ? "Unavailable" : `${seven.value}% ${seven.label}`;
 
 	return (
 		<li>

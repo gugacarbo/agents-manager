@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
 import { toQuotaProgress, toUsedPercent } from "./quota-usage";
 import {
@@ -21,14 +22,15 @@ function QuotaProgressBar({
 	used: number | null;
 	hasProblem: boolean;
 }) {
-	const pct = toQuotaProgress(used);
+	const preference = useQuotaDisplay();
+	const pct = toQuotaProgress(displayQuota(used, preference, "claude").value);
 	return (
 		<Progress
 			aria-hidden="true"
 			value={pct}
 			className={cn(
 				"h-1.5 flex-1 bg-foreground/15",
-				(hasProblem || pct >= 85) &&
+				(hasProblem || (used !== null && used >= 85)) &&
 					"*:data-[slot=progress-indicator]:bg-destructive",
 			)}
 		/>
@@ -62,23 +64,26 @@ export function TrayAccountItem({
 	const email = account.email.trim();
 	const fiveHour = toUsedPercent(account.usage?.session);
 	const sevenDay = toUsedPercent(account.usage?.weekly);
+	const preference = useQuotaDisplay();
+	const shownFive = displayQuota(fiveHour, preference, "claude");
+	const shownSeven = displayQuota(sevenDay, preference, "claude");
 	const fiveHourReset = formatResetCountdown(
 		account.usage?.sessionReset,
 		nowMs,
 	);
 	const sevenDayReset = formatResetCountdown(account.usage?.weeklyReset, nowMs);
-	const fiveHourHover = formatHoverQuotaSegment(
+	const fiveHourHover = `${shownFive.label} · ${formatHoverQuotaSegment(
 		"5h",
-		fiveHour,
+		shownFive.value,
 		account.usage?.sessionReset,
 		false,
-	);
-	const sevenDayHover = formatHoverQuotaSegment(
+	)}`;
+	const sevenDayHover = `${shownSeven.label} · ${formatHoverQuotaSegment(
 		"week",
-		sevenDay,
+		shownSeven.value,
 		account.usage?.weeklyReset,
 		true,
-	);
+	)}`;
 	const hasProblem = Boolean(account.problem);
 
 	return (
@@ -207,8 +212,9 @@ export function TrayAccountItem({
 								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
 									5h
 								</span>
-								<span className="w-10 shrink-0 text-right tabular-nums">
-									{formatPercentText(fiveHour)}
+								<span className="w-20 shrink-0 text-right tabular-nums">
+									{formatPercentText(shownFive.value)}
+									<span> {shownFive.label}</span>
 								</span>
 								<QuotaProgressBar used={fiveHour} hasProblem={hasProblem} />
 								<span className="min-w-14 shrink-0 text-right tabular-nums">
@@ -219,8 +225,9 @@ export function TrayAccountItem({
 								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
 									7d
 								</span>
-								<span className="w-10 shrink-0 text-right tabular-nums">
-									{formatPercentText(sevenDay)}
+								<span className="w-20 shrink-0 text-right tabular-nums">
+									{formatPercentText(shownSeven.value)}
+									<span> {shownSeven.label}</span>
 								</span>
 								<QuotaProgressBar used={sevenDay} hasProblem={hasProblem} />
 								<span className="min-w-14 shrink-0 text-right tabular-nums">

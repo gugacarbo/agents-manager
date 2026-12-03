@@ -73,7 +73,9 @@ for (const theme of ["light", "dark"] as const) {
 		).toBeVisible();
 		await page.getByRole("button", { name: "Add account" }).click();
 		await expect(page.getByText("demo@example.com")).toBeVisible();
-		await expect(page.getByText("37%", { exact: false })).toBeVisible();
+		await expect(
+			page.getByText("63% remaining", { exact: false }),
+		).toBeVisible();
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBeLessThanOrEqual(width);

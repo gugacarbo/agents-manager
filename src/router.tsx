@@ -17,7 +17,6 @@ import {
 	FolderOpen,
 	LayoutGrid,
 	Library,
-	Monitor,
 	Users,
 } from "lucide-react";
 import { useEffect } from "react";
@@ -149,7 +148,6 @@ function RootLayout() {
 					void navigate({ to: "/" });
 				}}
 			/>
-			<AppPreferencesMenu showTrayOption={desktop} />
 		</>
 	);
 
@@ -237,14 +235,8 @@ function RootLayout() {
 							</SidebarGroup>
 						</SidebarContent>
 						{desktop ? <ClaudeSidebarAccounts /> : null}
-						<SidebarFooter>
-							<Monitor
-								className="size-4 shrink-0 text-muted-foreground"
-								aria-hidden="true"
-							/>
-							<SidebarMenuLabel className="text-xs text-muted-foreground">
-								{desktop ? "Local desktop" : "Browser preview"}
-							</SidebarMenuLabel>
+						<SidebarFooter className="flex px-1 py-1">
+							<AppPreferencesMenu showTrayOption={desktop} />
 						</SidebarFooter>
 					</Sidebar>
 					<SidebarInset>

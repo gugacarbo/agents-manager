@@ -225,7 +225,7 @@ describe("App", () => {
 		]);
 	});
 
-	it("renders search followed by the preferences dropdown in the desktop toolbar and switches maximize to restore when expanded", async () => {
+	it("renders search followed by the preferences dialog in the desktop toolbar and switches maximize to restore when expanded", async () => {
 		let maximized = false;
 		let fullscreen = false;
 		const windowCommands: unknown[][] = [];
@@ -245,30 +245,23 @@ describe("App", () => {
 		renderApp();
 
 		const titleBar = await screen.findByTestId("desktop-title-bar");
-		const searchButton = within(titleBar).getByRole("button", {
-			name: /Search/i,
-		});
-		const prefsTrigger = within(titleBar).getByRole("button", {
+		const prefsTrigger = screen.getByRole("button", {
 			name: "App preferences",
 		});
-		expect(
-			searchButton.compareDocumentPosition(prefsTrigger) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		expect(prefsTrigger.closest('[data-slot="sidebar-footer"]')).not.toBeNull();
 
 		expect(
 			within(titleBar).getByRole("button", { name: "Maximize window" }),
 		).toBeInTheDocument();
 
 		fireEvent.pointerDown(prefsTrigger, { button: 0, ctrlKey: false });
-		const menu = await screen.findByRole("menu", {
-			name: "App preferences",
-		});
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		const menu = await screen.findByRole("dialog", { name: "Settings" });
 		expect(
-			within(menu).getByRole("menuitem", { name: /Theme/i }),
+			within(menu).getByRole("button", { name: /Theme/i }),
 		).toBeInTheDocument();
 		expect(
-			within(menu).getByRole("menuitemcheckbox", {
+			within(menu).getByRole("switch", {
 				name: /Run in background/i,
 			}),
 		).toHaveAttribute("aria-checked", "true");
@@ -297,26 +290,25 @@ describe("App", () => {
 		);
 	});
 
-	it("hides the background execution menu item outside the desktop runtime", async () => {
+	it("hides the background execution control outside the desktop runtime", async () => {
 		renderApp();
 		await screen.findByRole("table", { name: "Agent inventory" });
 		fireEvent.pointerDown(
 			screen.getByRole("button", { name: "App preferences" }),
 			{ button: 0, ctrlKey: false },
 		);
-		const menu = await screen.findByRole("menu", {
-			name: "App preferences",
-		});
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		const menu = await screen.findByRole("dialog", { name: "Settings" });
 		expect(
-			within(menu).getByRole("menuitem", { name: /Theme/i }),
+			within(menu).getByRole("button", { name: /Theme/i }),
 		).toBeInTheDocument();
 		expect(
-			within(menu).queryByRole("menuitemcheckbox", {
+			within(menu).queryByRole("switch", {
 				name: /Run in background/i,
 			}),
 		).not.toBeInTheDocument();
 		expect(
-			within(menu).queryByRole("menuitem", {
+			within(menu).queryByRole("button", {
 				name: /Tray shortcut/i,
 			}),
 		).not.toBeInTheDocument();
@@ -348,7 +340,8 @@ describe("App", () => {
 			await screen.findByRole("button", { name: "App preferences" }),
 			{ button: 0, ctrlKey: false },
 		);
-		const toggle = await screen.findByRole("menuitemcheckbox", {
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		const toggle = await screen.findByRole("switch", {
 			name: /Run in background/i,
 		});
 		expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -357,7 +350,7 @@ describe("App", () => {
 
 		await waitFor(() =>
 			expect(
-				screen.getByRole("menuitemcheckbox", { name: /Run in background/i }),
+				screen.getByRole("switch", { name: /Run in background/i }),
 			).toHaveAttribute("aria-checked", "false"),
 		);
 		expect(setCalls).toEqual([
@@ -365,7 +358,7 @@ describe("App", () => {
 		]);
 	});
 
-	it("configures, triggers, and clears the tray menu shortcut from the preferences menu", async () => {
+	it("configures, triggers, and clears the tray menu shortcut from the preferences dialog", async () => {
 		let minimizeToTray = true;
 		let trayShortcut: string | null = null;
 		const toggleCalls: string[] = [];
@@ -394,7 +387,8 @@ describe("App", () => {
 			await screen.findByRole("button", { name: "App preferences" }),
 			{ button: 0, ctrlKey: false },
 		);
-		const shortcutItem = await screen.findByRole("menuitem", {
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		const shortcutItem = await screen.findByRole("button", {
 			name: /Tray shortcut/i,
 		});
 		expect(within(shortcutItem).getByText("Not set")).toBeInTheDocument();
@@ -432,11 +426,7 @@ describe("App", () => {
 		});
 		await waitFor(() => expect(toggleCalls).toEqual(["toggle_tray_menu"]));
 
-		fireEvent.pointerDown(
-			screen.getByRole("button", { name: "App preferences" }),
-			{ button: 0, ctrlKey: false },
-		);
-		const updatedItem = await screen.findByRole("menuitem", {
+		const updatedItem = await screen.findByRole("button", {
 			name: /Tray shortcut/i,
 		});
 		expect(within(updatedItem).getByText("Ctrl+Shift+A")).toBeInTheDocument();

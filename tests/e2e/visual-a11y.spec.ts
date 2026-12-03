@@ -131,3 +131,24 @@ test("agents (dark) passes layout overflow and wcag2a/wcag2aa checks at compact 
 
 	await assertNoBlockingA11yViolations(page, "agents (dark) at 900x700");
 });
+
+for (const theme of THEMES) {
+	test(`settings dialog (${theme}) remains accessible in a narrow window`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 480, height: 600 });
+		await applyTheme(page, theme);
+		await page.goto("/#/");
+		await page.getByRole("button", { name: "App preferences" }).click();
+		await page.getByRole("menuitem", { name: "Settings" }).click();
+		const dialog = page.getByRole("dialog", { name: "Settings" });
+		await expect(dialog).toBeVisible();
+		const bounds = await dialog.boundingBox();
+		expect(bounds).not.toBeNull();
+		expect(bounds?.x).toBeGreaterThanOrEqual(0);
+		expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(480);
+		await assertNoBlockingA11yViolations(page, `settings (${theme})`);
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
+	});
+}

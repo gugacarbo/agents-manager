@@ -41,3 +41,5 @@ never ignored in silence.
 | 0011 | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | 2026-12-01 | in use |
 | 0012 | importar-configuracoes-de-agentes-para-biblioteca | 2026-12-02 | in use |
 | 0013 | Cadastrar e monitorar cotas de contas do Codex | 2026-12-03 | in use |
+| 0014 | Diálogo de configurações do app | 2026-12-03 | in use |
+| 0015 | Preferência de exibição de cotas | 2026-12-03 | in use |

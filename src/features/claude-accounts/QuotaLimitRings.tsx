@@ -1,3 +1,4 @@
+import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
 import { toQuotaProgress } from "./quota-usage";
 
@@ -29,7 +30,9 @@ function RingArc({
 	hasProblem: boolean;
 }) {
 	const circumference = 2 * Math.PI * radius;
-	const ratio = toQuotaProgress(used) / 100;
+	const preference = useQuotaDisplay();
+	const ratio =
+		toQuotaProgress(displayQuota(used, preference, "claude").value) / 100;
 	const dashOffset = circumference * (1 - ratio);
 
 	return (
@@ -72,11 +75,14 @@ export function CircularLimitRing({
 	hasProblem?: boolean;
 	className?: string;
 }) {
+	const shown = displayQuota(used, useQuotaDisplay(), "claude");
 	return (
 		<span
 			role="img"
 			aria-label={
-				used === null ? `${label} unavailable` : `${label} ${used}% used`
+				shown.value === null
+					? `${label} unavailable`
+					: `${label} ${shown.value}% ${shown.label}`
 			}
 			className={cn(
 				"relative inline-flex size-6 shrink-0 items-center justify-center",
@@ -115,10 +121,15 @@ export function NestedLimitRings({
 	hasProblem?: boolean;
 	className?: string;
 }) {
+	const preference = useQuotaDisplay();
+	const five = displayQuota(fiveHour, preference, "claude");
+	const seven = displayQuota(sevenDay, preference, "claude");
 	const fiveHourLabel =
-		fiveHour === null ? "5h unavailable" : `5h ${fiveHour}% used`;
+		five.value === null ? "5h unavailable" : `5h ${five.value}% ${five.label}`;
 	const sevenDayLabel =
-		sevenDay === null ? "7d unavailable" : `7d ${sevenDay}% used`;
+		seven.value === null
+			? "7d unavailable"
+			: `7d ${seven.value}% ${seven.label}`;
 
 	return (
 		<span

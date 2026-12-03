@@ -19,6 +19,7 @@ import type {
 	AccountUsage_Serialize,
 	SwitcherAccount_Serialize,
 } from "@/lib/claude-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { toQuotaProgress, toUsedPercent } from "./quota-usage";
 import type { PendingAction } from "./use-claude-accounts";
 
@@ -49,7 +50,9 @@ function QuotaWindow({
 	used: number | null;
 	resetAt: string | null;
 }) {
-	const pct = toUsedPercent(used);
+	const preference = useQuotaDisplay();
+	const shown = displayQuota(toUsedPercent(used), preference, "claude");
+	const pct = shown.value;
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: non-form quota summary group; <fieldset> belongs to forms. */}
@@ -60,7 +63,16 @@ function QuotaWindow({
 			>
 				<p className="text-xs font-medium text-muted-foreground">{label}</p>
 				<p className="text-lg font-semibold tracking-tight text-foreground">
-					{pct === null ? "Unavailable" : `${pct}%`}
+					{pct === null ? (
+						"Unavailable"
+					) : (
+						<>
+							<span>{pct}%</span>{" "}
+							<span className="text-xs text-muted-foreground">
+								{shown.label}
+							</span>
+						</>
+					)}
 				</p>
 				<Progress
 					aria-hidden="true"

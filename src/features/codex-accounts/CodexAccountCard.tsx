@@ -10,6 +10,7 @@ import type {
 	CodexQuotaGroup,
 	CodexQuotaWindow,
 } from "@/lib/codex-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 
 function formatTimestamp(value: number | null): string {
 	if (value === null) return "Unavailable";
@@ -34,6 +35,8 @@ function QuotaWindow({
 	label: string;
 	window: CodexQuotaWindow | null;
 }) {
+	const preference = useQuotaDisplay();
+	const shown = displayQuota(window?.usedPercent ?? null, preference, "codex");
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: quota summaries are non-form groups. */}
@@ -45,14 +48,16 @@ function QuotaWindow({
 				<div className="flex items-baseline justify-between gap-2">
 					<p className="text-xs font-medium text-muted-foreground">{label}</p>
 					<p className="text-lg font-semibold tracking-tight text-foreground">
-						{window ? `${window.usedPercent}% used` : "Unavailable"}
+						{shown.value === null
+							? "Unavailable"
+							: `${shown.value}% ${shown.label}`}
 					</p>
 				</div>
 				{window ? (
 					<>
 						<Progress
 							aria-hidden="true"
-							value={window.usedPercent}
+							value={shown.value ?? 0}
 							className="h-1.5"
 						/>
 						<div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">

@@ -191,12 +191,12 @@ describe("TrayMenuView", () => {
 
 		expect(
 			within(list).getByText(
-				formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false),
+				`used · ${formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false)}`,
 			),
 		).toBeInTheDocument();
 		expect(
 			within(list).getByText(
-				formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true),
+				`used · ${formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true)}`,
 			),
 		).toBeInTheDocument();
 

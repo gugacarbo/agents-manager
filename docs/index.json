@@ -382,5 +382,27 @@
     ],
     "superseded-by": null,
     "implemented-by": []
+  },
+  {
+    "id": "SPEC-0014",
+    "path": "docs/specs/0014-dialogo-de-configuracoes-do-app.md",
+    "layer": "specs",
+    "title": "Diálogo de configurações do app",
+    "status": "accepted",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0015",
+    "path": "docs/specs/0015-preferencia-de-exibicao-de-cotas.md",
+    "layer": "specs",
+    "title": "Preferência de exibição de cotas",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
   }
 ]

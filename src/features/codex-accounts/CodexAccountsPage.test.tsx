@@ -134,8 +134,8 @@ describe("CodexAccountsPage", () => {
 			name: "personal@example.com",
 		});
 		expect(card).toHaveTextContent("Plus");
-		expect(card).toHaveTextContent("43% used");
-		expect(card).toHaveTextContent("21% used");
+		expect(card).toHaveTextContent("57% remaining");
+		expect(card).toHaveTextContent("79% remaining");
 		expect(card).toHaveTextContent("Out of date");
 		expect(card).toHaveTextContent("5 hours");
 		expect(card).toHaveTextContent("7 days");
@@ -190,7 +190,7 @@ describe("CodexAccountsPage", () => {
 		await vi.waitFor(() => expect(refresh).toBeEnabled());
 		fireEvent.click(refresh);
 
-		expect(await within(card).findByText("44% used")).toBeVisible();
+		expect(await within(card).findByText("56% remaining")).toBeVisible();
 		expect(vi.mocked(refreshCodexAccountQuotas).mock.calls[0]?.[0]).toBe(
 			"account-personal",
 		);
