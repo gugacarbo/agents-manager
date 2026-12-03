@@ -1,5 +1,8 @@
-import { ArrowRightLeft, Loader2, X } from "lucide-react";
+import { ArrowRightLeft, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
 import { cn } from "@/lib/utils";
 import {
@@ -20,26 +23,15 @@ function QuotaProgressBar({
 }) {
 	const pct = used ?? 0;
 	return (
-		<svg
-			viewBox="0 0 100 6"
-			preserveAspectRatio="none"
+		<Progress
 			aria-hidden="true"
-			className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-		>
-			{pct > 0 ? (
-				<rect
-					x={0}
-					y={0}
-					width={pct}
-					height={6}
-					rx={3}
-					ry={3}
-					className={cn(
-						hasProblem || pct >= 85 ? "fill-destructive" : "fill-primary",
-					)}
-				/>
-			) : null}
-		</svg>
+			value={pct}
+			className={cn(
+				"h-1.5 flex-1 bg-foreground/15",
+				(hasProblem || pct >= 85) &&
+					"*:data-[slot=progress-indicator]:bg-destructive",
+			)}
+		/>
 	);
 }
 
@@ -90,20 +82,80 @@ export function TrayAccountItem({
 	return (
 		<div
 			className={cn(
-				"group rounded-lg border transition-colors",
+				"group relative flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 transition-colors",
 				account.active
-					? "border-primary/70 bg-card hover:bg-accent/60"
-					: "border-border bg-muted/30 hover:bg-accent/70",
+					? "border-primary/70 bg-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
+					: isConfirmingSwitch
+						? "border-border bg-card"
+						: "border-border bg-muted/30 hover:bg-accent/70 has-focus-visible:ring-2 has-focus-visible:ring-ring",
 			)}
 		>
+			<div className="flex items-center justify-between gap-2">
+				<div className="flex min-w-0 items-center gap-2">
+					{isConfirmingSwitch ? (
+						<span className="truncate text-xs leading-4 font-semibold text-foreground">
+							{label}
+						</span>
+					) : (
+						<Button
+							type="button"
+							variant="ghost"
+							disabled={isBusy}
+							aria-disabled={isBusy || account.active}
+							onClick={() => {
+								if (isBusy || account.active) return;
+								onSwitch(account.uuid);
+							}}
+							aria-label={
+								account.active ? `${label} (Active)` : `Switch to ${label}`
+							}
+							className={cn(
+								"static h-auto min-w-0 justify-start rounded-none p-0 text-left text-xs leading-4 font-semibold text-foreground hover:bg-transparent focus-visible:ring-0 after:absolute after:inset-0 after:rounded-lg",
+								account.active
+									? "cursor-default aria-disabled:opacity-100"
+									: "cursor-pointer",
+							)}
+						>
+							<span className="truncate">{label}</span>
+						</Button>
+					)}
+					{planLabel ? (
+						<Badge
+							variant="muted"
+							className="text-2xs shrink-0 px-1.5 py-0.5 leading-none"
+						>
+							{planLabel}
+						</Badge>
+					) : null}
+				</div>
+				{isSwitching ? (
+					<Spinner
+						className="size-3.5 shrink-0 text-muted-foreground"
+						aria-hidden="true"
+					/>
+				) : account.active ? (
+					<span className="text-2xs flex shrink-0 items-center gap-1.5 font-medium text-primary">
+						<span
+							aria-hidden="true"
+							className="size-2 rounded-full bg-primary"
+						/>
+						Active
+					</span>
+				) : hasProblem ? (
+					<span className="text-2xs shrink-0 font-medium text-destructive">
+						Attention
+					</span>
+				) : null}
+			</div>
+
 			{isConfirmingSwitch ? (
 				// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside tray card.
 				<div
 					role="group"
 					aria-label={`Confirm switch to ${label}`}
-					className="flex flex-col justify-between gap-1.5 px-2.5 py-1.5"
+					className="flex flex-col gap-2"
 				>
-					<p className="text-2xs truncate font-medium text-foreground">
+					<p className="text-2xs h-4 truncate leading-4 font-medium text-foreground">
 						Close Claude Desktop and switch to {label}?
 					</p>
 					<div className="grid grid-cols-2 gap-1.5">
@@ -135,53 +187,20 @@ export function TrayAccountItem({
 					</div>
 				</div>
 			) : (
-				<Button
-					type="button"
-					variant="ghost"
-					disabled={isBusy || account.active}
-					onClick={() => onSwitch(account.uuid)}
-					aria-label={
-						account.active ? `${label} (Active)` : `Switch to ${label}`
-					}
-					className={cn(
-						"h-auto w-full flex-col items-stretch rounded-lg px-2.5 py-1.5 text-left font-normal hover:bg-transparent",
-						account.active && "disabled:opacity-100",
-					)}
-				>
+				<div className="flex w-full flex-col gap-0.5">
+					{email && email !== label ? (
+						<p className="text-2xs h-4 truncate leading-4 text-muted-foreground">
+							{email}
+						</p>
+					) : null}
+
 					<div className="grid w-full">
-						<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-hover:invisible group-hover:opacity-0 group-focus-visible:invisible group-focus-visible:opacity-0">
-							<div className="flex items-center justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-2">
-									<span className="truncate text-xs font-semibold text-foreground">
-										{label}
-									</span>
-									{planLabel ? (
-										<span className="text-2xs shrink-0 rounded border border-border px-1.5 py-0.5 leading-none text-muted-foreground">
-											{planLabel}
-										</span>
-									) : null}
-								</div>
-								{isSwitching ? (
-									<Loader2
-										className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-										aria-hidden="true"
-									/>
-								) : account.active ? (
-									<span className="text-2xs flex shrink-0 items-center gap-1.5 font-medium text-primary">
-										<span
-											aria-hidden="true"
-											className="size-2 rounded-full bg-primary"
-										/>
-										Active
-									</span>
-								) : hasProblem ? (
-									<span className="text-2xs shrink-0 font-medium text-destructive">
-										Attention
-									</span>
-								) : null}
-							</div>
-							<div className="text-2xs flex items-center gap-2 text-muted-foreground">
-								<span className="w-8 shrink-0 tabular-nums">
+						<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-hover:invisible group-hover:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
+							<div className="text-2xs flex h-4 items-center gap-2 text-muted-foreground">
+								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
+									5h
+								</span>
+								<span className="w-8 shrink-0 text-right tabular-nums">
 									{formatPercentText(fiveHour)}
 								</span>
 								<QuotaProgressBar used={fiveHour} hasProblem={hasProblem} />
@@ -189,8 +208,11 @@ export function TrayAccountItem({
 									{fiveHourReset ?? "—"}
 								</span>
 							</div>
-							<div className="text-2xs flex items-center gap-2 text-muted-foreground">
-								<span className="w-8 shrink-0 tabular-nums">
+							<div className="text-2xs flex h-4 items-center gap-2 text-muted-foreground">
+								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
+									7d
+								</span>
+								<span className="w-8 shrink-0 text-right tabular-nums">
 									{formatPercentText(sevenDay)}
 								</span>
 								<QuotaProgressBar used={sevenDay} hasProblem={hasProblem} />
@@ -200,40 +222,12 @@ export function TrayAccountItem({
 							</div>
 						</div>
 
-						<div className="invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100">
-							<div className="flex items-center justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-2">
-									<span className="truncate text-xs font-semibold text-foreground">
-										{label}
-									</span>
-									{planLabel ? (
-										<span className="text-2xs shrink-0 text-muted-foreground">
-											{planLabel}
-										</span>
-									) : null}
-								</div>
-								{account.active ? (
-									<span className="text-2xs flex shrink-0 items-center gap-1.5 font-medium text-primary">
-										<span
-											aria-hidden="true"
-											className="size-2 rounded-full bg-primary"
-										/>
-										Active
-									</span>
-								) : null}
-							</div>
-							{email ? (
-								<p className="text-2xs truncate text-muted-foreground">
-									{email}
-								</p>
-							) : null}
-							<div className="text-2xs flex items-center gap-3 truncate text-muted-foreground tabular-nums">
-								<span>{fiveHourHover}</span>
-								<span>{sevenDayHover}</span>
-							</div>
+						<div className="text-2xs invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 text-muted-foreground tabular-nums opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
+							<span className="truncate leading-4">{fiveHourHover}</span>
+							<span className="truncate leading-4">{sevenDayHover}</span>
 						</div>
 					</div>
-				</Button>
+				</div>
 			)}
 		</div>
 	);

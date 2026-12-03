@@ -156,8 +156,16 @@ describe("TrayMenuView", () => {
 		await waitFor(() => {
 			expect(
 				screen.getByRole("button", { name: "Personal (Active)" }),
-			).toBeDisabled();
+			).toHaveAttribute("aria-disabled", "true");
 		});
+
+		// Clicking the active account does not initiate a switch while remaining keyboard-focusable.
+		const activeButton = screen.getByRole("button", {
+			name: "Personal (Active)",
+		});
+		expect(activeButton).not.toBeDisabled();
+		fireEvent.click(activeButton);
+		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
 
 		// Header has no plan badge.
 		const header = container.querySelector("header");
@@ -166,8 +174,10 @@ describe("TrayMenuView", () => {
 			expect(within(header).queryByText(/pro/i)).not.toBeInTheDocument();
 		}
 
-		// Account cards show percentages, countdowns, emails, and hover reset clock details.
+		// Account cards show 5h/7d labels, percentages, countdowns, emails, and hover reset clock details.
 		const list = screen.getByRole("list", { name: "Claude accounts" });
+		expect(within(list).getAllByText("5h")).toHaveLength(2);
+		expect(within(list).getAllByText("7d")).toHaveLength(2);
 		expect(within(list).getByText("42%")).toBeInTheDocument();
 		expect(within(list).getByText("15%")).toBeInTheDocument();
 		expect(within(list).getByText("2h 15min")).toBeInTheDocument();
@@ -193,6 +203,10 @@ describe("TrayMenuView", () => {
 		expect(
 			screen.getByText("Close Claude Desktop and switch to Work?"),
 		).toBeInTheDocument();
+		expect(within(list).getByText("Work")).toBeInTheDocument();
+		expect(
+			within(list).queryByText("work@example.com"),
+		).not.toBeInTheDocument();
 
 		fireEvent.keyDown(window, { key: "Escape" });
 		expect(hideTrayMenu).not.toHaveBeenCalled();
