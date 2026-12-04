@@ -24,16 +24,6 @@ export function accountLabel(account: SwitcherAccount_Serialize): string {
 	return account.displayName.trim() || account.email.trim() || account.uuid;
 }
 
-export function formatPlanLabel(
-	plan: string | null | undefined,
-): string | null {
-	const trimmed = plan?.trim();
-	if (!trimmed) {
-		return null;
-	}
-	return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
-
 export function formatPercentText(used: number | null): string {
 	return used === null ? "N/A" : `${used}%`;
 }

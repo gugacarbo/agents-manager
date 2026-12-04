@@ -1,4 +1,5 @@
 import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
+import { AccountPlanBadge } from "@/components/account-plan-badge";
 import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -11,7 +12,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -51,7 +51,6 @@ export function ClaudeAccountCard({
 	const title = account.displayName.trim() || account.email || account.uuid;
 	const showEmailSubtitle =
 		account.email.trim().length > 0 && account.email !== title;
-	const planLabel = account.plan.trim();
 	const isSwitching =
 		pendingAction?.kind === "switch" &&
 		pendingAction.accountId === account.uuid;
@@ -77,9 +76,8 @@ export function ClaudeAccountCard({
 				identity={
 					<>
 						<div className="flex flex-wrap items-center gap-2">
+							<AccountPlanBadge plan={account.plan} active={account.active} />
 							<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
-							{account.active ? <Badge variant="success">Active</Badge> : null}
-							{planLabel ? <Badge variant="default">{planLabel}</Badge> : null}
 						</div>
 						{showEmailSubtitle ? (
 							<p className="wrap-anywhere text-xs text-muted-foreground">

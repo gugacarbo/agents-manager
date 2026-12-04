@@ -136,7 +136,8 @@ describe("CodexAccountsPage", () => {
 		const card = await screen.findByRole("article", {
 			name: "personal@example.com",
 		});
-		expect(card).toHaveTextContent("Plus");
+		expect(within(card).getByLabelText("Plan: Plus, Ready")).toBeVisible();
+		expect(within(card).queryByText("Ready")).not.toBeInTheDocument();
 		expect(card).toHaveTextContent("57% remaining");
 		expect(card).toHaveTextContent("79% remaining");
 		expect(card).toHaveTextContent("Out of date");
@@ -144,6 +145,21 @@ describe("CodexAccountsPage", () => {
 		expect(card).toHaveTextContent("7d");
 		expect(within(card).getByText(/^\d{2}:\d{2}$/)).toBeVisible();
 		expect(within(card).getByText(/^\d{2}\/\d{2} \d{2}:\d{2}$/)).toBeVisible();
+	});
+
+	it("reports an unavailable account in its plan badge", async () => {
+		setupDesktopMocks();
+		const view = accountView({ status: "loginRequired", plan: null });
+		vi.mocked(getCodexAccounts).mockResolvedValue([view] as never);
+		vi.mocked(refreshAllCodexAccountQuotas).mockResolvedValue([view] as never);
+		renderRouter("/accounts/codex");
+		const card = await screen.findByRole("article", {
+			name: "personal@example.com",
+		});
+		const badge = within(card).getByRole("img", {
+			name: "Plan: Account, Login required",
+		});
+		expect(badge.firstElementChild).toHaveClass("bg-destructive");
 	});
 
 	it("does not draw a zero bar for a quota window the service omitted", async () => {

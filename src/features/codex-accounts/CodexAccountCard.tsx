@@ -1,4 +1,5 @@
 import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { AccountPlanBadge } from "@/components/account-plan-badge";
 import {
 	AccountQuotaHeader,
 	AccountQuotaRow,
@@ -131,11 +132,8 @@ export function CodexAccountCard({
 				quotas={quotas}
 				identity={
 					<div className="flex flex-wrap items-center gap-2">
+						<AccountPlanBadge plan={plan} status={statusLabel} />
 						<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
-						<Badge variant={account.status === "ready" ? "success" : "muted"}>
-							{statusLabel}
-						</Badge>
-						{plan ? <Badge variant="muted">{plan}</Badge> : null}
 						{account.stale ? (
 							<Badge variant="default">Out of date</Badge>
 						) : null}

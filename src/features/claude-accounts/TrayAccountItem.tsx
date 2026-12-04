@@ -1,5 +1,5 @@
 import { ArrowRightLeft, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { AccountPlanBadge } from "@/components/account-plan-badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,7 +11,6 @@ import {
 	accountLabel,
 	formatHoverQuotaSegment,
 	formatPercentText,
-	formatPlanLabel,
 	formatTrayReset,
 } from "./tray-menu-utils";
 
@@ -60,7 +59,6 @@ export function TrayAccountItem({
 	onCancelSwitch: () => void;
 }) {
 	const label = accountLabel(account);
-	const planLabel = formatPlanLabel(account.plan);
 	const email = account.email.trim();
 	const fiveHour = toUsedPercent(account.usage?.session);
 	const sevenDay = toUsedPercent(account.usage?.weekly);
@@ -101,19 +99,7 @@ export function TrayAccountItem({
 		>
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
-					<Badge
-						variant="muted"
-						className="text-2xs shrink-0 gap-1 px-1.5 py-0.5 leading-none"
-					>
-						<span
-							aria-hidden="true"
-							className={cn(
-								"size-1.5 shrink-0 rounded-full",
-								account.active ? "bg-primary" : "bg-muted-foreground",
-							)}
-						/>
-						{planLabel}
-					</Badge>
+					<AccountPlanBadge plan={account.plan} active={account.active} />
 					{isConfirmingSwitch ? (
 						<span className="truncate text-xs leading-4 font-semibold text-foreground">
 							{label}

@@ -214,8 +214,8 @@ describe("ClaudeAccountsPage", () => {
 		const personalCard = within(
 			await screen.findByRole("article", { name: "Personal" }),
 		);
-		expect(personalCard.getByText("Active")).toBeVisible();
-		expect(personalCard.getByText("max")).toBeVisible();
+		expect(personalCard.getByLabelText(/, Active$/)).toBeVisible();
+		expect(personalCard.getByLabelText("Plan: Max, Active")).toBeVisible();
 		expect(personalCard.getByText("personal@example.com")).toBeVisible();
 		expect(
 			personalCard.getByRole("button", { name: "Switch to Personal" }),
@@ -242,7 +242,7 @@ describe("ClaudeAccountsPage", () => {
 		const workCard = within(
 			screen.getByRole("article", { name: "work@example.com" }),
 		);
-		expect(workCard.queryByText("Active")).not.toBeInTheDocument();
+		expect(workCard.queryByLabelText(/, Active$/)).not.toBeInTheDocument();
 		expect(workCard.getByRole("alert")).toHaveTextContent(
 			"signed out, add it again",
 		);
@@ -422,8 +422,8 @@ describe("ClaudeAccountsPage", () => {
 		);
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("article", { name: "Work" })).getByText(
-					"Active",
+				within(screen.getByRole("article", { name: "Work" })).getByLabelText(
+					/, Active$/,
 				),
 			).toBeVisible(),
 		);
@@ -543,7 +543,7 @@ describe("ClaudeAccountsPage", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
 		);
-		expect(within(twoCard).getByText("Active")).toBeVisible();
+		expect(within(twoCard).getByLabelText(/, Active$/)).toBeVisible();
 	});
 
 	it("strips unknown fields via Zod and maps every SwitcherError variant", async () => {
