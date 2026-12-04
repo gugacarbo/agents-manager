@@ -2,8 +2,12 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// Width and height of the rendered RGBA tray icon in pixels.
+/// Width and height of the default rendered RGBA tray icon in pixels (used by unit tests).
+#[cfg(test)]
 pub const ICON_SIZE: u32 = 64;
+
+/// Native pixel sizes rendered for multi-resolution `StatusNotifierItem` `IconPixmap`.
+pub const TRAY_ICON_SIZES: &[u32] = &[22, 32, 64, 128];
 
 const LOGICAL_SIZE: f64 = 100.0;
 const CENTER: f64 = 50.0;
@@ -11,17 +15,48 @@ const SUPERSAMPLE: usize = 4;
 const FEATHER: f64 = 0.35;
 const BEZIER_STEPS: usize = 8;
 
-const OUTER_RADIUS: f64 = 45.8;
-const OUTER_CORNER_INSET: f64 = 6.2;
-const OUTER_STROKE_WIDTH: f64 = 11.0;
+const OUTER_CORNER_INSET: f64 = 10.0;
+const OUTER_STROKE_WIDTH: f64 = 16.0;
+/// Safety margin (logical units) kept between the stroke's outer edge and the canvas edge.
+const OUTER_EDGE_MARGIN: f64 = 0.6;
+/// Largest radius whose rounded top/bottom corners still fit inside the canvas.
+/// The quadratic corner apex sits `inset / 4` inside the sharp vertex.
+const OUTER_RADIUS: f64 =
+    CENTER - OUTER_STROKE_WIDTH * 0.5 - FEATHER - OUTER_EDGE_MARGIN + OUTER_CORNER_INSET * 0.25;
 
-const INNER_FILL_RADIUS: f64 = 30.0;
-const INNER_FILL_CORNER_ROUND: f64 = 4.5;
+const INNER_FILL_RADIUS: f64 = 28.5;
+const INNER_FILL_CORNER_ROUND: f64 = 4.2;
 
 const OFFLINE_DASH_LEN: f64 = 10.0;
 const OFFLINE_GAP_LEN: f64 = 8.0;
 
 const MIN_VISIBLE_PCT: f64 = 2.0;
+
+/// Usage percentage at which the outer 5h ring stops growing and starts draining
+/// over the remaining budget (aligns with the orange alert threshold).
+const OUTER_DRAIN_THRESHOLD_PCT: f64 = 75.0;
+const OUTER_DRAIN_TRACK_ALPHA: f64 = 0.32;
+
+/// Usage percentage at which the inner 7d hexagon stops growing and starts
+/// draining vertically over the final 10%.
+const INNER_DRAIN_THRESHOLD_PCT: f64 = 90.0;
+const INNER_DRAIN_TRACK_ALPHA: f64 = 0.25;
+
+/// Rate ratio between 5h and 7d usage: each 5% of 5h consumes ~1% of 7d.
+const WEEKLY_TO_FIVE_HOUR_RATIO: f64 = 5.0;
+/// Remaining 7d budget below which weekly-first bottleneck mode activates.
+const WEEKLY_BOTTLENECK_REMAINING_PCT: f64 = 15.0;
+/// Extra 5h margin required to exit weekly-bottleneck mode once active, preventing
+/// oscillation from 1% weekly integer rounding steps (~5% in 5h).
+const WEEKLY_BOTTLENECK_EXIT_MARGIN_5H: f64 = 10.0;
+const WEEKLY_BOTTLENECK_TRACK_ALPHA: f64 = 0.30;
+const WEEKLY_BOTTLENECK_INNER_ALPHA: f64 = 0.36;
+
+const EXCLAMATION_BAR_TOP: f64 = 33.0;
+const EXCLAMATION_BAR_BOTTOM: f64 = 52.5;
+const EXCLAMATION_BAR_HALF_WIDTH: f64 = 4.5;
+const EXCLAMATION_DOT_Y: f64 = 65.5;
+const EXCLAMATION_DOT_RADIUS: f64 = 4.6;
 
 const COLOR_GOLD: (u8, u8, u8) = (234, 193, 123); // #EAC17B
 const COLOR_GREEN: (u8, u8, u8) = (172, 218, 181); // #ACDAB5
@@ -207,25 +242,43 @@ pub fn format_tray_tooltip(snapshot: &TrayUsageSnapshot) -> String {
     }
 }
 
-/// Renders the `64x64` RGBA8 system tray icon for the given usage snapshot.
+/// Renders the default `64x64` RGBA8 system tray icon for the given usage snapshot.
+#[cfg(test)]
 pub fn render_tray_icon(snapshot: &TrayUsageSnapshot) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let bottleneck = resolve_weekly_bottleneck(snapshot, false);
+    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, bottleneck);
+    rasterize_plan(&plan, &outer_ring, ICON_SIZE)
+}
 
-    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring);
+/// Renders the multi-resolution icon set (`TRAY_ICON_SIZES`) sharing one geometry/plan pass.
+pub fn render_tray_icon_set(
+    snapshot: &TrayUsageSnapshot,
+    weekly_bottleneck: bool,
+) -> Vec<(u32, Vec<u8>)> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, weekly_bottleneck);
+    TRAY_ICON_SIZES
+        .iter()
+        .map(|&size| (size, rasterize_plan(&plan, &outer_ring, size)))
+        .collect()
+}
 
-    let size = ICON_SIZE as usize;
+fn rasterize_plan(plan: &RenderPlan, outer_ring: &[Segment], icon_size: u32) -> Vec<u8> {
+    let size = icon_size as usize;
+    let supersample = if icon_size >= 128 { 2 } else { SUPERSAMPLE };
     let mut out = Vec::with_capacity(size * size * 4);
-    let sample_count = (SUPERSAMPLE * SUPERSAMPLE) as f64;
-    let inv_total = 1.0 / (f64::from(ICON_SIZE) * SUPERSAMPLE as f64);
+    let sample_count = (supersample * supersample) as f64;
+    let inv_total = 1.0 / (f64::from(icon_size) * supersample as f64);
 
     for py in 0..size {
         for px in 0..size {
             let mut accum = PremulPixel::default();
-            for sy in 0..SUPERSAMPLE {
-                let y = ((py * SUPERSAMPLE + sy) as f64 + 0.5) * inv_total * LOGICAL_SIZE;
-                for sx in 0..SUPERSAMPLE {
-                    let x = ((px * SUPERSAMPLE + sx) as f64 + 0.5) * inv_total * LOGICAL_SIZE;
-                    let sample = plan.shade_point(Point::new(x, y), &outer_ring);
+            for sy in 0..supersample {
+                let y = ((py * supersample + sy) as f64 + 0.5) * inv_total * LOGICAL_SIZE;
+                for sx in 0..supersample {
+                    let x = ((px * supersample + sx) as f64 + 0.5) * inv_total * LOGICAL_SIZE;
+                    let sample = plan.shade_point(Point::new(x, y), outer_ring);
                     accum.add_assign(sample);
                 }
             }
@@ -240,6 +293,7 @@ enum OuterMode {
     Active {
         arc_segments: Vec<Segment>,
         arc_color: RgbaColor,
+        track_color: RgbaColor,
     },
     Offline {
         dash_segments: Vec<Segment>,
@@ -249,13 +303,18 @@ enum OuterMode {
 
 struct RenderPlan {
     outer: OuterMode,
-    inner_track_alpha: f64,
+    inner_track_color: RgbaColor,
     inner_fill_top_y: Option<f64>,
     inner_fill_color: RgbaColor,
+    show_exclamation: bool,
 }
 
 impl RenderPlan {
-    fn from_snapshot(snapshot: &TrayUsageSnapshot, outer_ring: &[Segment]) -> Self {
+    fn from_snapshot(
+        snapshot: &TrayUsageSnapshot,
+        outer_ring: &[Segment],
+        weekly_bottleneck: bool,
+    ) -> Self {
         match snapshot {
             TrayUsageSnapshot::Offline => Self {
                 outer: OuterMode::Offline {
@@ -266,9 +325,13 @@ impl RenderPlan {
                     ),
                     dash_color: RgbaColor::from_rgb_alpha(COLOR_GOLD, OFFLINE_ACCENT_ALPHA),
                 },
-                inner_track_alpha: OFFLINE_INNER_TRACK_ALPHA,
+                inner_track_color: RgbaColor::from_rgb_alpha(
+                    COLOR_WHITE,
+                    OFFLINE_INNER_TRACK_ALPHA,
+                ),
                 inner_fill_top_y: None,
                 inner_fill_color: RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
+                show_exclamation: false,
             },
             TrayUsageSnapshot::Active {
                 five_hour,
@@ -278,34 +341,95 @@ impl RenderPlan {
                 let p5 = sanitize_pct(*five_hour);
                 let p7 = sanitize_pct(*seven_day);
 
-                let outer_arc_segments = match p5 {
-                    Some(pct) if pct > MIN_VISIBLE_PCT => slice_polyline_by_pct(outer_ring, pct),
-                    _ => Vec::new(),
-                };
-                let outer_arc_color =
-                    RgbaColor::from_rgb_alpha(ring_color(p5.unwrap_or(0.0), COLOR_GREEN), 1.0);
+                if weekly_bottleneck {
+                    let rem7 =
+                        (100.0 - p7.unwrap_or(100.0)).clamp(0.0, WEEKLY_BOTTLENECK_REMAINING_PCT);
+                    // Drain from 100% (15% remaining) down to 0% (0% remaining).
+                    let arc_pct = rem7 / WEEKLY_BOTTLENECK_REMAINING_PCT * 100.0;
+                    let arc_segments = if arc_pct > 0.0 {
+                        slice_polyline_by_pct(outer_ring, arc_pct)
+                    } else {
+                        Vec::new()
+                    };
+                    return Self {
+                        outer: OuterMode::Active {
+                            arc_segments,
+                            arc_color: RgbaColor::from_rgb_alpha(COLOR_RED, 1.0),
+                            track_color: RgbaColor::from_rgb_alpha(
+                                COLOR_RED,
+                                WEEKLY_BOTTLENECK_TRACK_ALPHA,
+                            ),
+                        },
+                        inner_track_color: RgbaColor::from_rgb_alpha(
+                            COLOR_RED,
+                            WEEKLY_BOTTLENECK_INNER_ALPHA,
+                        ),
+                        inner_fill_top_y: None,
+                        inner_fill_color: RgbaColor::from_rgb_alpha(COLOR_RED, 0.0),
+                        show_exclamation: true,
+                    };
+                }
 
-                let (inner_fill_top_y, inner_fill_color) = match p7 {
+                let outer_rgb = ring_color(p5.unwrap_or(0.0), COLOR_GREEN);
+                // Grow from 0..75% to a full ring, then drain over the last 25%.
+                let (outer_arc_segments, track_color) = match p5 {
+                    Some(pct) if pct >= OUTER_DRAIN_THRESHOLD_PCT => {
+                        let remaining = (100.0 - pct) / (100.0 - OUTER_DRAIN_THRESHOLD_PCT) * 100.0;
+                        (
+                            slice_polyline_by_pct(outer_ring, remaining),
+                            RgbaColor::from_rgb_alpha(outer_rgb, OUTER_DRAIN_TRACK_ALPHA),
+                        )
+                    }
+                    Some(pct) if pct > MIN_VISIBLE_PCT => (
+                        slice_polyline_by_pct(outer_ring, pct / OUTER_DRAIN_THRESHOLD_PCT * 100.0),
+                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
+                    ),
+                    _ => (
+                        Vec::new(),
+                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
+                    ),
+                };
+                let outer_arc_color = RgbaColor::from_rgb_alpha(outer_rgb, 1.0);
+
+                // Grow from 0..90% to a full hexagon, then drain vertically over the last 10%.
+                let y_bottom = CENTER + INNER_FILL_RADIUS;
+                let y_top = CENTER - INNER_FILL_RADIUS;
+                let (inner_fill_top_y, inner_fill_color, inner_track_color) = match p7 {
+                    Some(pct) if pct >= INNER_DRAIN_THRESHOLD_PCT => {
+                        let level = (100.0 - pct) / (100.0 - INNER_DRAIN_THRESHOLD_PCT);
+                        let top_y = (level > 0.0).then_some(y_bottom - level * (y_bottom - y_top));
+                        (
+                            top_y,
+                            RgbaColor::from_rgb_alpha(COLOR_RED, 1.0),
+                            RgbaColor::from_rgb_alpha(COLOR_RED, INNER_DRAIN_TRACK_ALPHA),
+                        )
+                    }
                     Some(pct) if pct > MIN_VISIBLE_PCT => {
-                        let y_bottom = CENTER + INNER_FILL_RADIUS;
-                        let y_top = CENTER - INNER_FILL_RADIUS;
-                        let top_y = y_bottom - (pct / 100.0) * (y_bottom - y_top);
+                        let level = pct / INNER_DRAIN_THRESHOLD_PCT;
+                        let top_y = y_bottom - level * (y_bottom - y_top);
                         (
                             Some(top_y),
                             RgbaColor::from_rgb_alpha(ring_color(pct, COLOR_GOLD), 1.0),
+                            RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
                         )
                     }
-                    _ => (None, RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0)),
+                    _ => (
+                        None,
+                        RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
+                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
+                    ),
                 };
 
                 Self {
                     outer: OuterMode::Active {
                         arc_segments: outer_arc_segments,
                         arc_color: outer_arc_color,
+                        track_color,
                     },
-                    inner_track_alpha: ACTIVE_TRACK_ALPHA,
+                    inner_track_color,
                     inner_fill_top_y,
                     inner_fill_color,
+                    show_exclamation: false,
                 }
             }
         }
@@ -319,12 +443,10 @@ impl RenderPlan {
             OuterMode::Active {
                 arc_segments,
                 arc_color,
+                track_color,
             } => {
                 let track_cov = stroke_coverage(min_segment_dist(outer_ring, p), outer_half);
-                px.over(
-                    RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
-                    track_cov,
-                );
+                px.over(*track_color, track_cov);
                 if !arc_segments.is_empty() {
                     let arc_cov = stroke_coverage(min_segment_dist(arc_segments, p), outer_half);
                     px.over(*arc_color, arc_cov);
@@ -345,21 +467,73 @@ impl RenderPlan {
             INNER_FILL_CORNER_ROUND,
         ));
         if inner_hex_cov > 0.0 {
-            let track_a = self.inner_track_alpha;
+            let track_a = self.inner_track_color.a;
             let fill_cov = self
                 .inner_fill_top_y
                 .map_or(0.0, |top_y| signed_distance_coverage(top_y - p.y));
             let comb_a = fill_cov + track_a * (1.0 - fill_cov);
             if comb_a > 0.0 {
                 let track_contrib = track_a * (1.0 - fill_cov);
-                let r = (self.inner_fill_color.r * fill_cov + track_contrib) / comb_a;
-                let g = (self.inner_fill_color.g * fill_cov + track_contrib) / comb_a;
-                let b = (self.inner_fill_color.b * fill_cov + track_contrib) / comb_a;
+                let r = (self.inner_fill_color.r * fill_cov
+                    + self.inner_track_color.r * track_contrib)
+                    / comb_a;
+                let g = (self.inner_fill_color.g * fill_cov
+                    + self.inner_track_color.g * track_contrib)
+                    / comb_a;
+                let b = (self.inner_fill_color.b * fill_cov
+                    + self.inner_track_color.b * track_contrib)
+                    / comb_a;
                 px.over(RgbaColor { r, g, b, a: comb_a }, inner_hex_cov);
             }
         }
 
+        if self.show_exclamation {
+            let bar = Segment::new(
+                Point::new(CENTER, EXCLAMATION_BAR_TOP),
+                Point::new(CENTER, EXCLAMATION_BAR_BOTTOM),
+            );
+            let bar_cov = stroke_coverage(bar.dist_to_point(p), EXCLAMATION_BAR_HALF_WIDTH);
+            let dot_cov = signed_distance_coverage(
+                p.dist(Point::new(CENTER, EXCLAMATION_DOT_Y)) - EXCLAMATION_DOT_RADIUS,
+            );
+            px.over(
+                RgbaColor::from_rgb_alpha(COLOR_WHITE, 1.0),
+                bar_cov.max(dot_cov),
+            );
+        }
+
         px
+    }
+}
+
+/// Resolves whether weekly-bottleneck mode should be active, applying hysteresis
+/// when `was_active` is `true` so 1% weekly rounding steps (~5% in 5h) do not
+/// cause oscillation around the 5:1 boundary.
+pub fn resolve_weekly_bottleneck(snapshot: &TrayUsageSnapshot, was_active: bool) -> bool {
+    let TrayUsageSnapshot::Active {
+        five_hour,
+        seven_day,
+        ..
+    } = snapshot
+    else {
+        return false;
+    };
+    let Some(p7) = sanitize_pct(*seven_day) else {
+        return false;
+    };
+    let rem7 = 100.0 - p7;
+    if rem7 >= WEEKLY_BOTTLENECK_REMAINING_PCT {
+        return false;
+    }
+    if rem7 <= 0.0 {
+        return true;
+    }
+    let rem5 = 100.0 - sanitize_pct(*five_hour).unwrap_or(0.0);
+    let needed_5h = rem7 * WEEKLY_TO_FIVE_HOUR_RATIO;
+    if was_active {
+        rem5 + WEEKLY_BOTTLENECK_EXIT_MARGIN_5H >= needed_5h
+    } else {
+        needed_5h < rem5
     }
 }
 
@@ -599,6 +773,13 @@ mod tests {
         let expected_len = (ICON_SIZE * ICON_SIZE * 4) as usize;
         assert_eq!(render_tray_icon(&active).len(), expected_len);
         assert_eq!(render_tray_icon(&offline).len(), expected_len);
+
+        let set = render_tray_icon_set(&active, false);
+        assert_eq!(set.len(), TRAY_ICON_SIZES.len());
+        for ((size, rgba), &expected_size) in set.iter().zip(TRAY_ICON_SIZES.iter()) {
+            assert_eq!(*size, expected_size);
+            assert_eq!(rgba.len(), (expected_size * expected_size * 4) as usize);
+        }
     }
 
     #[test]
@@ -638,7 +819,7 @@ mod tests {
             five_hour: Some(10.0),
             seven_day: Some(50.0),
         });
-        assert_rgb_near(pixel_at(&half, 32, 42), COLOR_GOLD, 2);
+        assert_rgb_near(pixel_at(&half, 32, 46), COLOR_GOLD, 2);
         let top_half = pixel_at(&half, 32, 22);
         assert_eq!(
             (top_half[0], top_half[1], top_half[2]),
@@ -647,14 +828,14 @@ mod tests {
         );
         assert!(top_half[3] > 0 && top_half[3] < 100);
         // Clean transparent gap between outer ring and inner fill.
-        assert_eq!(pixel_at(&half, 32, 10), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&half, 32, 12), [0, 0, 0, 0]);
 
         let full = render_tray_icon(&TrayUsageSnapshot::Active {
             account_label: "Claude".to_string(),
-            five_hour: Some(10.0),
-            seven_day: Some(100.0),
+            five_hour: Some(80.0),
+            seven_day: Some(90.0),
         });
-        assert_rgb_near(pixel_at(&full, 32, 32), COLOR_RED, 2);
+        assert_rgb_near(pixel_at(&full, 32, 40), COLOR_RED, 2);
     }
 
     #[test]
@@ -662,18 +843,18 @@ mod tests {
         let make = |p7: f64| {
             render_tray_icon(&TrayUsageSnapshot::Active {
                 account_label: "Claude".to_string(),
-                five_hour: Some(10.0),
+                five_hour: Some(80.0),
                 seven_day: Some(p7),
             })
         };
 
         let gold_img = make(40.0);
         let orange_img = make(80.0);
-        let red_img = make(95.0);
+        let red_img = make(90.0);
 
-        assert_rgb_near(pixel_at(&gold_img, 32, 45), COLOR_GOLD, 2);
-        assert_rgb_near(pixel_at(&orange_img, 32, 45), COLOR_ORANGE, 2);
-        assert_rgb_near(pixel_at(&red_img, 32, 45), COLOR_RED, 2);
+        assert_rgb_near(pixel_at(&gold_img, 32, 46), COLOR_GOLD, 2);
+        assert_rgb_near(pixel_at(&orange_img, 32, 46), COLOR_ORANGE, 2);
+        assert_rgb_near(pixel_at(&red_img, 32, 46), COLOR_RED, 2);
     }
 
     #[test]
@@ -684,15 +865,128 @@ mod tests {
             seven_day: Some(40.0),
         });
         assert_rgb_near(pixel_at(&img, 32, 4), COLOR_RED, 2);
-        assert_rgb_near(pixel_at(&img, 32, 45), COLOR_GOLD, 2);
+        assert_rgb_near(pixel_at(&img, 32, 46), COLOR_GOLD, 2);
 
         let green_outer = render_tray_icon(&TrayUsageSnapshot::Active {
             account_label: "Claude".to_string(),
             five_hour: Some(40.0),
-            seven_day: Some(95.0),
+            seven_day: Some(80.0),
         });
         assert_rgb_near(pixel_at(&green_outer, 32, 4), COLOR_GREEN, 2);
-        assert_rgb_near(pixel_at(&green_outer, 32, 45), COLOR_RED, 2);
+        assert_rgb_near(pixel_at(&green_outer, 32, 46), COLOR_ORANGE, 2);
+    }
+
+    #[test]
+    fn outer_ring_grows_until_threshold_then_drains() {
+        let make = |p5: f64| {
+            render_tray_icon(&TrayUsageSnapshot::Active {
+                account_label: "Claude".to_string(),
+                five_hour: Some(p5),
+                seven_day: Some(10.0),
+            })
+        };
+        // Left-middle of the ring (~83% along the clockwise path).
+        let probe = |img: &[u8]| pixel_at(img, 4, 32);
+
+        assert_rgb_near(probe(&make(74.0)), COLOR_GREEN, 2);
+        assert_rgb_near(probe(&make(75.0)), COLOR_ORANGE, 2);
+        // At 90% only 40% of the ring remains, so the left side shows the translucent red track.
+        let drained = probe(&make(90.0));
+        assert!(
+            drained[3] < 255,
+            "expected translucent track at 90%, got {drained:?}"
+        );
+        assert_ne!(make(90.0), make(95.0));
+        assert_ne!(make(95.0), make(99.0));
+    }
+
+    #[test]
+    fn inner_fill_grows_until_threshold_then_drains() {
+        let make = |p7: f64| {
+            render_tray_icon(&TrayUsageSnapshot::Active {
+                account_label: "Claude".to_string(),
+                five_hour: Some(98.0),
+                seven_day: Some(p7),
+            })
+        };
+        // 90% used -> full red hexagon (100% remaining of the final 10% window).
+        let at_90 = make(90.0);
+        assert_rgb_near(pixel_at(&at_90, 32, 22), COLOR_RED, 2);
+        assert_rgb_near(pixel_at(&at_90, 32, 42), COLOR_RED, 2);
+
+        // 95% used -> half drained: lower half is opaque red, upper half is translucent red track.
+        let at_95 = make(95.0);
+        assert_rgb_near(pixel_at(&at_95, 32, 42), COLOR_RED, 2);
+        let top_95 = pixel_at(&at_95, 32, 22);
+        assert!(
+            top_95[3] > 0 && top_95[3] < 120,
+            "expected translucent drain track in upper half, got {top_95:?}"
+        );
+
+        // 99% used -> nearly drained to translucent red track.
+        let at_99 = make(99.0);
+        assert!(pixel_at(&at_99, 32, 42)[3] < 120);
+        assert_ne!(make(95.0), make(98.0));
+    }
+
+    #[test]
+    fn weekly_bottleneck_mode_shows_exclamation_and_drains_red_ring() {
+        let snap = |p5: f64, p7: f64| TrayUsageSnapshot::Active {
+            account_label: "Claude".to_string(),
+            five_hour: Some(p5),
+            seven_day: Some(p7),
+        };
+        assert!(!resolve_weekly_bottleneck(&snap(0.0, 85.0), false));
+        assert!(resolve_weekly_bottleneck(&snap(0.0, 95.0), false));
+        assert!(resolve_weekly_bottleneck(&snap(0.0, 100.0), false));
+        // When 5h runs out first (rem5=20 <= rem7*5=25), normal mode stays active.
+        assert!(!resolve_weekly_bottleneck(&snap(80.0, 95.0), false));
+
+        // Hysteresis: once active at 5h=59/7d=92 (rem5=41 > 40), a 5h bump to 62%
+        // (rem5=38) stays active instead of flickering out.
+        assert!(resolve_weekly_bottleneck(&snap(59.0, 92.0), false));
+        assert!(resolve_weekly_bottleneck(&snap(62.0, 92.0), true));
+        // Exits once 5h is clearly tighter by more than the 10% exit margin (rem5=29 < 40-10).
+        assert!(!resolve_weekly_bottleneck(&snap(71.0, 92.0), true));
+        // Also exits immediately if the weekly window resets (rem7 >= 15%).
+        assert!(!resolve_weekly_bottleneck(&snap(0.0, 85.0), true));
+
+        let img_86 = render_tray_icon(&snap(0.0, 86.0));
+        // At 86% (14% remaining of 15%), ring is ~93% full so left-middle (~83%) is bright red.
+        assert_rgb_near(pixel_at(&img_86, 4, 32), COLOR_RED, 2);
+
+        let img_95 = render_tray_icon(&snap(0.0, 95.0));
+        // White exclamation bar (y=42% -> px 27) and dot (y=67% -> px 43).
+        assert_rgb_near(pixel_at(&img_95, 32, 27), COLOR_WHITE, 2);
+        assert_rgb_near(pixel_at(&img_95, 32, 43), COLOR_WHITE, 2);
+        // Outer ring at 12 o'clock is bright red (~33% remaining), left-middle is red track.
+        assert_rgb_near(pixel_at(&img_95, 32, 4), COLOR_RED, 2);
+        assert!(pixel_at(&img_95, 4, 32)[3] < 255);
+
+        let img_100 = render_tray_icon(&snap(0.0, 100.0));
+        // At 100% weekly, outer ring is fully drained to translucent red track.
+        assert!(pixel_at(&img_100, 32, 4)[3] < 255);
+    }
+
+    #[test]
+    fn outer_ring_touches_but_never_clips_canvas_edges() {
+        let img = render_tray_icon(&TrayUsageSnapshot::Active {
+            account_label: "Claude".to_string(),
+            five_hour: Some(74.0),
+            seven_day: Some(10.0),
+        });
+        let last = ICON_SIZE - 1;
+        for x in 0..ICON_SIZE {
+            assert!(pixel_at(&img, x, 0)[3] < 128, "top row clipped at x={x}");
+            assert!(
+                pixel_at(&img, x, last)[3] < 128,
+                "bottom row clipped at x={x}"
+            );
+        }
+        assert!(
+            (0..ICON_SIZE).any(|x| pixel_at(&img, x, 1)[3] > 128),
+            "ring should reach the top"
+        );
     }
 
     #[test]

@@ -17,7 +17,9 @@ use agents_manager_claude_accounts::switcher::{SwitcherAccount, SwitcherStateVie
 
 use crate::preferences_state::PreferencesState;
 #[cfg(target_os = "linux")]
-use crate::tray_icon::{ICON_SIZE, TrayUsageSnapshot, format_tray_tooltip, render_tray_icon};
+use crate::tray_icon::{
+    TrayUsageSnapshot, format_tray_tooltip, render_tray_icon_set, resolve_weekly_bottleneck,
+};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(not(target_os = "linux"))]
@@ -495,7 +497,7 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             restore_main_window(&open_app);
         });
         let handle = crate::sni_tray::SniTrayHandle::spawn(
-            crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&initial_snapshot), ICON_SIZE),
+            crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(&initial_snapshot, false)),
             format_tray_tooltip(&initial_snapshot),
             Arc::clone(&toggle_cb),
             Arc::clone(&open_main_cb),
@@ -558,8 +560,10 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
 #[cfg(target_os = "linux")]
 struct TraySniController {
     primary: crate::sni_tray::SniTrayHandle,
+    primary_weekly_bottleneck: bool,
     extras_expanded: bool,
     extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
+    extra_weekly_bottlenecks: HashMap<String, bool>,
     latest_state: Option<SwitcherStateView>,
     toggle_cb: crate::sni_tray::ToggleCallback,
     open_main_cb: crate::sni_tray::OpenMainCallback,
@@ -574,8 +578,10 @@ impl TraySniController {
     ) -> Self {
         Self {
             primary,
+            primary_weekly_bottleneck: false,
             extras_expanded: false,
             extra_handles: Vec::new(),
+            extra_weekly_bottlenecks: HashMap::new(),
             latest_state: None,
             toggle_cb,
             open_main_cb,
@@ -585,9 +591,14 @@ impl TraySniController {
     fn sync_state(&mut self, state: SwitcherStateView) {
         let primary_snapshot = snapshot_from_switcher_state(&state);
         let primary_tooltip = format_tray_tooltip(&primary_snapshot);
-        let icon =
-            crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&primary_snapshot), ICON_SIZE);
-        self.primary.update(icon, primary_tooltip);
+        let bottleneck =
+            resolve_weekly_bottleneck(&primary_snapshot, self.primary_weekly_bottleneck);
+        self.primary_weekly_bottleneck = bottleneck;
+        let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
+            &primary_snapshot,
+            bottleneck,
+        ));
+        self.primary.update(icons, primary_tooltip);
         self.latest_state = Some(state);
         self.reconcile_extras();
     }
@@ -602,6 +613,7 @@ impl TraySniController {
             for (_, handle) in self.extra_handles.drain(..) {
                 handle.shutdown();
             }
+            self.extra_weekly_bottlenecks.clear();
             return;
         }
 
@@ -613,11 +625,21 @@ impl TraySniController {
 
         let mut existing: HashMap<String, crate::sni_tray::SniTrayHandle> =
             self.extra_handles.drain(..).collect();
+        let mut next_bottlenecks = HashMap::with_capacity(desired.len());
 
         for (uuid, label, snapshot, tooltip) in desired {
-            let icon = crate::sni_tray::rgba_to_argb_icon(render_tray_icon(&snapshot), ICON_SIZE);
+            let prev_bottleneck = self
+                .extra_weekly_bottlenecks
+                .get(&uuid)
+                .copied()
+                .unwrap_or(false);
+            let bottleneck = resolve_weekly_bottleneck(&snapshot, prev_bottleneck);
+            next_bottlenecks.insert(uuid.clone(), bottleneck);
+            let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
+                &snapshot, bottleneck,
+            ));
             if let Some(handle) = existing.remove(&uuid) {
-                handle.update(icon, tooltip);
+                handle.update(icons, tooltip);
                 self.extra_handles.push((uuid, handle));
             } else {
                 let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -625,7 +647,7 @@ impl TraySniController {
                     format!("dev.agentsmanager.app.account.{uuid}"),
                     format!("Agents Manager — {label}"),
                     seq.to_string(),
-                    icon,
+                    icons,
                     tooltip,
                     Arc::clone(&self.toggle_cb),
                     Arc::clone(&self.open_main_cb),
@@ -633,6 +655,7 @@ impl TraySniController {
                 self.extra_handles.push((uuid, handle));
             }
         }
+        self.extra_weekly_bottlenecks = next_bottlenecks;
 
         for (_, stale) in existing {
             stale.shutdown();

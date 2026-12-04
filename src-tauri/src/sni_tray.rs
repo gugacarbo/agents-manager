@@ -25,14 +25,24 @@ pub fn rgba_to_argb_icon(mut rgba: Vec<u8>, size: u32) -> ArgbIcon {
     }
 }
 
+pub fn rgba_set_to_argb_icons(icons: Vec<(u32, Vec<u8>)>) -> Vec<ArgbIcon> {
+    icons
+        .into_iter()
+        .map(|(size, rgba)| rgba_to_argb_icon(rgba, size))
+        .collect()
+}
+
 struct TrayData {
-    icon: ArgbIcon,
+    icons: Vec<ArgbIcon>,
     tooltip: String,
     status: String,
 }
 
 enum TrayMsg {
-    Update { icon: ArgbIcon, tooltip: String },
+    Update {
+        icons: Vec<ArgbIcon>,
+        tooltip: String,
+    },
     DismissNativeAndToggle,
     Shutdown,
 }
@@ -117,7 +127,11 @@ impl StatusNotifierItem {
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
         match self.data.lock() {
-            Ok(guard) => vec![(guard.icon.width, guard.icon.height, guard.icon.data.clone())],
+            Ok(guard) => guard
+                .icons
+                .iter()
+                .map(|icon| (icon.width, icon.height, icon.data.clone()))
+                .collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -271,7 +285,7 @@ pub struct SniTrayHandle {
 
 impl SniTrayHandle {
     pub fn spawn(
-        initial_icon: ArgbIcon,
+        initial_icons: Vec<ArgbIcon>,
         initial_tooltip: String,
         on_toggle: ToggleCallback,
         on_open_main: OpenMainCallback,
@@ -280,7 +294,7 @@ impl SniTrayHandle {
             "dev.agentsmanager.app".to_owned(),
             "Agents Manager".to_owned(),
             "1".to_owned(),
-            initial_icon,
+            initial_icons,
             initial_tooltip,
             on_toggle,
             on_open_main,
@@ -291,7 +305,7 @@ impl SniTrayHandle {
         sni_id: String,
         title: String,
         bus_suffix: String,
-        initial_icon: ArgbIcon,
+        initial_icons: Vec<ArgbIcon>,
         initial_tooltip: String,
         on_toggle: ToggleCallback,
         on_open_main: OpenMainCallback,
@@ -299,7 +313,7 @@ impl SniTrayHandle {
         let (tx, mut rx) = tauri::async_runtime::channel::<TrayMsg>(16);
         let menu_tx = tx.clone();
         let data = Arc::new(Mutex::new(TrayData {
-            icon: initial_icon,
+            icons: initial_icons,
             tooltip: initial_tooltip,
             status: "Active".to_owned(),
         }));
@@ -353,9 +367,9 @@ impl SniTrayHandle {
 
             while let Some(msg) = rx.recv().await {
                 match msg {
-                    TrayMsg::Update { icon, tooltip } => {
+                    TrayMsg::Update { icons, tooltip } => {
                         if let Ok(mut guard) = data.lock() {
-                            guard.icon = icon;
+                            guard.icons = icons;
                             guard.tooltip = tooltip;
                         }
                         if let Ok(iface) = conn
@@ -426,8 +440,8 @@ impl SniTrayHandle {
         Self { tx }
     }
 
-    pub fn update(&self, icon: ArgbIcon, tooltip: String) {
-        let _ = self.tx.try_send(TrayMsg::Update { icon, tooltip });
+    pub fn update(&self, icons: Vec<ArgbIcon>, tooltip: String) {
+        let _ = self.tx.try_send(TrayMsg::Update { icons, tooltip });
     }
 
     pub fn shutdown(&self) {
