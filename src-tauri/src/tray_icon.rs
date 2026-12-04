@@ -9,6 +9,15 @@ pub const ICON_SIZE: u32 = 64;
 /// Native pixel sizes rendered for multi-resolution `StatusNotifierItem` `IconPixmap`.
 pub const TRAY_ICON_SIZES: &[u32] = &[22, 32, 64, 128];
 
+/// Number of frames in one full rotation of the tray animations.
+pub const SWITCH_ANIMATION_FRAMES: usize = 12;
+
+/// Tray tooltip shown while switching Claude accounts.
+pub const SWITCHING_TOOLTIP: &str = "Agents Manager — Switching account…";
+
+/// Tray tooltip shown while loading the app or refreshing account data.
+pub const LOADING_TOOLTIP: &str = "Agents Manager — Loading…";
+
 const LOGICAL_SIZE: f64 = 100.0;
 const CENTER: f64 = 50.0;
 const SUPERSAMPLE: usize = 4;
@@ -67,6 +76,11 @@ const COLOR_WHITE: (u8, u8, u8) = (255, 255, 255);
 const ACTIVE_TRACK_ALPHA: f64 = 0.22;
 const OFFLINE_INNER_TRACK_ALPHA: f64 = 0.18;
 const OFFLINE_ACCENT_ALPHA: f64 = 0.42;
+const SWITCH_ARC_PCT: f64 = 24.0;
+const SWITCH_TRACK_ALPHA: f64 = 0.18;
+const SWITCH_INNER_ALPHA: f64 = 0.16;
+const LOADING_ARC_PCT: f64 = 30.0;
+const LOADING_TRACK_ALPHA: f64 = 0.20;
 
 /// Snapshot of current Claude usage state displayed by the system tray icon and tooltip.
 #[derive(Debug, Clone, PartialEq)]
@@ -264,6 +278,42 @@ pub fn render_tray_icon_set(
         .collect()
 }
 
+/// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the opposite dual-arc swap animation
+/// across all `TRAY_ICON_SIZES`.
+pub fn render_switching_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
+    TRAY_ICON_SIZES
+        .iter()
+        .map(|&size| (size, rasterize_plan(&plan, &outer_ring, size)))
+        .collect()
+}
+
+/// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the hexagonal loading spinner
+/// across all `TRAY_ICON_SIZES`.
+pub fn render_loading_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
+    TRAY_ICON_SIZES
+        .iter()
+        .map(|&size| (size, rasterize_plan(&plan, &outer_ring, size)))
+        .collect()
+}
+
+#[cfg(test)]
+pub fn render_loading_frame(frame_index: usize) -> Vec<u8> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
+    rasterize_plan(&plan, &outer_ring, ICON_SIZE)
+}
+
+#[cfg(test)]
+pub fn render_switching_frame(frame_index: usize) -> Vec<u8> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
+    rasterize_plan(&plan, &outer_ring, ICON_SIZE)
+}
+
 fn rasterize_plan(plan: &RenderPlan, outer_ring: &[Segment], icon_size: u32) -> Vec<u8> {
     let size = icon_size as usize;
     let supersample = if icon_size >= 128 { 2 } else { SUPERSAMPLE };
@@ -295,6 +345,13 @@ enum OuterMode {
         arc_color: RgbaColor,
         track_color: RgbaColor,
     },
+    Switching {
+        primary_arc: Vec<Segment>,
+        secondary_arc: Vec<Segment>,
+    },
+    Loading {
+        arc: Vec<Segment>,
+    },
     Offline {
         dash_segments: Vec<Segment>,
         dash_color: RgbaColor,
@@ -310,6 +367,38 @@ struct RenderPlan {
 }
 
 impl RenderPlan {
+    fn switching_frame(frame_index: usize, outer_ring: &[Segment]) -> Self {
+        let start_pct = ((frame_index % SWITCH_ANIMATION_FRAMES) as f64
+            / SWITCH_ANIMATION_FRAMES as f64)
+            * 100.0;
+        let primary_arc = slice_polyline_wrapped(outer_ring, start_pct, SWITCH_ARC_PCT);
+        let secondary_arc = slice_polyline_wrapped(outer_ring, start_pct + 50.0, SWITCH_ARC_PCT);
+        Self {
+            outer: OuterMode::Switching {
+                primary_arc,
+                secondary_arc,
+            },
+            inner_track_color: RgbaColor::from_rgb_alpha(COLOR_WHITE, SWITCH_INNER_ALPHA),
+            inner_fill_top_y: None,
+            inner_fill_color: RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
+            show_exclamation: false,
+        }
+    }
+
+    fn loading_frame(frame_index: usize, outer_ring: &[Segment]) -> Self {
+        let start_pct = ((frame_index % SWITCH_ANIMATION_FRAMES) as f64
+            / SWITCH_ANIMATION_FRAMES as f64)
+            * 100.0;
+        let arc = slice_polyline_wrapped(outer_ring, start_pct, LOADING_ARC_PCT);
+        Self {
+            outer: OuterMode::Loading { arc },
+            inner_track_color: RgbaColor::from_rgb_alpha(COLOR_WHITE, SWITCH_INNER_ALPHA),
+            inner_fill_top_y: None,
+            inner_fill_color: RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
+            show_exclamation: false,
+        }
+    }
+
     fn from_snapshot(
         snapshot: &TrayUsageSnapshot,
         outer_ring: &[Segment],
@@ -450,6 +539,35 @@ impl RenderPlan {
                 if !arc_segments.is_empty() {
                     let arc_cov = stroke_coverage(min_segment_dist(arc_segments, p), outer_half);
                     px.over(*arc_color, arc_cov);
+                }
+            }
+            OuterMode::Switching {
+                primary_arc,
+                secondary_arc,
+            } => {
+                let track_cov = stroke_coverage(min_segment_dist(outer_ring, p), outer_half);
+                px.over(
+                    RgbaColor::from_rgb_alpha(COLOR_WHITE, SWITCH_TRACK_ALPHA),
+                    track_cov,
+                );
+                if !primary_arc.is_empty() {
+                    let cov = stroke_coverage(min_segment_dist(primary_arc, p), outer_half);
+                    px.over(RgbaColor::from_rgb_alpha(COLOR_GREEN, 1.0), cov);
+                }
+                if !secondary_arc.is_empty() {
+                    let cov = stroke_coverage(min_segment_dist(secondary_arc, p), outer_half);
+                    px.over(RgbaColor::from_rgb_alpha(COLOR_GOLD, 1.0), cov);
+                }
+            }
+            OuterMode::Loading { arc } => {
+                let track_cov = stroke_coverage(min_segment_dist(outer_ring, p), outer_half);
+                px.over(
+                    RgbaColor::from_rgb_alpha(COLOR_WHITE, LOADING_TRACK_ALPHA),
+                    track_cov,
+                );
+                if !arc.is_empty() {
+                    let cov = stroke_coverage(min_segment_dist(arc, p), outer_half);
+                    px.over(RgbaColor::from_rgb_alpha(COLOR_GOLD, 1.0), cov);
                 }
             }
             OuterMode::Offline {
@@ -659,6 +777,23 @@ fn slice_polyline_by_pct(segments: &[Segment], pct: f64) -> Vec<Segment> {
     let total_len = polyline_length(segments);
     let target_len = (pct.clamp(0.0, 100.0) / 100.0) * total_len;
     slice_polyline_range(segments, 0.0, target_len)
+}
+
+fn slice_polyline_wrapped(segments: &[Segment], start_pct: f64, len_pct: f64) -> Vec<Segment> {
+    let total_len = polyline_length(segments);
+    let len = (len_pct.clamp(0.0, 100.0) / 100.0) * total_len;
+    if len <= 0.0 || total_len <= 1e-9 {
+        return Vec::new();
+    }
+    let start = ((start_pct.rem_euclid(100.0)) / 100.0) * total_len;
+    let end = start + len;
+    if end <= total_len {
+        slice_polyline_range(segments, start, end)
+    } else {
+        let mut out = slice_polyline_range(segments, start, total_len);
+        out.extend(slice_polyline_range(segments, 0.0, end - total_len));
+        out
+    }
 }
 
 fn slice_polyline_range(segments: &[Segment], start: f64, end: f64) -> Vec<Segment> {
@@ -987,6 +1122,46 @@ mod tests {
             (0..ICON_SIZE).any(|x| pixel_at(&img, x, 1)[3] > 128),
             "ring should reach the top"
         );
+    }
+
+    #[test]
+    fn switching_animation_frames_rotate_dual_opposite_arcs() {
+        let f0 = render_switching_frame(0);
+        let f3 = render_switching_frame(3);
+        let f6 = render_switching_frame(6);
+        assert_eq!(f0.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+        assert_ne!(f0, f3);
+        assert_ne!(f0, f6);
+
+        // At frame 0, 12 o'clock is green and 6 o'clock is gold.
+        assert_rgb_near(pixel_at(&f0, 32, 4), COLOR_GREEN, 2);
+        assert_rgb_near(pixel_at(&f0, 32, 59), COLOR_GOLD, 2);
+
+        // Half a turn later (frame 6), the colors swap positions.
+        assert_rgb_near(pixel_at(&f6, 32, 4), COLOR_GOLD, 2);
+        assert_rgb_near(pixel_at(&f6, 32, 59), COLOR_GREEN, 2);
+
+        let set = render_switching_frame_set(0);
+        assert_eq!(set.len(), TRAY_ICON_SIZES.len());
+    }
+
+    #[test]
+    fn loading_spinner_frames_rotate_single_gold_arc() {
+        let f0 = render_loading_frame(0);
+        let f6 = render_loading_frame(6);
+        assert_eq!(f0.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+        assert_ne!(f0, f6);
+
+        // At frame 0, 12 o'clock is gold and 6 o'clock is translucent track.
+        assert_rgb_near(pixel_at(&f0, 32, 4), COLOR_GOLD, 2);
+        assert!(pixel_at(&f0, 32, 59)[3] < 255);
+
+        // Half a turn later (frame 6), 6 o'clock is gold and 12 o'clock is track.
+        assert!(pixel_at(&f6, 32, 4)[3] < 255);
+        assert_rgb_near(pixel_at(&f6, 32, 59), COLOR_GOLD, 2);
+
+        let set = render_loading_frame_set(0);
+        assert_eq!(set.len(), TRAY_ICON_SIZES.len());
     }
 
     #[test]

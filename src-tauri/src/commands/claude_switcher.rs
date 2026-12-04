@@ -89,6 +89,7 @@ pub async fn get_claude_switcher_state<R: Runtime>(
 pub async fn add_claude_desktop_account<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<SwitcherStateView, SwitcherError> {
+    let _loading = crate::tray::begin_loading();
     run_switcher(app, ClaudeDesktopSwitcher::add_account).await
 }
 
@@ -99,6 +100,7 @@ pub async fn switch_claude_desktop_account<R: Runtime>(
     app: AppHandle<R>,
     account_id: String,
 ) -> Result<SwitcherStateView, SwitcherError> {
+    let _switching = crate::tray::begin_account_switch();
     run_switcher(app, move |switcher| switcher.switch_account(&account_id)).await
 }
 
@@ -109,6 +111,7 @@ pub async fn refresh_claude_desktop_quotas<R: Runtime>(
     app: AppHandle<R>,
     account_id: Option<String>,
 ) -> Result<SwitcherStateView, SwitcherError> {
+    let _loading = crate::tray::begin_loading();
     run_switcher(app, move |switcher| {
         switcher.refresh_quotas(account_id.as_deref())
     })

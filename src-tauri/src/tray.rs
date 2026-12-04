@@ -18,8 +18,12 @@ use agents_manager_claude_accounts::switcher::{SwitcherAccount, SwitcherStateVie
 use crate::preferences_state::PreferencesState;
 #[cfg(target_os = "linux")]
 use crate::tray_icon::{
-    TrayUsageSnapshot, format_tray_tooltip, render_tray_icon_set, resolve_weekly_bottleneck,
+    LOADING_TOOLTIP, SWITCH_ANIMATION_FRAMES, SWITCHING_TOOLTIP, TrayUsageSnapshot,
+    format_tray_tooltip, render_loading_frame_set, render_switching_frame_set,
+    render_tray_icon_set, resolve_weekly_bottleneck,
 };
+#[cfg(target_os = "linux")]
+use std::sync::{OnceLock, atomic::AtomicUsize};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(not(target_os = "linux"))]
@@ -594,11 +598,13 @@ impl TraySniController {
         let bottleneck =
             resolve_weekly_bottleneck(&primary_snapshot, self.primary_weekly_bottleneck);
         self.primary_weekly_bottleneck = bottleneck;
-        let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
-            &primary_snapshot,
-            bottleneck,
-        ));
-        self.primary.update(icons, primary_tooltip);
+        if !is_tray_animating() {
+            let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
+                &primary_snapshot,
+                bottleneck,
+            ));
+            self.primary.update(icons, primary_tooltip);
+        }
         self.latest_state = Some(state);
         self.reconcile_extras();
     }
@@ -665,6 +671,163 @@ impl TraySniController {
 
 #[cfg(target_os = "linux")]
 static TRAY_CONTROLLER: Mutex<Option<TraySniController>> = Mutex::new(None);
+#[cfg(target_os = "linux")]
+static SWITCHING_COUNT: AtomicUsize = AtomicUsize::new(0);
+#[cfg(target_os = "linux")]
+static LOADING_COUNT: AtomicUsize = AtomicUsize::new(0);
+#[cfg(target_os = "linux")]
+static ANIM_GEN: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "linux")]
+static SWITCHING_FRAMES: OnceLock<Vec<Vec<crate::sni_tray::ArgbIcon>>> = OnceLock::new();
+#[cfg(target_os = "linux")]
+static LOADING_FRAMES: OnceLock<Vec<Vec<crate::sni_tray::ArgbIcon>>> = OnceLock::new();
+#[cfg(target_os = "linux")]
+const ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(83);
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrayAnimKind {
+    Loading,
+    Switching,
+}
+
+#[cfg(target_os = "linux")]
+fn active_anim_kind() -> Option<TrayAnimKind> {
+    if SWITCHING_COUNT.load(Ordering::SeqCst) > 0 {
+        Some(TrayAnimKind::Switching)
+    } else if LOADING_COUNT.load(Ordering::SeqCst) > 0 {
+        Some(TrayAnimKind::Loading)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_tray_animating() -> bool {
+    active_anim_kind().is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn switching_animation_frames() -> &'static [Vec<crate::sni_tray::ArgbIcon>] {
+    SWITCHING_FRAMES.get_or_init(|| {
+        (0..SWITCH_ANIMATION_FRAMES)
+            .map(|frame| crate::sni_tray::rgba_set_to_argb_icons(render_switching_frame_set(frame)))
+            .collect()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn loading_animation_frames() -> &'static [Vec<crate::sni_tray::ArgbIcon>] {
+    LOADING_FRAMES.get_or_init(|| {
+        (0..SWITCH_ANIMATION_FRAMES)
+            .map(|frame| crate::sni_tray::rgba_set_to_argb_icons(render_loading_frame_set(frame)))
+            .collect()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn sync_tray_animation() {
+    let token = ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(kind) = active_anim_kind() else {
+        if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+            && let Some(controller) = guard.as_mut()
+            && let Some(state) = controller.latest_state.clone()
+        {
+            controller.sync_state(state);
+        }
+        return;
+    };
+
+    let primary = TRAY_CONTROLLER
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|c| c.primary.clone()));
+
+    if let Some(handle) = primary {
+        tauri::async_runtime::spawn(async move {
+            let (frames, tooltip) = match kind {
+                TrayAnimKind::Switching => (
+                    tauri::async_runtime::spawn_blocking(switching_animation_frames)
+                        .await
+                        .unwrap_or(&[]),
+                    SWITCHING_TOOLTIP,
+                ),
+                TrayAnimKind::Loading => (
+                    tauri::async_runtime::spawn_blocking(loading_animation_frames)
+                        .await
+                        .unwrap_or(&[]),
+                    LOADING_TOOLTIP,
+                ),
+            };
+            if frames.is_empty() {
+                return;
+            }
+            let mut idx = 0usize;
+            while ANIM_GEN.load(Ordering::SeqCst) == token && !handle.is_closed() {
+                handle.update(frames[idx % frames.len()].clone(), tooltip.to_owned());
+                idx = idx.wrapping_add(1);
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(ANIMATION_FRAME_INTERVAL);
+                })
+                .await;
+            }
+        });
+    }
+}
+
+/// RAII guard that animates the tray icon while an account switch or data fetch
+/// is in flight and restores the latest account icon when dropped.
+pub struct TrayActivityGuard {
+    #[cfg(target_os = "linux")]
+    kind: TrayAnimKind,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for TrayActivityGuard {
+    fn drop(&mut self) {
+        match self.kind {
+            TrayAnimKind::Switching => {
+                SWITCHING_COUNT.fetch_sub(1, Ordering::SeqCst);
+            }
+            TrayAnimKind::Loading => {
+                LOADING_COUNT.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        sync_tray_animation();
+    }
+}
+
+/// Starts the rotating dual-arc tray animation for the lifetime of the returned guard.
+#[cfg(target_os = "linux")]
+pub fn begin_account_switch() -> TrayActivityGuard {
+    SWITCHING_COUNT.fetch_add(1, Ordering::SeqCst);
+    sync_tray_animation();
+    TrayActivityGuard {
+        kind: TrayAnimKind::Switching,
+    }
+}
+
+/// Starts the hexagonal loading spinner for the lifetime of the returned guard.
+#[cfg(target_os = "linux")]
+pub fn begin_loading() -> TrayActivityGuard {
+    LOADING_COUNT.fetch_add(1, Ordering::SeqCst);
+    sync_tray_animation();
+    TrayActivityGuard {
+        kind: TrayAnimKind::Loading,
+    }
+}
+
+/// No-op on non-Linux targets.
+#[cfg(not(target_os = "linux"))]
+pub fn begin_account_switch() -> TrayActivityGuard {
+    TrayActivityGuard {}
+}
+
+/// No-op on non-Linux targets.
+#[cfg(not(target_os = "linux"))]
+pub fn begin_loading() -> TrayActivityGuard {
+    TrayActivityGuard {}
+}
 
 #[cfg(target_os = "linux")]
 fn toggle_extra_account_icons() {
@@ -815,17 +978,24 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
     let _ = std::thread::Builder::new()
         .name("tray-usage-sync".to_owned())
         .spawn(move || {
-            if let Ok(state) = read_current_state() {
-                publish_switcher_state(&app, &state);
+            {
+                let _startup_loading = begin_loading();
+                if let Ok(state) = read_current_state() {
+                    publish_switcher_state(&app, &state);
+                }
             }
 
             loop {
                 if handle.is_closed() {
                     break;
                 }
-                if let Ok(state) = refresh_active_account_quota().or_else(|_| read_current_state())
                 {
-                    publish_switcher_state(&app, &state);
+                    let _refresh_loading = begin_loading();
+                    if let Ok(state) =
+                        refresh_active_account_quota().or_else(|_| read_current_state())
+                    {
+                        publish_switcher_state(&app, &state);
+                    }
                 }
                 std::thread::sleep(Duration::from_secs(300));
             }
