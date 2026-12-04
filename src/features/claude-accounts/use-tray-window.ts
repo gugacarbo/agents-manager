@@ -7,7 +7,7 @@ import {
 } from "@/lib/tray";
 import { computeDesiredTrayHeight } from "./tray-menu-utils";
 
-/** Syncs tray popover clock, outside-click/Escape dismissal, pointer leave reset, and dynamic content height. */
+/** Syncs tray popover outside-click/Escape dismissal, pointer leave reset, and dynamic content height. */
 export function useTrayWindowLifecycle({
 	containerRef,
 	mainRef,
@@ -15,7 +15,6 @@ export function useTrayWindowLifecycle({
 	hasPendingConfirmation,
 	onDismissConfirmation,
 	onPointerLeaveMenu,
-	onRefreshClock,
 }: {
 	containerRef: RefObject<HTMLDivElement | null>;
 	mainRef: RefObject<HTMLElement | null>;
@@ -23,7 +22,6 @@ export function useTrayWindowLifecycle({
 	hasPendingConfirmation: boolean;
 	onDismissConfirmation: () => void;
 	onPointerLeaveMenu: () => void;
-	onRefreshClock: () => void;
 }) {
 	const lastSentHeightRef = useRef<number | null>(null);
 	useHotkey(
@@ -61,9 +59,7 @@ export function useTrayWindowLifecycle({
 			}
 		};
 		const handleVisibility = () => {
-			if (document.visibilityState === "visible") {
-				onRefreshClock();
-			} else {
+			if (document.visibilityState !== "visible") {
 				onPointerLeaveMenu();
 				onDismissConfirmation();
 			}
@@ -78,8 +74,6 @@ export function useTrayWindowLifecycle({
 		};
 
 		const root = document.documentElement;
-		const intervalId = window.setInterval(onRefreshClock, 30_000);
-		window.addEventListener("focus", onRefreshClock);
 		window.addEventListener("blur", handleBlur);
 		window.addEventListener("mouseout", handleWindowOut);
 		window.addEventListener("pointerout", handleWindowOut);
@@ -89,8 +83,6 @@ export function useTrayWindowLifecycle({
 		return () => {
 			disposed = true;
 			unlistenPointerLeave?.();
-			window.clearInterval(intervalId);
-			window.removeEventListener("focus", onRefreshClock);
 			window.removeEventListener("blur", handleBlur);
 			window.removeEventListener("mouseout", handleWindowOut);
 			window.removeEventListener("pointerout", handleWindowOut);
@@ -98,7 +90,7 @@ export function useTrayWindowLifecycle({
 			root.removeEventListener("pointerleave", handleRootLeave);
 			document.removeEventListener("visibilitychange", handleVisibility);
 		};
-	}, [onDismissConfirmation, onPointerLeaveMenu, onRefreshClock]);
+	}, [onDismissConfirmation, onPointerLeaveMenu]);
 
 	useLayoutEffect(() => {
 		const container = containerRef.current;

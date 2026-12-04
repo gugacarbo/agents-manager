@@ -19,3 +19,4 @@
 | [SPEC-0013](0013-cadastrar-e-monitorar-cotas-de-contas-do-codex.md) | Cadastrar e monitorar cotas de contas do Codex | accepted |
 | [SPEC-0014](0014-dialogo-de-configuracoes-do-app.md) | Diálogo de configurações do app | accepted |
 | [SPEC-0015](0015-preferencia-de-exibicao-de-cotas.md) | Preferência de exibição de cotas | accepted |
+| [SPEC-0016](0016-centralizar-contas-de-coding-plans.md) | Centralizar contas de coding plans | accepted |

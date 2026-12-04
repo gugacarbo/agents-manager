@@ -1,5 +1,5 @@
 import { ExternalLink, Power, RefreshCw, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,12 +28,21 @@ export function TrayMenuView() {
 	);
 	const [isPointerInside, setIsPointerInside] = useState(false);
 	const [hoveredAccountId, setHoveredAccountId] = useState<string | null>(null);
-	const [nowMs, setNowMs] = useState(() => Date.now());
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
 	const mainContentRef = useRef<HTMLDivElement>(null);
 
-	const refreshClock = useCallback(() => setNowMs(Date.now()), []);
+	const [nowMs, setNowMs] = useState(() => Date.now());
+	useEffect(() => {
+		const updateClock = () => setNowMs(Date.now());
+		const timer = window.setInterval(updateClock, 60_000);
+		window.addEventListener("focus", updateClock);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener("focus", updateClock);
+		};
+	}, []);
+
 	const dismissConfirmation = useCallback(() => {
 		setIsConfirmingQuit(false);
 		setConfirmingSwitchId(null);
@@ -59,10 +68,11 @@ export function TrayMenuView() {
 		hasPendingConfirmation: isConfirmingQuit || confirmingSwitchId !== null,
 		onDismissConfirmation: dismissConfirmation,
 		onPointerLeaveMenu: clearPointerHover,
-		onRefreshClock: refreshClock,
 	});
 
-	const accounts = state?.accounts ?? [];
+	const accounts = [...(state?.accounts ?? [])].sort(
+		(a, b) => Number(b.active) - Number(a.active),
+	);
 	const isRefreshing = pendingAction?.kind === "refresh-all";
 	const handleSwitchRequest = (accountId: string) => {
 		setIsConfirmingQuit(false);
@@ -91,7 +101,7 @@ export function TrayMenuView() {
 			>
 				<header
 					data-tauri-drag-region=""
-					className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.5"
+					className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.25"
 				>
 					<Button
 						type="button"
@@ -137,7 +147,10 @@ export function TrayMenuView() {
 					</Alert>
 				) : null}
 
-				<main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+				<main
+					ref={mainRef}
+					className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2"
+				>
 					<div ref={mainContentRef}>
 						{isLoading ? (
 							<div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
@@ -175,7 +188,7 @@ export function TrayMenuView() {
 					</div>
 				</main>
 
-				<footer className="flex flex-col gap-0.5 border-t border-border p-1.5">
+				<footer className="flex flex-col gap-0.5 border-t border-border px-1.5 py-1.25">
 					{isConfirmingQuit ? (
 						<div className="grid grid-cols-2 gap-1">
 							<Button

@@ -139,8 +139,7 @@ for (const theme of THEMES) {
 		await page.setViewportSize({ width: 480, height: 600 });
 		await applyTheme(page, theme);
 		await page.goto("/#/");
-		await page.getByRole("button", { name: "App preferences" }).click();
-		await page.getByRole("menuitem", { name: "Settings" }).click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const dialog = page.getByRole("dialog", { name: "Settings" });
 		await expect(dialog).toBeVisible();
 		const bounds = await dialog.boundingBox();

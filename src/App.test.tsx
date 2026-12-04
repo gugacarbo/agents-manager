@@ -97,7 +97,7 @@ describe("agentSummarySchema", () => {
 
 describe("App", () => {
 	it.each([
-		["main", "#/accounts/claude", "group", "5-hour quota", "Refresh all"],
+		["main", "#/accounts/claude", "group", "5-hour quota", "Refresh quotas"],
 		["tray-menu", "#/tray-menu", "list", "Claude accounts", "Refresh quotas"],
 	])(
 		"updates the open %s window when a quota read completes elsewhere",
@@ -246,7 +246,7 @@ describe("App", () => {
 
 		const titleBar = await screen.findByTestId("desktop-title-bar");
 		const prefsTrigger = screen.getByRole("button", {
-			name: "App preferences",
+			name: "Settings",
 		});
 		expect(prefsTrigger.closest('[data-slot="sidebar-footer"]')).not.toBeNull();
 
@@ -254,12 +254,12 @@ describe("App", () => {
 			within(titleBar).getByRole("button", { name: "Maximize window" }),
 		).toBeInTheDocument();
 
-		fireEvent.pointerDown(prefsTrigger, { button: 0, ctrlKey: false });
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		fireEvent.click(prefsTrigger);
 		const menu = await screen.findByRole("dialog", { name: "Settings" });
 		expect(
 			within(menu).getByRole("button", { name: /Theme/i }),
 		).toBeInTheDocument();
+		fireEvent.click(within(menu).getByRole("button", { name: "Desktop" }));
 		expect(
 			within(menu).getByRole("switch", {
 				name: /Run in background/i,
@@ -293,11 +293,7 @@ describe("App", () => {
 	it("hides the background execution control outside the desktop runtime", async () => {
 		renderApp();
 		await screen.findByRole("table", { name: "Agent inventory" });
-		fireEvent.pointerDown(
-			screen.getByRole("button", { name: "App preferences" }),
-			{ button: 0, ctrlKey: false },
-		);
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 		const menu = await screen.findByRole("dialog", { name: "Settings" });
 		expect(
 			within(menu).getByRole("button", { name: /Theme/i }),
@@ -336,11 +332,8 @@ describe("App", () => {
 		});
 		renderApp();
 
-		fireEvent.pointerDown(
-			await screen.findByRole("button", { name: "App preferences" }),
-			{ button: 0, ctrlKey: false },
-		);
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Desktop" }));
 		const toggle = await screen.findByRole("switch", {
 			name: /Run in background/i,
 		});
@@ -383,11 +376,8 @@ describe("App", () => {
 		});
 		renderApp();
 
-		fireEvent.pointerDown(
-			await screen.findByRole("button", { name: "App preferences" }),
-			{ button: 0, ctrlKey: false },
-		);
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
 		const shortcutItem = await screen.findByRole("button", {
 			name: /Tray shortcut/i,
 		});

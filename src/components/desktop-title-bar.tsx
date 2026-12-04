@@ -99,7 +99,7 @@ export function DesktopTitleBar({
 	return (
 		<div
 			data-testid="desktop-title-bar"
-			className="relative z-20 grid min-h-(--title-bar-height) shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] select-none items-center border-b border-border bg-sidebar py-1.5 text-foreground"
+			className="workspace-toolbar-grid relative z-20 grid min-h-(--title-bar-height) shrink-0 select-none items-center border-b border-border bg-sidebar py-1.5 text-foreground"
 		>
 			<div className="flex min-w-0 items-center overflow-hidden">
 				{leading ? (
@@ -148,7 +148,7 @@ export function DesktopTitleBar({
 			)}
 			<fieldset
 				aria-label="Window controls"
-				className="flex min-w-0 justify-end gap-1 px-2"
+				className="col-start-3 col-end-5 flex min-w-0 justify-end gap-1 px-2"
 			>
 				<Button
 					variant="ghost"

@@ -14,8 +14,9 @@ em uma tela do Agents Manager no Linux.
 
 ## Flow
 
-1. O usuário abre **Contas do Codex** na navegação do app e vê as contas cadastradas e a última
-   leitura disponível de cada uma.
+1. O usuário abre **Coding plans** e localiza o grupo **Codex** na visão geral ou seleciona o filtro
+   **Codex**. O grupo mostra as contas cadastradas e a última leitura de cada uma. A navegação
+   unificada segue a [SPEC-0016](0016-centralizar-contas-de-coding-plans.md).
 2. Em **Adicionar conta**, o app inicia o login oficial no navegador por meio de
    `account/login/start` e aguarda `account/login/completed`. Após sucesso, confirma a sessão
    ChatGPT com `account/read`, registra o perfil e solicita a primeira leitura de cotas.

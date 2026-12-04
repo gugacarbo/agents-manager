@@ -1,7 +1,5 @@
 @import "tailwindcss";
-
 @custom-variant dark (&:where(.dark, .dark *));
-
 @theme inline {
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
@@ -31,9 +29,10 @@
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
 }
-
 :root {
+	color-scheme: light;
 	--radius: 0.625rem;
+	--sidebar-inset: 0px;
 	--background: #f7f6f1;
 	--foreground: #24231e;
 	--card: #fffefa;
@@ -63,8 +62,8 @@
 	--diff-removed: #ffe4e6;
 	--diff-removed-foreground: #881337;
 }
-
 .dark {
+	color-scheme: dark;
 	--background: #171815;
 	--foreground: #f2efe6;
 	--card: #20211d;
@@ -89,7 +88,6 @@
 	--diff-removed: #3f202d;
 	--diff-removed-foreground: #fecdd3;
 }
-
 body {
 	background-color: var(--background);
 	color: var(--foreground);
@@ -97,33 +95,34 @@ body {
 		ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
 		Roboto, sans-serif;
 }
-
 :root.desktop-window-rounded {
 	height: 100%;
 	clip-path: inset(0 round var(--radius));
 }
-
-:root {
-	color-scheme: light;
-}
-.dark {
-	color-scheme: dark;
-}
-
 @layer base {
 	:focus-visible {
 		outline: 2px solid var(--ring);
 		outline-offset: 2px;
 	}
 }
-
 .workspace-shell {
 	--title-bar-height: 0rem;
+}
+@utility workspace-toolbar-grid {
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) var(--sidebar-inset);
+	transition: grid-template-columns 200ms linear;
+}
+@media (width >= 48rem) {
+	.workspace-shell {
+		--sidebar-inset: calc(var(--spacing) * 54);
+	}
+	.workspace-shell[data-state="collapsed"] {
+		--sidebar-inset: calc(var(--spacing) * 13);
+	}
 }
 .workspace-shell[data-desktop="true"] {
 	--title-bar-height: 3rem;
 }
-
 .demo-editor-height {
 	height: clamp(16rem, 55vh, 32rem);
 }
@@ -138,6 +137,16 @@ body {
 .text-2xs {
 	font-size: 0.6875rem;
 	line-height: 1rem;
+}
+.settings-dialog[data-state="open"] {
+	max-width: 95vw;
+	max-height: 95dvh;
+}
+@keyframes settings-dialog-open {
+	from {
+		opacity: 0;
+		scale: 0.98;
+	}
 }
 @media (prefers-reduced-motion: reduce) {
 	*,

@@ -1,4 +1,5 @@
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import { formatResetClock } from "@/lib/quota-reset";
 
 const TRAY_MENU_MAX_HEIGHT = 400;
 
@@ -37,61 +38,27 @@ export function formatPercentText(used: number | null): string {
 	return used === null ? "N/A" : `${used}%`;
 }
 
-export function formatResetCountdown(
+const resetDate = new Intl.DateTimeFormat("en-GB", {
+	day: "2-digit",
+	month: "2-digit",
+});
+
+export function formatTrayReset(
 	resetAt: string | null | undefined,
 	nowMs: number,
 ): string | null {
-	if (!resetAt) {
-		return null;
-	}
-	const targetMs = Date.parse(resetAt);
-	if (Number.isNaN(targetMs)) {
-		return null;
-	}
-
-	const diffMs = targetMs - nowMs;
-	if (diffMs <= 0) {
-		return "now";
-	}
-
-	const totalMinutes = Math.ceil(diffMs / 60_000);
-	if (totalMinutes < 60) {
-		return `${totalMinutes}min`;
-	}
-
-	const totalHours = Math.floor(totalMinutes / 60);
-	const remMinutes = totalMinutes % 60;
-	if (totalHours < 24) {
-		return remMinutes > 0
-			? `${totalHours}h ${remMinutes}min`
-			: `${totalHours}h`;
-	}
-
-	const days = Math.floor(totalHours / 24);
-	const remHours = totalHours % 24;
-	return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
-}
-
-function pad2(value: number): string {
-	return String(value).padStart(2, "0");
-}
-
-function formatResetClock(
-	resetAt: string | null | undefined,
-	includeDate: boolean,
-): string | null {
-	if (!resetAt) {
-		return null;
-	}
-	const date = new Date(resetAt);
-	if (Number.isNaN(date.getTime())) {
-		return null;
-	}
-	const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-	if (!includeDate) {
-		return time;
-	}
-	return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)} ${time}`;
+	if (!resetAt) return null;
+	const resetMs = Date.parse(resetAt);
+	if (Number.isNaN(resetMs)) return null;
+	const remainingMs = resetMs - nowMs;
+	if (remainingMs > 36 * 60 * 60 * 1000) return resetDate.format(resetMs);
+	if (remainingMs <= 0) return "now";
+	const minutes = Math.ceil(remainingMs / 60_000);
+	const hours = Math.floor(minutes / 60);
+	const remainder = minutes % 60;
+	return hours
+		? `${hours}h${remainder ? ` ${remainder}min` : ""}`
+		: `${remainder}min`;
 }
 
 export function formatHoverQuotaSegment(

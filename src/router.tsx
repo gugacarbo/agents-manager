@@ -59,11 +59,8 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
-import {
-	ClaudeAccountsPage,
-	ClaudeSidebarAccounts,
-} from "@/features/claude-accounts";
-import { CodexAccountsPage } from "@/features/codex-accounts";
+import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
+import { CodingPlansPage } from "@/features/coding-plans";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -109,12 +106,9 @@ function RootLayout() {
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [desktop, trayShortcut]);
 	const section = pathname.split("/")[1];
-	const isClaudeAccounts = pathname === "/accounts/claude";
-	const isCodexAccounts = pathname === "/accounts/codex";
-	const activeSection = isClaudeAccounts
-		? "/accounts/claude"
-		: isCodexAccounts
-			? "/accounts/codex"
+	const activeSection =
+		section === "accounts"
+			? "/accounts"
 			: section === "agents"
 				? "/"
 				: `/${section}`;
@@ -122,8 +116,7 @@ function RootLayout() {
 		? ([
 				...navigation,
 				{ to: "/rules", label: "Rules", icon: FileText },
-				{ to: "/accounts/claude", label: "Claude accounts", icon: Users },
-				{ to: "/accounts/codex", label: "Codex accounts", icon: Users },
+				{ to: "/accounts", label: "Coding plans", icon: Users },
 			] as const)
 		: ([
 				...navigation,
@@ -235,7 +228,7 @@ function RootLayout() {
 							</SidebarGroup>
 						</SidebarContent>
 						{desktop ? <ClaudeSidebarAccounts /> : null}
-						<SidebarFooter className="flex px-1 py-1">
+						<SidebarFooter className="flex p-2">
 							<AppPreferencesMenu showTrayOption={desktop} />
 						</SidebarFooter>
 					</Sidebar>
@@ -250,8 +243,8 @@ function RootLayout() {
 						) : null}
 						<div className="min-h-0 flex-1 overflow-y-auto">
 							{desktop ? null : (
-								<header className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 sm:px-8 lg:px-12">
-									<div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+								<header className="workspace-toolbar-grid grid min-h-16 items-center border-b border-border px-4 py-2 sm:px-8 lg:px-12">
+									<div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
 										<SidebarTrigger className="mr-1" />
 										{breadcrumb}
 									</div>
@@ -263,9 +256,10 @@ function RootLayout() {
 							<main
 								id="main-content"
 								tabIndex={-1}
-								className="mx-auto max-w-7xl px-4 py-7 focus-visible:-outline-offset-2 sm:px-8 sm:py-9 lg:px-12 lg:py-11"
+								data-compact-top={section === "accounts" ? true : undefined}
+								className="mx-auto max-w-7xl px-4 py-7 focus-visible:-outline-offset-2 data-[compact-top=true]:pt-4 sm:px-8 sm:py-9 lg:px-12 lg:py-11"
 							>
-								{isClaudeAccounts || isCodexAccounts ? (
+								{section === "accounts" ? (
 									<Outlet />
 								) : (
 									<EnvironmentSwitcher>
@@ -343,13 +337,21 @@ const libraryRoute = createRoute({
 	path: "/library",
 	component: LibraryPage,
 });
+const accountsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/accounts",
+	beforeLoad: () => {
+		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
+	},
+	component: CodingPlansPage,
+});
 const claudeAccountsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/accounts/claude",
 	beforeLoad: () => {
 		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
 	},
-	component: ClaudeAccountsPage,
+	component: () => <CodingPlansPage initialProvider="claude" />,
 });
 const codexAccountsRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -357,9 +359,10 @@ const codexAccountsRoute = createRoute({
 	beforeLoad: () => {
 		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
 	},
-	component: CodexAccountsPage,
+	component: () => <CodingPlansPage initialProvider="codex" />,
 });
 const routeTree = rootRoute.addChildren([
+	accountsRoute,
 	claudeAccountsRoute,
 	codexAccountsRoute,
 	indexRoute,

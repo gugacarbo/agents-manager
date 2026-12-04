@@ -105,7 +105,7 @@ export function ClaudeSidebarAccounts() {
 			className="hidden shrink-0 px-2 py-2.5 md:block"
 		>
 			<Separator className="-mx-2 mb-2.5 data-[orientation=horizontal]:w-auto" />
-			<SidebarGroupLabel className="mb-1.5 h-auto px-2 py-0">
+			<SidebarGroupLabel className="mb-1.5 h-auto whitespace-nowrap px-2 py-0">
 				Claude limits
 			</SidebarGroupLabel>
 			<ScrollArea className="max-h-44">

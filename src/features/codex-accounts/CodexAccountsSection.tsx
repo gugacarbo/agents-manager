@@ -1,11 +1,8 @@
-import { RefreshCw, UserPlus } from "lucide-react";
 import {
-	ActionToolbar,
 	ConfirmDialog,
 	EmptyState,
 	ErrorState,
 	LoadingState,
-	PageShell,
 	SectionCard,
 } from "@/components/patterns";
 import {
@@ -18,9 +15,8 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { CodexAccountCard } from "./CodexAccountCard";
-import { useCodexAccounts } from "./use-codex-accounts";
+import type { useCodexAccounts } from "./use-codex-accounts";
 
 function describeCandidate(candidate: {
 	email: string | null;
@@ -38,7 +34,13 @@ function describeCandidate(candidate: {
 }
 
 /** Lists saved Codex profiles and their latest quota windows. */
-export function CodexAccountsPage() {
+export function CodexAccountsSection({
+	accountState,
+	overview = false,
+}: {
+	overview?: boolean;
+	accountState: ReturnType<typeof useCodexAccounts>;
+}) {
 	const {
 		accounts,
 		isLoading,
@@ -51,52 +53,18 @@ export function CodexAccountsPage() {
 		isConfirmingIdentity,
 		retry,
 		beginLogin,
-		refreshAll,
 		refreshOne,
 		cancelLogin,
 		confirmLoginIdentity,
-	} = useCodexAccounts();
-	const adding = pendingAction?.kind === "add";
-	const refreshingAll = pendingAction?.kind === "refresh-all";
+	} = accountState;
 	const identityCandidate = loginConfirmation?.candidate ?? null;
 
 	return (
-		<PageShell
-			width="wide"
-			title="Codex accounts"
-			description="Track usage across your ChatGPT accounts connected to Codex."
-			toolbar={
-				<ActionToolbar
-					surface="card"
-					start={
-						<>
-							<Button
-								disabled={isBusy || isLoading}
-								onClick={() => void beginLogin()}
-							>
-								{adding ? (
-									<Spinner aria-hidden="true" />
-								) : (
-									<UserPlus aria-hidden="true" />
-								)}
-								<span>Add account</span>
-							</Button>
-							<Button
-								variant="outline"
-								disabled={isBusy || isLoading || accounts.length === 0}
-								onClick={refreshAll}
-							>
-								{refreshingAll ? (
-									<Spinner aria-hidden="true" />
-								) : (
-									<RefreshCw aria-hidden="true" />
-								)}
-								<span>Refresh all</span>
-							</Button>
-						</>
-					}
-				/>
-			}
+		<SectionCard
+			title="Codex"
+			className="border-0 bg-transparent shadow-none"
+			headerClassName="px-0 pt-0 pb-2 sm:px-0"
+			contentClassName="px-0 pb-0 sm:px-0"
 		>
 			{errorMessage ? (
 				<ErrorState
@@ -107,7 +75,7 @@ export function CodexAccountsPage() {
 					}
 					message={errorMessage}
 					action={
-						isError && accounts.length === 0 ? (
+						!overview && isError && accounts.length === 0 ? (
 							<Button
 								variant="outline"
 								size="sm"
@@ -126,31 +94,34 @@ export function CodexAccountsPage() {
 			) : isError && accounts.length === 0 ? null : accounts.length === 0 ? (
 				<EmptyState
 					title="No accounts yet"
-					description="Add a ChatGPT account to track its Codex usage."
+					description={
+						overview
+							? undefined
+							: "Add a ChatGPT account to track its Codex usage."
+					}
 				/>
 			) : (
-				<SectionCard title="Saved accounts" flush>
-					<div className="grid gap-4 p-4 sm:p-6">
-						{accounts.map((account, index) => (
-							<CodexAccountCard
-								key={account.id}
-								account={account}
-								fallbackTitle={`Codex account ${index + 1}`}
-								isBusy={isBusy}
-								isRefreshing={
-									pendingAction?.kind === "refresh" &&
-									pendingAction.accountId === account.id
-								}
-								isReconnecting={
-									pendingAction?.kind === "reconnect" &&
-									pendingAction.accountId === account.id
-								}
-								onRefresh={refreshOne}
-								onReconnect={(accountId) => void beginLogin(accountId)}
-							/>
-						))}
-					</div>
-				</SectionCard>
+				<div className="grid gap-2">
+					{accounts.map((account, index) => (
+						<CodexAccountCard
+							key={account.id}
+							account={account}
+							overview={overview}
+							fallbackTitle={`Codex account ${index + 1}`}
+							isBusy={isBusy}
+							isRefreshing={
+								pendingAction?.kind === "refresh" &&
+								pendingAction.accountId === account.id
+							}
+							isReconnecting={
+								pendingAction?.kind === "reconnect" &&
+								pendingAction.accountId === account.id
+							}
+							onRefresh={refreshOne}
+							onReconnect={(accountId) => void beginLogin(accountId)}
+						/>
+					))}
+				</div>
 			)}
 
 			<AlertDialog
@@ -190,6 +161,6 @@ export function CodexAccountsPage() {
 					void confirmLoginIdentity();
 				}}
 			/>
-		</PageShell>
+		</SectionCard>
 	);
 }

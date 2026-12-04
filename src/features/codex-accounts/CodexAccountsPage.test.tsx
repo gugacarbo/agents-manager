@@ -1,3 +1,4 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -10,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isTauriRuntime } from "@/lib/agents";
+import { appHotkeys } from "@/lib/app-hotkeys";
 import {
 	cancelCodexLogin,
 	completeCodexLogin,
@@ -48,7 +50,9 @@ function renderRouter(path = "/") {
 	});
 	const view = render(
 		<QueryClientProvider client={client}>
-			<RouterProvider router={router} />
+			<HotkeysProvider appHotkeys={appHotkeys}>
+				<RouterProvider router={router} />
+			</HotkeysProvider>
 		</QueryClientProvider>,
 	);
 	return { ...view, router };
@@ -112,13 +116,12 @@ describe("CodexAccountsPage", () => {
 		vi.mocked(refreshAllCodexAccountQuotas).mockResolvedValue([]);
 
 		renderRouter();
-		fireEvent.click(
-			await screen.findByRole("link", { name: "Codex accounts" }),
-		);
+		fireEvent.click(await screen.findByRole("link", { name: "Coding plans" }));
 
 		expect(
-			await screen.findByRole("heading", { name: "Codex accounts" }),
+			await screen.findByRole("heading", { name: "Coding plans" }),
 		).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Codex" }));
 		expect(await screen.findByText("No accounts yet")).toBeVisible();
 	});
 
@@ -137,8 +140,10 @@ describe("CodexAccountsPage", () => {
 		expect(card).toHaveTextContent("57% remaining");
 		expect(card).toHaveTextContent("79% remaining");
 		expect(card).toHaveTextContent("Out of date");
-		expect(card).toHaveTextContent("5 hours");
-		expect(card).toHaveTextContent("7 days");
+		expect(card).toHaveTextContent("5h");
+		expect(card).toHaveTextContent("7d");
+		expect(within(card).getByText(/^\d{2}:\d{2}$/)).toBeVisible();
+		expect(within(card).getByText(/^\d{2}\/\d{2} \d{2}:\d{2}$/)).toBeVisible();
 	});
 
 	it("does not draw a zero bar for a quota window the service omitted", async () => {
@@ -154,12 +159,11 @@ describe("CodexAccountsPage", () => {
 		vi.mocked(refreshAllCodexAccountQuotas).mockResolvedValue([view] as never);
 
 		renderRouter("/accounts/codex");
-		const secondary = await screen.findByRole("group", {
-			name: "Secondary quota",
-		});
-		expect(secondary).toHaveTextContent("Unavailable");
-		expect(secondary.querySelector('[role="progressbar"]')).toBeNull();
-		expect(secondary).not.toHaveTextContent("Window:");
+		const primary = await screen.findByRole("group", { name: "Primary quota" });
+		expect(primary.querySelector('[data-slot="progress"]')).not.toBeNull();
+		expect(
+			screen.queryByRole("group", { name: "Secondary quota" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("refreshes one account without replacing the rest of the list", async () => {
@@ -190,7 +194,7 @@ describe("CodexAccountsPage", () => {
 		await vi.waitFor(() => expect(refresh).toBeEnabled());
 		fireEvent.click(refresh);
 
-		expect(await within(card).findByText("56% remaining")).toBeVisible();
+		expect(await within(card).findByText("56%")).toBeVisible();
 		expect(vi.mocked(refreshCodexAccountQuotas).mock.calls[0]?.[0]).toBe(
 			"account-personal",
 		);

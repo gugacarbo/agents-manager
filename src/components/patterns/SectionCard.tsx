@@ -11,6 +11,7 @@ export interface SectionCardProps {
 	flush?: boolean;
 	className?: string;
 	contentClassName?: string;
+	headerClassName?: string;
 	children: ReactNode;
 }
 
@@ -23,6 +24,7 @@ export function SectionCard({
 	flush = false,
 	className,
 	contentClassName,
+	headerClassName,
 	children,
 }: SectionCardProps) {
 	const generatedTitleId = useId();
@@ -30,7 +32,9 @@ export function SectionCard({
 
 	return (
 		<Card aria-labelledby={resolvedTitleId} className={className}>
-			<CardHeader className="space-y-3 px-4 pt-5 pb-4 sm:px-6">
+			<CardHeader
+				className={cn("space-y-3 px-4 pt-5 pb-4 sm:px-6", headerClassName)}
+			>
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<CardTitle id={resolvedTitleId}>{title}</CardTitle>
 					{meta || actions ? (

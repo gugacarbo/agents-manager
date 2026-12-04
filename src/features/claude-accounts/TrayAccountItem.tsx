@@ -12,7 +12,7 @@ import {
 	formatHoverQuotaSegment,
 	formatPercentText,
 	formatPlanLabel,
-	formatResetCountdown,
+	formatTrayReset,
 } from "./tray-menu-utils";
 
 function QuotaProgressBar({
@@ -67,23 +67,20 @@ export function TrayAccountItem({
 	const preference = useQuotaDisplay();
 	const shownFive = displayQuota(fiveHour, preference, "claude");
 	const shownSeven = displayQuota(sevenDay, preference, "claude");
-	const fiveHourReset = formatResetCountdown(
-		account.usage?.sessionReset,
-		nowMs,
-	);
-	const sevenDayReset = formatResetCountdown(account.usage?.weeklyReset, nowMs);
-	const fiveHourHover = `${shownFive.label} · ${formatHoverQuotaSegment(
+	const fiveHourReset = formatTrayReset(account.usage?.sessionReset, nowMs);
+	const sevenDayReset = formatTrayReset(account.usage?.weeklyReset, nowMs);
+	const fiveHourHover = formatHoverQuotaSegment(
 		"5h",
 		shownFive.value,
 		account.usage?.sessionReset,
 		false,
-	)}`;
-	const sevenDayHover = `${shownSeven.label} · ${formatHoverQuotaSegment(
+	);
+	const sevenDayHover = formatHoverQuotaSegment(
 		"week",
 		shownSeven.value,
 		account.usage?.weeklyReset,
 		true,
-	)}`;
+	);
 	const hasProblem = Boolean(account.problem);
 
 	return (
@@ -104,6 +101,19 @@ export function TrayAccountItem({
 		>
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
+					<Badge
+						variant="muted"
+						className="text-2xs shrink-0 gap-1 px-1.5 py-0.5 leading-none"
+					>
+						<span
+							aria-hidden="true"
+							className={cn(
+								"size-1.5 shrink-0 rounded-full",
+								account.active ? "bg-primary" : "bg-muted-foreground",
+							)}
+						/>
+						{planLabel}
+					</Badge>
 					{isConfirmingSwitch ? (
 						<span className="truncate text-xs leading-4 font-semibold text-foreground">
 							{label}
@@ -131,33 +141,27 @@ export function TrayAccountItem({
 							<span className="truncate">{label}</span>
 						</Button>
 					)}
-					{planLabel ? (
-						<Badge
-							variant="muted"
-							className="text-2xs shrink-0 px-1.5 py-0.5 leading-none"
+				</div>
+				<div className="flex min-w-0 max-w-1/2 items-center gap-1.5">
+					{email && email !== label && (
+						<span
+							className="text-2xs min-w-0 truncate text-muted-foreground"
+							title={email}
 						>
-							{planLabel}
-						</Badge>
+							{email}
+						</span>
+					)}
+					{isSwitching ? (
+						<Spinner
+							className="size-3.5 shrink-0 text-muted-foreground"
+							aria-hidden="true"
+						/>
+					) : hasProblem && !account.active ? (
+						<span className="text-2xs shrink-0 font-medium text-destructive">
+							Attention
+						</span>
 					) : null}
 				</div>
-				{isSwitching ? (
-					<Spinner
-						className="size-3.5 shrink-0 text-muted-foreground"
-						aria-hidden="true"
-					/>
-				) : account.active ? (
-					<span className="text-2xs flex shrink-0 items-center gap-1.5 font-medium text-primary">
-						<span
-							aria-hidden="true"
-							className="size-2 rounded-full bg-primary"
-						/>
-						Active
-					</span>
-				) : hasProblem ? (
-					<span className="text-2xs shrink-0 font-medium text-destructive">
-						Attention
-					</span>
-				) : null}
 			</div>
 
 			{isConfirmingSwitch ? (
@@ -199,47 +203,43 @@ export function TrayAccountItem({
 					</div>
 				</div>
 			) : (
-				<div className="flex w-full flex-col gap-0.5">
-					{email && email !== label ? (
-						<p className="text-2xs h-4 truncate leading-4 text-muted-foreground">
-							{email}
-						</p>
-					) : null}
-
-					<div className="grid w-full">
-						<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
-							<div className="text-2xs flex h-4 items-center gap-2 text-muted-foreground">
-								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
-									5h
-								</span>
-								<span className="w-20 shrink-0 text-right tabular-nums">
-									{formatPercentText(shownFive.value)}
-									<span> {shownFive.label}</span>
-								</span>
-								<QuotaProgressBar used={fiveHour} hasProblem={hasProblem} />
-								<span className="min-w-14 shrink-0 text-right tabular-nums">
-									{fiveHourReset ?? "—"}
-								</span>
-							</div>
-							<div className="text-2xs flex h-4 items-center gap-2 text-muted-foreground">
-								<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
-									7d
-								</span>
-								<span className="w-20 shrink-0 text-right tabular-nums">
-									{formatPercentText(shownSeven.value)}
-									<span> {shownSeven.label}</span>
-								</span>
-								<QuotaProgressBar used={sevenDay} hasProblem={hasProblem} />
-								<span className="min-w-14 shrink-0 text-right tabular-nums">
-									{sevenDayReset ?? "—"}
-								</span>
-							</div>
+				<div className="grid w-full">
+					<div className="col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
+						<div className="text-2xs flex h-4 items-center gap-1.5 text-muted-foreground">
+							<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
+								5h
+							</span>
+							<QuotaProgressBar used={fiveHour} hasProblem={hasProblem} />
+							<span
+								className="w-9 shrink-0 text-right tabular-nums"
+								title={shownFive.label}
+							>
+								{formatPercentText(shownFive.value)}
+							</span>
+							<span className="w-16 shrink-0 text-right tabular-nums">
+								{fiveHourReset ?? "—"}
+							</span>
 						</div>
-
-						<div className="text-2xs invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
-							<span className="truncate leading-4">{fiveHourHover}</span>
-							<span className="truncate leading-4">{sevenDayHover}</span>
+						<div className="text-2xs flex h-4 items-center gap-1.5 text-muted-foreground">
+							<span className="w-4 shrink-0 font-medium text-muted-foreground/80">
+								7d
+							</span>
+							<QuotaProgressBar used={sevenDay} hasProblem={hasProblem} />
+							<span
+								className="w-9 shrink-0 text-right tabular-nums"
+								title={shownSeven.label}
+							>
+								{formatPercentText(shownSeven.value)}
+							</span>
+							<span className="w-16 shrink-0 text-right tabular-nums">
+								{sevenDayReset ?? "—"}
+							</span>
 						</div>
+					</div>
+
+					<div className="text-2xs invisible col-start-1 row-start-1 flex w-full flex-col justify-between gap-0.5 text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
+						<span className="truncate leading-4">{fiveHourHover}</span>
+						<span className="truncate leading-4">{sevenDayHover}</span>
 					</div>
 				</div>
 			)}

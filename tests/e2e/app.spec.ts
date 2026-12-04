@@ -58,6 +58,38 @@ for (const width of [1200, 900]) {
 	});
 }
 
+for (const desktop of [false, true]) {
+	test(`centers global search in the ${desktop ? "desktop" : "web"} window`, async ({
+		page,
+	}) => {
+		if (desktop) {
+			await page.addInitScript(() => {
+				Object.defineProperty(window, "__TAURI_INTERNALS__", {
+					value: { invoke: async () => [] },
+				});
+			});
+		}
+		for (const width of [900, 375]) {
+			await page.setViewportSize({ width, height: 667 });
+			await page.goto("/");
+			const search = page.getByRole("button", { name: /^Search/ });
+			await expect(search).toBeVisible();
+			const centerOffset = () =>
+				search.evaluate((element) => {
+					const { left, width } = element.getBoundingClientRect();
+					return Math.abs(
+						left + width / 2 - document.documentElement.clientWidth / 2,
+					);
+				});
+			await expect.poll(centerOffset).toBeLessThanOrEqual(1);
+			if (width >= 768) {
+				await page.getByRole("button", { name: "Collapse sidebar" }).click();
+				await expect.poll(centerOffset).toBeLessThanOrEqual(1);
+			}
+		}
+	});
+}
+
 test("opens the palette by button and shortcut and restores focus on Escape", async ({
 	page,
 }) => {
@@ -129,8 +161,7 @@ test("filters settings by search and recovers from no results", async ({
 	page,
 }) => {
 	await page.goto("/#/");
-	await page.getByRole("button", { name: "App preferences" }).click();
-	await page.getByRole("menuitem", { name: "Settings" }).click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Settings" });
 	const search = dialog.getByRole("searchbox", { name: "Search settings" });
 	await search.fill("quota");
@@ -146,19 +177,22 @@ test("rebinds app shortcuts and suspends them in settings", async ({
 	page,
 }) => {
 	await page.goto("/#/");
-	await page.getByRole("button", { name: "App preferences" }).click();
-	await page.getByRole("menuitem", { name: "Settings" }).click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Settings" });
 	await page.keyboard.press("Control+k");
 	await expect(
 		page.getByRole("dialog", { name: "Command palette" }),
 	).toHaveCount(0);
+	await dialog.getByRole("button", { name: "Shortcuts" }).click();
 	const row = dialog.getByText("Open command palette").locator("..");
 	await row.getByRole("button").first().click();
 	await page.keyboard.press("Control+Shift+y");
 	await page.keyboard.press("Enter");
 	await expect(row.getByRole("button").first()).toContainText("Y");
 	await page.reload();
+	await expect(
+		page.getByRole("button", { name: "Settings", exact: true }),
+	).toBeVisible();
 	await page.keyboard.press("Control+Shift+y");
 	await expect(
 		page.getByRole("dialog", { name: "Command palette" }),
@@ -172,17 +206,25 @@ test("opens settings with the default shortcut and lists it for customization", 
 	await page.keyboard.press("Control+Comma");
 	const dialog = page.getByRole("dialog", { name: "Settings" });
 	await expect(dialog).toBeVisible();
+	await dialog.getByRole("button", { name: "Shortcuts" }).click();
 	await expect(
 		dialog.getByText("Open settings", { exact: true }),
 	).toBeVisible();
 });
 
-test("shows the current settings shortcut in the preferences menu", async ({
-	page,
-}) => {
+test("opens settings directly from the sidebar", async ({ page }) => {
 	await page.goto("/#/");
-	await page.getByRole("button", { name: "App preferences" }).click();
-	await expect(page.getByRole("menuitem", { name: "Settings" })).toContainText(
-		"Ctrl+,",
-	);
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
+test("shows one settings section at a time", async ({ page }) => {
+	await page.goto("/#/");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "Settings" });
+	await expect(dialog.getByRole("button", { name: /Theme:/ })).toBeVisible();
+	await expect(dialog.getByText("Show quota as")).toBeHidden();
+	await dialog.getByRole("button", { name: "Quota display" }).click();
+	await expect(dialog.getByText("Show quota as")).toBeVisible();
+	await expect(dialog.getByRole("button", { name: /Theme:/ })).toBeHidden();
 });

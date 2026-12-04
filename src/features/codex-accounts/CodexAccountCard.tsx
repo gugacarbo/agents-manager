@@ -1,9 +1,12 @@
 import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
+import {
+	AccountQuotaHeader,
+	AccountQuotaRow,
+} from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import type {
 	CodexAccountView,
@@ -11,21 +14,13 @@ import type {
 	CodexQuotaWindow,
 } from "@/lib/codex-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
+import { formatResetClock } from "@/lib/quota-reset";
 
-function formatTimestamp(value: number | null): string {
-	if (value === null) return "Unavailable";
-	const date = new Date(value * 1000);
-	return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
-}
-
-function formatDuration(value: number | null): string {
-	if (value === null || value < 1) return "Unavailable";
-	if (value < 60) return `${value} minutes`;
-	const hours = value / 60;
-	if (hours < 24)
-		return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hours`;
-	const days = hours / 24;
-	return `${Number.isInteger(days) ? days : days.toFixed(1)} days`;
+function formatDuration(minutes: number | null | undefined, fallback: string) {
+	if (minutes == null || minutes < 1) return fallback;
+	if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+	if (minutes % 60 === 0) return `${minutes / 60}h`;
+	return `${minutes}m`;
 }
 
 function QuotaWindow({
@@ -37,54 +32,50 @@ function QuotaWindow({
 }) {
 	const preference = useQuotaDisplay();
 	const shown = displayQuota(window?.usedPercent ?? null, preference, "codex");
+	const resetAt = window?.resetsAt;
+	const resetClock = formatResetClock(
+		resetAt == null ? null : new Date(resetAt * 1000),
+		(window?.windowDurationMins ?? 0) >= 24 * 60,
+	);
 	return (
-		<>
-			{/* biome-ignore lint/a11y/useSemanticElements: quota summaries are non-form groups. */}
-			<div
-				role="group"
-				aria-label={label}
-				className="space-y-2 rounded-lg border border-border bg-background/50 p-3"
-			>
-				<div className="flex items-baseline justify-between gap-2">
-					<p className="text-xs font-medium text-muted-foreground">{label}</p>
-					<p className="text-lg font-semibold tracking-tight text-foreground">
-						{shown.value === null
-							? "Unavailable"
-							: `${shown.value}% ${shown.label}`}
-					</p>
-				</div>
-				{window ? (
-					<>
-						<Progress
-							aria-hidden="true"
-							value={shown.value ?? 0}
-							className="h-1.5"
-						/>
-						<div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-							<span>Window: {formatDuration(window.windowDurationMins)}</span>
-							<span>Resets: {formatTimestamp(window.resetsAt)}</span>
-						</div>
-					</>
-				) : null}
-			</div>
-		</>
+		<AccountQuotaRow
+			label={label}
+			shortLabel={formatDuration(
+				window?.windowDurationMins,
+				label === "Primary quota" ? "1st" : "2nd",
+			)}
+			percent={shown.value}
+			meaning={shown.label}
+			reset={resetClock}
+		/>
 	);
 }
 
-function QuotaGroup({ group }: { group: CodexQuotaGroup }) {
+function QuotaGroup({
+	group,
+	showTitle,
+}: {
+	group: CodexQuotaGroup;
+	showTitle: boolean;
+}) {
 	const title = group.name?.trim() || group.id;
 	return (
-		<section aria-label={title} className="space-y-2">
-			<h3 className="text-sm font-medium">{title}</h3>
-			<div className="grid gap-3 sm:grid-cols-2">
-				<QuotaWindow label="Primary quota" window={group.primary} />
-				<QuotaWindow label="Secondary quota" window={group.secondary} />
+		<section aria-label={title} className="space-y-1">
+			{showTitle && <h3 className="text-sm font-medium">{title}</h3>}
+			<div className="grid gap-1">
+				{group.primary && (
+					<QuotaWindow label="Primary quota" window={group.primary} />
+				)}
+				{group.secondary && (
+					<QuotaWindow label="Secondary quota" window={group.secondary} />
+				)}
 			</div>
 		</section>
 	);
 }
 
 interface CodexAccountCardProps {
+	overview?: boolean;
 	account: CodexAccountView;
 	fallbackTitle: string;
 	isBusy: boolean;
@@ -97,6 +88,7 @@ interface CodexAccountCardProps {
 /** Presents one isolated Codex login and the quota windows returned for it. */
 export function CodexAccountCard({
 	account,
+	overview = false,
 	fallbackTitle,
 	isBusy,
 	isRefreshing,
@@ -112,12 +104,34 @@ export function CodexAccountCard({
 				? "Login required"
 				: "Unavailable";
 	const plan = account.plan?.trim();
+	const groups = account.quota?.groups ?? [];
+	const quotas =
+		account.quota && groups.length > 0 ? (
+			<div className="space-y-2">
+				{groups.map((group) => (
+					<QuotaGroup
+						key={group.id}
+						group={group}
+						showTitle={group.id !== "codex" || groups.length > 1}
+					/>
+				))}
+			</div>
+		) : account.quota ? (
+			<p className="text-xs text-muted-foreground">
+				No quota windows are available.
+			</p>
+		) : (
+			<p className="text-xs text-muted-foreground">
+				Quota has not been checked yet.
+			</p>
+		);
 	return (
 		<Card aria-label={title}>
-			<CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
-				<div className="min-w-0 space-y-1">
+			<AccountQuotaHeader
+				quotas={quotas}
+				identity={
 					<div className="flex flex-wrap items-center gap-2">
-						<CardTitle className="wrap-anywhere">{title}</CardTitle>
+						<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
 						<Badge variant={account.status === "ready" ? "success" : "muted"}>
 							{statusLabel}
 						</Badge>
@@ -126,46 +140,49 @@ export function CodexAccountCard({
 							<Badge variant="default">Out of date</Badge>
 						) : null}
 					</div>
-					{account.stale && account.quota ? (
-						<p className="text-xs text-muted-foreground">
-							Last checked: {new Date(account.quota.fetchedAt).toLocaleString()}
-						</p>
-					) : null}
-				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						size="sm"
-						variant="outline"
-						aria-label={`Refresh quota for ${title}`}
-						disabled={isBusy}
-						onClick={() => onRefresh(account.id)}
-					>
-						{isRefreshing ? (
-							<Spinner aria-hidden="true" />
-						) : (
-							<RefreshCw aria-hidden="true" />
-						)}
-						<span>Refresh</span>
-					</Button>
-					{account.status === "loginRequired" ? (
+				}
+				actions={
+					<>
 						<Button
 							size="sm"
 							variant="outline"
-							aria-label={`Reconnect ${title}`}
+							aria-label={`Refresh quota for ${title}`}
 							disabled={isBusy}
-							onClick={() => onReconnect(account.id)}
+							onClick={() => onRefresh(account.id)}
 						>
-							{isReconnecting ? (
+							{isRefreshing ? (
 								<Spinner aria-hidden="true" />
 							) : (
-								<RotateCcw aria-hidden="true" />
+								<RefreshCw aria-hidden="true" />
 							)}
-							<span>Reconnect</span>
+							<span>Refresh</span>
 						</Button>
-					) : null}
-				</div>
-			</CardHeader>
-			<CardContent className="space-y-4">
+						{!overview && account.status === "loginRequired" ? (
+							<Button
+								size="sm"
+								variant="outline"
+								aria-label={`Reconnect ${title}`}
+								disabled={isBusy}
+								onClick={() => onReconnect(account.id)}
+							>
+								{isReconnecting ? (
+									<Spinner aria-hidden="true" />
+								) : (
+									<RotateCcw aria-hidden="true" />
+								)}
+								<span>Reconnect</span>
+							</Button>
+						) : null}
+					</>
+				}
+			/>
+			<CardContent
+				className={
+					!account.error && (overview || !account.quota || groups.length === 0)
+						? "p-0"
+						: "space-y-2 px-3 pb-3"
+				}
+			>
 				{account.error ? (
 					<Alert variant="destructive">
 						<AlertCircle className="size-4" aria-hidden="true" />
@@ -173,22 +190,9 @@ export function CodexAccountCard({
 						<AlertDescription>{account.error}</AlertDescription>
 					</Alert>
 				) : null}
-				{account.quota?.groups.length ? (
-					<div className="space-y-4">
-						{account.quota.groups.map((group) => (
-							<QuotaGroup key={group.id} group={group} />
-						))}
-						<p className="text-xs text-muted-foreground">
-							Last checked: {new Date(account.quota.fetchedAt).toLocaleString()}
-						</p>
-					</div>
-				) : account.quota ? (
-					<p className="text-sm text-muted-foreground">
-						No quota windows are available.
-					</p>
-				) : (
-					<p className="text-sm text-muted-foreground">
-						Quota has not been checked yet.
+				{!overview && account.quota && groups.length > 0 && (
+					<p className="text-xs text-muted-foreground">
+						Last checked: {new Date(account.quota.fetchedAt).toLocaleString()}
 					</p>
 				)}
 			</CardContent>

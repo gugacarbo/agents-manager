@@ -404,5 +404,18 @@
     ],
     "superseded-by": null,
     "implemented-by": []
+  },
+  {
+    "id": "SPEC-0016",
+    "path": "docs/specs/0016-centralizar-contas-de-coding-plans.md",
+    "layer": "specs",
+    "title": "Centralizar contas de coding plans",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0013",
+      "ADR-0015"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
   }
 ]

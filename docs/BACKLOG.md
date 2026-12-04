@@ -43,3 +43,4 @@ never ignored in silence.
 | 0013 | Cadastrar e monitorar cotas de contas do Codex | 2026-12-03 | in use |
 | 0014 | Diálogo de configurações do app | 2026-12-03 | in use |
 | 0015 | Preferência de exibição de cotas | 2026-12-03 | in use |
+| 0016 | Centralizar contas de coding plans | 2026-12-03 | in use |

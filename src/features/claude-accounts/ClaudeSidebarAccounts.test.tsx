@@ -1,8 +1,10 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { appHotkeys } from "@/lib/app-hotkeys";
 import type { SwitcherStateView_Serialize } from "@/lib/claude-accounts";
 import { createAppRouter } from "@/router";
 
@@ -19,7 +21,9 @@ function renderAppAt(path = "/") {
 	});
 	return render(
 		<QueryClientProvider client={client}>
-			<RouterProvider router={router} />
+			<HotkeysProvider appHotkeys={appHotkeys}>
+				<RouterProvider router={router} />
+			</HotkeysProvider>
 		</QueryClientProvider>,
 	);
 }

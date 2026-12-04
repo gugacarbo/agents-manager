@@ -49,11 +49,8 @@ function setup(desktop: boolean) {
 			</QueryClientProvider>
 		</ThemeProvider>,
 	);
-	fireEvent.pointerDown(
-		screen.getByRole("button", { name: "App preferences" }),
-		{ button: 0, ctrlKey: false },
-	);
-	fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+	fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+	if (desktop) fireEvent.click(screen.getByRole("button", { name: "Desktop" }));
 	return client;
 }
 
@@ -86,6 +83,7 @@ describe("app preferences dialog", () => {
 	});
 	it("returns from the shortcut editor without changing its value on cancel", async () => {
 		setup(true);
+		fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
 		fireEvent.click(
 			await screen.findByRole("button", { name: /tray shortcut/i }),
 		);
@@ -127,20 +125,35 @@ describe("app preferences dialog", () => {
 				</QueryClientProvider>
 			</ThemeProvider>,
 		);
-		fireEvent.pointerDown(
-			screen.getByRole("button", { name: "App preferences" }),
-			{ button: 0, ctrlKey: false },
-		);
-		fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Desktop" }));
 		expect(await screen.findByText(/could not load/i)).toBeInTheDocument();
 	});
 });
 
 it("persists the selected quota display", async () => {
 	setup(false);
+	fireEvent.click(screen.getByRole("button", { name: "Quota display" }));
 	fireEvent.click(screen.getByRole("combobox", { name: "Show quota as" }));
 	fireEvent.click(await screen.findByRole("option", { name: "Remaining" }));
 	expect(localStorage.getItem("agents-manager-quota-display")).toBe(
 		"remaining",
 	);
+});
+
+it("shows the tray shortcut above app shortcuts and outside Desktop", async () => {
+	setup(true);
+	expect(
+		screen.queryByRole("button", { name: /Tray shortcut:/i }),
+	).not.toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
+	expect(
+		await screen.findByRole("button", { name: /Tray shortcut:/i }),
+	).toBeInTheDocument();
+	expect(
+		screen
+			.getByText("Tray shortcut")
+			.compareDocumentPosition(screen.getByText("Open command palette")) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
 });

@@ -1,4 +1,7 @@
-export { ClaudeAccountsPage } from "./ClaudeAccountsPage";
+export { ClaudeAccountsSection } from "./ClaudeAccountsSection";
 export { ClaudeSidebarAccounts } from "./ClaudeSidebarAccounts";
 export { TrayMenuView } from "./TrayMenuView";
-export { useClaudeSwitcherSync } from "./use-claude-accounts";
+export {
+	useClaudeAccounts,
+	useClaudeSwitcherSync,
+} from "./use-claude-accounts";

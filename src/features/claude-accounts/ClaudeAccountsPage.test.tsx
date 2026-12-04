@@ -1,3 +1,4 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -12,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isTauriRuntime } from "@/lib/agents";
+import { appHotkeys } from "@/lib/app-hotkeys";
 import type {
 	AccountUsage_Serialize,
 	SwitcherAccount_Serialize,
@@ -91,7 +93,9 @@ function renderPage(path = "/accounts/claude") {
 	});
 	return render(
 		<QueryClientProvider client={client}>
-			<RouterProvider router={router} />
+			<HotkeysProvider appHotkeys={appHotkeys}>
+				<RouterProvider router={router} />
+			</HotkeysProvider>
 		</QueryClientProvider>,
 	);
 }
@@ -121,18 +125,15 @@ describe("ClaudeAccountsPage", () => {
 		});
 
 		renderPage("/");
-		fireEvent.click(
-			await screen.findByRole("link", { name: "Claude accounts" }),
-		);
+		fireEvent.click(await screen.findByRole("link", { name: "Coding plans" }));
 
 		expect(
-			await screen.findByRole("heading", { name: "Claude accounts" }),
+			await screen.findByRole("heading", { name: "Coding plans" }),
 		).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Claude" }));
 		expect(
-			screen.getByText(
-				"Switch Claude Desktop accounts and monitor live usage quotas.",
-			),
-		).toBeVisible();
+			screen.queryByText("Manage your accounts and check usage limits."),
+		).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("combobox", { name: "Environment" }),
 		).not.toBeInTheDocument();
@@ -151,13 +152,13 @@ describe("ClaudeAccountsPage", () => {
 			}),
 		);
 
-		expect(
-			await screen.findByText("No saved Claude Desktop accounts yet."),
-		).toBeVisible();
+		expect(await screen.findByText("No accounts yet")).toBeVisible();
 		expect(screen.getByRole("status")).toHaveTextContent("Desktop closed");
-		expect(screen.getByText("Last switch: Never")).toBeVisible();
+		expect(screen.getByText(/Last switch: Never/)).toBeVisible();
 		expect(screen.getByRole("button", { name: "Add account" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Refresh all" })).toBeEnabled();
+		expect(
+			screen.getByRole("button", { name: "Refresh quotas" }),
+		).toBeEnabled();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 	});
 
@@ -220,12 +221,12 @@ describe("ClaudeAccountsPage", () => {
 			personalCard.getByRole("group", { name: "5-hour quota" }),
 		);
 		expect(fiveHour.getByText("0%")).toBeVisible();
-		expect(fiveHour.getByText(/Resets: Unavailable/)).toBeVisible();
+		expect(fiveHour.getByText("—")).toBeVisible();
 
 		const sevenDay = within(
 			personalCard.getByRole("group", { name: "7-day quota" }),
 		);
-		expect(sevenDay.getByText("Unavailable")).toBeVisible();
+		expect(sevenDay.getByText("N/A")).toBeVisible();
 		expect(personalCard.getByText(/Last checked:/i)).toBeInTheDocument();
 
 		const workCard = within(
@@ -439,7 +440,7 @@ describe("ClaudeAccountsPage", () => {
 		);
 
 		// Refresh all
-		fireEvent.click(screen.getByRole("button", { name: "Refresh all" }));
+		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
 		await waitFor(() =>
 			expect(
 				within(screen.getByRole("article", { name: "Work" })).getByText("88%"),
@@ -458,6 +459,7 @@ describe("ClaudeAccountsPage", () => {
 				{ name: "Remove Extra" },
 			),
 		);
+		fireEvent.click(screen.getByRole("button", { name: /^Remove$/ }));
 		await waitFor(() =>
 			expect(
 				screen.queryByRole("article", { name: "Extra" }),
@@ -677,7 +679,9 @@ describe("ClaudeAccountsPage", () => {
 				screen.getByRole("button", { name: "Add account" }),
 			).toBeDisabled(),
 		);
-		expect(screen.getByRole("button", { name: "Refresh all" })).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Refresh quotas" }),
+		).toBeDisabled();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 		expect(
 			screen.getByRole("switch", { name: "Import SSH chats on switch" }),
@@ -737,6 +741,7 @@ describe("ClaudeAccountsPage", () => {
 		fireEvent.click(
 			within(twoCard).getByRole("button", { name: "Remove Two" }),
 		);
+		fireEvent.click(screen.getByRole("button", { name: /^Remove$/ }));
 		const removeAlert = await screen.findByRole("alert");
 		expect(removeAlert).toHaveTextContent(
 			/Cannot remove the currently active account/i,
@@ -747,7 +752,7 @@ describe("ClaudeAccountsPage", () => {
 		expect(screen.getByRole("article", { name: "One" })).toBeVisible();
 		expect(screen.getByRole("article", { name: "Two" })).toBeVisible();
 
-		fireEvent.click(screen.getByRole("button", { name: "Refresh all" }));
+		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
 				/Anthropic API rate limit reached/i,

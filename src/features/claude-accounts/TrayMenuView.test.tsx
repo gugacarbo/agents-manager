@@ -8,7 +8,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	SwitcherAccount_Serialize,
 	SwitcherStateView_Serialize,
@@ -26,10 +26,7 @@ import {
 	resizeTrayMenu,
 } from "@/lib/tray";
 import { TrayMenuView } from "./TrayMenuView";
-import {
-	formatHoverQuotaSegment,
-	formatResetCountdown,
-} from "./tray-menu-utils";
+import { formatHoverQuotaSegment } from "./tray-menu-utils";
 
 vi.mock("@/lib/claude-accounts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/claude-accounts")>();
@@ -48,8 +45,6 @@ vi.mock("@/lib/tray", () => ({
 	quitApp: vi.fn(async () => {}),
 	listenTrayPointerLeave: vi.fn(async () => () => {}),
 }));
-
-const FIXED_NOW = new Date("2026-12-01T13:00:00Z");
 
 function makeAccount(
 	overrides: Partial<SwitcherAccount_Serialize> = {},
@@ -99,33 +94,16 @@ function renderTrayMenu() {
 	);
 }
 
-describe("formatResetCountdown", () => {
-	it("formats minutes, hours, days, and elapsed timestamps", () => {
-		const now = FIXED_NOW.getTime();
-		expect(formatResetCountdown(null, now)).toBeNull();
-		expect(formatResetCountdown("invalid", now)).toBeNull();
-		expect(formatResetCountdown("2026-12-01T12:59:00Z", now)).toBe("now");
-		expect(formatResetCountdown("2026-12-01T13:45:00Z", now)).toBe("45min");
-		expect(formatResetCountdown("2026-12-01T15:15:00Z", now)).toBe("2h 15min");
-		expect(formatResetCountdown("2026-12-05T17:00:00Z", now)).toBe("4d 4h");
-	});
-});
-
 describe("TrayMenuView", () => {
-	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(FIXED_NOW);
-	});
-
 	afterEach(() => {
 		cleanup();
-		vi.useRealTimers();
+		vi.restoreAllMocks();
 		vi.clearAllMocks();
 	});
 
-	it("renders progress bars, countdowns, and hover email/reset details without header badge", async () => {
+	it("renders progress bars and compact reset times with hover details", async () => {
+		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T13:00:00Z"));
 		const initialState = makeState([
-			makeAccount(),
 			makeAccount({
 				uuid: "acct-work",
 				orgUuid: "org-work",
@@ -141,6 +119,7 @@ describe("TrayMenuView", () => {
 					checkedAt: "2026-12-01T13:00:00Z",
 				},
 			}),
+			makeAccount(),
 		]);
 		const switchedState = makeState(
 			initialState.accounts.map((a) => ({
@@ -177,26 +156,41 @@ describe("TrayMenuView", () => {
 			expect(within(header).queryByText(/pro/i)).not.toBeInTheDocument();
 		}
 
-		// Account cards show 5h/7d labels, percentages, countdowns, emails, and hover reset clock details.
+		// Account cards show 5h/7d labels, percentages, reset times, emails, and hover reset clock details.
 		const list = screen.getByRole("list", { name: "Claude accounts" });
+		const [firstProfile] = within(list).getAllByRole("listitem");
+		expect(firstProfile).toContainElement(activeButton);
+		expect(
+			within(list).queryByText("Active", { exact: true }),
+		).not.toBeInTheDocument();
+		expect(
+			within(firstProfile).getByText("personal@example.com"),
+		).toHaveAttribute("title", "personal@example.com");
 		expect(within(list).getAllByText("5h")).toHaveLength(2);
 		expect(within(list).getAllByText("7d")).toHaveLength(2);
 		expect(within(list).getByText("42%")).toBeInTheDocument();
 		expect(within(list).getByText("15%")).toBeInTheDocument();
-		expect(within(list).getByText("2h 15min")).toBeInTheDocument();
-		expect(within(list).getByText("4d 4h")).toBeInTheDocument();
-		expect(within(list).getByText("30min")).toBeInTheDocument();
+		expect(within(firstProfile).getByText("2h 15min")).toBeVisible();
+		expect(within(firstProfile).getByText("05/12")).toBeVisible();
+		expect(within(list).getByText("30min")).toBeVisible();
+		expect(within(list).queryByText(/\bused\b/i)).not.toBeInTheDocument();
+		expect(
+			within(firstProfile)
+				.getByText("Pro")
+				.compareDocumentPosition(activeButton) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 		expect(within(list).getByText("personal@example.com")).toBeInTheDocument();
 		expect(within(list).getByText("work@example.com")).toBeInTheDocument();
 
 		expect(
 			within(list).getByText(
-				`used · ${formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false)}`,
+				formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false),
 			),
 		).toBeInTheDocument();
 		expect(
 			within(list).getByText(
-				`used · ${formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true)}`,
+				formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true),
 			),
 		).toBeInTheDocument();
 
@@ -207,9 +201,7 @@ describe("TrayMenuView", () => {
 			screen.getByText("Close Claude Desktop and switch to Work?"),
 		).toBeInTheDocument();
 		expect(within(list).getByText("Work")).toBeInTheDocument();
-		expect(
-			within(list).queryByText("work@example.com"),
-		).not.toBeInTheDocument();
+		expect(within(list).getByText("work@example.com")).toBeVisible();
 
 		fireEvent.keyDown(window, { key: "Escape" });
 		expect(hideTrayMenu).not.toHaveBeenCalled();
@@ -221,6 +213,10 @@ describe("TrayMenuView", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Close & switch" }));
 		await waitFor(() => {
 			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
+			const [first] = within(list).getAllByRole("listitem");
+			expect(first).toContainElement(
+				screen.getByRole("button", { name: "Work (Active)" }),
+			);
 		});
 
 		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));

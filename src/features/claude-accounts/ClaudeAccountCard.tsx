@@ -1,4 +1,5 @@
 import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
+import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
 	AlertDialog,
@@ -12,18 +13,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type {
-	AccountUsage_Serialize,
-	SwitcherAccount_Serialize,
-} from "@/lib/claude-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { toQuotaProgress, toUsedPercent } from "./quota-usage";
+import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import {
+	ClaudeAccountQuotas,
+	formatClaudeQuotaTimestamp,
+} from "./ClaudeAccountQuotas";
 import type { PendingAction } from "./use-claude-accounts";
 
 interface ClaudeAccountCardProps {
+	overview?: boolean;
 	account: SwitcherAccount_Serialize;
 	isBusy: boolean;
 	isConfirmingSwitch?: boolean;
@@ -35,83 +35,10 @@ interface ClaudeAccountCardProps {
 	onRemove: (accountId: string) => void;
 }
 
-function formatTimestamp(value: string | null): string {
-	if (!value) return "Unavailable";
-	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
-}
-
-function QuotaWindow({
-	label,
-	used,
-	resetAt,
-}: {
-	label: string;
-	used: number | null;
-	resetAt: string | null;
-}) {
-	const preference = useQuotaDisplay();
-	const shown = displayQuota(toUsedPercent(used), preference, "claude");
-	const pct = shown.value;
-	return (
-		<>
-			{/* biome-ignore lint/a11y/useSemanticElements: non-form quota summary group; <fieldset> belongs to forms. */}
-			<div
-				role="group"
-				aria-label={label}
-				className="space-y-1.5 rounded-lg border border-border bg-background/50 p-3"
-			>
-				<p className="text-xs font-medium text-muted-foreground">{label}</p>
-				<p className="text-lg font-semibold tracking-tight text-foreground">
-					{pct === null ? (
-						"Unavailable"
-					) : (
-						<>
-							<span>{pct}%</span>{" "}
-							<span className="text-xs text-muted-foreground">
-								{shown.label}
-							</span>
-						</>
-					)}
-				</p>
-				<Progress
-					aria-hidden="true"
-					value={toQuotaProgress(pct)}
-					className="h-1.5"
-				/>
-				<p className="text-xs text-muted-foreground">
-					Resets: {formatTimestamp(resetAt)}
-				</p>
-			</div>
-		</>
-	);
-}
-
-function QuotaSection({ usage }: { usage: AccountUsage_Serialize }) {
-	return (
-		<div className="space-y-2">
-			<div className="grid gap-3 sm:grid-cols-2">
-				<QuotaWindow
-					label="5-hour quota"
-					used={usage.session}
-					resetAt={usage.sessionReset}
-				/>
-				<QuotaWindow
-					label="7-day quota"
-					used={usage.weekly}
-					resetAt={usage.weeklyReset}
-				/>
-			</div>
-			<p className="text-xs text-muted-foreground">
-				Last checked: {formatTimestamp(usage.checkedAt)}
-			</p>
-		</div>
-	);
-}
-
 /** Displays a saved Claude Desktop account, its quota windows, and switcher actions. */
 export function ClaudeAccountCard({
 	account,
+	overview = false,
 	isBusy,
 	isConfirmingSwitch = false,
 	pendingAction,
@@ -135,66 +62,88 @@ export function ClaudeAccountCard({
 		pendingAction?.kind === "remove" &&
 		pendingAction.accountId === account.uuid;
 
+	const quotas = account.usage ? (
+		<ClaudeAccountQuotas usage={account.usage} />
+	) : (
+		<p className="text-xs text-muted-foreground">
+			Quota has not been checked yet.
+		</p>
+	);
+
 	return (
 		<Card aria-label={title}>
-			<CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
-				<div className="min-w-0 space-y-1">
-					<div className="flex flex-wrap items-center gap-2">
-						<CardTitle className="wrap-anywhere">{title}</CardTitle>
-						{account.active ? <Badge variant="success">Active</Badge> : null}
-						{planLabel ? <Badge variant="default">{planLabel}</Badge> : null}
-					</div>
-					{showEmailSubtitle ? (
-						<p className="text-sm text-muted-foreground wrap-anywhere">
-							{account.email}
-						</p>
-					) : null}
-				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						size="sm"
-						aria-label={`Switch to ${title}`}
-						disabled={account.active || isBusy}
-						onClick={() => onSwitch(account.uuid)}
-					>
-						{isSwitching ? (
-							<Spinner className="size-3.5" aria-hidden="true" />
-						) : (
-							<ArrowRightLeft className="size-3.5" aria-hidden="true" />
+			<AccountQuotaHeader
+				quotas={quotas}
+				identity={
+					<>
+						<div className="flex flex-wrap items-center gap-2">
+							<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
+							{account.active ? <Badge variant="success">Active</Badge> : null}
+							{planLabel ? <Badge variant="default">{planLabel}</Badge> : null}
+						</div>
+						{showEmailSubtitle ? (
+							<p className="wrap-anywhere text-xs text-muted-foreground">
+								{account.email}
+							</p>
+						) : null}
+					</>
+				}
+				actions={
+					<>
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`Switch to ${title}`}
+							disabled={account.active || isBusy}
+							onClick={() => onSwitch(account.uuid)}
+						>
+							{isSwitching ? (
+								<Spinner className="size-3.5" aria-hidden="true" />
+							) : (
+								<ArrowRightLeft className="size-3.5" aria-hidden="true" />
+							)}
+							<span>Switch</span>
+						</Button>
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`Refresh quota for ${title}`}
+							disabled={isBusy}
+							onClick={() => onRefresh(account.uuid)}
+						>
+							{isRefreshing ? (
+								<Spinner className="size-3.5" aria-hidden="true" />
+							) : (
+								<RefreshCw className="size-3.5" aria-hidden="true" />
+							)}
+							<span>Refresh</span>
+						</Button>
+						{!overview && (
+							<Button
+								size="sm"
+								variant="outline"
+								aria-label={`Remove ${title}`}
+								disabled={account.active || isBusy}
+								onClick={() => onRemove(account.uuid)}
+							>
+								{isRemoving ? (
+									<Spinner className="size-3.5" aria-hidden="true" />
+								) : (
+									<Trash2 className="size-3.5" aria-hidden="true" />
+								)}
+								<span>Remove</span>
+							</Button>
 						)}
-						<span>Switch</span>
-					</Button>
-					<Button
-						size="sm"
-						variant="outline"
-						aria-label={`Refresh quota for ${title}`}
-						disabled={isBusy}
-						onClick={() => onRefresh(account.uuid)}
-					>
-						{isRefreshing ? (
-							<Spinner className="size-3.5" aria-hidden="true" />
-						) : (
-							<RefreshCw className="size-3.5" aria-hidden="true" />
-						)}
-						<span>Refresh</span>
-					</Button>
-					<Button
-						size="sm"
-						variant="outline"
-						aria-label={`Remove ${title}`}
-						disabled={account.active || isBusy}
-						onClick={() => onRemove(account.uuid)}
-					>
-						{isRemoving ? (
-							<Spinner className="size-3.5" aria-hidden="true" />
-						) : (
-							<Trash2 className="size-3.5" aria-hidden="true" />
-						)}
-						<span>Remove</span>
-					</Button>
-				</div>
-			</CardHeader>
-			<CardContent className="space-y-4">
+					</>
+				}
+			/>
+			<CardContent
+				className={
+					!account.problem && (overview || !account.usage)
+						? "p-0"
+						: "space-y-2 px-3 pb-3"
+				}
+			>
 				<AlertDialog
 					open={isConfirmingSwitch}
 					onOpenChange={(open) => {
@@ -228,11 +177,9 @@ export function ClaudeAccountCard({
 						<AlertDescription>{account.problem}</AlertDescription>
 					</Alert>
 				) : null}
-				{account.usage ? (
-					<QuotaSection usage={account.usage} />
-				) : (
-					<p className="text-sm text-muted-foreground">
-						Quota has not been checked yet.
+				{!overview && account.usage && (
+					<p className="text-xs text-muted-foreground">
+						Last checked: {formatClaudeQuotaTimestamp(account.usage.checkedAt)}
 					</p>
 				)}
 			</CardContent>

@@ -11,6 +11,7 @@ export interface PageShellProps {
 	headingLevel?: "h1" | "h2";
 	width?: "standard" | "narrow" | "wide";
 	className?: string;
+	headerClassName?: string;
 	children: ReactNode;
 }
 
@@ -23,6 +24,7 @@ export function PageShell({
 	headingLevel = "h1",
 	width = "standard",
 	className,
+	headerClassName,
 	children,
 }: PageShellProps) {
 	const generatedTitleId = useId();
@@ -34,6 +36,7 @@ export function PageShell({
 			className={cn("space-y-6", width === "narrow" && "max-w-4xl", className)}
 		>
 			<PageHeader
+				className={headerClassName}
 				title={title}
 				description={description}
 				actions={actions}

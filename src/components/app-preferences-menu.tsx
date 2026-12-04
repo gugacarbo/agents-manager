@@ -1,25 +1,10 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
-import {
-	Keyboard,
-	Moon,
-	PanelBottomClose,
-	Settings2,
-	SlidersHorizontal,
-	Sun,
-} from "lucide-react";
+import { Keyboard, PanelBottomClose, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "@/components/theme-provider";
 import { TrayShortcutDialog } from "@/components/tray-shortcut-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -28,6 +13,7 @@ import {
 	QuotaDisplaySetting,
 	SettingsHotkeyHint,
 	SettingsNavigation,
+	type SettingsSection,
 } from "@/features/app-settings";
 import { useTrayPreferences } from "@/lib/use-tray-preferences";
 export function AppPreferencesMenu({
@@ -40,6 +26,7 @@ export function AppPreferencesMenu({
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	useHotkey(useAppHotkeys()["settings.open"], () => setSettingsOpen(true));
 	const [settingsSearch, setSettingsSearch] = useState("");
+	const [section, setSection] = useState<SettingsSection>("appearance-heading");
 	const query = settingsSearch.trim().toLowerCase();
 	const matches = (text: string) => !query || text.includes(query);
 	const appearanceMatches = matches(
@@ -49,13 +36,10 @@ export function AppPreferencesMenu({
 		"quota display show quota as usage services service default used remaining",
 	);
 	const shortcutsMatches = matches(
-		"keyboard shortcuts hotkeys command palette sidebar toggle open",
+		"keyboard shortcuts hotkeys command palette sidebar toggle open tray shortcut menu anywhere",
 	);
 	const desktopMatches =
-		showTrayOption &&
-		matches(
-			"desktop run in background system tray closed shortcut open menu anywhere",
-		);
+		showTrayOption && matches("desktop run in background system tray closed");
 	const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
 	const { data, isPending, isError, refetch, mutation } = useTrayPreferences(
 		showTrayOption,
@@ -65,55 +49,28 @@ export function AppPreferencesMenu({
 	const trayShortcut = data?.trayShortcut ?? null;
 	return (
 		<>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						variant="ghost"
-						className="h-12 w-full justify-start gap-2 px-4 group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-0"
-						aria-label="App preferences"
-					>
-						<SlidersHorizontal className="size-4" aria-hidden="true" />
-						<span className="group-data-[state=collapsed]/sidebar:md:hidden">
-							{showTrayOption ? "Local desktop" : "Browser preview"}
-						</span>
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent
-					side="top"
-					align="start"
-					className="w-52"
-					aria-label="App preferences"
-				>
-					<DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-						Preferences
-					</DropdownMenuLabel>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						onSelect={(event) => {
-							event.preventDefault();
-							toggleTheme();
-						}}
-					>
-						{isDark ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
-						Theme{" "}
-						<span className="ml-auto text-muted-foreground">
-							{isDark ? "Dark" : "Light"}
-						</span>
-					</DropdownMenuItem>
-					<DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-						<Settings2 aria-hidden="true" />
-						Settings <SettingsHotkeyHint />
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<Button
+				variant="ghost"
+				className="w-full justify-start gap-2 px-4 group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-0"
+				aria-label="Settings"
+				onClick={() => setSettingsOpen(true)}
+			>
+				<SlidersHorizontal className="size-4" aria-hidden="true" />
+				<span className="group-data-[state=collapsed]/sidebar:md:hidden">
+					Settings
+				</span>
+				<span className="ml-auto group-data-[state=collapsed]/sidebar:md:hidden">
+					<SettingsHotkeyHint />
+				</span>
+			</Button>
 			<Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
 				<DialogContent
 					aria-describedby={undefined}
-					className="h-160 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-5xl"
+					className="settings-dialog h-200 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-5xl motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]"
 				>
 					<div className="flex min-h-0 flex-col sm:flex-row">
-						<aside className="shrink-0 bg-sidebar p-5 sm:w-56">
-							<DialogTitle className="mb-5 pr-8">Settings</DialogTitle>
+						<aside className="shrink-0 bg-sidebar p-3 sm:w-56">
+							<DialogTitle className="mb-4 pr-8">Settings</DialogTitle>
 							<Input
 								type="search"
 								aria-label="Search settings"
@@ -123,16 +80,54 @@ export function AppPreferencesMenu({
 							/>
 							<SettingsNavigation
 								showTrayOption={showTrayOption}
-								onNavigate={() => setSettingsSearch("")}
+								selected={query ? null : section}
+								onNavigate={(next) => {
+									setSection(next);
+									setSettingsSearch("");
+								}}
 							/>
 						</aside>
 						<div className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-6 sm:p-8">
-							{appearanceMatches ? (
+							{appearanceMatches &&
+							(query || section === "appearance-heading") ? (
 								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
 							) : null}
-							{quotaMatches ? <QuotaDisplaySetting /> : null}
-							{shortcutsMatches ? <HotkeySettings /> : null}
-							{desktopMatches ? (
+							{quotaMatches && (query || section === "quota-heading") ? (
+								<QuotaDisplaySetting />
+							) : null}
+							{shortcutsMatches &&
+							(query || section === "shortcuts-heading") ? (
+								<>
+									{showTrayOption && !isPending && !isError ? (
+										<div className="rounded-lg border border-border bg-card">
+											<div className="flex items-center justify-between gap-4 p-4">
+												<div className="flex items-start gap-3">
+													<div className="rounded-md bg-muted p-2 text-muted-foreground">
+														<Keyboard className="size-4" aria-hidden="true" />
+													</div>
+													<div>
+														<p className="text-sm font-medium">Tray shortcut</p>
+														<p className="mt-1 text-sm text-muted-foreground">
+															Open the tray menu from anywhere.
+														</p>
+													</div>
+												</div>
+												<Button
+													variant="outline"
+													size="sm"
+													aria-label={`Tray shortcut: ${trayShortcut ?? "Not set"}`}
+													disabled={mutation.isPending}
+													onClick={() => setShortcutDialogOpen(true)}
+												>
+													{trayShortcut ?? "Not set"}
+												</Button>
+											</div>
+										</div>
+									) : null}
+									<HotkeySettings />
+								</>
+							) : null}
+							{desktopMatches && (query || section === "desktop-heading") ? (
 								<section aria-labelledby="desktop-heading">
 									<h2
 										id="desktop-heading"
@@ -192,28 +187,6 @@ export function AppPreferencesMenu({
 														})
 													}
 												/>
-											</div>
-											<div className="flex items-center justify-between gap-4 p-4">
-												<div className="flex items-start gap-3">
-													<div className="rounded-md bg-muted p-2 text-muted-foreground">
-														<Keyboard className="size-4" aria-hidden="true" />
-													</div>
-													<div>
-														<p className="text-sm font-medium">Tray shortcut</p>
-														<p className="mt-1 text-sm text-muted-foreground">
-															Open the tray menu from anywhere.
-														</p>
-													</div>
-												</div>
-												<Button
-													variant="outline"
-													size="sm"
-													aria-label={`Tray shortcut: ${trayShortcut ?? "Not set"}`}
-													disabled={mutation.isPending}
-													onClick={() => setShortcutDialogOpen(true)}
-												>
-													{trayShortcut ?? "Not set"}
-												</Button>
 											</div>
 										</div>
 									)}
