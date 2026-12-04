@@ -1,3 +1,4 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
@@ -65,7 +66,11 @@ export function CommandDialog({
 				}
 			}}
 		>
-			{open ? <Command>{children}</Command> : null}
+			{open ? (
+				<HotkeysProvider scope="command-dialog" exclusive>
+					<Command>{children}</Command>
+				</HotkeysProvider>
+			) : null}
 		</dialog>
 	);
 }

@@ -124,3 +124,65 @@ test("switches diff tabs by keyboard without losing a draft and resets the sampl
 	await expect(editor).toContainText("/home/demo");
 	await expect(reset).toBeDisabled();
 });
+
+test("filters settings by search and recovers from no results", async ({
+	page,
+}) => {
+	await page.goto("/#/");
+	await page.getByRole("button", { name: "App preferences" }).click();
+	await page.getByRole("menuitem", { name: "Settings" }).click();
+	const dialog = page.getByRole("dialog", { name: "Settings" });
+	const search = dialog.getByRole("searchbox", { name: "Search settings" });
+	await search.fill("quota");
+	await expect(dialog.getByText("Show quota as")).toBeVisible();
+	await expect(dialog.getByRole("button", { name: /Theme:/ })).toBeHidden();
+	await search.fill("no matching setting");
+	await expect(dialog.getByText("No settings found.")).toBeVisible();
+	await search.clear();
+	await expect(dialog.getByRole("button", { name: /Theme:/ })).toBeVisible();
+});
+
+test("rebinds app shortcuts and suspends them in settings", async ({
+	page,
+}) => {
+	await page.goto("/#/");
+	await page.getByRole("button", { name: "App preferences" }).click();
+	await page.getByRole("menuitem", { name: "Settings" }).click();
+	const dialog = page.getByRole("dialog", { name: "Settings" });
+	await page.keyboard.press("Control+k");
+	await expect(
+		page.getByRole("dialog", { name: "Command palette" }),
+	).toHaveCount(0);
+	const row = dialog.getByText("Open command palette").locator("..");
+	await row.getByRole("button").first().click();
+	await page.keyboard.press("Control+Shift+y");
+	await page.keyboard.press("Enter");
+	await expect(row.getByRole("button").first()).toContainText("Y");
+	await page.reload();
+	await page.keyboard.press("Control+Shift+y");
+	await expect(
+		page.getByRole("dialog", { name: "Command palette" }),
+	).toBeVisible();
+});
+
+test("opens settings with the default shortcut and lists it for customization", async ({
+	page,
+}) => {
+	await page.goto("/#/");
+	await page.keyboard.press("Control+Comma");
+	const dialog = page.getByRole("dialog", { name: "Settings" });
+	await expect(dialog).toBeVisible();
+	await expect(
+		dialog.getByText("Open settings", { exact: true }),
+	).toBeVisible();
+});
+
+test("shows the current settings shortcut in the preferences menu", async ({
+	page,
+}) => {
+	await page.goto("/#/");
+	await page.getByRole("button", { name: "App preferences" }).click();
+	await expect(page.getByRole("menuitem", { name: "Settings" })).toContainText(
+		"Ctrl+,",
+	);
+});

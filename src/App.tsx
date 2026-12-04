@@ -1,3 +1,4 @@
+import { type CustomHotkeys, HotkeysProvider } from "@tanstack/react-hotkeys";
 import { RouterProvider } from "@tanstack/react-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo } from "react";
@@ -5,6 +6,7 @@ import {
 	TrayMenuView,
 	useClaudeSwitcherSync,
 } from "@/features/claude-accounts";
+import { appHotkeys } from "@/lib/app-hotkeys";
 import { isTauriRuntime } from "./lib/agents";
 import { createAppRouter } from "./router";
 
@@ -51,7 +53,7 @@ function useDesktopWindowCorners() {
 	}, []);
 }
 
-export function App() {
+function AppContent() {
 	useDesktopWindowCorners();
 	useClaudeSwitcherSync();
 	const isTrayMenu =
@@ -62,4 +64,28 @@ export function App() {
 		return <TrayMenuView />;
 	}
 	return <RouterProvider router={router} />;
+}
+
+export function App() {
+	let customHotkeys: CustomHotkeys<typeof appHotkeys> = {};
+	try {
+		customHotkeys = JSON.parse(localStorage.getItem("app-hotkeys") ?? "{}");
+	} catch {
+		/* Ignore invalid saved settings. */
+	}
+	return (
+		<HotkeysProvider
+			appHotkeys={appHotkeys}
+			customHotkeys={customHotkeys}
+			onCustomHotkeysChange={(value) => {
+				try {
+					localStorage.setItem("app-hotkeys", JSON.stringify(value));
+				} catch {
+					/* Storage may be unavailable. */
+				}
+			}}
+		>
+			<AppContent />
+		</HotkeysProvider>
+	);
 }

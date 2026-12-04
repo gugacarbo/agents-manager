@@ -22,7 +22,7 @@ export function QuotaDisplaySetting() {
 			>
 				Quota display
 			</h2>
-			<div className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4">
+			<div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4">
 				<div>
 					<p className="text-sm font-medium">Show quota as</p>
 					<p className="mt-1 text-sm text-muted-foreground">

@@ -99,55 +99,56 @@ export function DesktopTitleBar({
 	return (
 		<div
 			data-testid="desktop-title-bar"
-			className="relative z-20 flex min-h-(--title-bar-height) shrink-0 select-none items-center border-b border-border bg-sidebar py-1.5 text-foreground"
+			className="relative z-20 grid min-h-(--title-bar-height) shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] select-none items-center border-b border-border bg-sidebar py-1.5 text-foreground"
 		>
-			{leading ? (
-				<div className="flex shrink-0 items-center gap-1.5 pl-2">
-					{leading}
-					{breadcrumb ? (
-						<Separator orientation="vertical" className="h-4" />
-					) : null}
-				</div>
-			) : null}
-			<div
-				data-tauri-drag-region
-				className="flex h-full min-w-0 flex-1 items-center gap-2 px-3"
-			>
-				{breadcrumb ? (
-					<div className="pointer-events-none flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-						{breadcrumb}
+			<div className="flex min-w-0 items-center overflow-hidden">
+				{leading ? (
+					<div className="flex shrink-0 items-center gap-1.5 pl-2">
+						{leading}
+						{breadcrumb ? (
+							<Separator orientation="vertical" className="h-4" />
+						) : null}
 					</div>
-				) : (
-					<>
-						<BrandMark
-							variant="glyph"
-							className={
-								offsetSidebar
-									? "pointer-events-none size-4 shrink-0 text-primary md:hidden"
-									: "pointer-events-none size-4 shrink-0 text-primary"
-							}
-						/>
-						<span
-							className={
-								offsetSidebar
-									? "pointer-events-none truncate text-xs font-semibold md:hidden"
-									: "pointer-events-none truncate text-xs font-semibold"
-							}
-						>
-							Agents Manager
-						</span>
-					</>
-				)}
+				) : null}
+				<div
+					data-tauri-drag-region
+					className="flex h-full min-w-0 flex-1 items-center gap-2 px-3"
+				>
+					{breadcrumb ? (
+						<div className="pointer-events-none flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+							{breadcrumb}
+						</div>
+					) : (
+						<>
+							<BrandMark
+								variant="glyph"
+								className={
+									offsetSidebar
+										? "pointer-events-none size-4 shrink-0 text-primary md:hidden"
+										: "pointer-events-none size-4 shrink-0 text-primary"
+								}
+							/>
+							<span
+								className={
+									offsetSidebar
+										? "pointer-events-none truncate text-xs font-semibold md:hidden"
+										: "pointer-events-none truncate text-xs font-semibold"
+								}
+							>
+								Agents Manager
+							</span>
+						</>
+					)}
+				</div>
 			</div>
 			{actions ? (
-				<div className="flex shrink-0 items-center gap-1.5 px-2">
-					{actions}
-					<Separator orientation="vertical" className="ml-1 h-4" />
-				</div>
-			) : null}
+				<div className="flex items-center px-2">{actions}</div>
+			) : (
+				<div />
+			)}
 			<fieldset
 				aria-label="Window controls"
-				className="flex shrink-0 gap-1 px-2"
+				className="flex min-w-0 justify-end gap-1 px-2"
 			>
 				<Button
 					variant="ghost"

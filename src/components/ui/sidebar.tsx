@@ -1,3 +1,8 @@
+import {
+	useAppHotkeys,
+	useFormatForDisplay,
+	useHotkey,
+} from "@tanstack/react-hotkeys";
 import { PanelLeft } from "lucide-react";
 import {
 	type ComponentProps,
@@ -5,7 +10,6 @@ import {
 	type ReactNode,
 	useCallback,
 	useContext,
-	useEffect,
 	useMemo,
 	useState,
 } from "react";
@@ -64,20 +68,7 @@ export function SidebarProvider({
 		});
 	}, []);
 
-	useEffect(() => {
-		const handleKeyDown = (event: KeyboardEvent) => {
-			if (
-				(event.ctrlKey || event.metaKey) &&
-				event.key.toLowerCase() === "b" &&
-				!event.repeat
-			) {
-				event.preventDefault();
-				toggleSidebar();
-			}
-		};
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [toggleSidebar]);
+	useHotkey(useAppHotkeys()["sidebar.toggle"], toggleSidebar);
 
 	const state: SidebarContextValue["state"] = open ? "expanded" : "collapsed";
 	const value = useMemo(
@@ -259,6 +250,8 @@ export function SidebarTrigger({
 }: ComponentProps<typeof Button>) {
 	const { open, toggleSidebar } = useSidebar();
 	const label = open ? "Collapse sidebar" : "Expand sidebar";
+	const hotkey = useAppHotkeys()["sidebar.toggle"];
+	const format = useFormatForDisplay();
 
 	return (
 		<Button
@@ -268,7 +261,7 @@ export function SidebarTrigger({
 			className={cn("hidden size-8 p-0 md:inline-flex", className)}
 			aria-label={label}
 			aria-expanded={open}
-			title={`${label} (Ctrl+B)`}
+			title={`${label} (${hotkey?.hotkey ? format(hotkey.hotkey) : ""})`}
 			onClick={toggleSidebar}
 			{...props}
 		>

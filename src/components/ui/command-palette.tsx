@@ -1,3 +1,9 @@
+import {
+	useAppHotkeys,
+	useFormatForAria,
+	useFormatForDisplay,
+	useHotkey,
+} from "@tanstack/react-hotkeys";
 import { FileCode2, LayoutGrid, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,17 +37,10 @@ export function CommandPalette({
 		if (open) input.current?.focus();
 	}, [open]);
 
-	useEffect(() => {
-		function handleKeyDown(event: KeyboardEvent) {
-			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-				event.preventDefault();
-				if (event.repeat) return;
-				setOpen((prev) => !prev);
-			}
-		}
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, []);
+	const hotkey = useAppHotkeys()["palette.open"];
+	const format = useFormatForDisplay();
+	const formatAria = useFormatForAria();
+	useHotkey(hotkey, () => setOpen(true));
 
 	return (
 		<>
@@ -52,7 +51,9 @@ export function CommandPalette({
 				size="sm"
 				className="w-44 justify-between gap-2 bg-background/60 px-2.5 font-normal text-muted-foreground hover:text-foreground sm:w-56"
 				aria-haspopup="dialog"
-				aria-keyshortcuts="Control+K Meta+K"
+				aria-keyshortcuts={
+					hotkey?.hotkey ? formatAria(hotkey.hotkey) : undefined
+				}
 				onClick={() => {
 					trigger.current?.focus();
 					setOpen(true);
@@ -62,10 +63,11 @@ export function CommandPalette({
 					<Search className="size-3.5" aria-hidden="true" />
 					<span>Search…</span>
 				</span>
-				<KbdGroup className="hidden sm:inline-flex">
-					<Kbd>Ctrl</Kbd>
-					<Kbd>K</Kbd>
-				</KbdGroup>
+				{hotkey?.hotkey ? (
+					<KbdGroup>
+						<Kbd>{format(hotkey.hotkey)}</Kbd>
+					</KbdGroup>
+				) : null}
 			</Button>
 			<CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
 				<CommandInput

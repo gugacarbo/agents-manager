@@ -1,3 +1,4 @@
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import {
 	hideTrayMenu,
@@ -25,6 +26,17 @@ export function useTrayWindowLifecycle({
 	onRefreshClock: () => void;
 }) {
 	const lastSentHeightRef = useRef<number | null>(null);
+	useHotkey(
+		"Escape",
+		() => {
+			if (hasPendingConfirmation) onDismissConfirmation();
+			else {
+				onPointerLeaveMenu();
+				void hideTrayMenu();
+			}
+		},
+		{ ignoreInputs: false, target: window },
+	);
 
 	useEffect(() => {
 		let disposed = false;
@@ -64,16 +76,6 @@ export function useTrayWindowLifecycle({
 				onPointerLeaveMenu();
 			}
 		};
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			event.preventDefault();
-			if (hasPendingConfirmation) {
-				onDismissConfirmation();
-			} else {
-				onPointerLeaveMenu();
-				void hideTrayMenu();
-			}
-		};
 
 		const root = document.documentElement;
 		const intervalId = window.setInterval(onRefreshClock, 30_000);
@@ -84,7 +86,6 @@ export function useTrayWindowLifecycle({
 		root.addEventListener("mouseleave", handleRootLeave);
 		root.addEventListener("pointerleave", handleRootLeave);
 		document.addEventListener("visibilitychange", handleVisibility);
-		window.addEventListener("keydown", onKeyDown);
 		return () => {
 			disposed = true;
 			unlistenPointerLeave?.();
@@ -96,14 +97,8 @@ export function useTrayWindowLifecycle({
 			root.removeEventListener("mouseleave", handleRootLeave);
 			root.removeEventListener("pointerleave", handleRootLeave);
 			document.removeEventListener("visibilitychange", handleVisibility);
-			window.removeEventListener("keydown", onKeyDown);
 		};
-	}, [
-		hasPendingConfirmation,
-		onDismissConfirmation,
-		onPointerLeaveMenu,
-		onRefreshClock,
-	]);
+	}, [onDismissConfirmation, onPointerLeaveMenu, onRefreshClock]);
 
 	useLayoutEffect(() => {
 		const container = containerRef.current;

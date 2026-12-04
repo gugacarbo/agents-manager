@@ -1,3 +1,4 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
@@ -10,6 +11,7 @@ import {
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/theme-provider";
+import { appHotkeys } from "@/lib/app-hotkeys";
 import {
 	appPreferencesQueryKey,
 	getAppPreferences,
@@ -41,7 +43,9 @@ function setup(desktop: boolean) {
 	render(
 		<ThemeProvider defaultTheme="dark" storageKey="test-theme">
 			<QueryClientProvider client={client}>
-				<AppPreferencesMenu showTrayOption={desktop} />
+				<HotkeysProvider appHotkeys={appHotkeys}>
+					<AppPreferencesMenu showTrayOption={desktop} />
+				</HotkeysProvider>
 			</QueryClientProvider>
 		</ThemeProvider>,
 	);
@@ -117,7 +121,9 @@ describe("app preferences dialog", () => {
 		render(
 			<ThemeProvider>
 				<QueryClientProvider client={client}>
-					<AppPreferencesMenu showTrayOption />
+					<HotkeysProvider appHotkeys={appHotkeys}>
+						<AppPreferencesMenu showTrayOption />
+					</HotkeysProvider>
 				</QueryClientProvider>
 			</ThemeProvider>,
 		);
