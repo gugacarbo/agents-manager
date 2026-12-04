@@ -4,7 +4,7 @@ export type QuotaDisplay = "service" | "used" | "remaining";
 const key = "agents-manager-quota-display";
 const eventName = "quota-display-change";
 
-export function readQuotaDisplay(): QuotaDisplay {
+function readQuotaDisplay(): QuotaDisplay {
 	try {
 		const value = localStorage.getItem(key);
 		return value === "used" || value === "remaining" ? value : "service";
