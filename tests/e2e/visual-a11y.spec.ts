@@ -151,3 +151,16 @@ for (const theme of THEMES) {
 		await expect(dialog).toBeHidden();
 	});
 }
+
+test("settings dialog has a bounded width on a wide window", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await page.goto("/");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "Settings" });
+	await expect(dialog).toBeVisible();
+	const bounds = await dialog.boundingBox();
+	expect(bounds?.width).toBeGreaterThan(1200);
+	expect(bounds?.width).toBeLessThanOrEqual(1360);
+});

@@ -1,126 +1,57 @@
+import { useId } from "react";
+import type {
+	QuotaIconPlan,
+	QuotaTone,
+	QuotaTrackTone,
+} from "@/lib/claude-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
-import { toQuotaProgress } from "./quota-usage";
 
-const RING_RADIUS = 9;
-const COLLAPSED_OUTER_RADIUS = 11.5;
-const COLLAPSED_INNER_RADIUS = 6.5;
+const OUTER_TONE_CLASS: Record<QuotaTone, string> = {
+	normal: "text-success-foreground",
+	warning: "text-primary",
+	critical: "text-destructive",
+	offline: "text-primary/40",
+};
 
-function ringStrokeClass(used: number | null, hasProblem: boolean): string {
-	if (hasProblem) return "stroke-destructive";
-	if (used === null) return "stroke-muted-foreground/30";
-	if (used >= 85) return "stroke-destructive";
-	if (used >= 70) return "stroke-primary";
-	return "stroke-success-foreground";
-}
+const OUTER_TRACK_CLASS: Record<QuotaTrackTone, string> = {
+	neutral: "stroke-border",
+	warning: "stroke-primary/30",
+	critical: "stroke-destructive/30",
+	bottleneck: "stroke-destructive/30",
+	offline: "stroke-primary/40",
+};
 
-function RingArc({
-	cx,
-	cy,
-	radius,
-	strokeWidth,
-	used,
-	hasProblem,
-}: {
-	cx: number;
-	cy: number;
-	radius: number;
-	strokeWidth: number;
-	used: number | null;
-	hasProblem: boolean;
-}) {
-	const circumference = 2 * Math.PI * radius;
-	const preference = useQuotaDisplay();
-	const ratio =
-		toQuotaProgress(displayQuota(used, preference, "claude").value) / 100;
-	const dashOffset = circumference * (1 - ratio);
+const INNER_TONE_CLASS: Record<QuotaTone, string> = {
+	normal: "text-primary",
+	warning: "text-primary",
+	critical: "text-destructive",
+	offline: "text-transparent",
+};
 
-	return (
-		<>
-			<circle
-				cx={cx}
-				cy={cy}
-				r={radius}
-				fill="none"
-				strokeWidth={strokeWidth}
-				className="stroke-border"
-			/>
-			<circle
-				cx={cx}
-				cy={cy}
-				r={radius}
-				fill="none"
-				strokeWidth={strokeWidth}
-				strokeLinecap="round"
-				strokeDasharray={circumference}
-				strokeDashoffset={dashOffset}
-				className={cn(
-					"transition-all duration-300",
-					ringStrokeClass(used, hasProblem),
-				)}
-			/>
-		</>
-	);
-}
+const INNER_TRACK_CLASS: Record<QuotaTrackTone, string> = {
+	neutral: "fill-muted-foreground/20",
+	warning: "fill-primary/25",
+	critical: "fill-destructive/25",
+	bottleneck: "fill-destructive/35",
+	offline: "fill-muted-foreground/20",
+};
 
-/** Single circular quota-usage indicator with a centered label. */
-export function CircularLimitRing({
-	used,
-	label,
-	hasProblem = false,
-	className,
-}: {
-	used: number | null;
-	label: string;
-	hasProblem?: boolean;
-	className?: string;
-}) {
-	const shown = displayQuota(used, useQuotaDisplay(), "claude");
-	return (
-		<span
-			role="img"
-			aria-label={
-				shown.value === null
-					? `${label} unavailable`
-					: `${label} ${shown.value}% ${shown.label}`
-			}
-			className={cn(
-				"relative inline-flex size-6 shrink-0 items-center justify-center",
-				className,
-			)}
-		>
-			<svg viewBox="0 0 24 24" className="size-6 -rotate-90" aria-hidden="true">
-				<RingArc
-					cx={12}
-					cy={12}
-					radius={RING_RADIUS}
-					strokeWidth={2.5}
-					used={used}
-					hasProblem={hasProblem}
-				/>
-			</svg>
-			<span
-				aria-hidden="true"
-				className="absolute text-xs font-medium leading-none text-muted-foreground scale-75"
-			>
-				{label}
-			</span>
-		</span>
-	);
-}
-
-/** Concentric dual-ring quota indicator (outer: 5h, inner: 7d) for the collapsed sidebar. */
+/** Tray-style quota indicator: outer 5h ring and vertically filled 7d center driven by Rust's QuotaIconPlan. */
 export function NestedLimitRings({
+	plan,
 	fiveHour,
 	sevenDay,
 	hasProblem = false,
 	className,
 }: {
+	plan: QuotaIconPlan;
 	fiveHour: number | null;
 	sevenDay: number | null;
 	hasProblem?: boolean;
 	className?: string;
 }) {
+	const clipId = useId();
 	const preference = useQuotaDisplay();
 	const five = displayQuota(fiveHour, preference, "claude");
 	const seven = displayQuota(sevenDay, preference, "claude");
@@ -131,32 +62,81 @@ export function NestedLimitRings({
 			? "7d unavailable"
 			: `7d ${seven.value}% ${seven.label}`;
 
+	const outerLevel = plan.offline ? 0 : (plan.outerPct ?? 0);
+	const innerLevel = plan.offline ? 0 : (plan.innerPct ?? 0);
+	const outerColor = hasProblem
+		? "text-destructive"
+		: OUTER_TONE_CLASS[plan.outerTone];
+	const outerTrackClass = hasProblem
+		? "stroke-destructive/30"
+		: OUTER_TRACK_CLASS[plan.outerTrackTone];
+	const innerColor = hasProblem
+		? "text-destructive"
+		: INNER_TONE_CLASS[plan.innerTone];
+	const innerTrackClass = hasProblem
+		? "fill-destructive/25"
+		: INNER_TRACK_CLASS[plan.innerTrackTone];
+
 	return (
 		<span
 			role="img"
 			aria-label={`${fiveHourLabel}, ${sevenDayLabel}`}
 			className={cn(
-				"relative inline-flex size-7 shrink-0 items-center justify-center",
+				"inline-flex size-6 shrink-0 items-center justify-center",
 				className,
 			)}
 		>
-			<svg viewBox="0 0 28 28" className="size-7 -rotate-90" aria-hidden="true">
-				<RingArc
-					cx={14}
-					cy={14}
-					radius={COLLAPSED_OUTER_RADIUS}
-					strokeWidth={2.5}
-					used={fiveHour}
-					hasProblem={hasProblem}
+			<svg viewBox="0 0 100 100" className="size-6" aria-hidden="true">
+				<defs>
+					<clipPath id={clipId}>
+						<path d="M50 19 76.85 34.5 76.85 65.5 50 81 23.15 65.5 23.15 34.5Z" />
+					</clipPath>
+				</defs>
+				<path
+					data-quota="5h-track"
+					d="M50 9 85.5 29.5 85.5 70.5 50 91 14.5 70.5 14.5 29.5Z"
+					fill="none"
+					strokeWidth="13"
+					strokeLinejoin="round"
+					strokeDasharray={plan.offline ? "10 8" : undefined}
+					className={outerTrackClass}
 				/>
-				<RingArc
-					cx={14}
-					cy={14}
-					radius={COLLAPSED_INNER_RADIUS}
-					strokeWidth={2.5}
-					used={sevenDay}
-					hasProblem={hasProblem}
+				<path
+					data-quota="5h"
+					d="M50 9 85.5 29.5 85.5 70.5 50 91 14.5 70.5 14.5 29.5Z"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="13"
+					strokeLinejoin="round"
+					pathLength="100"
+					strokeDasharray={`${outerLevel} 100`}
+					className={outerColor}
 				/>
+				<path
+					data-quota="7d-track"
+					d="M50 19 76.85 34.5 76.85 65.5 50 81 23.15 65.5 23.15 34.5Z"
+					className={innerTrackClass}
+				/>
+				<rect
+					data-quota="7d"
+					x="0"
+					y={81 - innerLevel * 0.62}
+					width="100"
+					height={innerLevel * 0.62}
+					clipPath={`url(#${clipId})`}
+					fill="currentColor"
+					className={innerColor}
+				/>
+				{plan.showExclamation && (
+					<text
+						x="50"
+						y="66"
+						textAnchor="middle"
+						className="fill-foreground text-5xl font-bold"
+					>
+						!
+					</text>
+				)}
 			</svg>
 		</span>
 	);

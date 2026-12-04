@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EnvironmentSwitcher } from "./EnvironmentSwitcher";
 
 async function selectByLabel(label: string, optionName: string) {
@@ -18,6 +18,7 @@ async function selectByLabel(label: string, optionName: string) {
 const { api } = vi.hoisted(() => ({
 	api: {
 		list: vi.fn(),
+		listAliases: vi.fn().mockResolvedValue([]),
 		inspect: vi.fn(),
 		test: vi.fn(),
 		save: vi.fn(),
@@ -29,46 +30,162 @@ vi.mock("@/lib/environments", async (original) => ({
 	...(await original<typeof import("@/lib/environments")>()),
 	environments: api,
 }));
+beforeEach(() => {
+	api.listAliases.mockResolvedValue([]);
+});
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
 });
 describe("environment switcher", () => {
-	it("discards an inventory response after returning to Local", async () => {
+	it("suggests SSH aliases and permits selecting one", async () => {
+		api.list.mockResolvedValue([]);
+		api.listAliases.mockResolvedValue(["dev-server", "staging"]);
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add SSH environment" }),
+		);
+		const input = screen.getByRole("combobox", { name: "SSH alias" });
+		await waitFor(() => expect(api.listAliases).toHaveBeenCalled());
+		input.focus();
+		fireEvent.change(input, { target: { value: "dev" } });
+		fireEvent.keyDown(input, { key: "ArrowDown" });
+		fireEvent.click(await screen.findByRole("option", { name: "dev-server" }));
+		expect(input).toHaveValue("dev-server");
+	});
+	it("allows manual alias entry when discovery fails", async () => {
+		api.list.mockResolvedValue([]);
+		api.listAliases.mockRejectedValue(new Error("Cannot read SSH config"));
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add SSH environment" }),
+		);
+		expect(
+			await screen.findByText(/Cannot read SSH config/),
+		).toBeInTheDocument();
+		const input = screen.getByRole("combobox", { name: "SSH alias" });
+		fireEvent.change(input, { target: { value: "custom-host" } });
+		expect(input).toHaveValue("custom-host");
+		fireEvent.blur(input);
+		expect(input).toHaveValue("custom-host");
+	});
+	it("shows loading until the environment list is available", async () => {
+		let resolve: (value: unknown) => void = () => {};
+		api.list.mockReturnValue(
+			new Promise((done) => {
+				resolve = done;
+			}),
+		);
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		expect(screen.getByText("Loading environments…")).toBeInTheDocument();
+		expect(
+			screen.queryByText("No SSH environments added yet."),
+		).not.toBeInTheDocument();
+		await act(async () => resolve([]));
+		expect(
+			screen.getByText("No SSH environments added yet."),
+		).toBeInTheDocument();
+	});
+	it("keeps another inventory visible when one connection fails", async () => {
 		api.list.mockResolvedValue([
-			{
-				id: "remote",
-				name: "Remote",
-				connection: { mode: "alias", alias: "host" },
-			},
+			{ id: "a", name: "Alpha", connection: { mode: "alias", alias: "alpha" } },
+			{ id: "b", name: "Beta", connection: { mode: "alias", alias: "beta" } },
 		]);
+		api.inspect.mockImplementation(async (id: string) => {
+			if (id === "a") throw new Error("Connection refused");
+			return {
+				host: "beta",
+				user: "user",
+				port: 22,
+				claude: true,
+				codex: false,
+			};
+		});
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Connection refused",
+		);
+		expect(await screen.findByText("user@beta:22")).toBeInTheDocument();
+	});
+	it("discards an inventory response after its environment is removed", async () => {
+		api.list.mockResolvedValue([
+			{ id: "a", name: "Alpha", connection: { mode: "alias", alias: "alpha" } },
+		]);
+		api.remove.mockResolvedValue(undefined);
 		let resolve: (value: unknown) => void = () => {};
 		api.inspect.mockReturnValue(
 			new Promise((done) => {
 				resolve = done;
 			}),
 		);
-		render(
-			<EnvironmentSwitcher>
-				<p>Local content</p>
-			</EnvironmentSwitcher>,
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Remove environment" }),
 		);
-		await waitFor(() => expect(api.list).toHaveBeenCalled());
-		await selectByLabel("Environment", "Remote");
-		expect(await screen.findByText(/Checking remote/)).toBeInTheDocument();
-		await selectByLabel("Environment", "Local");
+		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+		expect(
+			await screen.findByText("No SSH environments added yet."),
+		).toBeInTheDocument();
 		await act(async () =>
 			resolve({
-				host: "old-host",
-				user: "old-user",
+				host: "stale",
+				user: "user",
 				port: 22,
 				claude: true,
 				codex: true,
 			}),
 		);
-		expect(screen.getByText("Local content")).toBeInTheDocument();
-		expect(screen.queryByText(/old-host/)).not.toBeInTheDocument();
+		expect(screen.queryByText("user@stale:22")).not.toBeInTheDocument();
 	});
+	it("shows every remote inventory and actions without selecting an environment", async () => {
+		api.list.mockResolvedValue([
+			{ id: "a", name: "Alpha", connection: { mode: "alias", alias: "alpha" } },
+			{ id: "b", name: "Beta", connection: { mode: "alias", alias: "beta" } },
+		]);
+		api.inspect.mockImplementation(async (id: string) => ({
+			host: `${id}.example`,
+			user: "user",
+			port: 22,
+			claude: true,
+			codex: false,
+		}));
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		expect(await screen.findByText("user@a.example:22")).toBeInTheDocument();
+		expect(await screen.findByText("user@b.example:22")).toBeInTheDocument();
+		expect(
+			screen.queryAllByRole("radio", { name: /open .* configurations/i }),
+		).toHaveLength(0);
+		expect(screen.queryByText("This computer")).not.toBeInTheDocument();
+		expect(
+			screen.getAllByRole("button", { name: "Edit environment" }),
+		).toHaveLength(2);
+	});
+
+	it("opens and dismisses the SSH form as a dialog", async () => {
+		api.list.mockResolvedValue([]);
+		render(
+			<EnvironmentSwitcher>
+				<p>Local content</p>
+			</EnvironmentSwitcher>,
+		);
+		const addButton = screen.getByRole("button", {
+			name: "Add SSH environment",
+		});
+		addButton.focus();
+		fireEvent.click(addButton);
+		expect(
+			screen.getByRole("dialog", { name: "Add SSH environment" }),
+		).toBeInTheDocument();
+		fireEvent.keyDown(document, { key: "Escape" });
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Add SSH environment" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(screen.getByText("Local content")).toBeInTheDocument();
+		expect(addButton).toHaveFocus();
+	});
+
 	it("rejects option-like aliases before testing a connection", async () => {
 		api.list.mockResolvedValue([]);
 		render(
@@ -146,23 +263,7 @@ describe("environment switcher", () => {
 		});
 		expect(api.save).not.toHaveBeenCalled();
 	});
-	it("shows connection failure without claiming agents are absent", async () => {
-		api.list.mockResolvedValue([
-			{ id: "r", name: "Remote", connection: { mode: "alias", alias: "host" } },
-		]);
-		api.inspect.mockRejectedValue("Host key verification failed");
-		render(
-			<EnvironmentSwitcher>
-				<p>Local</p>
-			</EnvironmentSwitcher>,
-		);
-		await waitFor(() => expect(api.list).toHaveBeenCalled());
-		await selectByLabel("Environment", "Remote");
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"Host key verification failed",
-		);
-		expect(screen.queryByText("Not detected")).not.toBeInTheDocument();
-	});
+
 	it("discards stale test results after changing the connection", async () => {
 		api.list.mockResolvedValue([]);
 		let resolve: (value: unknown) => void = () => {};
@@ -259,76 +360,12 @@ describe("environment switcher", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
 		expect(await screen.findByText("bob@remote:22")).toBeInTheDocument();
-		expect(screen.getByText("Detected")).toBeInTheDocument();
-		expect(screen.getByText("Not detected")).toBeInTheDocument();
+		expect(screen.getByLabelText("Claude Code: Detected")).toBeInTheDocument();
+		expect(screen.getByLabelText("Codex: Not detected")).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Remove environment" }));
 		expect(screen.getByText(/server will not be changed/i)).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
 		expect(await screen.findByText("Local content")).toBeInTheDocument();
 		expect(api.remove).toHaveBeenCalledWith("ssh1");
-	});
-	it("discards remote inventory arriving after the active registration is edited", async () => {
-		api.list.mockResolvedValue([
-			{ id: "r", name: "Remote", connection: { mode: "alias", alias: "host" } },
-		]);
-		let resolve: (value: unknown) => void = () => {};
-		api.inspect.mockReturnValue(
-			new Promise((done) => {
-				resolve = done;
-			}),
-		);
-		render(
-			<EnvironmentSwitcher>
-				<p>Local</p>
-			</EnvironmentSwitcher>,
-		);
-		await waitFor(() => expect(api.list).toHaveBeenCalled());
-		await selectByLabel("Environment", "Remote");
-		fireEvent.click(screen.getByRole("button", { name: "Edit environment" }));
-		fireEvent.change(screen.getByLabelText("SSH alias"), {
-			target: { value: "changed" },
-		});
-		await act(async () =>
-			resolve({
-				host: "stale",
-				user: "user",
-				port: 22,
-				claude: true,
-				codex: true,
-			}),
-		);
-		expect(screen.queryByText(/user@stale/)).not.toBeInTheDocument();
-	});
-	it("returns to Local and ignores a pending inventory after removal", async () => {
-		api.list.mockResolvedValue([
-			{ id: "r", name: "Remote", connection: { mode: "alias", alias: "host" } },
-		]);
-		api.remove.mockResolvedValue(undefined);
-		let resolve: (value: unknown) => void = () => {};
-		api.inspect.mockReturnValue(
-			new Promise((done) => {
-				resolve = done;
-			}),
-		);
-		render(
-			<EnvironmentSwitcher>
-				<p>Local content</p>
-			</EnvironmentSwitcher>,
-		);
-		await waitFor(() => expect(api.list).toHaveBeenCalled());
-		await selectByLabel("Environment", "Remote");
-		fireEvent.click(screen.getByRole("button", { name: "Remove environment" }));
-		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
-		expect(await screen.findByText("Local content")).toBeInTheDocument();
-		await act(async () =>
-			resolve({
-				host: "stale",
-				user: "user",
-				port: 22,
-				claude: true,
-				codex: true,
-			}),
-		);
-		expect(screen.queryByText(/user@stale/)).not.toBeInTheDocument();
 	});
 });

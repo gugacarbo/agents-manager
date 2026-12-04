@@ -2,6 +2,11 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use agents_manager_claude_accounts::quota_icon::{
+    QuotaIconPlan, QuotaTone, QuotaTrackTone,
+    resolve_weekly_bottleneck as resolve_quota_bottleneck, sanitize_pct,
+};
+
 /// Width and height of the default rendered RGBA tray icon in pixels (used by unit tests).
 #[cfg(test)]
 pub const ICON_SIZE: u32 = 64;
@@ -39,25 +44,8 @@ const INNER_FILL_CORNER_ROUND: f64 = 4.2;
 const OFFLINE_DASH_LEN: f64 = 10.0;
 const OFFLINE_GAP_LEN: f64 = 8.0;
 
-const MIN_VISIBLE_PCT: f64 = 2.0;
-
-/// Usage percentage at which the outer 5h ring stops growing and starts draining
-/// over the remaining budget (aligns with the orange alert threshold).
-const OUTER_DRAIN_THRESHOLD_PCT: f64 = 75.0;
 const OUTER_DRAIN_TRACK_ALPHA: f64 = 0.32;
-
-/// Usage percentage at which the inner 7d hexagon stops growing and starts
-/// draining vertically over the final 10%.
-const INNER_DRAIN_THRESHOLD_PCT: f64 = 90.0;
 const INNER_DRAIN_TRACK_ALPHA: f64 = 0.25;
-
-/// Rate ratio between 5h and 7d usage: each 5% of 5h consumes ~1% of 7d.
-const WEEKLY_TO_FIVE_HOUR_RATIO: f64 = 5.0;
-/// Remaining 7d budget below which weekly-first bottleneck mode activates.
-const WEEKLY_BOTTLENECK_REMAINING_PCT: f64 = 15.0;
-/// Extra 5h margin required to exit weekly-bottleneck mode once active, preventing
-/// oscillation from 1% weekly integer rounding steps (~5% in 5h).
-const WEEKLY_BOTTLENECK_EXIT_MARGIN_5H: f64 = 10.0;
 const WEEKLY_BOTTLENECK_TRACK_ALPHA: f64 = 0.30;
 const WEEKLY_BOTTLENECK_INNER_ALPHA: f64 = 0.36;
 
@@ -427,87 +415,33 @@ impl RenderPlan {
                 seven_day,
                 ..
             } => {
-                let p5 = sanitize_pct(*five_hour);
-                let p7 = sanitize_pct(*seven_day);
-
-                if weekly_bottleneck {
-                    let rem7 =
-                        (100.0 - p7.unwrap_or(100.0)).clamp(0.0, WEEKLY_BOTTLENECK_REMAINING_PCT);
-                    // Drain from 100% (15% remaining) down to 0% (0% remaining).
-                    let arc_pct = rem7 / WEEKLY_BOTTLENECK_REMAINING_PCT * 100.0;
-                    let arc_segments = if arc_pct > 0.0 {
-                        slice_polyline_by_pct(outer_ring, arc_pct)
-                    } else {
-                        Vec::new()
-                    };
-                    return Self {
-                        outer: OuterMode::Active {
-                            arc_segments,
-                            arc_color: RgbaColor::from_rgb_alpha(COLOR_RED, 1.0),
-                            track_color: RgbaColor::from_rgb_alpha(
-                                COLOR_RED,
-                                WEEKLY_BOTTLENECK_TRACK_ALPHA,
-                            ),
-                        },
-                        inner_track_color: RgbaColor::from_rgb_alpha(
-                            COLOR_RED,
-                            WEEKLY_BOTTLENECK_INNER_ALPHA,
-                        ),
-                        inner_fill_top_y: None,
-                        inner_fill_color: RgbaColor::from_rgb_alpha(COLOR_RED, 0.0),
-                        show_exclamation: true,
-                    };
+                let quota_plan =
+                    QuotaIconPlan::from_usage(*five_hour, *seven_day, weekly_bottleneck);
+                if quota_plan.offline {
+                    return Self::from_snapshot(&TrayUsageSnapshot::Offline, outer_ring, false);
                 }
 
-                let outer_rgb = ring_color(p5.unwrap_or(0.0), COLOR_GREEN);
-                // Grow from 0..75% to a full ring, then drain over the last 25%.
-                let (outer_arc_segments, track_color) = match p5 {
-                    Some(pct) if pct >= OUTER_DRAIN_THRESHOLD_PCT => {
-                        let remaining = (100.0 - pct) / (100.0 - OUTER_DRAIN_THRESHOLD_PCT) * 100.0;
-                        (
-                            slice_polyline_by_pct(outer_ring, remaining),
-                            RgbaColor::from_rgb_alpha(outer_rgb, OUTER_DRAIN_TRACK_ALPHA),
-                        )
-                    }
-                    Some(pct) if pct > MIN_VISIBLE_PCT => (
-                        slice_polyline_by_pct(outer_ring, pct / OUTER_DRAIN_THRESHOLD_PCT * 100.0),
-                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
-                    ),
-                    _ => (
-                        Vec::new(),
-                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
-                    ),
+                let outer_rgb = tone_rgb(quota_plan.outer_tone, COLOR_GREEN);
+                let outer_arc_segments = if quota_plan.outer_pct > 0.0 {
+                    slice_polyline_by_pct(outer_ring, quota_plan.outer_pct)
+                } else {
+                    Vec::new()
                 };
+                let track_color = outer_track_rgba(quota_plan.outer_track_tone);
                 let outer_arc_color = RgbaColor::from_rgb_alpha(outer_rgb, 1.0);
 
-                // Grow from 0..90% to a full hexagon, then drain vertically over the last 10%.
                 let y_bottom = CENTER + INNER_FILL_RADIUS;
                 let y_top = CENTER - INNER_FILL_RADIUS;
-                let (inner_fill_top_y, inner_fill_color, inner_track_color) = match p7 {
-                    Some(pct) if pct >= INNER_DRAIN_THRESHOLD_PCT => {
-                        let level = (100.0 - pct) / (100.0 - INNER_DRAIN_THRESHOLD_PCT);
-                        let top_y = (level > 0.0).then_some(y_bottom - level * (y_bottom - y_top));
-                        (
-                            top_y,
-                            RgbaColor::from_rgb_alpha(COLOR_RED, 1.0),
-                            RgbaColor::from_rgb_alpha(COLOR_RED, INNER_DRAIN_TRACK_ALPHA),
-                        )
-                    }
-                    Some(pct) if pct > MIN_VISIBLE_PCT => {
-                        let level = pct / INNER_DRAIN_THRESHOLD_PCT;
-                        let top_y = y_bottom - level * (y_bottom - y_top);
-                        (
-                            Some(top_y),
-                            RgbaColor::from_rgb_alpha(ring_color(pct, COLOR_GOLD), 1.0),
-                            RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
-                        )
-                    }
-                    _ => (
-                        None,
-                        RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
-                        RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
-                    ),
+                let inner_fill_top_y = (quota_plan.inner_pct > 0.0).then(|| {
+                    let level = quota_plan.inner_pct / 100.0;
+                    y_bottom - level * (y_bottom - y_top)
+                });
+                let inner_fill_color = if quota_plan.inner_pct > 0.0 {
+                    RgbaColor::from_rgb_alpha(tone_rgb(quota_plan.inner_tone, COLOR_GOLD), 1.0)
+                } else {
+                    RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0)
                 };
+                let inner_track_color = inner_track_rgba(quota_plan.inner_track_tone);
 
                 Self {
                     outer: OuterMode::Active {
@@ -518,7 +452,7 @@ impl RenderPlan {
                     inner_track_color,
                     inner_fill_top_y,
                     inner_fill_color,
-                    show_exclamation: false,
+                    show_exclamation: quota_plan.show_exclamation,
                 }
             }
         }
@@ -636,22 +570,41 @@ pub fn resolve_weekly_bottleneck(snapshot: &TrayUsageSnapshot, was_active: bool)
     else {
         return false;
     };
-    let Some(p7) = sanitize_pct(*seven_day) else {
-        return false;
-    };
-    let rem7 = 100.0 - p7;
-    if rem7 >= WEEKLY_BOTTLENECK_REMAINING_PCT {
-        return false;
+    resolve_quota_bottleneck(*five_hour, *seven_day, was_active)
+}
+
+fn tone_rgb(tone: QuotaTone, normal_color: (u8, u8, u8)) -> (u8, u8, u8) {
+    match tone {
+        QuotaTone::Normal => normal_color,
+        QuotaTone::Warning => COLOR_ORANGE,
+        QuotaTone::Critical => COLOR_RED,
+        QuotaTone::Offline => COLOR_GOLD,
     }
-    if rem7 <= 0.0 {
-        return true;
+}
+
+fn outer_track_rgba(track: QuotaTrackTone) -> RgbaColor {
+    match track {
+        QuotaTrackTone::Neutral => RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
+        QuotaTrackTone::Warning => RgbaColor::from_rgb_alpha(COLOR_ORANGE, OUTER_DRAIN_TRACK_ALPHA),
+        QuotaTrackTone::Critical => RgbaColor::from_rgb_alpha(COLOR_RED, OUTER_DRAIN_TRACK_ALPHA),
+        QuotaTrackTone::Bottleneck => {
+            RgbaColor::from_rgb_alpha(COLOR_RED, WEEKLY_BOTTLENECK_TRACK_ALPHA)
+        }
+        QuotaTrackTone::Offline => RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0),
     }
-    let rem5 = 100.0 - sanitize_pct(*five_hour).unwrap_or(0.0);
-    let needed_5h = rem7 * WEEKLY_TO_FIVE_HOUR_RATIO;
-    if was_active {
-        rem5 + WEEKLY_BOTTLENECK_EXIT_MARGIN_5H >= needed_5h
-    } else {
-        needed_5h < rem5
+}
+
+fn inner_track_rgba(track: QuotaTrackTone) -> RgbaColor {
+    match track {
+        QuotaTrackTone::Neutral => RgbaColor::from_rgb_alpha(COLOR_WHITE, ACTIVE_TRACK_ALPHA),
+        QuotaTrackTone::Warning => RgbaColor::from_rgb_alpha(COLOR_ORANGE, INNER_DRAIN_TRACK_ALPHA),
+        QuotaTrackTone::Critical => RgbaColor::from_rgb_alpha(COLOR_RED, INNER_DRAIN_TRACK_ALPHA),
+        QuotaTrackTone::Bottleneck => {
+            RgbaColor::from_rgb_alpha(COLOR_RED, WEEKLY_BOTTLENECK_INNER_ALPHA)
+        }
+        QuotaTrackTone::Offline => {
+            RgbaColor::from_rgb_alpha(COLOR_WHITE, OFFLINE_INNER_TRACK_ALPHA)
+        }
     }
 }
 
@@ -670,24 +623,10 @@ fn sd_pointy_hexagon(p: Point, radius: f64, corner_round: f64) -> f64 {
     (px * px + py * py).sqrt() * py.signum() - corner_round
 }
 
-fn sanitize_pct(value: Option<f64>) -> Option<f64> {
-    value.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0))
-}
-
 fn format_pct(value: Option<f64>) -> String {
     match sanitize_pct(value) {
         Some(pct) => format!("{}%", pct.round() as u32),
         None => "--".to_string(),
-    }
-}
-
-fn ring_color(pct: f64, base_color: (u8, u8, u8)) -> (u8, u8, u8) {
-    if pct >= 90.0 {
-        COLOR_RED
-    } else if pct >= 75.0 {
-        COLOR_ORANGE
-    } else {
-        base_color
     }
 }
 
@@ -1024,7 +963,7 @@ mod tests {
         let probe = |img: &[u8]| pixel_at(img, 4, 32);
 
         assert_rgb_near(probe(&make(74.0)), COLOR_GREEN, 2);
-        assert_rgb_near(probe(&make(75.0)), COLOR_ORANGE, 2);
+        assert_rgb_near(probe(&make(75.0)), COLOR_RED, 2);
         // At 90% only 40% of the ring remains, so the left side shows the translucent red track.
         let drained = probe(&make(90.0));
         assert!(

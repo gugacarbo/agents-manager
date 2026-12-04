@@ -41,6 +41,7 @@ macro_rules! build_specta {
             commands::discover_library_import_candidates,
             commands::import_to_library,
             commands::list_ssh_environments,
+            commands::list_ssh_aliases,
             commands::save_ssh_environment,
             commands::remove_ssh_environment,
             commands::test_ssh_connection,

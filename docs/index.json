@@ -65,13 +65,13 @@
     "path": "docs/adr/0006-usar-openssh-no-backend-desktop-para-ambientes-remotos.md",
     "layer": "adr",
     "title": "Usar OpenSSH no backend desktop para ambientes remotos",
-    "status": "accepted",
+    "status": "superseded",
     "builds-on": [
       "ADR-0001",
       "ADR-0003",
       "ADR-0005"
     ],
-    "superseded-by": null,
+    "superseded-by": "ADR-0017",
     "implemented-by": []
   },
   {
@@ -200,6 +200,33 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0016",
+    "path": "docs/adr/0016-centralizar-estado-e-apresentacao-de-cotas.md",
+    "layer": "adr",
+    "title": "Centralizar estado e apresentação de cotas",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0013"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "ADR-0017",
+    "path": "docs/adr/0017-descobrir-aliases-openssh.md",
+    "layer": "adr",
+    "title": "Descobrir aliases OpenSSH",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0003",
+      "ADR-0005"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -257,7 +284,8 @@
     "title": "Cadastrar e inspecionar ambientes SSH",
     "status": "accepted",
     "builds-on": [
-      "ADR-0006"
+      "ADR-0006",
+      "ADR-0017"
     ],
     "superseded-by": null,
     "implemented-by": []

@@ -139,7 +139,7 @@ body {
 	line-height: 1rem;
 }
 .settings-dialog[data-state="open"] {
-	max-width: 95vw;
+	max-width: 85vw;
 	max-height: 95dvh;
 }
 @keyframes settings-dialog-open {

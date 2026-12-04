@@ -15,7 +15,12 @@ ambiente da [SPEC-0004](0004-cadastrar-e-inspecionar-ambientes-ssh.md), sem muda
 
 ## Flow
 
-1. O usuário seleciona um ambiente SSH, um agente detectado e um arquivo global suportado.
+O editor remoto não possui acesso na interface atual: o inventário SSH não oferece botões para abrir
+configurações. Os componentes e as operações abaixo permanecem especificados para uso futuro; sua
+disponibilidade na interface exige um novo acesso definido em uma mudança posterior.
+
+1. Quando o editor remoto for disponibilizado, o usuário seleciona um ambiente SSH, um agente
+   detectado e um arquivo global suportado.
 2. O editor abre o texto nativo e mascara por padrão os valores sensíveis que forem identificados. O
    usuário altera o texto e revisa o diff com host, conta, porta e caminho remoto absolutos.
 3. Após confirmação explícita, o app valida novamente e tenta salvar a versão revisada. Mostra

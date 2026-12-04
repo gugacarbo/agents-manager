@@ -48,8 +48,11 @@ export function useClaudeSwitcherSync() {
 			if (!disposed) await queryClient.invalidateQueries(query);
 		};
 
-		void listenClaudeSwitcherStateChanged(() => {
-			if (!disposed) void refresh();
+		void listenClaudeSwitcherStateChanged((state) => {
+			if (!disposed) {
+				void queryClient.cancelQueries(query);
+				queryClient.setQueryData(CLAUDE_SWITCHER_QUERY_KEY, state);
+			}
 		})
 			.then((stopListening) => {
 				if (!stopListening) return;

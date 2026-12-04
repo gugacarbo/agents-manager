@@ -10,7 +10,7 @@ import {
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
-import { CircularLimitRing, NestedLimitRings } from "./QuotaLimitRings";
+import { NestedLimitRings } from "./QuotaLimitRings";
 import { toUsedPercent } from "./quota-usage";
 import { useClaudeSwitcherState } from "./use-claude-accounts";
 
@@ -54,23 +54,11 @@ function SidebarAccountRow({
 							/>
 							<span className="min-w-0 truncate font-medium">{title}</span>
 						</div>
-						<div className="flex shrink-0 items-center gap-1 group-data-[state=collapsed]/sidebar:md:hidden">
-							<CircularLimitRing
-								used={fiveHour}
-								label="5h"
-								hasProblem={hasProblem}
-							/>
-							<CircularLimitRing
-								used={sevenDay}
-								label="7d"
-								hasProblem={hasProblem}
-							/>
-						</div>
 						<NestedLimitRings
+							plan={account.quotaIcon}
 							fiveHour={fiveHour}
 							sevenDay={sevenDay}
 							hasProblem={hasProblem}
-							className="hidden group-data-[state=collapsed]/sidebar:md:inline-flex"
 						/>
 					</Link>
 				</TooltipTrigger>

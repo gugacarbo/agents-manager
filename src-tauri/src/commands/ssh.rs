@@ -1,4 +1,4 @@
-use super::{data_dir, registry_lock};
+use super::{data_dir, home, registry_lock};
 use agents_manager_core::domain::{SshEnvironment, SshEnvironmentDraft, SshInventory};
 use agents_manager_core::error::CoreError;
 use std::{
@@ -19,6 +19,19 @@ pub(super) fn ssh_snapshot_unchanged(
     Ok(agents_manager_remote::ssh::list_environments(registry)?
         .into_iter()
         .any(|entry| entry == *snapshot))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_ssh_aliases() -> Result<Vec<String>, CoreError> {
+    let home = home()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        agents_manager_remote::ssh_aliases::discover_aliases(&home)
+    })
+    .await
+    .map_err(|err| CoreError::IoError {
+        message: err.to_string(),
+    })?
 }
 
 #[tauri::command]

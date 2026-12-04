@@ -28,6 +28,7 @@ export const commands = {
 	discoverLibraryImportCandidates: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportCandidate_Serialize[]>("discover_library_import_candidates", undefined, options),
 	importToLibrary: (request: LibraryImportRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportResult_Serialize>("import_to_library", { request }, options),
 	listSshEnvironments: (options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment[]>("list_ssh_environments", undefined, options),
+	listSshAliases: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_ssh_aliases", undefined, options),
 	saveSshEnvironment: (id: string | null, draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment>("save_ssh_environment", { id, draft }, options),
 	removeSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_ssh_environment", { id }, options),
 	testSshConnection: (draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("test_ssh_connection", { draft }, options),
@@ -476,6 +477,24 @@ export type PromoteLibraryRequest_Serialize = {
 	mcpServerName: string | null,
 };
 
+/**  Pure, renderer-agnostic visual plan for the concentric double-hexagon quota icon. */
+export type QuotaIconPlan = {
+	outerPct: number | null,
+	outerTone: QuotaTone,
+	outerTrackTone: QuotaTrackTone,
+	innerPct: number | null,
+	innerTone: QuotaTone,
+	innerTrackTone: QuotaTrackTone,
+	showExclamation: boolean,
+	offline: boolean,
+};
+
+/**  Semantic foreground tone for an active or offline quota ring/fill. */
+export type QuotaTone = "normal" | "warning" | "critical" | "offline";
+
+/**  Semantic track tone behind the outer ring or inside the inner hexagon. */
+export type QuotaTrackTone = "neutral" | "warning" | "critical" | "bottleneck" | "offline";
+
 export type RemoteConfigEntry = {
 	id: RemoteConfigId,
 	agent: AgentKind,
@@ -616,6 +635,7 @@ export type SwitcherAccount_Deserialize = {
 	active: boolean,
 	usage?: AccountUsage_Deserialize | null,
 	problem?: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type SwitcherAccount_Serialize = {
@@ -627,6 +647,7 @@ export type SwitcherAccount_Serialize = {
 	active: boolean,
 	usage: AccountUsage_Serialize | null,
 	problem: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed";

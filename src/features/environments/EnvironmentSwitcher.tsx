@@ -1,15 +1,7 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import {
 	environments,
 	type SshEnvironment,
@@ -17,144 +9,156 @@ import {
 } from "@/lib/environments";
 import { ConnectionForm } from "./ConnectionForm";
 import { RemoteInventoryPanel } from "./RemoteInventoryPanel";
-export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
-	const environmentSelectId = useId();
-	const [items, setItems] = useState<SshEnvironment[]>([]);
-	const [active, setActive] = useState("local");
-	const [form, setForm] = useState<SshEnvironment | "new" | null>(null);
+
+function EnvironmentItem({
+	item,
+	paused,
+	onEdit,
+	onRemove,
+}: {
+	item: SshEnvironment;
+	paused: boolean;
+	onEdit: () => void;
+	onRemove: () => void;
+}) {
 	const [inventory, setInventory] = useState<SshInventory | null>(null);
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [version, setVersion] = useState(0);
-	const [confirmRemove, setConfirmRemove] = useState(false);
-	const sequence = useRef(0);
+	useEffect(() => {
+		void version;
+		if (paused) {
+			setInventory(null);
+			setLoading(false);
+			return;
+		}
+		let live = true;
+		setInventory(null);
+		setError("");
+		setLoading(true);
+		environments
+			.inspect(item.id)
+			.then((value) => {
+				if (live) setInventory(value);
+			})
+			.catch((err) => {
+				if (live) setError(environments.message(err));
+			})
+			.finally(() => {
+				if (live) setLoading(false);
+			});
+		return () => {
+			live = false;
+		};
+	}, [item, paused, version]);
+	return (
+		<li>
+			<RemoteInventoryPanel
+				selected={item}
+				inventory={inventory}
+				loading={loading}
+				error={error}
+				formOpen={paused}
+				onEdit={onEdit}
+				onRemove={onRemove}
+				onRefresh={() => setVersion((value) => value + 1)}
+			/>
+		</li>
+	);
+}
+
+export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
+	const [items, setItems] = useState<SshEnvironment[]>([]);
+	const [listLoading, setListLoading] = useState(true);
+	const [form, setForm] = useState<SshEnvironment | "new" | null>(null);
+	const [removing, setRemoving] = useState<SshEnvironment | null>(null);
+	const [error, setError] = useState("");
 	const listSequence = useRef(0);
 	useEffect(() => {
 		let live = true;
-		const listToken = listSequence.current;
+		const token = listSequence.current;
 		environments
 			.list()
 			.then((value) => {
-				if (live && listToken === listSequence.current) setItems(value);
+				if (live && token === listSequence.current) {
+					setItems(value);
+					setListLoading(false);
+				}
 			})
 			.catch((err) => {
-				if (live && listToken === listSequence.current)
+				if (live && token === listSequence.current) {
 					setError(environments.message(err));
+					setListLoading(false);
+				}
 			});
 		return () => {
 			live = false;
 		};
 	}, []);
-	useEffect(() => {
-		void version;
-		if (active === "local" || form !== null) return;
-		const token = ++sequence.current;
-		setInventory(null);
-		setError("");
-		setLoading(true);
-		environments
-			.inspect(active)
-			.then((value) => {
-				if (token === sequence.current) setInventory(value);
-			})
-			.catch((err) => {
-				if (token === sequence.current) setError(environments.message(err));
-			})
-			.finally(() => {
-				if (token === sequence.current) setLoading(false);
-			});
-		return () => {
-			sequence.current++;
-		};
-	}, [active, version, form]);
-	function switchTo(id: string) {
-		sequence.current++;
-		setActive(id);
-		setForm(null);
-		setInventory(null);
-		setError("");
-		setLoading(false);
-		setConfirmRemove(false);
-	}
-	const selected = items.find((item) => item.id === active);
 	async function remove() {
-		if (!selected) return;
-		const id = selected.id;
-		const token = ++sequence.current;
+		if (!removing) return;
+		const id = removing.id;
 		listSequence.current++;
-		setInventory(null);
-		setLoading(false);
 		try {
 			await environments.remove(id);
 			setItems((old) => old.filter((item) => item.id !== id));
-			setActive((current) => (current === id ? "local" : current));
-			if (token === sequence.current) {
-				setForm(null);
-				setConfirmRemove(false);
-				setError("");
-			}
+			setRemoving(null);
+			setError("");
 		} catch (err) {
-			if (token === sequence.current) setError(environments.message(err));
+			setError(environments.message(err));
+			setRemoving(null);
 		}
 	}
 	return (
 		<div className="space-y-4">
-			<div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3">
-				<div className="min-w-48 flex-1 space-y-1.5">
-					<Label htmlFor={environmentSelectId}>Environment</Label>
-					<Select value={active} onValueChange={switchTo}>
-						<SelectTrigger id={environmentSelectId} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="local">Local</SelectItem>
-							{items.map((item) => (
-								<SelectItem key={item.id} value={item.id}>
-									{item.name}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
-				<Button
-					variant="outline"
-					onClick={() => {
-						sequence.current++;
-						setForm("new");
-						setInventory(null);
-						setLoading(false);
-					}}
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<h2
+					id="environments-heading"
+					className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 				>
+					Environments
+				</h2>
+				<Button variant="outline" onClick={() => setForm("new")}>
 					Add SSH environment
 				</Button>
-				{selected && (
-					<>
-						<Button
-							variant="outline"
-							onClick={() => {
-								sequence.current++;
-								setInventory(null);
-								setLoading(false);
-								setForm(selected);
-							}}
-						>
-							Edit environment
-						</Button>
-						<Button
-							variant="outline"
-							onClick={() => setConfirmRemove(!confirmRemove)}
-						>
-							Remove environment
-						</Button>
-					</>
-				)}
 			</div>
-			{selected && (
+			{error && (
+				<Alert variant="destructive">
+					<AlertDescription>{error}</AlertDescription>
+				</Alert>
+			)}
+			{listLoading ? (
+				<p role="status" className="text-sm text-muted-foreground">
+					Loading environments…
+				</p>
+			) : items.length === 0 && !error ? (
+				<p className="text-sm text-muted-foreground">
+					No SSH environments added yet.
+				</p>
+			) : (
+				<ul aria-label="Environments" className="space-y-4">
+					{items.map((item) => (
+						<EnvironmentItem
+							key={item.id}
+							item={item}
+							paused={
+								(form !== null && form !== "new" && form.id === item.id) ||
+								removing?.id === item.id
+							}
+							onEdit={() => setForm(item)}
+							onRemove={() => setRemoving(item)}
+						/>
+					))}
+				</ul>
+			)}
+			{removing && (
 				<ConfirmDialog
-					open={confirmRemove}
-					onOpenChange={setConfirmRemove}
+					open
+					onOpenChange={(open) => {
+						if (!open) setRemoving(null);
+					}}
 					title="Remove SSH environment?"
-					description={`Remove ${selected.name} from this app? The server will not be changed.`}
+					description={`Remove ${removing.name} from this app? The server will not be changed.`}
 					confirmLabel="Confirm removal"
 					variant="destructive"
 					onConfirm={() => void remove()}
@@ -164,47 +168,21 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 				<ConnectionForm
 					key={form === "new" ? "new" : form.id}
 					initial={form === "new" ? null : form}
-					onClose={() => {
-						setForm(null);
-						setVersion((value) => value + 1);
-					}}
-					onChange={() => {
-						sequence.current++;
-						setInventory(null);
-						setLoading(false);
-					}}
+					onClose={() => setForm(null)}
+					onChange={() => {}}
 					onSaved={(item) => {
 						listSequence.current++;
-						sequence.current++;
+						setListLoading(false);
 						setItems((old) => [
 							...old.filter((value) => value.id !== item.id),
 							item,
 						]);
 						setForm(null);
-						setActive(item.id);
-						setVersion((value) => value + 1);
 						setError("");
 					}}
 				/>
 			)}
-			{active === "local" ? (
-				children
-			) : (
-				<RemoteInventoryPanel
-					environmentId={active}
-					selected={selected}
-					inventory={inventory}
-					loading={loading}
-					error={error}
-					formOpen={!!form}
-					onRefresh={() => setVersion((value) => value + 1)}
-				/>
-			)}
-			{active === "local" && error && (
-				<Alert variant="destructive">
-					<AlertDescription>{error}</AlertDescription>
-				</Alert>
-			)}
+			{children}
 		</div>
 	);
 }

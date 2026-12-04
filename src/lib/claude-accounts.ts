@@ -3,6 +3,9 @@ import { z } from "zod";
 import {
 	type AccountUsage_Serialize,
 	commands,
+	type QuotaIconPlan,
+	type QuotaTone,
+	type QuotaTrackTone,
 	type SwitcherAccount_Serialize,
 	type SwitcherError,
 	type SwitcherStateView_Serialize,
@@ -12,10 +15,39 @@ import { formatCoreError } from "@/lib/ipc-errors";
 
 export type {
 	AccountUsage_Serialize,
+	QuotaIconPlan,
+	QuotaTone,
+	QuotaTrackTone,
 	SwitcherAccount_Serialize,
 	SwitcherError,
 	SwitcherStateView_Serialize,
 };
+
+const quotaToneSchema = z.enum([
+	"normal",
+	"warning",
+	"critical",
+	"offline",
+]) satisfies z.ZodType<QuotaTone>;
+
+const quotaTrackToneSchema = z.enum([
+	"neutral",
+	"warning",
+	"critical",
+	"bottleneck",
+	"offline",
+]) satisfies z.ZodType<QuotaTrackTone>;
+
+const quotaIconPlanSchema = z.object({
+	outerPct: z.number().nullable(),
+	outerTone: quotaToneSchema,
+	outerTrackTone: quotaTrackToneSchema,
+	innerPct: z.number().nullable(),
+	innerTone: quotaToneSchema,
+	innerTrackTone: quotaTrackToneSchema,
+	showExclamation: z.boolean(),
+	offline: z.boolean(),
+}) satisfies z.ZodType<QuotaIconPlan>;
 
 const accountUsageSchema = z.object({
 	session: z.number().nullable(),
@@ -34,6 +66,7 @@ const switcherAccountSchema = z.object({
 	active: z.boolean(),
 	usage: accountUsageSchema.nullable(),
 	problem: z.string().nullable(),
+	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<SwitcherAccount_Serialize>;
 
 const switcherStateSchema = z.object({
@@ -83,9 +116,14 @@ async function invokeSwitcherState(
 	}
 }
 
-export async function listenClaudeSwitcherStateChanged(onChange: () => void) {
+export async function listenClaudeSwitcherStateChanged(
+	onChange: (state: SwitcherStateView_Serialize) => void,
+) {
 	if (!isTauriRuntime()) return;
-	return listen("claude-switcher-state-changed", onChange);
+	return listen("claude-switcher-state-changed", (event) => {
+		const state = switcherStateSchema.safeParse(event.payload);
+		if (state.success) onChange(state.data);
+	});
 }
 
 export function getClaudeSwitcherState(): Promise<SwitcherStateView_Serialize> {

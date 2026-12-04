@@ -25,6 +25,13 @@ export type EnvironmentDraft = z.infer<typeof draft>;
 export type SshEnvironment = z.infer<typeof environment>;
 export type SshInventory = z.infer<typeof inventory>;
 export const environments = {
+	listAliases: async () =>
+		isTauriRuntime()
+			? z
+					.string()
+					.array()
+					.parse(await commands.listSshAliases())
+			: [],
 	list: async () =>
 		isTauriRuntime()
 			? environment.array().parse(await commands.listSshEnvironments())

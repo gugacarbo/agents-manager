@@ -131,6 +131,16 @@ describe("App", () => {
 									checkedAt: "2026-12-03T16:38:44Z",
 								},
 								problem: null,
+								quotaIcon: {
+									outerPct: 76,
+									outerTone: "warning",
+									outerTrackTone: "warning",
+									innerPct: 85.5,
+									innerTone: "warning",
+									innerTrackTone: "neutral",
+									showExclamation: false,
+									offline: false,
+								},
 							},
 						],
 						activeAccountId: "personal",
@@ -153,7 +163,42 @@ describe("App", () => {
 			await waitFor(() => expect(startedRefresh).toBe(true));
 
 			session = 83.4;
-			await act(() => emit("claude-switcher-state-changed"));
+			await act(() =>
+				emit("claude-switcher-state-changed", {
+					accounts: [
+						{
+							uuid: "personal",
+							orgUuid: "org-personal",
+							displayName: "Personal",
+							email: "personal@example.com",
+							plan: "pro",
+							active: true,
+							usage: {
+								session,
+								sessionReset: null,
+								weekly: 77,
+								weeklyReset: null,
+								checkedAt: "2026-12-03T16:38:44Z",
+							},
+							problem: null,
+							quotaIcon: {
+								outerPct: 66.4,
+								outerTone: "warning",
+								outerTrackTone: "warning",
+								innerPct: 85.5,
+								innerTone: "warning",
+								innerTrackTone: "neutral",
+								showExclamation: false,
+								offline: false,
+							},
+						},
+					],
+					activeAccountId: "personal",
+					sshImport: false,
+					lastSwitchAt: null,
+					desktopRunning: false,
+				}),
+			);
 
 			expect(await quotas.findByText("83.4%")).toBeInTheDocument();
 

@@ -2,6 +2,7 @@ use crate::desktop::{
     COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
     ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
 };
+use crate::quota_icon::{QuotaIconPlan, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
 use crate::snapshots::{backup, clear_sign_in, restore_backup, restore_profile, save_profile};
 use crate::source::{
@@ -84,6 +85,7 @@ pub struct SwitcherAccount {
     pub active: bool,
     pub usage: Option<AccountUsage>,
     pub problem: Option<String>,
+    pub quota_icon: QuotaIconPlan,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
@@ -371,15 +373,23 @@ impl ClaudeDesktopSwitcher {
         let accounts = state
             .accounts
             .iter()
-            .map(|acct| SwitcherAccount {
-                uuid: acct.uuid.clone(),
-                org_uuid: acct.org_uuid.clone(),
-                display_name: acct.display_name.clone(),
-                email: acct.email.clone(),
-                plan: acct.plan.clone(),
-                active: active == Some(acct.uuid.as_str()),
-                usage: acct.usage.as_ref().map(|u| u.current(now)),
-                problem: acct.problem.clone(),
+            .map(|acct| {
+                let usage = acct.usage.as_ref().map(|u| u.current(now));
+                let five_hour = usage.as_ref().and_then(|u| u.session);
+                let seven_day = usage.as_ref().and_then(|u| u.weekly);
+                let bottleneck = resolve_weekly_bottleneck(five_hour, seven_day, false);
+                let quota_icon = QuotaIconPlan::from_usage(five_hour, seven_day, bottleneck);
+                SwitcherAccount {
+                    uuid: acct.uuid.clone(),
+                    org_uuid: acct.org_uuid.clone(),
+                    display_name: acct.display_name.clone(),
+                    email: acct.email.clone(),
+                    plan: acct.plan.clone(),
+                    active: active == Some(acct.uuid.as_str()),
+                    usage,
+                    problem: acct.problem.clone(),
+                    quota_icon,
+                }
             })
             .collect();
         SwitcherStateView {

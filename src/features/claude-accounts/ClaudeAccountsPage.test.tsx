@@ -62,6 +62,16 @@ function makeAccount(
 			checkedAt: "2026-12-01T13:00:00Z",
 		},
 		problem: null,
+		quotaIcon: {
+			outerPct: 56,
+			outerTone: "normal",
+			outerTrackTone: "neutral",
+			innerPct: 100 / 6,
+			innerTone: "normal",
+			innerTrackTone: "neutral",
+			showExclamation: false,
+			offline: false,
+		},
 		...overrides,
 	};
 }

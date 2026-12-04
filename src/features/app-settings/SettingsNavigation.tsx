@@ -1,11 +1,12 @@
-import { ChartPie, Keyboard, Monitor, Sun } from "lucide-react";
+import { ChartPie, Keyboard, Monitor, Server, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export type SettingsSection =
 	| "appearance-heading"
 	| "quota-heading"
 	| "shortcuts-heading"
-	| "desktop-heading";
+	| "desktop-heading"
+	| "environments-heading";
 
 export function SettingsNavigation({
 	showTrayOption,
@@ -25,6 +26,7 @@ export function SettingsNavigation({
 				[
 					{ id: "appearance-heading", label: "Appearance", icon: Sun },
 					{ id: "quota-heading", label: "Quota display", icon: ChartPie },
+					{ id: "environments-heading", label: "Environments", icon: Server },
 					{ id: "shortcuts-heading", label: "Shortcuts", icon: Keyboard },
 					...(showTrayOption
 						? [{ id: "desktop-heading", label: "Desktop", icon: Monitor }]

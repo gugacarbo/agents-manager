@@ -157,3 +157,15 @@ it("shows the tray shortcut above app shortcuts and outside Desktop", async () =
 			Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
 });
+
+it("opens environment configuration from settings", async () => {
+	setup(false);
+	fireEvent.click(screen.getByRole("button", { name: "Environments" }));
+	expect(
+		await screen.findByText("No SSH environments added yet."),
+	).toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "Add SSH environment" }));
+	expect(
+		await screen.findByText("Add SSH environment", { selector: "h2" }),
+	).toBeInTheDocument();
+});

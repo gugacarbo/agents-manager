@@ -339,21 +339,56 @@ fn compute_popover_position(
     }
 }
 
+/// Converts a point reported by the StatusNotifierItem host (GNOME Shell stage
+/// coordinates, i.e. logical pixels) into the physical coordinate space used by
+/// Tauri monitors and `set_position`. Under XWayland with native scaling these
+/// spaces differ by the window scale factor (e.g. 2x with mixed 1x/1.25x monitors).
+fn sni_point_to_physical(point: (i32, i32), scale_factor: f64) -> (i32, i32) {
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let convert = |v: i32| {
+        (f64::from(v) * scale)
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    };
+    (convert(point.0), convert(point.1))
+}
+
+/// Returns the index of the first rect `(x, y, w, h)` that contains `point`.
+fn rect_index_containing(point: (i32, i32), rects: &[(i32, i32, u32, u32)]) -> Option<usize> {
+    let (px, py) = point;
+    rects.iter().position(|&(x, y, w, h)| {
+        let w = i32::try_from(w).unwrap_or(i32::MAX);
+        let h = i32::try_from(h).unwrap_or(i32::MAX);
+        px >= x && px < x.saturating_add(w) && py >= y && py < y.saturating_add(h)
+    })
+}
+
+fn monitor_rects(monitors: &[tauri::Monitor]) -> Vec<(i32, i32, u32, u32)> {
+    monitors
+        .iter()
+        .map(|m| {
+            let pos = m.position();
+            let size = m.size();
+            (pos.x, pos.y, size.width, size.height)
+        })
+        .collect()
+}
+
 fn find_monitor_for_point<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     window: &tauri::WebviewWindow<R>,
     point: Option<(i32, i32)>,
 ) -> Option<tauri::Monitor> {
-    if let Some((px, py)) = point
-        && (px > 0 || py > 0)
+    if let Some(point) = point
+        && (point.0 > 0 || point.1 > 0)
         && let Ok(monitors) = app.available_monitors()
-        && let Some(found) = monitors.into_iter().find(|m| {
-            let pos = m.position();
-            let size = m.size();
-            let w = i32::try_from(size.width).unwrap_or(i32::MAX);
-            let h = i32::try_from(size.height).unwrap_or(i32::MAX);
-            px >= pos.x && px < pos.x + w && py >= pos.y && py < pos.y + h
-        })
+        && let Some(idx) = rect_index_containing(point, &monitor_rects(&monitors))
+        && let Some(found) = monitors.into_iter().nth(idx)
     {
         return Some(found);
     }
@@ -369,6 +404,10 @@ fn show_tray_menu<R: tauri::Runtime>(
     window: &tauri::WebviewWindow<R>,
     click: Option<(i32, i32)>,
 ) {
+    let scale_factor = window.scale_factor().unwrap_or(1.0);
+    let click = click
+        .filter(|&(cx, cy)| cx > 0 || cy > 0)
+        .map(|point| sni_point_to_physical(point, scale_factor));
     let monitor = find_monitor_for_point(app, window, click);
     let (work_pos, work_size) = match monitor {
         Some(m) => {
@@ -386,12 +425,19 @@ fn show_tray_menu<R: tauri::Runtime>(
         .unwrap_or((360, 400));
 
     let (x, y) = match click {
-        Some((cx, cy)) if cx > 0 || cy > 0 => {
-            let target = compute_popover_position(Some((cx, cy)), work_pos, work_size, pop_size);
+        Some(point) => {
+            let target = compute_popover_position(Some(point), work_pos, work_size, pop_size);
             save_pinned_tray_pos(target);
             target
         }
-        _ => load_pinned_tray_pos()
+        None => load_pinned_tray_pos()
+            .filter(|&pinned| {
+                app.available_monitors()
+                    .map(|monitors| {
+                        rect_index_containing(pinned, &monitor_rects(&monitors)).is_some()
+                    })
+                    .unwrap_or(false)
+            })
             .unwrap_or_else(|| compute_popover_position(None, work_pos, work_size, pop_size)),
     };
 
@@ -1154,6 +1200,42 @@ mod positioning_tests {
     }
 
     #[test]
+    fn sni_click_is_scaled_to_physical_before_monitor_lookup() {
+        // Mixed scaling under XWayland native scaling: laptop eDP (1536 logical wide)
+        // at the left, external HDMI (1920 logical wide, primary) at the right.
+        // XWayland exposes both at 2x physical pixels.
+        let monitors = [(0, 0, 3072, 1728), (3072, 0, 3840, 2160)];
+        // GNOME Shell reports a click on the HDMI top bar in logical coordinates.
+        let logical_click = (2400, 16);
+
+        // Without scaling the click would be wrongly matched to the laptop.
+        assert_eq!(rect_index_containing(logical_click, &monitors), Some(0));
+
+        let physical = sni_point_to_physical(logical_click, 2.0);
+        assert_eq!(physical, (4800, 32));
+        assert_eq!(rect_index_containing(physical, &monitors), Some(1));
+
+        let pos = compute_popover_position(Some(physical), (3072, 0), (3840, 2160), (720, 800));
+        assert_eq!(pos, (4800 - 360, 32 + POPOVER_ANCHOR_GAP));
+    }
+
+    #[test]
+    fn sni_point_to_physical_ignores_invalid_scale() {
+        assert_eq!(sni_point_to_physical((100, 20), 1.0), (100, 20));
+        assert_eq!(sni_point_to_physical((100, 20), 1.25), (125, 25));
+        assert_eq!(sni_point_to_physical((100, 20), 0.0), (100, 20));
+        assert_eq!(sni_point_to_physical((100, 20), f64::NAN), (100, 20));
+    }
+
+    #[test]
+    fn rect_index_containing_rejects_points_outside_every_monitor() {
+        let monitors = [(0, 0, 1920, 1080)];
+        assert_eq!(rect_index_containing((1919, 1079), &monitors), Some(0));
+        assert_eq!(rect_index_containing((1920, 10), &monitors), None);
+        assert_eq!(rect_index_containing((-1, 10), &monitors), None);
+    }
+
+    #[test]
     fn tray_position_round_trips_to_disk() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("nested/tray-position.json");
@@ -1193,6 +1275,7 @@ mod snapshot_tests {
             active,
             usage,
             problem: None,
+            quota_icon: agents_manager_claude_accounts::quota_icon::QuotaIconPlan::offline(),
         }
     }
 

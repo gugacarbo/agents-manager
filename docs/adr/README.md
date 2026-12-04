@@ -9,7 +9,7 @@
 | [ADR-0003](0003-extensible-agent-adapter-architecture.md) | Adotar arquitetura de adapters extensíveis com paths injetáveis | accepted |
 | [ADR-0004](0004-safe-surgical-writes-conflict-detection-and-secrets.md) | Exigir escrita cirúrgica, detecção de conflitos externos e mascaramento de segredos | accepted |
 | [ADR-0005](0005-xdg-file-storage-library-layout-and-backup-retention.md) | Persistir estado, biblioteca compartilhada e backups rotacionados em arquivos XDG | accepted |
-| [ADR-0006](0006-usar-openssh-no-backend-desktop-para-ambientes-remotos.md) | Usar OpenSSH no backend desktop para ambientes remotos | accepted |
+| [ADR-0006](0006-usar-openssh-no-backend-desktop-para-ambientes-remotos.md) | Usar OpenSSH no backend desktop para ambientes remotos | superseded |
 | [ADR-0007](0007-separar-a-escrita-remota-segura-da-persistencia-local.md) | Separar a escrita remota segura da persistência local | accepted |
 | [ADR-0008](0008-isolar-a-autenticacao-do-claude-code-por-perfil.md) | Isolar a autenticação do Claude Code por perfil | superseded |
 | [ADR-0009](0009-consultar-a-cota-da-conta-ativa-do-claude-desktop.md) | Consultar cotas de contas do Claude Desktop por perfil isolado | superseded |
@@ -19,3 +19,5 @@
 | [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md) | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | proposed |
 | [ADR-0014](0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md) | Posicionar popover da bandeja no GNOME Wayland via extensão | proposed |
 | [ADR-0015](0015-integrar-contas-do-codex-pelo-app-server-com-perfis-isolados.md) | Integrar contas do Codex pelo App Server com perfis isolados | accepted |
+| [ADR-0016](0016-centralizar-estado-e-apresentacao-de-cotas.md) | Centralizar estado e apresentação de cotas | accepted |
+| [ADR-0017](0017-descobrir-aliases-openssh.md) | Descobrir aliases OpenSSH | accepted |

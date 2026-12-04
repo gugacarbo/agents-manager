@@ -63,7 +63,6 @@ import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
 import { CodingPlansPage } from "@/features/coding-plans";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
-import { EnvironmentSwitcher } from "@/features/environments";
 import { LibraryPage } from "@/features/library";
 import { ProjectsPage } from "@/features/projects";
 import { RulesPage } from "@/features/rules";
@@ -259,13 +258,7 @@ function RootLayout() {
 								data-compact-top={section === "accounts" ? true : undefined}
 								className="mx-auto max-w-7xl px-4 py-7 focus-visible:-outline-offset-2 data-[compact-top=true]:pt-4 sm:px-8 sm:py-9 lg:px-12 lg:py-11"
 							>
-								{section === "accounts" ? (
-									<Outlet />
-								) : (
-									<EnvironmentSwitcher>
-										<Outlet />
-									</EnvironmentSwitcher>
-								)}
+								<Outlet />
 							</main>
 						</div>
 					</SidebarInset>

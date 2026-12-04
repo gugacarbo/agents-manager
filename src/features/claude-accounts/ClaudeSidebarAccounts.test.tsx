@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("ClaudeSidebarAccounts", () => {
-	it("renders accounts with circular quota-usage rings in the bottom of the sidebar", async () => {
+	it("renders each account with a combined tray-style usage indicator", async () => {
 		const state: SwitcherStateView_Serialize = {
 			accounts: [
 				{
@@ -53,6 +53,16 @@ describe("ClaudeSidebarAccounts", () => {
 						checkedAt: "2026-12-02T15:00:00Z",
 					},
 					problem: null,
+					quotaIcon: {
+						outerPct: 42,
+						outerTone: "normal",
+						outerTrackTone: "neutral",
+						innerPct: 100 / 6,
+						innerTone: "normal",
+						innerTrackTone: "neutral",
+						showExclamation: false,
+						offline: false,
+					},
 				},
 				{
 					uuid: "acct-work",
@@ -69,6 +79,16 @@ describe("ClaudeSidebarAccounts", () => {
 						checkedAt: "2026-12-02T15:00:00Z",
 					},
 					problem: null,
+					quotaIcon: {
+						outerPct: 40,
+						outerTone: "critical",
+						outerTrackTone: "critical",
+						innerPct: 0,
+						innerTone: "normal",
+						innerTrackTone: "neutral",
+						showExclamation: false,
+						offline: false,
+					},
 				},
 			],
 			activeAccountId: "acct-personal",
@@ -93,39 +113,43 @@ describe("ClaudeSidebarAccounts", () => {
 		const personalLink = within(sidebarLimits).getByRole("link", {
 			name: "Personal: 5h 42% used, 7d 15% used",
 		});
-		expect(
-			within(personalLink).getByRole("img", { name: "5h 42% used" }),
-		).toBeInTheDocument();
-		expect(
-			within(personalLink).getByRole("img", { name: "7d 15% used" }),
-		).toBeInTheDocument();
 		const personalNested = within(personalLink).getByRole("img", {
 			name: "5h 42% used, 7d 15% used",
 		});
-		const personalCircles = personalNested.querySelectorAll("circle");
-		expect(personalCircles).toHaveLength(4);
-		expect(Number(personalCircles[0].getAttribute("r"))).toBeGreaterThan(
-			Number(personalCircles[2].getAttribute("r")),
-		);
+		expect(within(personalLink).getAllByRole("img")).toHaveLength(1);
+		expect(
+			Number(
+				personalNested
+					.querySelector('[data-quota="5h"]')
+					?.getAttribute("stroke-dasharray")
+					?.split(" ")[0],
+			),
+		).toBeCloseTo(42);
+		expect(
+			Number(
+				personalNested
+					.querySelector('[data-quota="7d"]')
+					?.getAttribute("height"),
+			),
+		).toBeCloseTo(62 / 6);
 
 		const workLink = within(sidebarLimits).getByRole("link", {
 			name: "Work: 5h 90% used, 7d Unavailable",
 		});
-		const highUsageRing = within(workLink).getByRole("img", {
-			name: "5h 90% used",
-		});
-		expect(
-			highUsageRing.querySelector("circle.stroke-destructive"),
-		).not.toBeNull();
-		expect(
-			within(workLink).getByRole("img", { name: "7d unavailable" }),
-		).toBeInTheDocument();
 		const workNested = within(workLink).getByRole("img", {
 			name: "5h 90% used, 7d unavailable",
 		});
-		expect(
-			workNested.querySelector("circle.stroke-destructive"),
-		).not.toBeNull();
+		expect(workNested.querySelector('[data-quota="5h"]')).toHaveAttribute(
+			"stroke-dasharray",
+			"40 100",
+		);
+		expect(workNested.querySelector('[data-quota="5h-track"]')).toHaveClass(
+			"stroke-destructive/30",
+		);
+		expect(workNested.querySelector('[data-quota="7d"]')).toHaveAttribute(
+			"height",
+			"0",
+		);
 	});
 
 	it("stays hidden outside desktop runtime or when no accounts are saved", async () => {

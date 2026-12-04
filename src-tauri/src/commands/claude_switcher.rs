@@ -21,7 +21,7 @@ pub(crate) fn publish_switcher_state<R: Runtime>(app: &AppHandle<R>, state: &Swi
         *previous = Some(state.clone());
     }
     crate::tray::notify_switcher_state(state);
-    let _ = app.emit("claude-switcher-state-changed", ());
+    let _ = app.emit("claude-switcher-state-changed", state);
 }
 
 pub(super) fn private_store() -> Result<PathBuf, CoreError> {
@@ -178,7 +178,13 @@ mod tests {
         state.ssh_import = true;
         publish_switcher_state(app.handle(), &state);
 
-        assert_eq!(received.try_iter().collect::<Vec<_>>(), ["null", "null"]);
+        let payloads: Vec<SwitcherStateView> = received
+            .try_iter()
+            .map(|payload| serde_json::from_str(&payload).unwrap())
+            .collect();
+        assert_eq!(payloads.len(), 2);
+        assert!(!payloads[0].ssh_import);
+        assert!(payloads[1].ssh_import);
     }
 
     #[test]
@@ -225,6 +231,7 @@ mod tests {
                     checked_at: "2026-12-01T13:00:00Z".into(),
                 }),
                 problem: None,
+                quota_icon: agents_manager_claude_accounts::quota_icon::QuotaIconPlan::offline(),
             }],
             active_account_id: Some("acct-1".into()),
             ssh_import: true,

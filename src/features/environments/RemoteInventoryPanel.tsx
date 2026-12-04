@@ -1,52 +1,101 @@
+import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { RemoteConfigBrowser } from "@/features/configs";
 import type { SshEnvironment, SshInventory } from "@/lib/environments";
 
 interface RemoteInventoryPanelProps {
-	environmentId: string;
 	selected: SshEnvironment | undefined;
 	inventory: SshInventory | null;
 	loading: boolean;
 	error: string;
 	formOpen: boolean;
 	onRefresh: () => void;
+	onEdit: () => void;
+	onRemove: () => void;
 }
 
 export function RemoteInventoryPanel({
-	environmentId,
 	selected,
 	inventory,
 	loading,
 	error,
 	formOpen,
 	onRefresh,
+	onEdit,
+	onRemove,
 }: RemoteInventoryPanelProps) {
 	return (
 		<section
 			aria-label="Remote agent inventory"
-			className="space-y-4 rounded-lg border border-border bg-card p-4"
+			className="space-y-3 rounded-lg border border-border bg-card p-4"
 		>
 			<div className="flex flex-wrap justify-between gap-2">
 				<div>
-					<h1 className="text-xl font-semibold">
-						{selected?.name ?? "SSH environment"}
-					</h1>
-					<p className="text-sm text-muted-foreground">
-						SSH · Agent detection checks executables in the non-interactive PATH
-						and in ~/.local/bin. Agent sign-in is not checked.
-					</p>
+					<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+						<h1 className="text-base font-semibold">
+							{selected?.name ?? "SSH environment"}
+						</h1>
+						{inventory && (
+							<ul className="flex flex-wrap items-center gap-2">
+								{(
+									[
+										["Claude Code", inventory.claude],
+										["Codex", inventory.codex],
+									] as const
+								).map(([name, found]) => (
+									<li key={name} className="flex items-center gap-2 text-sm">
+										<Badge
+											variant={found ? "success" : "muted"}
+											aria-label={`${name}: ${found ? "Detected" : "Not detected"}`}
+											title={found ? "Detected" : "Not detected"}
+										>
+											{name}
+										</Badge>
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+					{inventory && (
+						<p className="mt-1 font-mono text-xs text-muted-foreground wrap-anywhere">
+							{inventory.user}@{inventory.host}:{inventory.port}
+						</p>
+					)}
 				</div>
-				<Button
-					variant="outline"
-					disabled={loading || formOpen}
-					onClick={onRefresh}
-				>
-					Refresh inventory
-				</Button>
+				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label="Refresh inventory"
+						title="Refresh inventory"
+						disabled={loading || formOpen}
+						onClick={onRefresh}
+					>
+						<RefreshCw aria-hidden="true" />
+					</Button>
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label="Edit environment"
+						title="Edit environment"
+						onClick={onEdit}
+					>
+						<Pencil aria-hidden="true" />
+					</Button>
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label="Remove environment"
+						title="Remove environment"
+						onClick={onRemove}
+					>
+						<Trash2 aria-hidden="true" />
+					</Button>
+				</div>
 			</div>
+
 			{loading && (
 				<p role="status" className="flex items-center gap-2 text-sm">
 					<Spinner aria-hidden="true" />
@@ -57,34 +106,6 @@ export function RemoteInventoryPanel({
 				<Alert variant="destructive">
 					<AlertDescription>{error}</AlertDescription>
 				</Alert>
-			)}
-			{inventory && (
-				<>
-					<p className="font-mono text-sm wrap-anywhere">
-						{inventory.user}@{inventory.host}:{inventory.port}
-					</p>
-					<ul className="divide-y divide-border">
-						{(
-							[
-								["Claude Code", inventory.claude],
-								["Codex", inventory.codex],
-							] as const
-						).map(([name, found]) => (
-							<li key={name} className="flex justify-between gap-2 py-2">
-								<span>{name}</span>
-								<Badge variant={found ? "success" : "muted"}>
-									{found ? "Detected" : "Not detected"}
-								</Badge>
-							</li>
-						))}
-					</ul>
-					<RemoteConfigBrowser
-						key={environmentId}
-						environmentId={environmentId}
-						claude={inventory.claude}
-						codex={inventory.codex}
-					/>
-				</>
 			)}
 		</section>
 	);

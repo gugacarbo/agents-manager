@@ -23,6 +23,7 @@ never ignored in silence.
 | 0013 | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | 2026-12-01 | in use |
 | 0014 | Posicionar popover da bandeja no GNOME Wayland via extensão | 2026-12-02 | in use |
 | 0015 | Integrar contas do Codex pelo App Server com perfis isolados | 2026-12-03 | in use |
+| 0017 | Descobrir aliases OpenSSH | 2026-12-04 | in use |
 
 ## Spec Reservations
 

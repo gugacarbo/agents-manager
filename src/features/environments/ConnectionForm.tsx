@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -19,6 +25,8 @@ import {
 	validateEnvironment,
 } from "@/lib/environments";
 
+import { SshAliasField } from "./SshAliasField";
+
 export function ConnectionForm({
 	initial,
 	onClose,
@@ -31,6 +39,11 @@ export function ConnectionForm({
 	onChange: () => void;
 }) {
 	const formId = useId();
+	const returnFocus = useRef(
+		document.activeElement instanceof HTMLElement
+			? document.activeElement
+			: null,
+	);
 	const [name, setName] = useState(initial?.name ?? "");
 	const [mode, setMode] = useState<"alias" | "manual">(
 		initial?.connection.mode ?? "alias",
@@ -100,122 +113,136 @@ export function ConnectionForm({
 		}
 	}
 	return (
-		<Card aria-label="SSH environment details" className="rounded-lg">
-			<CardContent className="space-y-3 p-4">
-				<h2 className="font-semibold">
-					{initial ? "Edit SSH environment" : "Add SSH environment"}
-				</h2>
-				<p className="text-sm text-muted-foreground">
-					Authentication and host key approval must be configured in OpenSSH
-					outside this app.
-				</p>
-				<div className="space-y-1.5">
-					<Label htmlFor={`${formId}-name`}>Display name</Label>
-					<Input
-						id={`${formId}-name`}
-						value={name}
-						onChange={(event) => {
-							changed();
-							setName(event.target.value);
-						}}
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<Label htmlFor={`${formId}-mode`}>Connection mode</Label>
-					<Select
-						value={mode}
-						onValueChange={(next) => {
-							changed();
-							setMode(next as "alias" | "manual");
-						}}
-					>
-						<SelectTrigger id={`${formId}-mode`} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="alias">OpenSSH alias</SelectItem>
-							<SelectItem value="manual">Host, user and port</SelectItem>
-						</SelectContent>
-					</Select>
-				</div>
-				{mode === "alias" ? (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			<DialogContent
+				className="max-h-dvh overflow-y-auto"
+				onCloseAutoFocus={(event) => {
+					if (returnFocus.current?.isConnected) {
+						event.preventDefault();
+						returnFocus.current.focus();
+					}
+				}}
+			>
+				<DialogHeader>
+					<DialogTitle>
+						{initial ? "Edit SSH environment" : "Add SSH environment"}
+					</DialogTitle>
+					<DialogDescription>
+						Authentication and host key approval must be configured in OpenSSH
+						outside this app.
+					</DialogDescription>
+				</DialogHeader>
+				<div className="space-y-4">
 					<div className="space-y-1.5">
-						<Label htmlFor={`${formId}-alias`}>SSH alias</Label>
+						<Label htmlFor={`${formId}-name`}>Display name</Label>
 						<Input
-							id={`${formId}-alias`}
-							value={alias}
+							id={`${formId}-name`}
+							value={name}
 							onChange={(event) => {
 								changed();
-								setAlias(event.target.value);
+								setName(event.target.value);
 							}}
 						/>
 					</div>
-				) : (
-					<div className="grid gap-2 sm:grid-cols-3">
-						<div className="space-y-1.5">
-							<Label htmlFor={`${formId}-host`}>Host</Label>
-							<Input
-								id={`${formId}-host`}
-								value={host}
-								onChange={(event) => {
-									changed();
-									setHost(event.target.value);
-								}}
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor={`${formId}-user`}>User</Label>
-							<Input
-								id={`${formId}-user`}
-								value={user}
-								onChange={(event) => {
-									changed();
-									setUser(event.target.value);
-								}}
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor={`${formId}-port`}>Port</Label>
-							<Input
-								id={`${formId}-port`}
-								type="number"
-								min="1"
-								max="65535"
-								value={port}
-								onChange={(event) => {
-									changed();
-									setPort(event.target.value);
-								}}
-							/>
-						</div>
+					<div className="space-y-1.5">
+						<Label htmlFor={`${formId}-mode`}>Connection mode</Label>
+						<Select
+							value={mode}
+							onValueChange={(next) => {
+								changed();
+								setMode(next as "alias" | "manual");
+							}}
+						>
+							<SelectTrigger id={`${formId}-mode`} className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="alias">OpenSSH alias</SelectItem>
+								<SelectItem value="manual">Host, user and port</SelectItem>
+							</SelectContent>
+						</Select>
 					</div>
-				)}
-				{error && (
-					<Alert variant="destructive">
-						<AlertDescription>{error}</AlertDescription>
-					</Alert>
-				)}
-				{result && (
-					<p role="status">
-						Connected to {result.user}@{result.host}:{result.port}.
-					</p>
-				)}
-				<div className="flex flex-wrap gap-2">
-					<Button
-						variant="outline"
-						disabled={busy}
-						onClick={() => void run(false)}
-					>
-						Test connection
-					</Button>
-					<Button disabled={busy} onClick={() => void run(true)}>
-						Save environment
-					</Button>
-					<Button variant="ghost" onClick={onClose}>
-						Cancel
-					</Button>
+					{mode === "alias" ? (
+						<SshAliasField
+							id={`${formId}-alias`}
+							value={alias}
+							onChange={(next) => {
+								changed();
+								setAlias(next);
+							}}
+						/>
+					) : (
+						<div className="grid gap-2 sm:grid-cols-3">
+							<div className="space-y-1.5">
+								<Label htmlFor={`${formId}-host`}>Host</Label>
+								<Input
+									id={`${formId}-host`}
+									value={host}
+									onChange={(event) => {
+										changed();
+										setHost(event.target.value);
+									}}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor={`${formId}-user`}>User</Label>
+								<Input
+									id={`${formId}-user`}
+									value={user}
+									onChange={(event) => {
+										changed();
+										setUser(event.target.value);
+									}}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor={`${formId}-port`}>Port</Label>
+								<Input
+									id={`${formId}-port`}
+									type="number"
+									min="1"
+									max="65535"
+									value={port}
+									onChange={(event) => {
+										changed();
+										setPort(event.target.value);
+									}}
+								/>
+							</div>
+						</div>
+					)}
+					{error && (
+						<Alert variant="destructive">
+							<AlertDescription>{error}</AlertDescription>
+						</Alert>
+					)}
+					{result && (
+						<p role="status">
+							Connected to {result.user}@{result.host}:{result.port}.
+						</p>
+					)}
+					<div className="flex flex-wrap gap-2">
+						<Button
+							variant="outline"
+							disabled={busy}
+							onClick={() => void run(false)}
+						>
+							Test connection
+						</Button>
+						<Button disabled={busy} onClick={() => void run(true)}>
+							Save environment
+						</Button>
+						<Button variant="ghost" onClick={onClose}>
+							Cancel
+						</Button>
+					</div>
 				</div>
-			</CardContent>
-		</Card>
+			</DialogContent>
+		</Dialog>
 	);
 }

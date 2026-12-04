@@ -15,6 +15,7 @@ import {
 	SettingsNavigation,
 	type SettingsSection,
 } from "@/features/app-settings";
+import { EnvironmentSwitcher } from "@/features/environments";
 import { useTrayPreferences } from "@/lib/use-tray-preferences";
 export function AppPreferencesMenu({
 	showTrayOption,
@@ -31,6 +32,9 @@ export function AppPreferencesMenu({
 	const matches = (text: string) => !query || text.includes(query);
 	const appearanceMatches = matches(
 		"appearance theme dark light choose your preferred appearance",
+	);
+	const environmentsMatches = matches(
+		"environments environment ssh remote local connection",
 	);
 	const quotaMatches = matches(
 		"quota display show quota as usage services service default used remaining",
@@ -66,7 +70,7 @@ export function AppPreferencesMenu({
 			<Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
 				<DialogContent
 					aria-describedby={undefined}
-					className="settings-dialog h-200 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-5xl motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]"
+					className="settings-dialog h-200 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-4xl motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]"
 				>
 					<div className="flex min-h-0 flex-col sm:flex-row">
 						<aside className="shrink-0 bg-sidebar p-3 sm:w-56">
@@ -91,6 +95,12 @@ export function AppPreferencesMenu({
 							{appearanceMatches &&
 							(query || section === "appearance-heading") ? (
 								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
+							) : null}
+							{environmentsMatches &&
+							(query || section === "environments-heading") ? (
+								<section aria-labelledby="environments-heading">
+									<EnvironmentSwitcher>{null}</EnvironmentSwitcher>
+								</section>
 							) : null}
 							{quotaMatches && (query || section === "quota-heading") ? (
 								<QuotaDisplaySetting />
@@ -193,6 +203,7 @@ export function AppPreferencesMenu({
 								</section>
 							) : null}
 							{!appearanceMatches &&
+							!environmentsMatches &&
 							!quotaMatches &&
 							!shortcutsMatches &&
 							!desktopMatches ? (

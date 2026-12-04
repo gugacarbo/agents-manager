@@ -100,10 +100,12 @@ name = "agents-manager-remote"
 version = "0.1.0"
 dependencies = [
  "agents-manager-core",
+ "glob",
  "nix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "shlex",
  "tempfile",
  "toml 0.8.2",
 ]

@@ -1,10 +1,13 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-27
 builds-on: [ADR-0001, ADR-0003, ADR-0005]
-superseded-by: null
+superseded-by: ADR-0017
 deciders: []
 ---
+
+> CURRENT TRUTH: A descoberta limitada de aliases agora é permitida pela ADR-0017; o transporte, a
+> autenticação e as demais fronteiras desta decisão permanecem vigentes.
 
 # Usar OpenSSH no backend desktop para ambientes remotos
 
