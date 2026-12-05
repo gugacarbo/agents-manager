@@ -72,6 +72,11 @@ export const commands = {
 	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
 	refreshCodexAccountQuotas: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId }, options),
 	refreshAllCodexAccountQuotas: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", undefined, options),
+	getPlatonAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize[]>("get_platon_accounts", undefined, options),
+	addPlatonAccount: (name: string | null, credential: PlatonCredentialInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("add_platon_account", { name, credential }, options),
+	refreshPlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("refresh_platon_account", { accountId }, options),
+	testPlatonRateLimits: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonRateLimitSnapshot_Serialize>("test_platon_rate_limits", { accountId }, options),
+	removePlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_platon_account", { accountId }, options),
 };
 
 /* Types */
@@ -450,6 +455,178 @@ export type McpServerConfig_Serialize = {
 };
 
 export type McpTransport = "stdio" | "http";
+
+export type PlatonAccount = PlatonAccount_Serialize | PlatonAccount_Deserialize;
+
+export type PlatonAccountStatus = "ready" | "unavailable";
+
+export type PlatonAccount_Deserialize = {
+	id: string,
+	name: string,
+	credentialSource: PlatonCredentialSource,
+	keyAlias?: string | null,
+	status: PlatonAccountStatus,
+	usage?: PlatonUsageSnapshot_Deserialize | null,
+	rateLimits?: PlatonRateLimitSnapshot_Deserialize | null,
+	stale: boolean,
+	error?: string | null,
+};
+
+export type PlatonAccount_Serialize = {
+	id: string,
+	name: string,
+	credentialSource: PlatonCredentialSource,
+	keyAlias: string | null,
+	status: PlatonAccountStatus,
+	usage: PlatonUsageSnapshot_Serialize | null,
+	rateLimits: PlatonRateLimitSnapshot_Serialize | null,
+	stale: boolean,
+	error: string | null,
+};
+
+export type PlatonBudgetWindow = PlatonBudgetWindow_Serialize | PlatonBudgetWindow_Deserialize;
+
+export type PlatonBudgetWindow_Deserialize = {
+	duration?: string | null,
+	maxBudget?: number | null,
+	spent?: number | null,
+	pct?: number | null,
+	resetAt?: string | null,
+};
+
+export type PlatonBudgetWindow_Serialize = {
+	duration: string | null,
+	maxBudget: number | null,
+	spent: number | null,
+	pct: number | null,
+	resetAt: string | null,
+};
+
+export type PlatonCredentialInput = PlatonCredentialInput_Serialize | PlatonCredentialInput_Deserialize;
+
+export type PlatonCredentialInput_Deserialize = { kind: "environment"; variableName?: string | null } | { kind: "pasted"; credential: string };
+
+export type PlatonCredentialInput_Serialize = { kind: "environment"; variableName: string | null } | { kind: "pasted"; credential: string };
+
+export type PlatonCredentialSource = "environment" | "secretService";
+
+export type PlatonPaygBalance = PlatonPaygBalance_Serialize | PlatonPaygBalance_Deserialize;
+
+export type PlatonPaygBalance_Deserialize = {
+	maxBudget?: number | null,
+	spent?: number | null,
+	restante?: number | null,
+	esgotado?: boolean | null,
+};
+
+export type PlatonPaygBalance_Serialize = {
+	maxBudget: number | null,
+	spent: number | null,
+	restante: number | null,
+	esgotado: boolean | null,
+};
+
+export type PlatonPoolEntry = PlatonPoolEntry_Serialize | PlatonPoolEntry_Deserialize;
+
+export type PlatonPoolEntry_Deserialize = {
+	duration?: string | null,
+	maxBudget?: number | null,
+	spent?: number | null,
+	pct?: number | null,
+	resetAt?: string | null,
+	esgotado?: boolean | null,
+};
+
+export type PlatonPoolEntry_Serialize = {
+	duration: string | null,
+	maxBudget: number | null,
+	spent: number | null,
+	pct: number | null,
+	resetAt: string | null,
+	esgotado: boolean | null,
+};
+
+export type PlatonPools = PlatonPools_Serialize | PlatonPools_Deserialize;
+
+export type PlatonPools_Deserialize = {
+	modo: string,
+	auto: PlatonPoolEntry_Deserialize[],
+	nomeados: PlatonPoolEntry_Deserialize[],
+};
+
+export type PlatonPools_Serialize = {
+	modo: string,
+	auto: PlatonPoolEntry_Serialize[],
+	nomeados: PlatonPoolEntry_Serialize[],
+};
+
+export type PlatonRateLimitSnapshot = PlatonRateLimitSnapshot_Serialize | PlatonRateLimitSnapshot_Deserialize;
+
+export type PlatonRateLimitSnapshot_Deserialize = {
+	sampledAt: string,
+	modelsAvailable: boolean,
+	publicFreeModelsAvailable: boolean,
+	inferenceAttempted: boolean,
+	inferenceSucceeded: boolean,
+	limits: PlatonRateLimitValues_Deserialize,
+};
+
+export type PlatonRateLimitSnapshot_Serialize = {
+	sampledAt: string,
+	modelsAvailable: boolean,
+	publicFreeModelsAvailable: boolean,
+	inferenceAttempted: boolean,
+	inferenceSucceeded: boolean,
+	limits: PlatonRateLimitValues_Serialize,
+};
+
+export type PlatonRateLimitValues = PlatonRateLimitValues_Serialize | PlatonRateLimitValues_Deserialize;
+
+export type PlatonRateLimitValues_Deserialize = {
+	requestsLimit?: number | null,
+	requestsRemaining?: number | null,
+	tokensLimit?: number | null,
+	tokensRemaining?: number | null,
+	maxParallelRequestsLimit?: number | null,
+	maxParallelRequestsRemaining?: number | null,
+};
+
+export type PlatonRateLimitValues_Serialize = {
+	requestsLimit: number | null,
+	requestsRemaining: number | null,
+	tokensLimit: number | null,
+	tokensRemaining: number | null,
+	maxParallelRequestsLimit: number | null,
+	maxParallelRequestsRemaining: number | null,
+};
+
+export type PlatonUsageSnapshot = PlatonUsageSnapshot_Serialize | PlatonUsageSnapshot_Deserialize;
+
+export type PlatonUsageSnapshot_Deserialize = {
+	fetchedAt: string,
+	keyAlias?: string | null,
+	blocked?: boolean | null,
+	totalSpend?: number | null,
+	creditsPerUsd?: number | null,
+	currency?: string | null,
+	regime?: string | null,
+	windows: PlatonBudgetWindow_Deserialize[],
+	pools?: PlatonPools_Deserialize | null,
+	payg?: PlatonPaygBalance_Deserialize | null,
+};
+
+export type PlatonUsageSnapshot_Serialize = {
+	fetchedAt: string,
+	keyAlias: string | null,
+	blocked: boolean | null,
+	totalSpend: number | null,
+	creditsPerUsd: number | null,
+	currency: string | null,
+	regime: string | null,
+	windows: PlatonBudgetWindow_Serialize[],
+	pools: PlatonPools_Serialize | null,
+	payg: PlatonPaygBalance_Serialize | null,
+};
 
 export type ProjectSummary = {
 	id: string,

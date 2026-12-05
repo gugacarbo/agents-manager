@@ -1,4 +1,4 @@
-use crate::desktop::{JsonObject, copy_file, create_private_dir_all, write_file_atomic};
+use crate::desktop::{copy_file, create_private_dir_all, write_file_atomic};
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -322,8 +322,4 @@ pub fn prior_cli_sessions(path: &Path) -> Vec<String> {
     add(&entry.last_answered);
     ids.sort();
     ids
-}
-
-pub(crate) fn has_ssh_config(path: &Path) -> bool {
-    JsonObject::read_from(path).is_ok_and(|obj| obj.contains_key("sshConfig"))
 }

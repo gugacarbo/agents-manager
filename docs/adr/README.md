@@ -21,3 +21,4 @@
 | [ADR-0015](0015-integrar-contas-do-codex-pelo-app-server-com-perfis-isolados.md) | Integrar contas do Codex pelo App Server com perfis isolados | accepted |
 | [ADR-0016](0016-centralizar-estado-e-apresentacao-de-cotas.md) | Centralizar estado e apresentação de cotas | accepted |
 | [ADR-0017](0017-descobrir-aliases-openssh.md) | Descobrir aliases OpenSSH | accepted |
+| [ADR-0018](0018-armazenar-credenciais-da-platon-para-monitoramento-de-cotas.md) | Armazenar credenciais da Platon para monitoramento de cotas | accepted |

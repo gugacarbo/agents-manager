@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
 import { AccountPlanBadge } from "@/components/account-plan-badge";
+import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -72,12 +73,17 @@ export function ClaudeAccountCard({
 	return (
 		<Card aria-label={title}>
 			<AccountQuotaHeader
+				aligned={overview}
 				quotas={quotas}
 				identity={
 					<>
 						<div className="flex flex-wrap items-center gap-2">
 							<AccountPlanBadge plan={account.plan} active={account.active} />
 							<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
+							<FavoriteAccountButton
+								id={`claude:${account.uuid}`}
+								name={title}
+							/>
 						</div>
 						{showEmailSubtitle ? (
 							<p className="wrap-anywhere text-xs text-muted-foreground">

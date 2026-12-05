@@ -60,7 +60,10 @@ import {
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
 import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
-import { CodingPlansPage } from "@/features/coding-plans";
+import {
+	CodingPlansPage,
+	FavoriteSidebarAccounts,
+} from "@/features/coding-plans";
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { LibraryPage } from "@/features/library";
@@ -226,7 +229,12 @@ function RootLayout() {
 								</SidebarMenu>
 							</SidebarGroup>
 						</SidebarContent>
-						{desktop ? <ClaudeSidebarAccounts /> : null}
+						{desktop ? (
+							<>
+								<ClaudeSidebarAccounts />
+								<FavoriteSidebarAccounts />
+							</>
+						) : null}
 						<SidebarFooter className="flex p-2">
 							<AppPreferencesMenu showTrayOption={desktop} />
 						</SidebarFooter>

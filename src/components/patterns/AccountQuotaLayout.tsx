@@ -1,24 +1,50 @@
 import type { ReactNode } from "react";
 import { CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
 
 export function AccountQuotaHeader({
 	identity,
 	quotas,
 	actions,
+	aligned = false,
 }: {
 	identity: ReactNode;
 	quotas: ReactNode;
 	actions: ReactNode;
+	aligned?: boolean;
 }) {
 	return (
-		<CardHeader className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-center gap-2 space-y-0 p-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] md:gap-4">
-			<div className="min-w-0 space-y-1">{identity}</div>
-			<div className="col-span-2 col-start-1 row-start-2 min-w-0 md:col-span-1 md:col-start-2 md:row-start-1">
-				{quotas}
-			</div>
-			<div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-3">
-				{actions}
+		<CardHeader className="@container space-y-0 p-3.5">
+			<div
+				className={cn(
+					"grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-2",
+					aligned
+						? "@2xl:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)_minmax(12rem,1fr)] @2xl:gap-4"
+						: "md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] md:gap-4",
+				)}
+			>
+				<div className="min-w-0 space-y-1">{identity}</div>
+				<div
+					className={cn(
+						"col-span-2 col-start-1 row-start-2 min-w-0 self-center",
+						aligned
+							? "@2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1"
+							: "md:col-span-1 md:col-start-2 md:row-start-1",
+					)}
+				>
+					{quotas}
+				</div>
+				<div
+					className={cn(
+						"col-start-2 row-start-1 flex flex-col gap-2",
+						aligned
+							? "@2xl:col-start-3 @2xl:justify-self-end @2xl:min-w-24"
+							: "md:col-start-3",
+					)}
+				>
+					{actions}
+				</div>
 			</div>
 		</CardHeader>
 	);
@@ -42,23 +68,33 @@ export function AccountQuotaRow({
 		<div
 			role="group"
 			aria-label={label}
-			className="grid grid-cols-[2rem_minmax(0,1fr)_2.5rem_5rem] items-center gap-2 text-xs tabular-nums"
+			className="grid grid-cols-[minmax(0,1fr)_2.5rem_5rem] items-center gap-x-2 gap-y-0.5 text-xs tabular-nums"
 		>
-			<span className="text-muted-foreground" title={label}>
+			<span
+				className="col-start-1 text-2xs leading-none text-muted-foreground"
+				title={label}
+			>
 				{shortLabel}
 			</span>
-			<Progress aria-hidden="true" value={percent ?? 0} className="h-1" />
 			<span
-				className="text-right font-semibold"
+				className="col-start-2 text-right font-semibold"
 				title={percent === null ? "Unavailable" : meaning}
 			>
 				<span>{percent === null ? "N/A" : `${percent}%`}</span>
 				{percent !== null && <span className="sr-only"> {meaning}</span>}
 			</span>
-			<span className="text-right text-muted-foreground" title="Reset">
+			<span
+				className="col-start-3 text-right text-muted-foreground"
+				title="Reset"
+			>
 				<span className="sr-only">Reset: </span>
 				{reset ?? "—"}
 			</span>
+			<Progress
+				aria-hidden="true"
+				value={percent ?? 0}
+				className="col-span-full h-1"
+			/>
 		</div>
 	);
 }

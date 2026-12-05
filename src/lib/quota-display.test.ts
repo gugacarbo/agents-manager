@@ -11,6 +11,10 @@ describe("quota display", () => {
 			value: 58,
 			label: "remaining",
 		});
+		expect(displayQuota(37.5, "service", "platon")).toEqual({
+			value: 37.5,
+			label: "used",
+		});
 	});
 	it("converts fractional and missing readings without inventing values", () => {
 		expect(displayQuota(12.3, "remaining", "claude").value).toBe(87.7);

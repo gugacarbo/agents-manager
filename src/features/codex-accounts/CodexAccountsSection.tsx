@@ -15,6 +15,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useFavoriteAccounts } from "@/lib/favorite-accounts";
 import { CodexAccountCard } from "./CodexAccountCard";
 import type { useCodexAccounts } from "./use-codex-accounts";
 
@@ -37,10 +38,13 @@ function describeCandidate(candidate: {
 export function CodexAccountsSection({
 	accountState,
 	overview = false,
+	favoritesOnly = false,
 }: {
 	overview?: boolean;
+	favoritesOnly?: boolean;
 	accountState: ReturnType<typeof useCodexAccounts>;
 }) {
+	const favorites = useFavoriteAccounts();
 	const {
 		accounts,
 		isLoading,
@@ -102,25 +106,30 @@ export function CodexAccountsSection({
 				/>
 			) : (
 				<div className="grid gap-2">
-					{accounts.map((account, index) => (
-						<CodexAccountCard
-							key={account.id}
-							account={account}
-							overview={overview}
-							fallbackTitle={`Codex account ${index + 1}`}
-							isBusy={isBusy}
-							isRefreshing={
-								pendingAction?.kind === "refresh" &&
-								pendingAction.accountId === account.id
-							}
-							isReconnecting={
-								pendingAction?.kind === "reconnect" &&
-								pendingAction.accountId === account.id
-							}
-							onRefresh={refreshOne}
-							onReconnect={(accountId) => void beginLogin(accountId)}
-						/>
-					))}
+					{accounts
+						.filter(
+							(account) =>
+								!favoritesOnly || favorites.includes(`codex:${account.id}`),
+						)
+						.map((account, index) => (
+							<CodexAccountCard
+								key={account.id}
+								account={account}
+								overview={overview}
+								fallbackTitle={`Codex account ${index + 1}`}
+								isBusy={isBusy}
+								isRefreshing={
+									pendingAction?.kind === "refresh" &&
+									pendingAction.accountId === account.id
+								}
+								isReconnecting={
+									pendingAction?.kind === "reconnect" &&
+									pendingAction.accountId === account.id
+								}
+								onRefresh={refreshOne}
+								onReconnect={(accountId) => void beginLogin(accountId)}
+							/>
+						))}
 				</div>
 			)}
 

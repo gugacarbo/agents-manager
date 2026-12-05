@@ -146,11 +146,16 @@ impl QuotaApiClient for MockApi {
 struct MockSsh {
     responses: Mutex<HashMap<String, io::Result<Vec<u8>>>>,
     calls: Mutex<Vec<String>>,
+    stdins: Mutex<HashMap<String, String>>,
 }
 
 impl SshRunner for MockSsh {
-    fn run_python(&self, host: &str, _stdin: &str, _timeout: Duration) -> io::Result<Vec<u8>> {
+    fn run_python(&self, host: &str, stdin: &str, _timeout: Duration) -> io::Result<Vec<u8>> {
         self.calls.lock().unwrap().push(host.to_owned());
+        self.stdins
+            .lock()
+            .unwrap()
+            .insert(host.to_owned(), stdin.to_owned());
         match self.responses.lock().unwrap().get(host) {
             Some(Ok(bytes)) => Ok(bytes.clone()),
             Some(Err(err)) => Err(io::Error::new(err.kind(), err.to_string())),
@@ -593,7 +598,7 @@ fn ssh_import_fetches_caches_failed_hosts_writes_and_tidies_superseded() {
         &target_dir.join("archived-sessions.idx"),
         br#"{"v":1,"archived":["local_sess-down"]}"#,
     );
-    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir).unwrap();
+    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[]).unwrap();
     assert_eq!(moved, vec![target_dir.clone()]);
     assert!(!target_dir.join("local_sess-down.json").exists());
     assert!(
@@ -604,11 +609,176 @@ fn ssh_import_fetches_caches_failed_hosts_writes_and_tidies_superseded() {
             .exists()
     );
 
-    tidy_chats(&sessions, &superseded_dir, "acc-a", "org-a").unwrap();
+    tidy_chats(&sessions, &superseded_dir, "acc-a", "org-a", &[]).unwrap();
     let idx: serde_json::Value =
         serde_json::from_slice(&fs::read(target_dir.join("archived-sessions.idx")).unwrap())
             .unwrap();
     assert_eq!(idx["archived"], serde_json::json!([]));
+}
+
+#[test]
+fn ssh_import_skips_and_retires_chats_whose_remote_cwd_is_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let user_data = tmp.path().join("Claude");
+    let sessions = user_data.join("claude-code-sessions");
+    let superseded_dir = tmp.path().join("superseded-chats");
+    let target_dir = sessions.join("acc-a").join("org-a");
+    write_file(
+        &user_data.join("ssh_configs.json"),
+        br#"{"configs":[{"sshHost":"devbox"}]}"#,
+    );
+    // Imported earlier, its worktree has since been removed on the host.
+    write_file(
+        &target_dir.join("local_sess-gone.json"),
+        br#"{"sessionId":"local_sess-gone","cliSessionId":"sess-gone","cwd":"/srv/repo/.claude/worktrees/gone-1","sshConfig":{"sshHost":"devbox"}}"#,
+    );
+    // A native chat with a missing cwd must never be touched.
+    write_file(
+        &target_dir.join("local_native.json"),
+        br#"{"sessionId":"local_native","cliSessionId":"sess-native","cwd":"/srv/repo/.claude/worktrees/gone-2","sshConfig":{"sshHost":"devbox"}}"#,
+    );
+
+    let mock_ssh = MockSsh::default();
+    mock_ssh.responses.lock().unwrap().insert(
+        "devbox".into(),
+        Ok(concat!(
+            r#"{"path":"/p/sess-new.jsonl","session":"sess-new","first":"2026-11-29T10:00:00Z","last":"2026-11-29T11:00:00Z","cwd":"/srv/repo/.claude/worktrees/gone-3","entrypoint":"claude-desktop","title":"Gone","stale":true}"#,
+            "\n",
+            r#"{"session":"sess-gone","cwd":"/srv/repo/.claude/worktrees/gone-1","known":true,"stale":true}"#,
+            "\n",
+            r#"{"path":"/p/sess-ok.jsonl","session":"sess-ok","first":"2026-11-29T10:00:00Z","last":"2026-11-29T11:00:00Z","cwd":"/srv/repo","entrypoint":"claude-desktop","title":"Ok"}"#,
+            "\n"
+        )
+        .as_bytes()
+        .to_vec()),
+    );
+
+    let (chats, failed) = fetch_ssh_chats(&mock_ssh, &user_data, &sessions, Duration::from_secs(5));
+    assert!(failed.is_empty());
+    // The scan was asked to check only the imported chat's cwd.
+    let stdin = mock_ssh
+        .stdins
+        .lock()
+        .unwrap()
+        .get("devbox")
+        .cloned()
+        .unwrap();
+    assert!(stdin.contains(r#"CHECK = {"sess-gone":"/srv/repo/.claude/worktrees/gone-1"}"#));
+    let stale: Vec<_> = chats
+        .iter()
+        .filter(|c| c.stale)
+        .map(|c| c.session.as_str())
+        .collect();
+    assert_eq!(stale, vec!["sess-gone", "sess-new"]);
+
+    let now = Utc.with_ymd_and_hms(2026, 11, 30, 12, 0, 0).unwrap();
+    assert_eq!(
+        write_ssh_chats(&sessions, "acc-a", "org-a", &chats, now).unwrap(),
+        1
+    );
+    assert!(target_dir.join("local_sess-ok.json").exists());
+    assert!(!target_dir.join("local_sess-new.json").exists());
+
+    tidy_chats(&sessions, &superseded_dir, "acc-a", "org-a", &chats).unwrap();
+    assert!(!target_dir.join("local_sess-gone.json").exists());
+    assert!(
+        superseded_dir
+            .join("acc-a/org-a/local_sess-gone.json")
+            .exists()
+    );
+    assert!(target_dir.join("local_native.json").exists());
+    assert!(target_dir.join("local_sess-ok.json").exists());
+}
+
+#[test]
+fn ssh_import_keeps_one_chat_per_remote_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sessions = tmp.path().join("claude-code-sessions");
+    let superseded_dir = tmp.path().join("superseded-chats");
+    let dir_a = sessions.join("acc-a").join("org-a");
+    let dir_b = sessions.join("acc-b").join("org-b");
+    // Native Desktop chat owns worktree wt-native.
+    write_file(
+        &dir_a.join("local_native.json"),
+        br#"{"sessionId":"local_native","cliSessionId":"cli-native-now","cwd":"/srv/r/.claude/worktrees/wt-native","worktreePath":"/srv/r/.claude/worktrees/wt-native","lastActivityAt":10,"sshConfig":{"sshHost":"devbox"}}"#,
+    );
+    // An older transcript of that same chat was imported (copied to another account too).
+    let dup = br#"{"sessionId":"local_cli-native-old","cliSessionId":"cli-native-old","cwd":"/srv/r/.claude/worktrees/wt-native/sub","lastActivityAt":99,"sshConfig":{"sshHost":"devbox"}}"#;
+    write_file(&dir_a.join("local_cli-native-old.json"), dup);
+    write_file(&dir_b.join("local_cli-native-old.json"), dup);
+    // Two imported transcripts of one worktree: only the most recent stays.
+    write_file(
+        &dir_a.join("local_imp-1.json"),
+        br#"{"sessionId":"local_imp-1","cliSessionId":"imp-1","cwd":"/srv/r/.claude/worktrees/wt-imp","lastActivityAt":5,"sshConfig":{"sshHost":"devbox"}}"#,
+    );
+    write_file(
+        &dir_a.join("local_imp-2.json"),
+        br#"{"sessionId":"local_imp-2","cliSessionId":"imp-2","cwd":"/srv/r/.claude/worktrees/wt-imp","lastActivityAt":7,"sshConfig":{"sshHost":"devbox"}}"#,
+    );
+    // Same worktree path on another host is a different chat.
+    write_file(
+        &dir_a.join("local_other-host.json"),
+        br#"{"sessionId":"local_other-host","cliSessionId":"other-host","cwd":"/srv/r/.claude/worktrees/wt-imp","lastActivityAt":1,"sshConfig":{"sshHost":"otherbox"}}"#,
+    );
+
+    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[]).unwrap();
+    assert_eq!(moved, vec![dir_a.clone()]);
+    assert!(dir_a.join("local_native.json").exists());
+    assert!(!dir_a.join("local_cli-native-old.json").exists());
+    // acc-b has no native owner of the worktree yet (sync brings it on the next switch).
+    assert!(dir_b.join("local_cli-native-old.json").exists());
+    assert!(!dir_a.join("local_imp-1.json").exists());
+    assert!(dir_a.join("local_imp-2.json").exists());
+    assert!(dir_a.join("local_other-host.json").exists());
+
+    // A rescan must not import the retired transcripts again.
+    let chats = vec![
+        SshChat {
+            host: "devbox".into(),
+            session: "imp-1".into(),
+            first: "2026-11-01T10:00:00Z".into(),
+            last: "1970-01-01T00:00:00.005Z".into(),
+            cwd: "/srv/r/.claude/worktrees/wt-imp".into(),
+            entrypoint: "claude-desktop".into(),
+            ..SshChat::default()
+        },
+        SshChat {
+            host: "devbox".into(),
+            session: "cli-native-old".into(),
+            first: "2026-11-01T10:00:00Z".into(),
+            last: "2026-11-01T10:00:00Z".into(),
+            cwd: "/srv/r/.claude/worktrees/wt-native".into(),
+            entrypoint: "claude-desktop".into(),
+            ..SshChat::default()
+        },
+        SshChat {
+            host: "devbox".into(),
+            session: "imp-3-a".into(),
+            first: "2026-11-01T10:00:00Z".into(),
+            last: "2026-11-02T10:00:00Z".into(),
+            cwd: "/srv/r/.claude/worktrees/wt-new".into(),
+            entrypoint: "claude-desktop".into(),
+            ..SshChat::default()
+        },
+        SshChat {
+            host: "devbox".into(),
+            session: "imp-3-b".into(),
+            first: "2026-11-01T10:00:00Z".into(),
+            last: "2026-11-03T10:00:00Z".into(),
+            cwd: "/srv/r/.claude/worktrees/wt-new".into(),
+            entrypoint: "claude-desktop".into(),
+            ..SshChat::default()
+        },
+    ];
+    let now = Utc.with_ymd_and_hms(2026, 11, 30, 12, 0, 0).unwrap();
+    assert_eq!(
+        write_ssh_chats(&sessions, "acc-a", "org-a", &chats, now).unwrap(),
+        1
+    );
+    assert!(dir_a.join("local_imp-3-b.json").exists());
+    assert!(!dir_a.join("local_imp-3-a.json").exists());
+    assert!(!dir_a.join("local_imp-1.json").exists());
+    assert!(!dir_a.join("local_cli-native-old.json").exists());
 }
 
 #[test]

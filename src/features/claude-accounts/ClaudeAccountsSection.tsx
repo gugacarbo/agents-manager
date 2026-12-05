@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { useFavoriteAccounts } from "@/lib/favorite-accounts";
 import { ClaudeAccountCard } from "./ClaudeAccountCard";
 import type { useClaudeAccounts } from "./use-claude-accounts";
 
@@ -24,10 +25,13 @@ function formatLastSwitch(value: string | null): string {
 export function ClaudeAccountsSection({
 	accountState,
 	overview = false,
+	favoritesOnly = false,
 }: {
 	overview?: boolean;
+	favoritesOnly?: boolean;
 	accountState: ReturnType<typeof useClaudeAccounts>;
 }) {
+	const favorites = useFavoriteAccounts();
 	const sshImportId = useId();
 	const [removingId, setRemovingId] = useState<string | null>(null);
 	const [confirmingSwitchId, setConfirmingSwitchId] = useState<string | null>(
@@ -152,18 +156,23 @@ export function ClaudeAccountsSection({
 				/>
 			) : state ? (
 				<section aria-label="Saved accounts" className="grid gap-2">
-					{accounts.map((account) => (
-						<ClaudeAccountCard
-							key={account.uuid}
-							account={account}
-							overview={overview}
-							isBusy={isBusy}
-							pendingAction={pendingAction}
-							onSwitch={handleSwitchRequest}
-							onRefresh={(accountId) => refreshQuotas(accountId)}
-							onRemove={setRemovingId}
-						/>
-					))}
+					{accounts
+						.filter(
+							(account) =>
+								!favoritesOnly || favorites.includes(`claude:${account.uuid}`),
+						)
+						.map((account) => (
+							<ClaudeAccountCard
+								key={account.uuid}
+								account={account}
+								overview={overview}
+								isBusy={isBusy}
+								pendingAction={pendingAction}
+								onSwitch={handleSwitchRequest}
+								onRefresh={(accountId) => refreshQuotas(accountId)}
+								onRemove={setRemovingId}
+							/>
+						))}
 				</section>
 			) : null}
 

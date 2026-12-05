@@ -1,11 +1,11 @@
 use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::{
-    account_org_dirs, has_ssh_config, prior_cli_sessions, read_session_index, sync_archived_index,
+    account_org_dirs, prior_cli_sessions, read_session_index, sync_archived_index,
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::ser::PrettyFormatter;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -63,11 +63,16 @@ for path in sorted(glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl"))
         continue
     if found:
         info["ancestors"] = found
+    if not known and isinstance(info.get("cwd"), str) and not os.path.isdir(info["cwd"]):
+        info["stale"] = True
     if known:
         if not found:
             continue
         info = {"path": path, "session": info["session"], "known": True, "ancestors": found}
     print(json.dumps(info))
+for session, cwd in sorted(CHECK.items()):
+    if isinstance(cwd, str) and cwd and not os.path.isdir(cwd):
+        print(json.dumps({"session": session, "cwd": cwd, "known": True, "stale": True}))
 "#;
 
 /// Summary of one transcript discovered on an SSH host.
@@ -100,6 +105,9 @@ pub struct SshChat {
     pub known: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ancestors: Vec<String>,
+    /// The chat's working directory no longer exists on the host, so Desktop cannot resume it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stale: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -358,14 +366,26 @@ pub fn fetch_ssh_chats(
     let Ok(ids_json) = serde_json::to_string(&ids) else {
         return (Vec::new(), failed);
     };
-    let stdin = format!("KNOWN = set({ids_json})\n{SSH_REMOTE_SCRIPT}");
+    let imported_cwds = imported_ssh_cwds(sessions_root);
+    let empty = BTreeMap::new();
+    let mut stdins = HashMap::new();
+    for host in &hosts {
+        let check = imported_cwds.get(host).unwrap_or(&empty);
+        let Ok(check_json) = serde_json::to_string(check) else {
+            return (Vec::new(), failed);
+        };
+        stdins.insert(
+            host.clone(),
+            format!("KNOWN = set({ids_json})\nCHECK = {check_json}\n{SSH_REMOTE_SCRIPT}"),
+        );
+    }
     let per_host_timeout = timeout.min(Duration::from_secs(60));
 
     let results: Vec<(String, Option<Vec<SshChat>>)> = thread::scope(|scope| {
         let handles: Vec<_> = hosts
             .iter()
             .map(|host| {
-                let stdin = &stdin;
+                let stdin = stdins.get(host).map(String::as_str).unwrap_or_default();
                 scope.spawn(move || {
                     let parsed = runner
                         .run_python(host, stdin, per_host_timeout)
@@ -405,6 +425,14 @@ pub fn fetch_ssh_chats(
     let mut chats = Vec::new();
     for group in groups {
         for mut chat in group {
+            if chat.stale {
+                // Kept so the import skips it and tidy retires any copy already written.
+                if !chat.session.is_empty() && seen.insert(chat.session.clone()) {
+                    chat.ancestors.clear();
+                    chats.push(chat);
+                }
+                continue;
+            }
             if chat.known
                 || chat.entrypoint != "claude-desktop"
                 || chat.session.is_empty()
@@ -475,9 +503,26 @@ pub fn write_ssh_chats(
     create_private_dir_all(&target)?;
     let (known, deleted) = known_ssh_sessions(sessions_root);
 
-    let mut written = 0usize;
+    // Worktree -> latest activity (ms) already present in the target; native chats always win.
+    let mut owned: HashMap<(String, String), f64> = HashMap::new();
+    for record in read_ssh_records(&target) {
+        if let Some(worktree) = record.worktree {
+            let activity = if record.imported {
+                record.activity
+            } else {
+                f64::INFINITY
+            };
+            let slot = owned
+                .entry((record.host, worktree))
+                .or_insert(f64::NEG_INFINITY);
+            *slot = slot.max(activity);
+        }
+    }
+
+    let mut candidates: Vec<(&SshChat, DateTime<Utc>, f64)> = Vec::new();
     for chat in chats {
-        if !safe_ssh_session(&chat.session)
+        if chat.stale
+            || !safe_ssh_session(&chat.session)
             || known.contains(&chat.session)
             || deleted.contains(&chat.session)
             || chat.cwd.is_empty()
@@ -487,11 +532,33 @@ pub fn write_ssh_chats(
         let Ok(first) = DateTime::parse_from_rfc3339(&chat.first) else {
             continue;
         };
+        let first = first.with_timezone(&Utc);
+        let last = DateTime::parse_from_rfc3339(&chat.last)
+            .map(|dt| dt.with_timezone(&Utc))
+            .unwrap_or(first);
+        candidates.push((chat, first, last.timestamp_millis() as f64));
+    }
+    // Newest first, so only the latest transcript of one worktree becomes a chat.
+    candidates.sort_by(|a, b| {
+        b.2.partial_cmp(&a.2)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.0.session.cmp(&a.0.session))
+    });
+
+    let mut written = 0usize;
+    for (chat, first, last_ms) in candidates {
+        if let Some(worktree) = worktree_root(&chat.cwd) {
+            let key = (chat.host.clone(), worktree);
+            if owned.get(&key).is_some_and(|held| *held >= last_ms) {
+                continue;
+            }
+            owned.insert(key, last_ms);
+        }
         let path = target.join(format!("local_{}.json", chat.session));
         if path.exists() {
             continue;
         }
-        let record = build_ssh_record(chat, first.with_timezone(&Utc), now);
+        let record = build_ssh_record(chat, first, now);
         let mut data = Vec::new();
         let formatter = PrettyFormatter::with_indent(b"\t");
         let mut ser = serde_json::Serializer::with_formatter(&mut data, formatter);
@@ -592,63 +659,194 @@ fn build_ssh_record(chat: &SshChat, first: DateTime<Utc>, now: DateTime<Utc>) ->
     serde_json::Value::Object(map)
 }
 
-/// Moves SSH-imported session entries superseded by another chat's prior CLI session list
-/// into `backup_dir` (preserving `<account>/<org>/` structure). Returns modified folders.
+/// One `local_*.json` entry that points at an SSH host.
+struct SshRecord {
+    path: PathBuf,
+    name: String,
+    cli: String,
+    host: String,
+    cwd: String,
+    worktree: Option<String>,
+    activity: f64,
+    /// Written by the SSH import (`local_<cli>.json`) rather than created natively by Desktop.
+    imported: bool,
+}
+
+#[derive(Deserialize)]
+struct SshRecordFields {
+    #[serde(rename = "cliSessionId", default)]
+    cli: String,
+    #[serde(default)]
+    cwd: String,
+    #[serde(rename = "worktreePath", default)]
+    worktree_path: String,
+    #[serde(rename = "lastActivityAt", default)]
+    last_activity: Option<serde_json::Value>,
+    #[serde(rename = "sshConfig")]
+    ssh_config: Option<SshConfigHost>,
+}
+
+const WORKTREES_MARKER: &str = "/.claude/worktrees/";
+
+/// Returns the `<repo>/.claude/worktrees/<name>` prefix of `path`, if it lies inside one.
+fn worktree_root(path: &str) -> Option<String> {
+    let idx = path.rfind(WORKTREES_MARKER)?;
+    let start = idx + WORKTREES_MARKER.len();
+    let rest = &path[start..];
+    let len = rest.find('/').unwrap_or(rest.len());
+    (len > 0).then(|| path[..start + len].to_owned())
+}
+
+fn session_entry_paths(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| !e.file_type().is_ok_and(|ft| ft.is_dir()))
+        .filter_map(|e| {
+            let name = e.file_name();
+            let name = name.to_str()?;
+            (name.starts_with("local_") && name.ends_with(".json")).then(|| e.path())
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn read_ssh_record(path: &Path) -> Option<SshRecord> {
+    let data = fs::read(path).ok()?;
+    let fields: SshRecordFields = serde_json::from_slice(&data).ok()?;
+    let host = fields.ssh_config?.ssh_host;
+    let name = path.file_name()?.to_str()?.to_owned();
+    let local_id = name.strip_prefix("local_")?.strip_suffix(".json")?;
+    let imported = !fields.cli.is_empty() && local_id == fields.cli;
+    let worktree = if fields.worktree_path.is_empty() {
+        worktree_root(&fields.cwd)
+    } else {
+        worktree_root(&fields.worktree_path)
+            .or_else(|| Some(fields.worktree_path.trim_end_matches('/').to_owned()))
+    };
+    let activity = fields
+        .last_activity
+        .and_then(|v| v.as_f64())
+        .unwrap_or_default();
+    Some(SshRecord {
+        path: path.to_path_buf(),
+        name,
+        cli: fields.cli,
+        host,
+        cwd: fields.cwd,
+        worktree,
+        activity,
+        imported,
+    })
+}
+
+fn read_ssh_records(dir: &Path) -> Vec<SshRecord> {
+    session_entry_paths(dir)
+        .iter()
+        .filter_map(|path| read_ssh_record(path))
+        .collect()
+}
+
+/// Maps each SSH host to the `{cli_session: cwd}` of imported chats, so the remote scan can
+/// report the ones whose working directory is gone.
+fn imported_ssh_cwds(sessions_root: &Path) -> HashMap<String, BTreeMap<String, String>> {
+    let mut out: HashMap<String, BTreeMap<String, String>> = HashMap::new();
+    for dir in account_org_dirs(sessions_root) {
+        for record in read_ssh_records(&dir) {
+            if record.imported && !record.cwd.is_empty() {
+                out.entry(record.host)
+                    .or_default()
+                    .insert(record.cli, record.cwd);
+            }
+        }
+    }
+    out
+}
+
+/// True when `a` should be kept over `b` among imported chats sharing one worktree.
+fn newer_record(a: &SshRecord, b: &SshRecord) -> bool {
+    match a.activity.partial_cmp(&b.activity) {
+        Some(std::cmp::Ordering::Greater) => true,
+        Some(std::cmp::Ordering::Less) => false,
+        _ => a.name > b.name,
+    }
+}
+
+fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::Result<()> {
+    let rel = path
+        .strip_prefix(sessions_root)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let dst = backup_dir.join(rel);
+    if let Some(parent) = dst.parent() {
+        create_private_dir_all(parent)?;
+    }
+    if let Err(err) = fs::rename(path, &dst) {
+        let data = fs::read(path)?;
+        write_file_atomic(&dst, &data)?;
+        fs::remove_file(path).map_err(|_| err)?;
+    }
+    Ok(())
+}
+
+/// Moves SSH-imported session entries that duplicate or cannot resume another chat into
+/// `backup_dir` (preserving `<account>/<org>/` structure). Returns modified folders.
+///
+/// An imported entry (`local_<cli>.json` with `sshConfig`) is removed when:
+/// - another chat lists its CLI session as a prior one;
+/// - a native Desktop chat, or a more recent imported one, in the same folder uses the same
+///   remote worktree (the same Desktop chat seen through several transcripts);
+/// - the latest scan of its host reported its working directory as gone (`stale`).
+///
+/// Native Desktop entries are never touched.
 pub fn remove_superseded_ssh_chats(
     sessions_root: &Path,
     backup_dir: &Path,
+    stale: &[SshChat],
 ) -> io::Result<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    for dir in account_org_dirs(sessions_root) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
-                continue;
-            };
-            if name.starts_with("local_") && name.ends_with(".json") {
-                paths.push(entry.path());
-            }
-        }
-    }
-    paths.sort();
+    let dirs = account_org_dirs(sessions_root);
 
     let mut prior = HashSet::new();
-    for path in &paths {
-        for id in prior_cli_sessions(path) {
-            prior.insert(id);
+    for dir in &dirs {
+        for path in session_entry_paths(dir) {
+            for id in prior_cli_sessions(&path) {
+                prior.insert(id);
+            }
         }
     }
+    let stale: HashSet<(&str, &str)> = stale
+        .iter()
+        .filter(|chat| chat.stale)
+        .map(|chat| (chat.host.as_str(), chat.session.as_str()))
+        .collect();
 
     let mut changed = Vec::new();
-    for path in paths {
-        let Ok(idx) = read_session_index(&path) else {
-            continue;
-        };
-        if idx.cli.is_empty() || idx.local_id() != idx.cli || !prior.contains(&idx.cli) {
-            continue;
-        }
-        if !has_ssh_config(&path) {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(sessions_root)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        let dst = backup_dir.join(rel);
-        if let Some(parent) = dst.parent() {
-            create_private_dir_all(parent)?;
-        }
-        if let Err(err) = fs::rename(&path, &dst) {
-            let data = fs::read(&path)?;
-            write_file_atomic(&dst, &data)?;
-            fs::remove_file(&path).map_err(|_| err)?;
-        }
-        if let Some(parent) = path.parent() {
-            let parent_buf = parent.to_path_buf();
-            if !changed.contains(&parent_buf) {
-                changed.push(parent_buf);
+    for dir in dirs {
+        let records = read_ssh_records(&dir);
+        let mut moved_any = false;
+        for record in &records {
+            if !record.imported {
+                continue;
             }
+            let duplicate = record.worktree.as_ref().is_some_and(|worktree| {
+                records.iter().any(|other| {
+                    other.name != record.name
+                        && other.host == record.host
+                        && other.worktree.as_ref() == Some(worktree)
+                        && (!other.imported || newer_record(other, record))
+                })
+            });
+            let is_stale = stale.contains(&(record.host.as_str(), record.cli.as_str()));
+            if !(prior.contains(&record.cli) || duplicate || is_stale) {
+                continue;
+            }
+            move_to_backup(sessions_root, backup_dir, &record.path)?;
+            moved_any = true;
+        }
+        if moved_any {
+            changed.push(dir);
         }
     }
     Ok(changed)
@@ -660,8 +858,9 @@ pub fn tidy_chats(
     superseded_dir: &Path,
     account: &str,
     org: &str,
+    stale: &[SshChat],
 ) -> io::Result<()> {
-    let mut dirs = remove_superseded_ssh_chats(sessions_root, superseded_dir)?;
+    let mut dirs = remove_superseded_ssh_chats(sessions_root, superseded_dir, stale)?;
     dirs.push(sessions_root.join(account).join(org));
     dirs.sort();
     dirs.dedup();

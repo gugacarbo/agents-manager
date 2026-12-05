@@ -20,3 +20,4 @@
 | [SPEC-0014](0014-dialogo-de-configuracoes-do-app.md) | Diálogo de configurações do app | accepted |
 | [SPEC-0015](0015-preferencia-de-exibicao-de-cotas.md) | Preferência de exibição de cotas | accepted |
 | [SPEC-0016](0016-centralizar-contas-de-coding-plans.md) | Centralizar contas de coding plans | accepted |
+| [SPEC-0017](0017-monitorar-consumo-e-limites-da-platon-em-coding-plans.md) | Monitorar consumo e limites da Platon em Coding plans | accepted |

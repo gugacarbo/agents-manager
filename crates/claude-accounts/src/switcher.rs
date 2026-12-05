@@ -571,7 +571,12 @@ impl ClaudeDesktopSwitcher {
         if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
             return;
         }
-        if ssh_import && let Ok(chats) = load_ssh_cache(&self.ssh_cache_path()) {
+        let chats = if ssh_import {
+            load_ssh_cache(&self.ssh_cache_path()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if !chats.is_empty() {
             let now_dt: DateTime<Utc> = self.now().into();
             let _ = write_ssh_chats(
                 &self.desktop.sessions_dir(),
@@ -586,6 +591,7 @@ impl ClaudeDesktopSwitcher {
             &self.superseded_dir(),
             &account.uuid,
             &account.org_uuid,
+            &chats,
         );
     }
 

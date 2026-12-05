@@ -1,5 +1,6 @@
 import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { AccountPlanBadge } from "@/components/account-plan-badge";
+import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import {
 	AccountQuotaHeader,
 	AccountQuotaRow,
@@ -63,7 +64,7 @@ function QuotaGroup({
 	return (
 		<section aria-label={title} className="space-y-1">
 			{showTitle && <h3 className="text-sm font-medium">{title}</h3>}
-			<div className="grid gap-1">
+			<div className="grid gap-2">
 				{group.primary && (
 					<QuotaWindow label="Primary quota" window={group.primary} />
 				)}
@@ -129,11 +130,13 @@ export function CodexAccountCard({
 	return (
 		<Card aria-label={title}>
 			<AccountQuotaHeader
+				aligned={overview}
 				quotas={quotas}
 				identity={
 					<div className="flex flex-wrap items-center gap-2">
 						<AccountPlanBadge plan={plan} status={statusLabel} />
 						<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
+						<FavoriteAccountButton id={`codex:${account.id}`} name={title} />
 						{account.stale ? (
 							<Badge variant="default">Out of date</Badge>
 						) : null}

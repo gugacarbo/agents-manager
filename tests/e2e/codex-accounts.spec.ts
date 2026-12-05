@@ -32,6 +32,40 @@ for (const theme of ["light", "dark"] as const) {
 				stale: false,
 				error: null,
 			};
+			const budget = {
+				duration: "7d",
+				maxBudget: 10,
+				spent: 7,
+				pct: 70,
+				resetAt: "2026-12-10T15:00:00Z",
+				esgotado: false,
+			};
+			const platonAccount = {
+				id: "example-platon",
+				name: "Platon team",
+				keyAlias: null,
+				status: "ready",
+				credentialSource: "environment",
+				stale: false,
+				error: null,
+				rateLimits: null,
+				usage: {
+					fetchedAt: "2026-12-04T15:00:00Z",
+					keyAlias: null,
+					blocked: false,
+					totalSpend: 12,
+					creditsPerUsd: 100,
+					currency: "USD",
+					regime: "plano",
+					windows: [],
+					payg: null,
+					pools: {
+						modo: "pools",
+						auto: [budget],
+						nomeados: [{ ...budget, spent: 5, pct: 50 }],
+					},
+				},
+			};
 			let signedIn = false;
 			let loginPending = true;
 			Object.defineProperty(window, "__TAURI_INTERNALS__", {
@@ -42,6 +76,10 @@ for (const theme of ["light", "dark"] as const) {
 							case "list_agents":
 							case "list_ssh_environments":
 								return [];
+							case "get_platon_accounts":
+								return [platonAccount];
+							case "refresh_platon_account":
+								return platonAccount;
 							case "get_claude_switcher_state":
 								return {
 									accounts: [
@@ -60,6 +98,16 @@ for (const theme of ["light", "dark"] as const) {
 												checkedAt: "2026-12-03T14:00:00Z",
 											},
 											problem: null,
+											quotaIcon: {
+												outerPct: 90,
+												outerTone: "critical",
+												outerTrackTone: "neutral",
+												innerPct: 48,
+												innerTone: "normal",
+												innerTrackTone: "neutral",
+												showExclamation: false,
+												offline: false,
+											},
 										},
 									],
 									activeAccountId: "claude-1",
@@ -91,6 +139,9 @@ for (const theme of ["light", "dark"] as const) {
 		}, theme);
 		await page.goto("/");
 		await page.getByRole("link", { name: "Coding plans", exact: true }).click();
+		await page
+			.getByRole("button", { name: "All providers", exact: true })
+			.click();
 		await expect(
 			page.getByRole("heading", { name: "Coding plans", level: 1 }),
 		).toHaveCSS("font-size", "24px");
@@ -100,14 +151,19 @@ for (const theme of ["light", "dark"] as const) {
 		).toHaveCount(0);
 		const overview = page.getByRole("button", { name: "All providers" });
 		const addButton = page.getByRole("button", { name: "Add account" });
-		const claudeCard = page.getByRole("article", { name: "Example" });
-		await expect(addButton).toHaveCount(0);
+		const claudeCard = page.getByRole("article", {
+			name: "Example",
+			exact: true,
+		});
+		await expect(addButton).toBeVisible();
 		const refreshButton = page.getByRole("button", { name: "Refresh quotas" });
 		await expect(refreshButton).toBeVisible();
 		const titleBounds = await page
 			.getByRole("heading", { name: "Coding plans", level: 1 })
 			.boundingBox();
-		const tabBounds = await overview.boundingBox();
+		const tabBounds = await page
+			.getByRole("button", { name: "Favorites", exact: true })
+			.boundingBox();
 		const refreshBounds = await refreshButton.boundingBox();
 		const listBounds = await page
 			.getByRole("heading", { name: "Claude", exact: true })
@@ -152,6 +208,13 @@ for (const theme of ["light", "dark"] as const) {
 		const nameBounds = await claudeCard
 			.getByText("Example", { exact: true })
 			.boundingBox();
+		const switchBounds = await claudeCard
+			.getByRole("button", { name: "Switch to Example" })
+			.boundingBox();
+		const refreshAccountBounds = await claudeCard
+			.getByRole("button", { name: "Refresh quota for Example" })
+			.boundingBox();
+		const accountBounds = await claudeCard.boundingBox();
 		const sessionBar = await claudeCard
 			.getByRole("group", { name: "5-hour quota" })
 			.locator('[data-slot="progress"]')
@@ -160,10 +223,26 @@ for (const theme of ["light", "dark"] as const) {
 			.getByRole("group", { name: "7-day quota" })
 			.locator('[data-slot="progress"]')
 			.boundingBox();
-		if (!nameBounds || !sessionBar || !weeklyBar)
-			throw new Error("Account name and quota bars must be visible");
-		expect(sessionBar.x).toBeGreaterThan(nameBounds.x + nameBounds.width);
-		expect(sessionBar.y).toBeLessThan(nameBounds.y + nameBounds.height + 10);
+		if (
+			!accountBounds ||
+			!nameBounds ||
+			!switchBounds ||
+			!refreshAccountBounds ||
+			!sessionBar ||
+			!weeklyBar
+		)
+			throw new Error("Account name, actions and quota bars must be visible");
+		expect(refreshAccountBounds.y).toBeGreaterThan(
+			switchBounds.y + switchBounds.height,
+		);
+		expect(refreshAccountBounds.x).toBeCloseTo(switchBounds.x, 0);
+		expect(nameBounds.y - accountBounds.y).toBeLessThanOrEqual(18);
+		if (width === 1280) {
+			expect(sessionBar.x).toBeGreaterThan(nameBounds.x + nameBounds.width);
+			expect(sessionBar.y).toBeLessThan(nameBounds.y + nameBounds.height + 10);
+		} else {
+			expect(sessionBar.y).toBeGreaterThan(nameBounds.y + nameBounds.height);
+		}
 		expect(weeklyBar.x).toBeCloseTo(sessionBar.x, 0);
 		expect(weeklyBar.width).toBeCloseTo(sessionBar.width, 0);
 		expect(weeklyBar.y).toBeGreaterThan(sessionBar.y);
@@ -214,10 +293,78 @@ for (const theme of ["light", "dark"] as const) {
 		const codexBar = await codexQuota
 			.locator('[data-slot="progress"]')
 			.boundingBox();
-		if (!codexName || !codexBar)
-			throw new Error("Codex name and quota must be visible");
-		expect(codexBar.x).toBeGreaterThan(codexName.x + codexName.width);
-		expect(codexBar.y).toBeLessThan(codexName.y + codexName.height + 10);
+		const quotaLabel = codexQuota.getByText("5h", { exact: true });
+		const labelBounds = await quotaLabel.boundingBox();
+		const quotaBounds = await codexQuota.boundingBox();
+		if (!codexName || !codexBar || !labelBounds || !quotaBounds)
+			throw new Error("Codex name, quota label and bar must be visible");
+		expect(labelBounds.x).toBeCloseTo(codexBar.x, 0);
+		const labelGap = codexBar.y - (labelBounds.y + labelBounds.height);
+		expect(labelGap).toBeGreaterThan(0);
+		expect(labelGap).toBeLessThanOrEqual(3);
+		expect(codexBar.width).toBeCloseTo(quotaBounds.width, 0);
+		if (width === 1280) {
+			expect(codexBar.x).toBeGreaterThan(codexName.x + codexName.width);
+			expect(codexBar.y).toBeLessThan(codexName.y + codexName.height + 16);
+		} else {
+			expect(codexBar.y).toBeGreaterThan(codexName.y + codexName.height);
+		}
+		const platonCard = page.getByRole("article", { name: "Platon team" });
+		await expect(
+			platonCard.getByRole("group", { name: "Named models, 7d" }),
+		).toBeVisible();
+		const overviewBars = page
+			.getByRole("region", { name: "Coding plans" })
+			.locator('[data-slot="progress"]:visible');
+		await expect(overviewBars).toHaveCount(5);
+		for (const viewportWidth of [width, 790]) {
+			await page.setViewportSize({ width: viewportWidth, height: 800 });
+			const boxes = await Promise.all(
+				(await overviewBars.all()).map((bar) => bar.boundingBox()),
+			);
+			const reference = boxes[0];
+			const card = await claudeCard.boundingBox();
+			if (!reference || !card)
+				throw new Error("Overview quota bar and card must be visible");
+			expect(reference.x + reference.width / 2).toBeCloseTo(
+				card.x + card.width / 2,
+				0,
+			);
+			for (const bounds of boxes) {
+				if (!bounds) throw new Error("Overview quota bar must be visible");
+				expect(bounds.x).toBeCloseTo(reference.x, 0);
+				expect(bounds.width).toBeCloseTo(reference.width, 0);
+				expect(bounds.width).toBeGreaterThan(0);
+			}
+		}
+		await page.setViewportSize({ width, height: 800 });
+		await claudeCard
+			.getByRole("button", { name: "Add Example to favorites" })
+			.click();
+		await expect(
+			page.getByRole("region", { name: "Claude account limits" }),
+		).toContainText("Example");
+		await codexCard
+			.getByRole("button", { name: "Add demo@example.com to favorites" })
+			.click();
+		await expect(
+			page.getByRole("region", { name: "Favorite account limits" }),
+		).toContainText("demo@example.com");
+		await expect(
+			page.getByRole("region", { name: "Favorite account limits" }),
+		).toContainText("63% remaining");
+		await page.getByRole("button", { name: "Favorites", exact: true }).click();
+		await expect(claudeCard).toBeVisible();
+		await expect(codexCard).toBeVisible();
+		await expect(platonCard).toBeHidden();
+		await codexCard
+			.getByRole("button", { name: "Remove demo@example.com from favorites" })
+			.click();
+		await claudeCard
+			.getByRole("button", { name: "Remove Example from favorites" })
+			.click();
+		await expect(page.getByText("No favorite accounts yet.")).toBeVisible();
+		await overview.click();
 		await expect(
 			codexCard.getByRole("button", {
 				name: "Refresh quota for demo@example.com",

@@ -31,11 +31,16 @@ function renderAppAt(path = "/") {
 afterEach(() => {
 	cleanup();
 	clearMocks();
+	localStorage.removeItem("coding-plans-favorite-accounts");
 	delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 });
 
 describe("ClaudeSidebarAccounts", () => {
 	it("renders each account with a combined tray-style usage indicator", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["claude:acct-personal"]),
+		);
 		const state: SwitcherStateView_Serialize = {
 			accounts: [
 				{
@@ -133,23 +138,9 @@ describe("ClaudeSidebarAccounts", () => {
 			),
 		).toBeCloseTo(62 / 6);
 
-		const workLink = within(sidebarLimits).getByRole("link", {
-			name: "Work: 5h 90% used, 7d Unavailable",
-		});
-		const workNested = within(workLink).getByRole("img", {
-			name: "5h 90% used, 7d unavailable",
-		});
-		expect(workNested.querySelector('[data-quota="5h"]')).toHaveAttribute(
-			"stroke-dasharray",
-			"40 100",
-		);
-		expect(workNested.querySelector('[data-quota="5h-track"]')).toHaveClass(
-			"stroke-destructive/30",
-		);
-		expect(workNested.querySelector('[data-quota="7d"]')).toHaveAttribute(
-			"height",
-			"0",
-		);
+		expect(
+			within(sidebarLimits).queryByRole("link", { name: /Work/ }),
+		).not.toBeInTheDocument();
 	});
 
 	it("stays hidden outside desktop runtime or when no accounts are saved", async () => {

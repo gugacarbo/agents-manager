@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod codex_accounts;
 pub mod commands;
+#[cfg(target_os = "linux")]
+mod platon_accounts;
 mod preferences_state;
 mod remote_state;
 #[cfg(target_os = "linux")]
@@ -81,6 +83,11 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::codex_accounts::cancel_codex_login,
             commands::codex_accounts::refresh_codex_account_quotas,
             commands::codex_accounts::refresh_all_codex_account_quotas,
+            commands::platon_accounts::get_platon_accounts,
+            commands::platon_accounts::add_platon_account,
+            commands::platon_accounts::refresh_platon_account,
+            commands::platon_accounts::test_platon_rate_limits,
+            commands::platon_accounts::remove_platon_account,
         )
     }
     #[cfg(not(target_os = "linux"))]
@@ -106,6 +113,11 @@ fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
         commands::codex_accounts::cancel_codex_login,
         commands::codex_accounts::refresh_codex_account_quotas,
         commands::codex_accounts::refresh_all_codex_account_quotas,
+        commands::platon_accounts::get_platon_accounts,
+        commands::platon_accounts::add_platon_account,
+        commands::platon_accounts::refresh_platon_account,
+        commands::platon_accounts::test_platon_rate_limits,
+        commands::platon_accounts::remove_platon_account,
     )
 }
 

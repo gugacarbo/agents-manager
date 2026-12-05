@@ -5,6 +5,8 @@ pub mod claude_switcher;
 pub mod codex_accounts;
 mod configs;
 mod library;
+#[cfg(target_os = "linux")]
+pub mod platon_accounts;
 mod preferences;
 mod projects;
 pub mod remote;
@@ -17,6 +19,8 @@ pub use codex_accounts::*;
 pub(crate) use configs::ConfigFileChanged;
 pub use configs::*;
 pub use library::*;
+#[cfg(target_os = "linux")]
+pub use platon_accounts::*;
 pub(crate) use preferences::load_initial_preferences;
 pub use preferences::*;
 pub use projects::*;
@@ -77,6 +81,7 @@ fn account_private_path(path: &Path) -> Result<bool, CoreError> {
             data.join("claude-accounts"),
             data.join("claude-desktop-quotas"),
             data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
+            data.join("platon-accounts"),
         ];
         Ok(matches_private_store(path, &stores))
     }

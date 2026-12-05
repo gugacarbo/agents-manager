@@ -8,6 +8,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import { useFavoriteAccounts } from "@/lib/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
 import { cn } from "@/lib/utils";
 import { NestedLimitRings } from "./QuotaLimitRings";
@@ -81,8 +82,11 @@ function SidebarAccountRow({
 /** Compact bottom-sidebar widget showing Claude accounts with circular quota-usage rings. */
 export function ClaudeSidebarAccounts() {
 	const stateQuery = useClaudeSwitcherState();
+	const favorites = useFavoriteAccounts();
 
-	const accounts = stateQuery.data?.accounts ?? [];
+	const accounts = (stateQuery.data?.accounts ?? []).filter((account) =>
+		favorites.includes(`claude:${account.uuid}`),
+	);
 	if (accounts.length === 0) {
 		return null;
 	}

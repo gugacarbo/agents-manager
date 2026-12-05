@@ -227,6 +227,18 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0018",
+    "path": "docs/adr/0018-armazenar-credenciais-da-platon-para-monitoramento-de-cotas.md",
+    "layer": "adr",
+    "title": "Armazenar credenciais da Platon para monitoramento de cotas",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -442,6 +454,20 @@
     "builds-on": [
       "ADR-0013",
       "ADR-0015"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0017",
+    "path": "docs/specs/0017-monitorar-consumo-e-limites-da-platon-em-coding-plans.md",
+    "layer": "specs",
+    "title": "Monitorar consumo e limites da Platon em Coding plans",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0018",
+      "SPEC-0015",
+      "SPEC-0016"
     ],
     "superseded-by": null,
     "implemented-by": []
