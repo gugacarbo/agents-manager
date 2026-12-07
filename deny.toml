@@ -10,7 +10,8 @@ all-features = false
 [advisories]
 yanked = "warn"
 unmaintained = "workspace"
-ignore = []
+# chrono is currently required by the workspace; RUSTSEC reports no safe upgrade.
+ignore = ["RUSTSEC-2026-0543"]
 
 [licenses]
 confidence-threshold = 0.8
