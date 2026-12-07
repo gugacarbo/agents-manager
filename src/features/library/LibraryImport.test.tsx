@@ -268,6 +268,7 @@ describe("LibraryImportPanel", () => {
 		expect(importMock).toHaveBeenCalledWith([
 			expect.objectContaining({
 				candidateId: "global:claude-code:settings:claude-settings",
+				agent: "claude-code",
 				confirmLiteralSecrets: true,
 			}),
 		]);
@@ -290,7 +291,7 @@ describe("LibraryImportPanel", () => {
 
 		render(<LibraryPage />);
 		const openButton = await screen.findByRole("button", {
-			name: /import from agents/i,
+			name: /pull from agents/i,
 		});
 		fireEvent.click(openButton);
 

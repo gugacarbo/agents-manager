@@ -57,6 +57,7 @@ mod tests {
             agent: AgentKind::Codex,
             scope: ConfigScope::Global,
             project_id: None,
+            ssh_env_id: None,
             copy: None,
         };
         let request = SyncApplyRequest {

@@ -13,8 +13,9 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   (`domain.rs`), erros tipados (`CoreError` em `error.rs`), leitura/escrita atômica com SHA-256,
   backup rotacionado e detecção de segredos (`config.rs`), edição estrutural JSON/TOML
   (`structured.rs`), registro de projetos (`projects.rs`), biblioteca compartilhada e links de
-  sincronização (`library.rs`) e preferências (`preferences.rs`), mantendo o núcleo agnóstico a
-  sistema operacional.
+  sincronização (`library.rs`, com origem configurável Local ou SSH em `library-source.json`
+  enquanto `sync-state.json` e backups locais permanecem isolados em `data_dir()` XDG) e
+  preferências (`preferences.rs`), mantendo o núcleo agnóstico a sistema operacional.
 - `crates/adapters` (`agents-manager-adapters`): implementa a trait `AgentAdapter` (`Send + Sync`)
   para **Claude Code**, **Codex** e **Antigravity** (`claude_code.rs`, `codex.rs`,
   `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem diretórios base por parâmetro
@@ -51,8 +52,10 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   normaliza erros de IPC para a UI e isola utilitários puros (validação estruturada, segredos no
   editor, tema).
 - `src/features/*` organiza cada domínio de tela (`agents`, `claude-accounts`, `configs`, `diff`,
-  `environments`, `library`, `projects`, `rules`) atrás de barrel exports em `index.ts`. Importar
-  arquivos internos de outra feature é proibido.
+  `environments`, `library`, `projects`) atrás de barrel exports em `index.ts`. Importar arquivos
+  internos de outra feature é proibido. (`library` suporta uma única fonte configurável Local ou SSH
+  em `library-source.json`, mantendo `sync-state.json` e backups locais da máquina isolados no
+  `data_dir()` XDG.)
 - `src/components/` reúne componentes compartilhados, padrões em `src/components/patterns/`,
   primitivas em `src/components/ui/` e tokens semânticos em `src/index.css`.
 

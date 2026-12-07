@@ -42,6 +42,8 @@ macro_rules! build_specta {
             commands::apply_sync,
             commands::discover_library_import_candidates,
             commands::import_to_library,
+            commands::get_library_source,
+            commands::set_library_source,
             commands::list_ssh_environments,
             commands::list_ssh_aliases,
             commands::save_ssh_environment,
@@ -247,6 +249,10 @@ mod tests {
         assert!(content.contains("listAgents"));
         assert!(content.contains("discoverLibraryImportCandidates"));
         assert!(content.contains("importToLibrary"));
+        assert!(content.contains("getLibrarySource"));
+        assert!(content.contains("setLibrarySource"));
+        assert!(content.contains("LibrarySourceConfig"));
+        assert!(content.contains("LibrarySourceKind"));
         assert!(content.contains("LibraryImportCandidate"));
         assert!(content.contains("LibraryImportRequest"));
         assert!(content.contains("LibraryImportResult"));
@@ -264,6 +270,12 @@ mod tests {
         assert!(content.contains("AppPreferences"));
         assert!(content.contains("AgentSummary"));
         assert!(content.contains("CoreError"));
+    }
+
+    #[test]
+    #[ignore]
+    fn export_bindings_to_repo() {
+        export_bindings_to(&default_bindings_path()).unwrap();
     }
 }
 

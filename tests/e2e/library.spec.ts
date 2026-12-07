@@ -5,6 +5,7 @@ test("reviews and applies a library sync", async ({ page }) => {
 		const item = {
 			id: "example",
 			category: "rules",
+			agent: null,
 			name: "Example rule",
 			sourcePath: "/synthetic/library/example.md",
 			hasLiteralSecrets: false,
@@ -15,6 +16,13 @@ test("reviews and applies a library sync", async ({ page }) => {
 				transformCallback: () => 1,
 				invoke: async (command: string, args: Record<string, unknown>) => {
 					switch (command) {
+						case "get_library_source":
+							return {
+								kind: "local",
+								localPath: "/synthetic/library",
+								sshEnvId: null,
+								remotePath: null,
+							};
 						case "list_ssh_environments":
 							return [];
 						case "list_agents":
@@ -29,7 +37,8 @@ test("reviews and applies a library sync", async ({ page }) => {
 									targetPath: "/synthetic/CLAUDE.md",
 									agent: "claude-code",
 									scope: "global",
-									strategy: "symlink",
+									sshEnvId: null,
+									strategy: "copy",
 									currentContent: "old",
 									proposedContent: "new",
 									currentSecretSpans: [],
@@ -49,7 +58,7 @@ test("reviews and applies a library sync", async ({ page }) => {
 								{
 									targetPath: "/synthetic/CLAUDE.md",
 									applied: true,
-									strategyUsed: "symlink",
+									strategyUsed: "copy",
 									backupPath: null,
 									error: null,
 								},
@@ -78,5 +87,5 @@ test("reviews and applies a library sync", async ({ page }) => {
 		page.getByRole("region", { name: "Sync preview" }),
 	).toContainText("old-hash");
 	await page.getByRole("button", { name: "Apply sync" }).click();
-	await expect(page.getByRole("status")).toContainText("Applied (symlink)");
+	await expect(page.getByRole("status")).toContainText("Applied (copy)");
 });

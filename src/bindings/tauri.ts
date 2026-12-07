@@ -27,6 +27,8 @@ export const commands = {
 	applySync: (request: SyncApplyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncApplyResult_Serialize[]>("apply_sync", { request }, options),
 	discoverLibraryImportCandidates: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportCandidate_Serialize[]>("discover_library_import_candidates", undefined, options),
 	importToLibrary: (request: LibraryImportRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportResult_Serialize>("import_to_library", { request }, options),
+	getLibrarySource: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySourceConfig_Serialize>("get_library_source", undefined, options),
+	setLibrarySource: (config: LibrarySourceConfig_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySourceConfig_Serialize>("set_library_source", { config }, options),
 	listSshEnvironments: (options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment[]>("list_ssh_environments", undefined, options),
 	listSshAliases: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_ssh_aliases", undefined, options),
 	saveSshEnvironment: (id: string | null, draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment>("save_ssh_environment", { id, draft }, options),
@@ -377,6 +379,7 @@ export type LibraryImportSelection = LibraryImportSelection_Serialize | LibraryI
 export type LibraryImportSelection_Deserialize = {
 	candidateId: string,
 	category: ConfigCategory,
+	agent?: AgentKind | null,
 	name: string,
 	sourceKind: ImportSourceKind,
 	sourcePath: string,
@@ -390,6 +393,7 @@ export type LibraryImportSelection_Deserialize = {
 export type LibraryImportSelection_Serialize = {
 	candidateId: string,
 	category: ConfigCategory,
+	agent: AgentKind | null,
 	name: string,
 	sourceKind: ImportSourceKind,
 	sourcePath: string,
@@ -410,6 +414,7 @@ export type LibraryItemContent = {
 export type LibraryItem_Deserialize = {
 	id: string,
 	category: ConfigCategory,
+	agent?: AgentKind | null,
 	name: string,
 	sourcePath: string,
 	hasLiteralSecrets: boolean,
@@ -419,11 +424,30 @@ export type LibraryItem_Deserialize = {
 export type LibraryItem_Serialize = {
 	id: string,
 	category: ConfigCategory,
+	agent: AgentKind | null,
 	name: string,
 	sourcePath: string,
 	hasLiteralSecrets: boolean,
 	targets: SyncTarget_Serialize[],
 };
+
+export type LibrarySourceConfig = LibrarySourceConfig_Serialize | LibrarySourceConfig_Deserialize;
+
+export type LibrarySourceConfig_Deserialize = {
+	kind: LibrarySourceKind,
+	localPath?: string | null,
+	sshEnvId?: string | null,
+	remotePath?: string | null,
+};
+
+export type LibrarySourceConfig_Serialize = {
+	kind: LibrarySourceKind,
+	localPath: string | null,
+	sshEnvId: string | null,
+	remotePath: string | null,
+};
+
+export type LibrarySourceKind = "local" | "ssh";
 
 export type McpEnvVar = {
 	key: string,
@@ -641,6 +665,7 @@ export type PromoteLibraryRequest = PromoteLibraryRequest_Serialize | PromoteLib
 export type PromoteLibraryRequest_Deserialize = {
 	path: string,
 	category: ConfigCategory,
+	agent?: AgentKind | null,
 	name: string,
 	confirmLiteralSecrets?: boolean | null,
 	mcpServerName?: string | null,
@@ -649,6 +674,7 @@ export type PromoteLibraryRequest_Deserialize = {
 export type PromoteLibraryRequest_Serialize = {
 	path: string,
 	category: ConfigCategory,
+	agent: AgentKind | null,
 	name: string,
 	confirmLiteralSecrets: boolean | null,
 	mcpServerName: string | null,
@@ -736,6 +762,7 @@ export type SaveLibraryItemRequest = SaveLibraryItemRequest_Serialize | SaveLibr
 export type SaveLibraryItemRequest_Deserialize = {
 	itemId?: string | null,
 	category: ConfigCategory,
+	agent?: AgentKind | null,
 	name: string,
 	content: string,
 	confirmLiteralSecrets?: boolean | null,
@@ -744,6 +771,7 @@ export type SaveLibraryItemRequest_Deserialize = {
 export type SaveLibraryItemRequest_Serialize = {
 	itemId: string | null,
 	category: ConfigCategory,
+	agent: AgentKind | null,
 	name: string,
 	content: string,
 	confirmLiteralSecrets: boolean | null,
@@ -895,6 +923,7 @@ export type SyncPreviewItem_Deserialize = {
 	targetPath: string,
 	agent: AgentKind,
 	scope: ConfigScope,
+	sshEnvId?: string | null,
 	strategy: SyncStrategy,
 	currentContent?: string | null,
 	proposedContent: string,
@@ -909,6 +938,7 @@ export type SyncPreviewItem_Serialize = {
 	targetPath: string,
 	agent: AgentKind,
 	scope: ConfigScope,
+	sshEnvId: string | null,
 	strategy: SyncStrategy,
 	currentContent: string | null,
 	proposedContent: string,
@@ -937,6 +967,7 @@ export type SyncSelection_Deserialize = {
 	agent: AgentKind,
 	scope: ConfigScope,
 	projectId?: string | null,
+	sshEnvId?: string | null,
 	copy?: boolean | null,
 };
 
@@ -944,6 +975,7 @@ export type SyncSelection_Serialize = {
 	agent: AgentKind,
 	scope: ConfigScope,
 	projectId: string | null,
+	sshEnvId: string | null,
 	copy: boolean | null,
 };
 
@@ -957,6 +989,7 @@ export type SyncTarget_Deserialize = {
 	agent: AgentKind,
 	scope: ConfigScope,
 	projectId?: string | null,
+	sshEnvId?: string | null,
 	path: string,
 	status: SyncTargetStatus,
 };
@@ -965,6 +998,7 @@ export type SyncTarget_Serialize = {
 	agent: AgentKind,
 	scope: ConfigScope,
 	projectId: string | null,
+	sshEnvId: string | null,
 	path: string,
 	status: SyncTargetStatus,
 };

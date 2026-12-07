@@ -1,29 +1,59 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
 	EmptyState,
 	ErrorState,
 	LoadingState,
 	PageShell,
+	SplitWorkspace,
 } from "@/components/patterns";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { type LibraryItem, library } from "@/lib/library";
+import { environments, type SshEnvironment } from "@/lib/environments";
+import {
+	type LibraryItem,
+	type LibrarySourceConfig,
+	library,
+} from "@/lib/library";
 import { LibraryEditor } from "./LibraryEditor";
 import { LibraryImportPanel } from "./LibraryImportPanel";
+import { LibraryItemList } from "./LibraryItemList";
+import { LibrarySourceDialog } from "./LibrarySourceDialog";
 import { LibrarySync } from "./LibrarySync";
+import { LibraryToolbar } from "./LibraryToolbar";
+import {
+	type CategoryFilter,
+	filterLibraryItems,
+	formatSourceBadge,
+	useIsDesktopWorkspace,
+} from "./libraryUtils";
+
 export function LibraryPage() {
 	const [items, setItems] = useState<LibraryItem[]>([]);
+	const [source, setSource] = useState<LibrarySourceConfig | null>(null);
+	const [sshEnvs, setSshEnvs] = useState<SshEnvironment[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
 	const [selected, setSelected] = useState<LibraryItem | null>(null);
 	const [editing, setEditing] = useState(false);
 	const [importing, setImporting] = useState(false);
+	const [sourceOpen, setSourceOpen] = useState(false);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+	const isDesktop = useIsDesktopWorkspace();
+
 	const refresh = useCallback(async () => {
 		try {
-			const next = await library.list();
-			setItems(next);
+			const [nextItems, nextSource, nextEnvs] = await Promise.all([
+				library.list(),
+				typeof library.getSource === "function"
+					? library.getSource().catch(() => null)
+					: Promise.resolve(null),
+				environments.list().catch(() => []),
+			]);
+			setItems(nextItems);
+			setSource(nextSource);
+			setSshEnvs(nextEnvs);
 			setSelected((old) =>
-				old ? (next.find((item) => item.id === old.id) ?? null) : null,
+				old ? (nextItems.find((item) => item.id === old.id) ?? null) : null,
 			);
 			setError("");
 		} catch (err) {
@@ -32,101 +62,160 @@ export function LibraryPage() {
 			setLoading(false);
 		}
 	}, []);
+
 	useEffect(() => {
 		void refresh();
 	}, [refresh]);
+
+	const filteredItems = useMemo(
+		() => filterLibraryItems(items, categoryFilter, searchQuery),
+		[items, categoryFilter, searchQuery],
+	);
+	const hasFilters = searchQuery.trim().length > 0 || categoryFilter !== "all";
+	const sourceBadge = formatSourceBadge(source, sshEnvs);
+
+	const primaryPane = (
+		<LibraryItemList
+			items={filteredItems}
+			selectedId={selected?.id ?? null}
+			hasFilters={hasFilters}
+			embedded={isDesktop}
+			onSelect={(item) => {
+				setSelected(item);
+				setEditing(false);
+				setImporting(false);
+			}}
+			onClearFilters={() => {
+				setSearchQuery("");
+				setCategoryFilter("all");
+			}}
+		/>
+	);
+
+	const secondaryPane = importing ? (
+		<LibraryImportPanel
+			onClose={() => setImporting(false)}
+			onImported={refresh}
+		/>
+	) : editing ? (
+		<LibraryEditor
+			key={selected?.id ?? "new"}
+			item={selected}
+			sourceConfig={source}
+			onClose={() => setEditing(false)}
+			onSaved={async () => {
+				setEditing(false);
+				await refresh();
+			}}
+		/>
+	) : selected ? (
+		<LibrarySync
+			key={selected.id}
+			item={selected}
+			sourceIsSsh={source?.kind === "ssh"}
+			sshEnvs={sshEnvs}
+			onEdit={() => setEditing(true)}
+			onRefresh={refresh}
+			onClose={() => setSelected(null)}
+		/>
+	) : (
+		<div className={isDesktop ? "p-4" : undefined}>
+			<EmptyState
+				className={isDesktop ? "border-dashed bg-background" : undefined}
+				title="Select an item"
+				description="Choose a library item to inspect linked targets or sync across agents."
+			/>
+		</div>
+	);
+
 	return (
 		<PageShell
+			width="wide"
 			title="Library"
-			description="Optionally reuse configuration across agents and projects."
+			description="Centralize and sync MCPs, skills, rules, and agent settings."
 			actions={
-				<div className="flex flex-wrap gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					<Button
 						variant="outline"
+						size="sm"
+						onClick={() => setSourceOpen(true)}
+					>
+						Source
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
 						onClick={() => {
 							setSelected(null);
 							setEditing(false);
 							setImporting(true);
 						}}
 					>
-						Import from agents
+						Pull from agents
 					</Button>
 					<Button
+						size="sm"
 						onClick={() => {
 							setSelected(null);
 							setImporting(false);
 							setEditing(true);
 						}}
 					>
-						Create item
+						New item
 					</Button>
 				</div>
 			}
+			toolbar={
+				<LibraryToolbar
+					searchQuery={searchQuery}
+					categoryFilter={categoryFilter}
+					sourceBadge={sourceBadge}
+					filteredCount={filteredItems.length}
+					totalCount={items.length}
+					hasFilters={hasFilters}
+					onSearchChange={setSearchQuery}
+					onCategoryChange={setCategoryFilter}
+				/>
+			}
 		>
-			{error && <ErrorState title="Could not load library" message={error} />}
 			{loading ? (
 				<LoadingState message="Loading library…" />
-			) : items.length === 0 ? (
+			) : error ? (
+				<ErrorState
+					title="Could not load library"
+					message={error}
+					action={
+						<Button variant="outline" size="sm" onClick={() => void refresh()}>
+							Try again
+						</Button>
+					}
+				/>
+			) : items.length === 0 && !importing && !editing ? (
 				<EmptyState
 					title="No library items yet."
-					description="Create an item or promote a native configuration to get started."
+					description="Create a shared item or pull existing configurations from your agents."
+				/>
+			) : isDesktop ? (
+				<SplitWorkspace
+					defaultPrimarySize={38}
+					minPrimarySize={24}
+					maxPrimarySize={55}
+					primary={primaryPane}
+					secondary={<div className="p-4">{secondaryPane}</div>}
 				/>
 			) : (
-				<ul className="divide-y divide-border rounded-lg border border-border bg-card">
-					{items.map((item) => (
-						<li
-							key={item.id}
-							className="flex flex-wrap items-center justify-between gap-2 p-3"
-						>
-							<div className="space-y-1">
-								<div className="flex items-center gap-2">
-									<p className="font-medium">{item.name}</p>
-									<Badge variant="muted">{item.category}</Badge>
-								</div>
-								<p className="text-xs text-muted-foreground">
-									{item.sourcePath}
-								</p>
-							</div>
-							<Button
-								variant="outline"
-								onClick={() => {
-									setSelected(item);
-									setEditing(false);
-									setImporting(false);
-								}}
-							>
-								Open {item.name}
-							</Button>
-						</li>
-					))}
-				</ul>
+				<div className="space-y-4">
+					{primaryPane}
+					{secondaryPane}
+				</div>
 			)}
-			{importing ? (
-				<LibraryImportPanel
-					onClose={() => setImporting(false)}
-					onImported={refresh}
-				/>
-			) : editing ? (
-				<LibraryEditor
-					key={selected?.id ?? "new"}
-					item={selected}
-					onClose={() => setEditing(false)}
-					onSaved={async () => {
-						setEditing(false);
-						await refresh();
-					}}
-				/>
-			) : (
-				selected && (
-					<LibrarySync
-						key={selected.id}
-						item={selected}
-						onEdit={() => setEditing(true)}
-						onRefresh={refresh}
-						onClose={() => setSelected(null)}
-					/>
-				)
-			)}
+			<LibrarySourceDialog
+				open={sourceOpen}
+				onOpenChange={setSourceOpen}
+				source={source}
+				sshEnvs={sshEnvs}
+				onSaved={refresh}
+			/>
 		</PageShell>
 	);
 }

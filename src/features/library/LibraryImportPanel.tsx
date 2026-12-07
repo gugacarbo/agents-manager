@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { EmptyState, LoadingState } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -132,8 +133,12 @@ export function LibraryImportPanel({
 			);
 			const summary = await library.importItems(selections);
 			setResult(summary);
-			if (summary.importedCount + summary.overwrittenCount > 0) {
+			const savedCount = summary.importedCount + summary.overwrittenCount;
+			if (savedCount > 0) {
+				toast.success(`Pulled ${savedCount} item(s) into library.`);
 				await onImported();
+			} else if (summary.failedCount > 0) {
+				toast.error(`Failed to pull ${summary.failedCount} item(s).`);
 			}
 		} catch (err) {
 			setError(library.message(err));
@@ -227,7 +232,11 @@ export function LibraryImportPanel({
 					shown
 				</p>
 				<div className="flex gap-2">
-					<Button disabled={!canSubmit} onClick={() => void runImport()}>
+					<Button
+						variant="outline"
+						disabled={!canSubmit}
+						onClick={() => void runImport()}
+					>
 						{importing ? <Spinner aria-hidden="true" /> : null}
 						{importing ? "Importing…" : "Import selected"}
 					</Button>

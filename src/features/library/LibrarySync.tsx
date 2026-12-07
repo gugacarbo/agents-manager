@@ -1,201 +1,122 @@
-import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import {
-	type LibraryItem,
-	library,
-	type SyncPreview,
-	type SyncSelection,
-} from "@/lib/library";
-import { type Project, projects } from "@/lib/projects";
+import type { SshEnvironment } from "@/lib/environments";
+import type { LibraryItem } from "@/lib/library";
 import { DeleteConfirmation } from "./DeleteConfirmation";
 import { LinkedTargets } from "./LinkedTargets";
-import { SyncDestinations, selectionKey } from "./SyncDestinations";
+import { formatAgentLabel, formatCategoryLabel } from "./libraryImportUtils";
+import { SyncDestinations } from "./SyncDestinations";
 import { SyncPreviewList } from "./SyncPreviewList";
+import { useLibrarySync } from "./useLibrarySync";
 
-export function LibrarySync({
-	item,
-	onEdit,
-	onRefresh,
-	onClose,
-}: {
+interface LibrarySyncProps {
 	item: LibraryItem;
+	sourceIsSsh?: boolean;
+	sshEnvs?: SshEnvironment[];
 	onEdit: () => void;
 	onRefresh: () => Promise<void>;
 	onClose: () => void;
-}) {
-	const [projectList, setProjectList] = useState<Project[]>([]);
-	const [targets, setTargets] = useState<SyncSelection[]>([]);
-	const [preview, setPreview] = useState<SyncPreview[] | null>(null);
-	const [error, setError] = useState("");
-	const [results, setResults] = useState<string[]>([]);
-	const [deleting, setDeleting] = useState(false);
-	const [busy, setBusy] = useState(false);
-	useEffect(() => {
-		projects
-			.list()
-			.then(setProjectList)
-			.catch((err) => setError(library.message(err)));
-	}, []);
-	function toggle(option: SyncSelection) {
-		setTargets((old) =>
-			old.some((value) => selectionKey(value) === selectionKey(option))
-				? old.filter((value) => selectionKey(value) !== selectionKey(option))
-				: [...old, option],
-		);
-		setPreview(null);
-		setResults([]);
-	}
-	async function inspect() {
-		setBusy(true);
-		try {
-			const result = await library.preview(item.id, targets);
-			if (
-				result.length !== targets.length ||
-				result.some(
-					(value, index) =>
-						value.agent !== targets[index]?.agent ||
-						value.scope !== targets[index]?.scope,
-				)
-			)
-				throw new Error(
-					"The preview did not match the selected destinations. Please try again.",
-				);
-			setPreview(result);
-			setError("");
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setBusy(false);
-		}
-	}
-	async function apply() {
-		if (!preview) return;
-		setBusy(true);
-		try {
-			const output = await library.apply(
-				item.id,
-				targets.map((selection, index) => {
-					const item = preview[index];
-					if (!item) throw new Error("Missing preview for destination.");
-					return { selection, expectedSha256: item.expectedSha256 };
-				}),
-			);
-			setResults(
-				output.map(
-					(result) =>
-						`${result.targetPath}: ${result.applied ? `Applied (${result.strategyUsed})` : `Failed: ${library.message(result.error)}`}`,
-				),
-			);
-			setPreview(null);
-			await onRefresh();
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setBusy(false);
-		}
-	}
-	async function unlink(path: string) {
-		try {
-			await library.unlink(item.id, path);
-			await onRefresh();
-		} catch (err) {
-			setError(library.message(err));
-		}
-	}
-	async function remove() {
-		try {
-			await library.delete(item.id);
-			await onRefresh();
-			onClose();
-		} catch (err) {
-			setError(library.message(err));
-		}
-	}
+}
+
+export function LibrarySync({
+	item,
+	sourceIsSsh = false,
+	sshEnvs,
+	onEdit,
+	onRefresh,
+	onClose,
+}: LibrarySyncProps) {
+	const sync = useLibrarySync({ item, sshEnvs, onRefresh, onClose });
+
 	return (
-		<section
-			aria-label="Library item"
-			className="space-y-4 rounded-lg border border-border bg-card p-4"
-		>
+		<section aria-label="Library item" className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="space-y-1">
-					<div className="flex items-center gap-2">
+				<div className="min-w-0 space-y-1">
+					<div className="flex flex-wrap items-center gap-2">
 						<h2 className="font-semibold">{item.name}</h2>
-						<Badge variant="muted">{item.category}</Badge>
+						<Badge variant="muted">{formatCategoryLabel(item.category)}</Badge>
+						{item.agent ? (
+							<Badge variant="default">{formatAgentLabel(item.agent)}</Badge>
+						) : null}
 					</div>
-					<p className="text-xs text-muted-foreground">{item.sourcePath}</p>
+					<p className="break-all text-xs text-muted-foreground">
+						{item.sourcePath}
+					</p>
 				</div>
 				<ButtonGroup>
-					<Button variant="outline" onClick={onEdit}>
+					<Button variant="outline" size="sm" onClick={onEdit}>
 						Edit item
 					</Button>
-					<Button variant="outline" onClick={() => setDeleting(!deleting)}>
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => sync.setDeleting(!sync.deleting)}
+					>
 						Delete item
 					</Button>
 				</ButtonGroup>
 			</div>
 			<DeleteConfirmation
 				item={item}
-				open={deleting}
-				onOpenChange={setDeleting}
-				onConfirm={() => void remove()}
+				open={sync.deleting}
+				onOpenChange={sync.setDeleting}
+				onConfirm={() => void sync.remove()}
 			/>
 			<LinkedTargets
 				item={item}
+				sshEnvs={sync.resolvedSshEnvs}
 				onInspect={(selection) => {
-					setTargets(selection);
-					setPreview(null);
+					sync.setTargets(selection);
+					sync.setPreview(null);
 				}}
-				onUnlink={(path) => void unlink(path)}
+				onUnlink={(path) => void sync.unlink(path)}
 			/>
 			<SyncDestinations
 				category={item.category}
-				busy={busy}
-				projectList={projectList}
-				targets={targets}
-				onToggle={toggle}
-				onCopyChange={(option, copy) => {
-					setTargets((old) =>
-						old.map((value) =>
-							selectionKey(value) === selectionKey(option)
-								? { ...value, copy }
-								: value,
-						),
-					);
-					setPreview(null);
-				}}
+				itemAgent={item.agent ?? null}
+				sourceIsSsh={sourceIsSsh}
+				busy={sync.busy}
+				projectList={sync.projectList}
+				sshEnvs={sync.resolvedSshEnvs}
+				targets={sync.targets}
+				onToggle={sync.toggle}
+				onCopyChange={sync.setCopyForTarget}
 			/>
-			{error && (
+			{sync.error ? (
 				<Alert variant="destructive">
-					<AlertDescription>{error}</AlertDescription>
+					<AlertDescription>{sync.error}</AlertDescription>
 				</Alert>
-			)}
-			<Button
-				disabled={busy || targets.length === 0}
-				onClick={() => void inspect()}
-			>
-				Preview sync
-			</Button>
-			{preview && (
-				<>
-					<SyncPreviewList items={preview} />
+			) : null}
+			<div className="flex flex-wrap gap-2">
+				<Button
+					variant="outline"
+					disabled={sync.busy || sync.targets.length === 0}
+					onClick={() => void sync.inspect()}
+				>
+					Preview sync
+				</Button>
+				{sync.preview ? (
 					<Button
-						disabled={busy || !preview.some((value) => value.changed)}
-						onClick={() => void apply()}
+						variant="outline"
+						disabled={sync.busy || !sync.preview.some((value) => value.changed)}
+						onClick={() => void sync.apply()}
 					>
 						Apply sync
 					</Button>
-				</>
-			)}
-			{results.length > 0 && (
+				) : null}
+			</div>
+			{sync.preview ? (
+				<SyncPreviewList items={sync.preview} sshEnvs={sync.resolvedSshEnvs} />
+			) : null}
+			{sync.results.length > 0 ? (
 				<ul role="status" className="space-y-1 text-sm">
-					{results.map((result) => (
+					{sync.results.map((result) => (
 						<li key={result}>{result}</li>
 					))}
 				</ul>
-			)}
+			) : null}
 		</section>
 	);
 }

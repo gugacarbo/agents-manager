@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { toast } from "sonner";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,27 +16,40 @@ import {
 } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import type { SecretSpan } from "@/lib/editor-secrets";
-import { type Category, type LibraryItem, library } from "@/lib/library";
-export function LibraryEditor({
-	item,
-	onClose,
-	onSaved,
-}: {
+import {
+	type AgentKind,
+	type Category,
+	type LibraryItem,
+	type LibrarySourceConfig,
+	library,
+} from "@/lib/library";
+
+interface LibraryEditorProps {
 	item: LibraryItem | null;
+	sourceConfig?: LibrarySourceConfig | null;
 	onClose: () => void;
 	onSaved: () => Promise<void>;
-}) {
+}
+
+export function LibraryEditor({
+	item,
+	sourceConfig,
+	onClose,
+	onSaved,
+}: LibraryEditorProps) {
 	const id = useId();
 	const [name, setName] = useState(item?.name ?? "");
 	const [category, setCategory] = useState<Category>(item?.category ?? "mcps");
+	const [agent, setAgent] = useState<AgentKind | "">(item?.agent ?? "");
 	const [content, setContent] = useState("");
 	const [spans, setSpans] = useState<SecretSpan[]>([]);
 	const [reveal, setReveal] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
 	const [needsConfirmation, setNeedsConfirmation] = useState(false);
 	const [error, setError] = useState("");
+
 	useEffect(() => {
-		if (item)
+		if (item) {
 			library
 				.read(item.id)
 				.then((document) => {
@@ -43,28 +57,47 @@ export function LibraryEditor({
 					setSpans(document.secretSpans);
 				})
 				.catch((err) => setError(library.message(err)));
+		}
 	}, [item]);
+
 	async function save() {
 		try {
 			await library.save({
 				itemId: item?.id,
 				category,
+				agent: category === "settings" ? agent || undefined : undefined,
 				name,
 				content,
 				confirmLiteralSecrets: confirmed,
 			});
+			toast.success("Library item saved.");
 			await onSaved();
 		} catch (err) {
 			if (err === "SecretConfirmationRequired") {
 				setNeedsConfirmation(true);
 				setError("");
-			} else setError(library.message(err));
+			} else {
+				setError(library.message(err));
+			}
 		}
 	}
+
+	const missingSettingsAgent = category === "settings" && !agent;
+
 	return (
 		<Card aria-label="Library item editor" className="rounded-lg">
 			<CardContent className="space-y-3 p-4">
-				<h2 className="font-semibold">{item ? "Edit item" : "Create item"}</h2>
+				<div className="space-y-1">
+					<h2 className="font-semibold">{item ? "Edit item" : "New item"}</h2>
+					{sourceConfig ? (
+						<p className="text-xs text-muted-foreground">
+							Stored in{" "}
+							{sourceConfig.kind === "ssh"
+								? `SSH (${sourceConfig.remotePath ?? ""})`
+								: sourceConfig.localPath || "default local library"}
+						</p>
+					) : null}
+				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor={`${id}-name`}>Name</Label>
 					<Input
@@ -78,7 +111,13 @@ export function LibraryEditor({
 					<Select
 						disabled={!!item}
 						value={category}
-						onValueChange={(value) => setCategory(value as Category)}
+						onValueChange={(value) => {
+							const next = value as Category;
+							setCategory(next);
+							if (next !== "settings") {
+								setAgent("");
+							}
+						}}
 					>
 						<SelectTrigger id={`${id}-category`} className="w-full">
 							<SelectValue />
@@ -91,6 +130,25 @@ export function LibraryEditor({
 						</SelectContent>
 					</Select>
 				</div>
+				{category === "settings" ? (
+					<div className="space-y-1.5">
+						<Label htmlFor={`${id}-agent`}>Agent</Label>
+						<Select
+							disabled={!!item}
+							value={agent}
+							onValueChange={(value) => setAgent(value as AgentKind)}
+						>
+							<SelectTrigger id={`${id}-agent`} className="w-full">
+								<SelectValue placeholder="Select an agent" />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="claude-code">Claude Code</SelectItem>
+								<SelectItem value="codex">Codex</SelectItem>
+								<SelectItem value="antigravity">Antigravity</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+				) : null}
 				<Toggle variant="outline" pressed={reveal} onPressedChange={setReveal}>
 					{reveal ? "Hide secrets" : "Reveal secrets"}
 				</Toggle>
@@ -107,7 +165,7 @@ export function LibraryEditor({
 					secretSpans={spans}
 					revealSecrets={reveal}
 				/>
-				{needsConfirmation && (
+				{needsConfirmation ? (
 					<div className="flex items-start gap-2">
 						<Checkbox
 							id={`${id}-confirm`}
@@ -119,16 +177,20 @@ export function LibraryEditor({
 							confirm storing them.
 						</Label>
 					</div>
-				)}
-				{error && (
+				) : null}
+				{error ? (
 					<Alert variant="destructive">
 						<AlertDescription>{error}</AlertDescription>
 					</Alert>
-				)}
+				) : null}
 				<div className="flex gap-2">
 					<Button
+						variant="outline"
 						disabled={
-							!name.trim() || !content || (needsConfirmation && !confirmed)
+							!name.trim() ||
+							!content ||
+							missingSettingsAgent ||
+							(needsConfirmation && !confirmed)
 						}
 						onClick={() => void save()}
 					>

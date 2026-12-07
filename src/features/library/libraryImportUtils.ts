@@ -119,7 +119,9 @@ function effectiveTargetItemId(
 	if (!slug) {
 		return null;
 	}
-	return `${candidate.category}--${slug}`;
+	return candidate.category === "settings"
+		? `settings--${candidate.agent}--${slug}`
+		: `${candidate.category}--${slug}`;
 }
 
 export function findDuplicateCandidateIds(
@@ -181,6 +183,7 @@ export function buildImportSelections(
 		selections.push({
 			candidateId: candidate.candidateId,
 			category: candidate.category,
+			agent: candidate.category === "settings" ? candidate.agent : undefined,
 			name: effectiveCandidateName(candidate, draft),
 			sourceKind: candidate.sourceKind,
 			sourcePath: candidate.sourcePath,

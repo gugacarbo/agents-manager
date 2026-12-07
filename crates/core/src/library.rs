@@ -2,7 +2,7 @@ use crate::{config::detect_secrets, domain::*, error::CoreError, structured};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs,
     io::Write,
     path::{Component, Path, PathBuf},
@@ -13,6 +13,8 @@ use std::{
 struct ItemMeta {
     id: String,
     category: ConfigCategory,
+    #[serde(default)]
+    agent: Option<AgentKind>,
     name: String,
     source_path: String,
 }
@@ -24,6 +26,8 @@ struct Link {
     agent: AgentKind,
     scope: ConfigScope,
     project_id: Option<String>,
+    #[serde(default)]
+    ssh_env_id: Option<String>,
     strategy: SyncStrategy,
     #[serde(default)]
     source_path: String,
@@ -31,6 +35,15 @@ struct Link {
     skill: bool,
     last_synced_sha256: String,
     synced_at: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalLibraryItem {
+    pub id: String,
+    pub category: ConfigCategory,
+    pub agent: Option<AgentKind>,
+    pub name: String,
+    pub source_path: String,
+    pub has_literal_secrets: bool,
 }
 fn io(message: impl Into<String>) -> CoreError {
     CoreError::IoError {
@@ -47,6 +60,30 @@ fn category_name(c: ConfigCategory) -> &'static str {
         ConfigCategory::Rules => "rules",
         ConfigCategory::Settings => "settings",
     }
+}
+fn agent_from_slug(s: &str) -> Option<AgentKind> {
+    match s {
+        "claude-code" => Some(AgentKind::ClaudeCode),
+        "codex" => Some(AgentKind::Codex),
+        "antigravity" => Some(AgentKind::Antigravity),
+        _ => None,
+    }
+}
+fn item_id_for(c: ConfigCategory, agent: Option<AgentKind>, s: &str) -> String {
+    match (c, agent) {
+        (ConfigCategory::Settings, Some(a)) => format!("settings--{}--{s}", agent_key(a)),
+        _ => format!("{}--{s}", category_name(c)),
+    }
+}
+fn is_toml_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+}
+fn is_ext(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 fn slug(name: &str) -> Result<String, CoreError> {
     let s = name
@@ -86,17 +123,215 @@ fn atomic(p: &Path, bytes: &[u8]) -> Result<(), CoreError> {
 fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<(), CoreError> {
     atomic(p, &serde_json::to_vec_pretty(v)?)
 }
-fn metas(dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
+fn raw_index(dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
     read_json(&dir.join("index.json"))
 }
-fn links(dir: &Path) -> Result<Vec<Link>, CoreError> {
-    read_json(&dir.join("sync-state.json"))
+fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
+    let iter = match fs::read_dir(dir) {
+        Ok(iter) => iter,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.into()),
+    };
+    let mut entries = iter.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    Ok(entries)
 }
-fn get(dir: &Path, id: &str) -> Result<ItemMeta, CoreError> {
-    metas(dir)?
+fn push_disk_file_meta(
+    out: &mut BTreeMap<String, ItemMeta>,
+    path: &Path,
+    category: ConfigCategory,
+    agent: Option<AgentKind>,
+) {
+    let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+        return;
+    };
+    let Ok(s) = slug(&stem) else {
+        return;
+    };
+    let id = item_id_for(category, agent, &s);
+    let candidate = ItemMeta {
+        id: id.clone(),
+        category,
+        agent,
+        name: stem,
+        source_path: path.to_string_lossy().into_owned(),
+    };
+    match out.get(&id) {
+        Some(existing) if !is_toml_path(Path::new(&existing.source_path)) => {}
+        _ => {
+            out.insert(id, candidate);
+        }
+    }
+}
+fn scan_disk_items(source_dir: &Path) -> Result<BTreeMap<String, ItemMeta>, CoreError> {
+    let mut discovered = BTreeMap::new();
+    for entry in sorted_dir_entries(&source_dir.join("mcps"))? {
+        let ty = entry.file_type()?;
+        let path = entry.path();
+        if !ty.is_symlink() && ty.is_file() && is_ext(&path, "json") {
+            push_disk_file_meta(&mut discovered, &path, ConfigCategory::Mcps, None);
+        }
+    }
+    for entry in sorted_dir_entries(&source_dir.join("rules"))? {
+        let ty = entry.file_type()?;
+        let path = entry.path();
+        if !ty.is_symlink() && ty.is_file() && is_ext(&path, "md") {
+            push_disk_file_meta(&mut discovered, &path, ConfigCategory::Rules, None);
+        }
+    }
+    for entry in sorted_dir_entries(&source_dir.join("skills"))? {
+        let ty = entry.file_type()?;
+        let dir = entry.path();
+        if ty.is_symlink() || !ty.is_dir() {
+            continue;
+        }
+        let skill_md = dir.join("SKILL.md");
+        if !fs::symlink_metadata(&skill_md).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(s) = slug(&name) else {
+            continue;
+        };
+        let id = item_id_for(ConfigCategory::Skills, None, &s);
+        discovered.entry(id.clone()).or_insert_with(|| ItemMeta {
+            id,
+            category: ConfigCategory::Skills,
+            agent: None,
+            name,
+            source_path: skill_md.to_string_lossy().into_owned(),
+        });
+    }
+    for entry in sorted_dir_entries(&source_dir.join("settings"))? {
+        let ty = entry.file_type()?;
+        let path = entry.path();
+        if ty.is_symlink() {
+            continue;
+        }
+        if ty.is_file() && is_ext(&path, "json") {
+            push_disk_file_meta(&mut discovered, &path, ConfigCategory::Settings, None);
+        } else if ty.is_dir() {
+            let dir_name = entry.file_name().to_string_lossy().into_owned();
+            let Some(agent) = agent_from_slug(&dir_name) else {
+                continue;
+            };
+            for sub in sorted_dir_entries(&path)? {
+                let sub_ty = sub.file_type()?;
+                let sub_path = sub.path();
+                if !sub_ty.is_symlink()
+                    && sub_ty.is_file()
+                    && (is_ext(&sub_path, "json") || is_ext(&sub_path, "toml"))
+                {
+                    push_disk_file_meta(
+                        &mut discovered,
+                        &sub_path,
+                        ConfigCategory::Settings,
+                        Some(agent),
+                    );
+                }
+            }
+        }
+    }
+    Ok(discovered)
+}
+fn metas(source_dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
+    let index_entries = raw_index(source_dir)?;
+    let mut disk_map = scan_disk_items(source_dir)?;
+    let mut seen = HashSet::new();
+    let mut merged = Vec::with_capacity(index_entries.len() + disk_map.len());
+    for mut idx in index_entries {
+        if !seen.insert(idx.id.clone()) {
+            continue;
+        }
+        if let Some(disk_meta) = disk_map.remove(&idx.id) {
+            idx.source_path = disk_meta.source_path;
+            if idx.agent.is_none() {
+                idx.agent = disk_meta.agent;
+            }
+        }
+        merged.push(idx);
+    }
+    for (_, disk_meta) in disk_map {
+        merged.push(disk_meta);
+    }
+    Ok(merged)
+}
+fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
+    read_json(&state_dir.join("sync-state.json"))
+}
+fn get(source_dir: &Path, id: &str) -> Result<ItemMeta, CoreError> {
+    metas(source_dir)?
         .into_iter()
         .find(|x| x.id == id)
         .ok_or_else(|| not_found(id))
+}
+pub fn load_source_config(
+    state_dir: &Path,
+    default_local_dir: &Path,
+) -> Result<LibrarySourceConfig, CoreError> {
+    let path = state_dir.join("library-source.json");
+    match fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(LibrarySourceConfig {
+            kind: LibrarySourceKind::Local,
+            local_path: Some(default_local_dir.to_string_lossy().into_owned()),
+            ssh_env_id: None,
+            remote_path: None,
+        }),
+        Err(e) => Err(e.into()),
+    }
+}
+pub fn save_source_config(
+    state_dir: &Path,
+    config: &LibrarySourceConfig,
+) -> Result<LibrarySourceConfig, CoreError> {
+    let normalized = match config.kind {
+        LibrarySourceKind::Local => {
+            let raw = config.local_path.as_deref().map(str::trim).unwrap_or("");
+            let path = Path::new(raw);
+            if raw.is_empty()
+                || raw.contains('\0')
+                || !path.is_absolute()
+                || raw.split(['/', '\\']).any(|seg| seg == "..")
+                || path.components().any(|c| matches!(c, Component::ParentDir))
+            {
+                return Err(CoreError::InvalidPath {
+                    path: raw.to_owned(),
+                });
+            }
+            LibrarySourceConfig {
+                kind: LibrarySourceKind::Local,
+                local_path: Some(raw.to_owned()),
+                ssh_env_id: None,
+                remote_path: None,
+            }
+        }
+        LibrarySourceKind::Ssh => {
+            let env_id = config.ssh_env_id.as_deref().map(str::trim).unwrap_or("");
+            if env_id.is_empty() || env_id.contains('\0') {
+                return Err(io("ssh_env_id is required"));
+            }
+            let remote = config.remote_path.as_deref().map(str::trim).unwrap_or("");
+            if remote.is_empty()
+                || remote.contains('\0')
+                || remote.contains('\\')
+                || (remote.starts_with('~') && remote != "~" && !remote.starts_with("~/"))
+                || remote.split('/').any(|seg| seg == "." || seg == "..")
+            {
+                return Err(CoreError::InvalidPath {
+                    path: remote.to_owned(),
+                });
+            }
+            LibrarySourceConfig {
+                kind: LibrarySourceKind::Ssh,
+                local_path: None,
+                ssh_env_id: Some(env_id.to_owned()),
+                remote_path: Some(remote.to_owned()),
+            }
+        }
+    };
+    write_json(&state_dir.join("library-source.json"), &normalized)?;
+    Ok(normalized)
 }
 fn hash(s: &[u8]) -> String {
     format!("{:x}", Sha256::digest(s))
@@ -121,6 +356,9 @@ fn target_hash(path: &Path, skill: bool) -> Result<Option<String>, CoreError> {
     }
 }
 fn status(link: &Link) -> SyncTargetStatus {
+    if link.ssh_env_id.is_some() {
+        return SyncTargetStatus::InSync;
+    }
     let p = Path::new(&link.target_path);
     if (fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
         || p.parent()
@@ -134,6 +372,46 @@ fn status(link: &Link) -> SyncTargetStatus {
         Ok(Some(_)) => SyncTargetStatus::Drifted,
         _ => SyncTargetStatus::NotLinked,
     }
+}
+fn link_to_sync_target(l: &Link) -> SyncTarget {
+    SyncTarget {
+        agent: l.agent,
+        scope: l.scope,
+        project_id: l.project_id.clone(),
+        ssh_env_id: l.ssh_env_id.clone(),
+        path: l.target_path.clone(),
+        status: status(l),
+    }
+}
+pub fn list_state_targets(state_dir: &Path, item_id: &str) -> Result<Vec<SyncTarget>, CoreError> {
+    let all = links(state_dir)?;
+    Ok(all
+        .iter()
+        .filter(|l| l.item_id == item_id)
+        .map(link_to_sync_target)
+        .collect())
+}
+pub fn list_items_from_external(
+    entries: &[ExternalLibraryItem],
+    state_dir: &Path,
+) -> Result<Vec<LibraryItem>, CoreError> {
+    let all = links(state_dir)?;
+    Ok(entries
+        .iter()
+        .map(|entry| LibraryItem {
+            id: entry.id.clone(),
+            category: entry.category,
+            agent: entry.agent,
+            name: entry.name.clone(),
+            source_path: entry.source_path.clone(),
+            has_literal_secrets: entry.has_literal_secrets,
+            targets: all
+                .iter()
+                .filter(|l| l.item_id == entry.id)
+                .map(link_to_sync_target)
+                .collect(),
+        })
+        .collect())
 }
 fn skill_has_secrets(path: &Path) -> Result<bool, CoreError> {
     let mut found = false;
@@ -157,7 +435,15 @@ fn skill_has_secrets(path: &Path) -> Result<bool, CoreError> {
 }
 fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<LibraryItem, CoreError> {
     let content = match fs::read_to_string(&meta.source_path) {
-        Ok(content) => content,
+        Ok(raw) => {
+            if meta.category == ConfigCategory::Settings
+                && is_toml_path(Path::new(&meta.source_path))
+            {
+                normalize_settings_content(&raw, ConfigFormat::Toml).unwrap_or(raw)
+            } else {
+                raw
+            }
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.into()),
     };
@@ -176,48 +462,75 @@ fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<LibraryItem, CoreE
     Ok(LibraryItem {
         id: meta.id.clone(),
         category: meta.category,
+        agent: meta.agent,
         name: meta.name.clone(),
         source_path: meta.source_path.clone(),
         has_literal_secrets,
         targets: all
             .iter()
             .filter(|l| l.item_id == meta.id)
-            .map(|l| SyncTarget {
-                agent: l.agent,
-                scope: l.scope,
-                project_id: l.project_id.clone(),
-                path: l.target_path.clone(),
-                status: status(l),
-            })
+            .map(link_to_sync_target)
             .collect(),
     })
 }
-pub fn list_items(dir: &Path) -> Result<Vec<LibraryItem>, CoreError> {
-    let links = links(dir)?;
-    metas(dir)?.iter().map(|m| item(dir, m, &links)).collect()
+fn read_item_source_content(meta: &ItemMeta) -> Result<String, CoreError> {
+    let raw = fs::read_to_string(&meta.source_path)?;
+    if meta.category == ConfigCategory::Settings && is_toml_path(Path::new(&meta.source_path)) {
+        normalize_settings_content(&raw, ConfigFormat::Toml)
+    } else {
+        Ok(raw)
+    }
 }
-pub fn read_item(dir: &Path, id: &str) -> Result<LibraryItemContent, CoreError> {
-    let meta = get(dir, id)?;
-    let content = fs::read_to_string(meta.source_path)?;
+pub fn list_items_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
+) -> Result<Vec<LibraryItem>, CoreError> {
+    let links = links(state_dir)?;
+    metas(source_dir)?
+        .iter()
+        .map(|m| item(source_dir, m, &links))
+        .collect()
+}
+pub fn list_items(dir: &Path) -> Result<Vec<LibraryItem>, CoreError> {
+    list_items_with_state(dir, dir)
+}
+pub fn read_item_with_state(
+    source_dir: &Path,
+    _state_dir: &Path,
+    id: &str,
+) -> Result<LibraryItemContent, CoreError> {
+    let meta = get(source_dir, id)?;
+    let content = read_item_source_content(&meta)?;
     let secret_spans = detect_secrets(&content);
     Ok(LibraryItemContent {
         content,
         secret_spans,
     })
 }
-fn path_for(dir: &Path, c: ConfigCategory, s: &str) -> PathBuf {
-    match c {
-        ConfigCategory::Skills => dir.join("skills").join(s).join("SKILL.md"),
-        ConfigCategory::Rules => dir.join("rules").join(format!("{s}.md")),
+pub fn read_item(dir: &Path, id: &str) -> Result<LibraryItemContent, CoreError> {
+    read_item_with_state(dir, dir, id)
+}
+fn path_for(dir: &Path, c: ConfigCategory, agent: Option<AgentKind>, s: &str) -> PathBuf {
+    match (c, agent) {
+        (ConfigCategory::Skills, _) => dir.join("skills").join(s).join("SKILL.md"),
+        (ConfigCategory::Rules, _) => dir.join("rules").join(format!("{s}.md")),
+        (ConfigCategory::Settings, Some(a)) => dir
+            .join("settings")
+            .join(agent_key(a))
+            .join(format!("{s}.json")),
         _ => dir.join(category_name(c)).join(format!("{s}.json")),
     }
 }
-pub fn save_item(dir: &Path, request: &SaveLibraryItemRequest) -> Result<LibraryItem, CoreError> {
+pub fn save_item_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
+    request: &SaveLibraryItemRequest,
+) -> Result<LibraryItem, CoreError> {
     if !detect_secrets(&request.content).is_empty() && request.confirm_literal_secrets != Some(true)
     {
         return Err(CoreError::SecretConfirmationRequired);
     }
-    if matches!(
+    let parsed_json = if matches!(
         request.category,
         ConfigCategory::Mcps | ConfigCategory::Settings
     ) {
@@ -228,10 +541,14 @@ pub fn save_item(dir: &Path, request: &SaveLibraryItemRequest) -> Result<Library
         if !value.is_object() {
             return Err(io("library JSON must be an object"));
         }
-    }
-    let mut all = metas(dir)?;
+        Some(value)
+    } else {
+        None
+    };
+    let merged = metas(source_dir)?;
+    let mut index = raw_index(source_dir)?;
     let meta = if let Some(id) = &request.item_id {
-        let mut m = all
+        let mut m = merged
             .iter()
             .find(|m| &m.id == id)
             .cloned()
@@ -239,28 +556,53 @@ pub fn save_item(dir: &Path, request: &SaveLibraryItemRequest) -> Result<Library
         if m.category != request.category {
             return Err(io("cannot change item category"));
         }
+        if m.category == ConfigCategory::Settings
+            && request.agent.is_some()
+            && request.agent != m.agent
+        {
+            return Err(io("cannot change item agent"));
+        }
         m.name = request.name.clone();
         m
     } else {
-        let slug = slug(&request.name)?;
-        let id = format!("{}--{slug}", category_name(request.category));
-        if all.iter().any(|m| m.id == id) {
+        let effective_agent = if request.category == ConfigCategory::Settings {
+            request.agent
+        } else {
+            None
+        };
+        let item_slug = slug(&request.name)?;
+        let id = item_id_for(request.category, effective_agent, &item_slug);
+        if merged.iter().any(|m| m.id == id) {
             return Err(io("library item already exists"));
         }
         ItemMeta {
             id,
             category: request.category,
+            agent: effective_agent,
             name: request.name.clone(),
-            source_path: path_for(dir, request.category, &slug)
+            source_path: path_for(source_dir, request.category, effective_agent, &item_slug)
                 .to_string_lossy()
                 .into_owned(),
         }
     };
-    atomic(Path::new(&meta.source_path), request.content.as_bytes())?;
-    all.retain(|m| m.id != meta.id);
-    all.push(meta.clone());
-    write_json(&dir.join("index.json"), &all)?;
-    item(dir, &meta, &links(dir)?)
+    let disk_content = if meta.category == ConfigCategory::Settings
+        && is_toml_path(Path::new(&meta.source_path))
+    {
+        let value = parsed_json
+            .as_ref()
+            .ok_or_else(|| io("expected JSON object"))?;
+        toml::to_string_pretty(value).map_err(|e| io(e.to_string()))?
+    } else {
+        request.content.clone()
+    };
+    atomic(Path::new(&meta.source_path), disk_content.as_bytes())?;
+    index.retain(|m| m.id != meta.id);
+    index.push(meta.clone());
+    write_json(&source_dir.join("index.json"), &index)?;
+    item(source_dir, &meta, &links(state_dir)?)
+}
+pub fn save_item(dir: &Path, request: &SaveLibraryItemRequest) -> Result<LibraryItem, CoreError> {
+    save_item_with_state(dir, dir, request)
 }
 fn copy_aux(source: &Path, target: &Path, root: bool) -> Result<(), CoreError> {
     fs::create_dir_all(target)?;
@@ -358,8 +700,9 @@ pub fn skill_dir_has_secrets(path: &Path) -> Result<bool, CoreError> {
     skill_has_secrets(path)
 }
 
-pub fn promote(
-    dir: &Path,
+pub fn promote_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
     entry: ConfigFileEntry,
     name: &str,
     confirm: Option<bool>,
@@ -384,11 +727,18 @@ pub fn promote(
             content = normalize_settings_content(&content, entry.format)?;
         }
     }
-    let result = save_item(
-        dir,
+    let agent = if entry.category == ConfigCategory::Settings {
+        Some(entry.agent)
+    } else {
+        None
+    };
+    let result = save_item_with_state(
+        source_dir,
+        state_dir,
         &SaveLibraryItemRequest {
             item_id: None,
             category: entry.category,
+            agent,
             name: name.into(),
             content,
             confirm_literal_secrets: confirm,
@@ -403,11 +753,24 @@ pub fn promote(
             .ok_or_else(|| io("missing skill directory"))?;
         copy_aux(source, target, true)?;
     }
-    let meta = get(dir, &result.id)?;
-    item(dir, &meta, &links(dir)?)
+    let meta = get(source_dir, &result.id)?;
+    item(source_dir, &meta, &links(state_dir)?)
 }
-pub fn delete_item(dir: &Path, id: &str) -> Result<(), CoreError> {
-    let meta = get(dir, id)?;
+pub fn promote(
+    dir: &Path,
+    entry: ConfigFileEntry,
+    name: &str,
+    confirm: Option<bool>,
+    mcp_server_name: Option<&str>,
+) -> Result<LibraryItem, CoreError> {
+    promote_with_state(dir, dir, entry, name, confirm, mcp_server_name)
+}
+pub fn delete_item_with_state(
+    source_dir: &Path,
+    _state_dir: &Path,
+    id: &str,
+) -> Result<(), CoreError> {
+    let meta = get(source_dir, id)?;
     let path = Path::new(&meta.source_path);
     if meta.category == ConfigCategory::Skills {
         let parent = path.parent().ok_or_else(|| io("missing skill directory"))?;
@@ -423,9 +786,19 @@ pub fn delete_item(dir: &Path, id: &str) -> Result<(), CoreError> {
             Err(e) => return Err(e.into()),
         }
     }
-    let mut all = metas(dir)?;
-    all.retain(|m| m.id != id);
-    write_json(&dir.join("index.json"), &all)
+    let index_path = source_dir.join("index.json");
+    if index_path.exists() {
+        let mut index = raw_index(source_dir)?;
+        let before = index.len();
+        index.retain(|m| m.id != id);
+        if index.len() != before {
+            write_json(&index_path, &index)?;
+        }
+    }
+    Ok(())
+}
+pub fn delete_item(dir: &Path, id: &str) -> Result<(), CoreError> {
+    delete_item_with_state(dir, dir, id)
 }
 
 fn fingerprint_path(path: &Path, hasher: &mut Sha256) -> Result<(), CoreError> {
@@ -445,8 +818,12 @@ fn fingerprint_path(path: &Path, hasher: &mut Sha256) -> Result<(), CoreError> {
     }
     Ok(())
 }
-pub fn item_fingerprint(dir: &Path, id: &str) -> Result<String, CoreError> {
-    let m = get(dir, id)?;
+pub fn item_fingerprint_with_state(
+    source_dir: &Path,
+    _state_dir: &Path,
+    id: &str,
+) -> Result<String, CoreError> {
+    let m = get(source_dir, id)?;
     let path = Path::new(&m.source_path);
     let source = if m.category == ConfigCategory::Skills {
         path.parent().ok_or_else(|| io("missing skill directory"))?
@@ -456,6 +833,61 @@ pub fn item_fingerprint(dir: &Path, id: &str) -> Result<String, CoreError> {
     let mut digest = Sha256::new();
     fingerprint_path(source, &mut digest)?;
     Ok(format!("{:x}", digest.finalize()))
+}
+pub fn item_fingerprint(dir: &Path, id: &str) -> Result<String, CoreError> {
+    item_fingerprint_with_state(dir, dir, id)
+}
+fn collect_skill_aux_files(
+    root: &Path,
+    current: &Path,
+    out: &mut Vec<ImportSkillFile>,
+) -> Result<(), CoreError> {
+    for entry in sorted_dir_entries(current)? {
+        let ty = entry.file_type()?;
+        let path = entry.path();
+        if ty.is_symlink() {
+            return Err(io("skill auxiliary symlinks are not supported"));
+        }
+        if ty.is_dir() {
+            collect_skill_aux_files(root, &path, out)?;
+        } else if ty.is_file() {
+            if current == root && entry.file_name() == "SKILL.md" {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| io(e.to_string()))?
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push(ImportSkillFile {
+                relative_path: rel,
+                bytes: fs::read(&path)?,
+            });
+        }
+    }
+    Ok(())
+}
+pub fn read_skill_payload(
+    source_dir: &Path,
+    item_id: &str,
+) -> Result<(String, Vec<ImportSkillFile>, String), CoreError> {
+    let meta = get(source_dir, item_id)?;
+    if meta.category != ConfigCategory::Skills {
+        return Err(io("item is not a skill"));
+    }
+    let skill_md = fs::read_to_string(&meta.source_path)?;
+    let skill_dir = Path::new(&meta.source_path)
+        .parent()
+        .ok_or_else(|| io("missing skill directory"))?;
+    let mut aux_files = Vec::new();
+    collect_skill_aux_files(skill_dir, skill_dir, &mut aux_files)?;
+    aux_files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    let mut digest = Sha256::new();
+    fingerprint_path(skill_dir, &mut digest)?;
+    let fingerprint = format!("{:x}", digest.finalize());
+    Ok((skill_md, aux_files, fingerprint))
 }
 fn link_path(meta: &ItemMeta, target: &Path) -> Result<(PathBuf, PathBuf), CoreError> {
     let source = Path::new(&meta.source_path);
@@ -474,13 +906,16 @@ fn link_path(meta: &ItemMeta, target: &Path) -> Result<(PathBuf, PathBuf), CoreE
         Ok((target.to_path_buf(), source.to_path_buf()))
     }
 }
-pub fn is_managed_target(dir: &Path, path: &Path) -> Result<bool, CoreError> {
+pub fn is_managed_target_with_state(
+    _source_dir: &Path,
+    state_dir: &Path,
+    path: &Path,
+) -> Result<bool, CoreError> {
     let target = path.to_string_lossy();
-    let state = links(dir)?;
-    for link in state
-        .iter()
-        .filter(|l| l.target_path == target && l.strategy == SyncStrategy::Symlink)
-    {
+    let state = links(state_dir)?;
+    for link in state.iter().filter(|l| {
+        l.ssh_env_id.is_none() && l.target_path == target && l.strategy == SyncStrategy::Symlink
+    }) {
         let actual = if link.skill {
             path.parent().unwrap_or(path)
         } else {
@@ -498,81 +933,138 @@ pub fn is_managed_target(dir: &Path, path: &Path) -> Result<bool, CoreError> {
     }
     Ok(false)
 }
+pub fn is_managed_target(dir: &Path, path: &Path) -> Result<bool, CoreError> {
+    is_managed_target_with_state(dir, dir, path)
+}
 fn is_symlink(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
-fn checked_target(dir: &Path, meta: &ItemMeta, path: &Path) -> Result<(), CoreError> {
+fn checked_target(state_dir: &Path, meta: &ItemMeta, path: &Path) -> Result<(), CoreError> {
     let (actual, _) = link_path(meta, path)?;
-    if (is_symlink(path) || is_symlink(&actual)) && !is_managed_target(dir, path)? {
+    if (is_symlink(path) || is_symlink(&actual))
+        && !is_managed_target_with_state(state_dir, state_dir, path)?
+    {
         return Err(CoreError::PathNotAllowed {
             path: path.display().to_string(),
         });
     }
     Ok(())
 }
-fn proposed(
-    meta: &ItemMeta,
-    target: &ResolvedSyncTarget,
-    current: Option<&str>,
-) -> Result<String, CoreError> {
-    let source = fs::read_to_string(&meta.source_path)?;
-    if !matches!(
-        meta.category,
-        ConfigCategory::Mcps | ConfigCategory::Settings
-    ) {
-        return Ok(source);
+fn resolve_sync_strategy(category: ConfigCategory, copy: bool, is_ssh: bool) -> SyncStrategy {
+    match category {
+        ConfigCategory::Mcps | ConfigCategory::Settings => SyncStrategy::Merge,
+        ConfigCategory::Rules => SyncStrategy::Copy,
+        ConfigCategory::Skills => {
+            if is_ssh || copy {
+                SyncStrategy::Copy
+            } else {
+                SyncStrategy::Symlink
+            }
+        }
     }
-    let mut patch: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source)
-        .map_err(|e| CoreError::SyntaxError {
-            message: e.to_string(),
+}
+pub fn compute_proposed_content(
+    category: ConfigCategory,
+    source_content: &str,
+    format: ConfigFormat,
+    target_path: &str,
+    current_content: Option<&str>,
+) -> Result<String, CoreError> {
+    if !matches!(category, ConfigCategory::Mcps | ConfigCategory::Settings) {
+        return Ok(source_content.to_owned());
+    }
+    let mut patch: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(source_content).map_err(|e| CoreError::SyntaxError {
+            message: format!("Library item: {e}"),
         })?;
-    if meta.category == ConfigCategory::Mcps
-        && target.entry.format == ConfigFormat::Toml
+    if category == ConfigCategory::Mcps
+        && format == ConfigFormat::Toml
         && let Some(servers) = patch.remove("mcpServers")
     {
         patch.insert("mcp_servers".into(), servers);
     }
     let req = StructuredSaveRequest {
-        path: target.entry.path.clone(),
+        path: target_path.to_owned(),
         expected_sha256: String::new(),
         mcp_servers: None,
         settings_patch: Some(patch),
         force_overwrite: None,
     };
-    match target.entry.format {
-        ConfigFormat::Json => structured::json_content(current.unwrap_or("{}"), &req),
-        ConfigFormat::Toml => structured::toml_content(current.unwrap_or(""), &req),
+    let annotate_syntax = |err: CoreError| match err {
+        CoreError::SyntaxError { message } => CoreError::SyntaxError {
+            message: format!("{target_path}: {message}"),
+        },
+        other => other,
+    };
+    match format {
+        ConfigFormat::Json => {
+            let base = current_content
+                .filter(|content| !content.trim().is_empty())
+                .unwrap_or("{}");
+            structured::json_content(base, &req).map_err(annotate_syntax)
+        }
+        ConfigFormat::Toml => {
+            structured::toml_content(current_content.unwrap_or(""), &req).map_err(annotate_syntax)
+        }
         ConfigFormat::Markdown => Err(io("unsupported merge format")),
     }
 }
-pub fn preview_sync(
-    dir: &Path,
+pub fn detect_item_secrets(
+    category: ConfigCategory,
+    content: &str,
+    aux_files: Option<&[ImportSkillFile]>,
+) -> bool {
+    if !detect_secrets(content).is_empty() {
+        return true;
+    }
+    if category == ConfigCategory::Skills
+        && let Some(files) = aux_files
+    {
+        for file in files {
+            if std::str::from_utf8(&file.bytes).is_ok_and(|text| !detect_secrets(text).is_empty()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn proposed(
+    meta: &ItemMeta,
+    target: &ResolvedSyncTarget,
+    current: Option<&str>,
+) -> Result<String, CoreError> {
+    let source = read_item_source_content(meta)?;
+    compute_proposed_content(
+        meta.category,
+        &source,
+        target.entry.format,
+        &target.entry.path,
+        current,
+    )
+}
+pub fn preview_sync_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
     id: &str,
     targets: &[ResolvedSyncTarget],
 ) -> Result<Vec<SyncPreviewItem>, CoreError> {
-    let meta = get(dir, id)?;
+    let meta = get(source_dir, id)?;
     let mut out = Vec::new();
     for target in targets {
         if target.entry.category != meta.category {
             return Err(io("target category mismatch"));
         }
+        if target.ssh_env_id.is_some() {
+            return Err(io("remote SSH targets must use preview_remote_sync"));
+        }
         let path = Path::new(&target.entry.path);
-        checked_target(dir, &meta, path)?;
+        checked_target(state_dir, &meta, path)?;
         let current = match fs::read_to_string(path) {
             Ok(s) => Some(s),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
-        let strategy = if matches!(
-            meta.category,
-            ConfigCategory::Mcps | ConfigCategory::Settings
-        ) {
-            SyncStrategy::Merge
-        } else if target.copy {
-            SyncStrategy::Copy
-        } else {
-            SyncStrategy::Symlink
-        };
+        let strategy = resolve_sync_strategy(meta.category, target.copy, false);
         let content = proposed(&meta, target, current.as_deref())?;
         let expected_sha256 = target_hash(path, meta.category == ConfigCategory::Skills)?;
         let (actual, source) = link_path(&meta, path)?;
@@ -580,7 +1072,8 @@ pub fn preview_sync(
         let changed = if strategy == SyncStrategy::Symlink {
             !linked
         } else if meta.category == ConfigCategory::Skills {
-            expected_sha256.as_deref() != Some(item_fingerprint(dir, id)?.as_str())
+            expected_sha256.as_deref()
+                != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
         } else {
             current.as_deref() != Some(content.as_str())
         };
@@ -592,6 +1085,7 @@ pub fn preview_sync(
             target_path: target.entry.path.clone(),
             agent: target.entry.agent,
             scope: target.scope,
+            ssh_env_id: target.ssh_env_id.clone(),
             strategy,
             current_secret_spans: current.as_deref().map(detect_secrets).unwrap_or_default(),
             proposed_secret_spans: detect_secrets(&content),
@@ -603,6 +1097,109 @@ pub fn preview_sync(
         });
     }
     Ok(out)
+}
+pub fn preview_sync(
+    dir: &Path,
+    id: &str,
+    targets: &[ResolvedSyncTarget],
+) -> Result<Vec<SyncPreviewItem>, CoreError> {
+    preview_sync_with_state(dir, dir, id, targets)
+}
+#[allow(clippy::too_many_arguments)]
+pub fn preview_remote_sync(
+    source_dir: &Path,
+    item_id: &str,
+    agent: AgentKind,
+    scope: ConfigScope,
+    ssh_env_id: &str,
+    target_path: &str,
+    format: ConfigFormat,
+    current_content: Option<&str>,
+    current_sha256: Option<String>,
+    current_fingerprint: Option<String>,
+) -> Result<SyncPreviewItem, CoreError> {
+    let meta = get(source_dir, item_id)?;
+    let strategy = resolve_sync_strategy(meta.category, true, true);
+    let source_content = read_item_source_content(&meta)?;
+    let proposed_content = compute_proposed_content(
+        meta.category,
+        &source_content,
+        format,
+        target_path,
+        current_content,
+    )?;
+    let expected_sha256 = if meta.category == ConfigCategory::Skills {
+        current_fingerprint.or(current_sha256)
+    } else {
+        current_sha256.or_else(|| current_content.map(|c| hash(c.as_bytes())))
+    };
+    let changed = if meta.category == ConfigCategory::Skills {
+        let local_fp = item_fingerprint_with_state(source_dir, source_dir, item_id)?;
+        expected_sha256.as_deref() != Some(local_fp.as_str())
+    } else {
+        current_content != Some(proposed_content.as_str())
+    };
+    Ok(SyncPreviewItem {
+        target_path: target_path.to_owned(),
+        agent,
+        scope,
+        ssh_env_id: Some(ssh_env_id.to_owned()),
+        strategy,
+        current_secret_spans: current_content.map(detect_secrets).unwrap_or_default(),
+        proposed_secret_spans: detect_secrets(&proposed_content),
+        current_content: current_content.map(ToOwned::to_owned),
+        proposed_content,
+        expected_sha256,
+        changed,
+        warnings: Vec::new(),
+    })
+}
+fn infer_category_from_id(item_id: &str) -> ConfigCategory {
+    if item_id.starts_with("mcps--") {
+        ConfigCategory::Mcps
+    } else if item_id.starts_with("skills--") {
+        ConfigCategory::Skills
+    } else if item_id.starts_with("settings--") {
+        ConfigCategory::Settings
+    } else {
+        ConfigCategory::Rules
+    }
+}
+pub fn record_remote_sync_link(
+    source_dir: &Path,
+    state_dir: &Path,
+    item_id: &str,
+    ssh_env_id: &str,
+    agent: AgentKind,
+    target_path: &str,
+    digest: &str,
+) -> Result<(), CoreError> {
+    let (category, source_path) = match get(source_dir, item_id) {
+        Ok(meta) => (meta.category, meta.source_path),
+        Err(CoreError::NotFound { .. }) => (infer_category_from_id(item_id), String::new()),
+        Err(err) => return Err(err),
+    };
+    let strategy = resolve_sync_strategy(category, true, true);
+    let mut state = links(state_dir)?;
+    state.retain(|l| {
+        l.item_id != item_id
+            || l.target_path != target_path
+            || l.ssh_env_id.as_deref() != Some(ssh_env_id)
+    });
+    state.push(Link {
+        item_id: item_id.to_owned(),
+        target_path: target_path.to_owned(),
+        agent,
+        scope: ConfigScope::Global,
+        project_id: None,
+        ssh_env_id: Some(ssh_env_id.to_owned()),
+        strategy,
+        source_path,
+        skill: category == ConfigCategory::Skills,
+        last_synced_sha256: digest.to_owned(),
+        synced_at: chrono::Utc::now().to_rfc3339(),
+    });
+    write_json(&state_dir.join("sync-state.json"), &state)
 }
 fn backup_file(dir: &Path, target: &Path) -> Result<Option<String>, CoreError> {
     let bytes = match fs::read(target) {
@@ -663,14 +1260,14 @@ fn copy_skill_files(
     Ok(())
 }
 fn write_target(
-    dir: &Path,
+    state_dir: &Path,
     backups: &Path,
     meta: &ItemMeta,
     target: &ResolvedSyncTarget,
     preview: &SyncPreviewItem,
 ) -> Result<Option<String>, CoreError> {
     let p = Path::new(&target.entry.path);
-    checked_target(dir, meta, p)?;
+    checked_target(state_dir, meta, p)?;
     let current = target_hash(p, meta.category == ConfigCategory::Skills)?;
     if current != preview.expected_sha256 {
         return Err(CoreError::ExternalConflict);
@@ -708,8 +1305,9 @@ fn write_target(
         Ok(backup)
     }
 }
-pub fn apply_sync(
-    dir: &Path,
+pub fn apply_sync_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
     backups: &Path,
     id: &str,
     targets: &[ResolvedSyncTarget],
@@ -718,48 +1316,50 @@ pub fn apply_sync(
     if targets.len() != previews.len() {
         return Err(io("preview required for every target"));
     }
-    let meta = get(dir, id)?;
-    let mut state = links(dir)?;
+    let meta = get(source_dir, id)?;
+    let mut state = links(state_dir)?;
     let mut out = Vec::new();
     for (target, preview) in targets.iter().zip(previews) {
-        let strategy = if matches!(
-            meta.category,
-            ConfigCategory::Mcps | ConfigCategory::Settings
-        ) {
-            SyncStrategy::Merge
-        } else if target.copy {
-            SyncStrategy::Copy
-        } else {
-            SyncStrategy::Symlink
-        };
-        let result = if preview.target_path != target.entry.path
+        let strategy =
+            resolve_sync_strategy(meta.category, target.copy, target.ssh_env_id.is_some());
+        let result = if target.ssh_env_id.is_some() {
+            Err(io(
+                "remote SSH targets cannot be synced via local filesystem",
+            ))
+        } else if preview.target_path != target.entry.path
             || preview.agent != target.entry.agent
             || preview.scope != target.scope
+            || preview.ssh_env_id != target.ssh_env_id
             || preview.strategy != strategy
         {
             Err(io("preview does not match target"))
         } else {
-            write_target(dir, backups, &meta, target, preview)
+            write_target(state_dir, backups, &meta, target, preview)
         };
         match result {
             Ok(backup) => {
                 let path = Path::new(&target.entry.path);
                 let digest = target_hash(path, meta.category == ConfigCategory::Skills)?
                     .ok_or_else(|| io("missing synced target"))?;
-                state.retain(|l| l.item_id != id || l.target_path != target.entry.path);
+                state.retain(|l| {
+                    l.item_id != id
+                        || l.target_path != target.entry.path
+                        || l.ssh_env_id != target.ssh_env_id
+                });
                 state.push(Link {
                     item_id: id.into(),
                     target_path: target.entry.path.clone(),
                     agent: target.entry.agent,
                     scope: target.scope,
                     project_id: target.project_id.clone(),
+                    ssh_env_id: target.ssh_env_id.clone(),
                     strategy,
                     source_path: meta.source_path.clone(),
                     skill: meta.category == ConfigCategory::Skills,
                     last_synced_sha256: digest,
                     synced_at: chrono::Utc::now().to_rfc3339(),
                 });
-                write_json(&dir.join("sync-state.json"), &state)?;
+                write_json(&state_dir.join("sync-state.json"), &state)?;
                 out.push(SyncApplyResult {
                     target_path: target.entry.path.clone(),
                     applied: true,
@@ -779,15 +1379,32 @@ pub fn apply_sync(
     }
     Ok(out)
 }
-pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {
-    let mut state = links(dir)?;
+pub fn apply_sync(
+    dir: &Path,
+    backups: &Path,
+    id: &str,
+    targets: &[ResolvedSyncTarget],
+    previews: &[SyncPreviewItem],
+) -> Result<Vec<SyncApplyResult>, CoreError> {
+    apply_sync_with_state(dir, dir, backups, id, targets, previews)
+}
+pub fn unlink_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
+    id: &str,
+    path: &Path,
+) -> Result<(), CoreError> {
+    let mut state = links(state_dir)?;
     let target = path.to_string_lossy();
     let entry = state
         .iter()
         .find(|l| l.item_id == id && l.target_path == target)
         .cloned()
         .ok_or_else(|| not_found(&target))?;
-    if entry.strategy == SyncStrategy::Symlink && is_managed_target(dir, path)? {
+    if entry.ssh_env_id.is_none()
+        && entry.strategy == SyncStrategy::Symlink
+        && is_managed_target_with_state(source_dir, state_dir, path)?
+    {
         let actual = if entry.skill {
             path.parent().ok_or_else(|| io("missing skill target"))?
         } else {
@@ -796,7 +1413,10 @@ pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {
         fs::remove_file(actual)?;
     }
     state.retain(|l| l.item_id != id || l.target_path != target);
-    write_json(&dir.join("sync-state.json"), &state)
+    write_json(&state_dir.join("sync-state.json"), &state)
+}
+pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {
+    unlink_with_state(dir, dir, id, path)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -941,11 +1561,12 @@ fn push_mcp_candidates(
     Ok(())
 }
 
-pub fn build_import_candidates(
-    library_dir: &Path,
+pub fn build_import_candidates_with_state(
+    source_dir: &Path,
+    _state_dir: &Path,
     sources: &[ImportSourceEntry],
 ) -> Result<Vec<LibraryImportCandidate>, CoreError> {
-    let existing_ids: HashSet<String> = metas(library_dir)?.into_iter().map(|m| m.id).collect();
+    let existing_ids: HashSet<String> = metas(source_dir)?.into_iter().map(|m| m.id).collect();
     let mut seen: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
 
@@ -978,7 +1599,8 @@ pub fn build_import_candidates(
                     continue;
                 }
                 let preview_content = serde_json::to_string_pretty(&value)?;
-                let target_item_id = format!("settings--{item_slug}");
+                let target_item_id =
+                    item_id_for(ConfigCategory::Settings, Some(source.agent), &item_slug);
                 let conflict_status = if existing_ids.contains(&target_item_id) {
                     ImportConflictStatus::Existing
                 } else {
@@ -1077,6 +1699,12 @@ pub fn build_import_candidates(
 
     Ok(out)
 }
+pub fn build_import_candidates(
+    library_dir: &Path,
+    sources: &[ImportSourceEntry],
+) -> Result<Vec<LibraryImportCandidate>, CoreError> {
+    build_import_candidates_with_state(library_dir, library_dir, sources)
+}
 
 fn validate_skill_aux_path(rel: &str) -> Result<PathBuf, CoreError> {
     if rel.is_empty() || rel.contains('\0') || rel.contains('\\') || rel.starts_with('/') {
@@ -1123,7 +1751,8 @@ fn write_aux_files(target_dir: &Path, aux_files: &[ImportSkillFile]) -> Result<(
 }
 
 fn import_single_item_inner(
-    library_dir: &Path,
+    source_dir: &Path,
+    state_dir: &Path,
     selection: &LibraryImportSelection,
     content: &str,
     skill_aux_files: Option<&[ImportSkillFile]>,
@@ -1146,32 +1775,37 @@ fn import_single_item_inner(
         }
     }
 
-    let mut has_secrets = !detect_secrets(content).is_empty();
-    if selection.category == ConfigCategory::Skills {
-        if let Some(aux_files) = skill_aux_files {
-            for file in aux_files {
-                validate_skill_aux_path(&file.relative_path)?;
-                if std::str::from_utf8(&file.bytes)
-                    .is_ok_and(|text| !detect_secrets(text).is_empty())
-                {
-                    has_secrets = true;
-                }
-            }
-        } else if let Some(source_dir) = local_skill_source_dir
-            && skill_has_secrets(source_dir)?
-        {
-            has_secrets = true;
+    if selection.category == ConfigCategory::Skills
+        && let Some(aux_files) = skill_aux_files
+    {
+        for file in aux_files {
+            validate_skill_aux_path(&file.relative_path)?;
         }
+    }
+    let mut has_secrets = detect_item_secrets(selection.category, content, skill_aux_files);
+    if !has_secrets
+        && selection.category == ConfigCategory::Skills
+        && skill_aux_files.is_none()
+        && let Some(skill_source_dir) = local_skill_source_dir
+        && skill_has_secrets(skill_source_dir)?
+    {
+        has_secrets = true;
     }
 
     if has_secrets && selection.confirm_literal_secrets != Some(true) {
         return Err(CoreError::SecretConfirmationRequired);
     }
 
+    let effective_agent = if selection.category == ConfigCategory::Settings {
+        selection.agent
+    } else {
+        None
+    };
     let item_slug = slug(&selection.name)?;
-    let target_id = format!("{}--{item_slug}", category_name(selection.category));
-    let mut all = metas(library_dir)?;
-    let existing = all.iter().find(|m| m.id == target_id).cloned();
+    let target_id = item_id_for(selection.category, effective_agent, &item_slug);
+    let merged = metas(source_dir)?;
+    let mut index = raw_index(source_dir)?;
+    let existing = merged.iter().find(|m| m.id == target_id).cloned();
 
     let (status, meta) = match selection.conflict_action {
         ImportConflictAction::Skip => return Ok((LibraryImportItemStatus::Skipped, None)),
@@ -1184,16 +1818,25 @@ fn import_single_item_inner(
                 ItemMeta {
                     id: target_id,
                     category: selection.category,
+                    agent: effective_agent,
                     name: selection.name.clone(),
-                    source_path: path_for(library_dir, selection.category, &item_slug)
-                        .to_string_lossy()
-                        .into_owned(),
+                    source_path: path_for(
+                        source_dir,
+                        selection.category,
+                        effective_agent,
+                        &item_slug,
+                    )
+                    .to_string_lossy()
+                    .into_owned(),
                 },
             )
         }
         ImportConflictAction::Overwrite => {
             if let Some(mut existing_meta) = existing {
                 existing_meta.name = selection.name.clone();
+                if existing_meta.agent.is_none() {
+                    existing_meta.agent = effective_agent;
+                }
                 (LibraryImportItemStatus::Overwritten, existing_meta)
             } else {
                 (
@@ -1201,10 +1844,16 @@ fn import_single_item_inner(
                     ItemMeta {
                         id: target_id,
                         category: selection.category,
+                        agent: effective_agent,
                         name: selection.name.clone(),
-                        source_path: path_for(library_dir, selection.category, &item_slug)
-                            .to_string_lossy()
-                            .into_owned(),
+                        source_path: path_for(
+                            source_dir,
+                            selection.category,
+                            effective_agent,
+                            &item_slug,
+                        )
+                        .to_string_lossy()
+                        .into_owned(),
                     },
                 )
             }
@@ -1224,8 +1873,8 @@ fn import_single_item_inner(
         }
         let aux_result = if let Some(aux_files) = skill_aux_files {
             write_aux_files(target_dir, aux_files)
-        } else if let Some(source_dir) = local_skill_source_dir {
-            copy_aux(source_dir, target_dir, true)
+        } else if let Some(skill_source_dir) = local_skill_source_dir {
+            copy_aux(skill_source_dir, target_dir, true)
         } else {
             fs::create_dir_all(target_dir).map_err(CoreError::from)
         };
@@ -1238,22 +1887,24 @@ fn import_single_item_inner(
     }
 
     atomic(Path::new(&meta.source_path), content.as_bytes())?;
-    all.retain(|m| m.id != meta.id);
-    all.push(meta.clone());
-    write_json(&library_dir.join("index.json"), &all)?;
-    let lib_item = item(library_dir, &meta, &links(library_dir)?)?;
+    index.retain(|m| m.id != meta.id);
+    index.push(meta.clone());
+    write_json(&source_dir.join("index.json"), &index)?;
+    let lib_item = item(source_dir, &meta, &links(state_dir)?)?;
     Ok((status, Some(lib_item)))
 }
 
-pub fn import_single_item(
-    library_dir: &Path,
+pub fn import_single_item_with_state(
+    source_dir: &Path,
+    state_dir: &Path,
     selection: &LibraryImportSelection,
     content: &str,
     skill_aux_files: Option<&[ImportSkillFile]>,
     local_skill_source_dir: Option<&Path>,
 ) -> LibraryImportItemResult {
     match import_single_item_inner(
-        library_dir,
+        source_dir,
+        state_dir,
         selection,
         content,
         skill_aux_files,
@@ -1276,6 +1927,23 @@ pub fn import_single_item(
     }
 }
 
+pub fn import_single_item(
+    library_dir: &Path,
+    selection: &LibraryImportSelection,
+    content: &str,
+    skill_aux_files: Option<&[ImportSkillFile]>,
+    local_skill_source_dir: Option<&Path>,
+) -> LibraryImportItemResult {
+    import_single_item_with_state(
+        library_dir,
+        library_dir,
+        selection,
+        content,
+        skill_aux_files,
+        local_skill_source_dir,
+    )
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod import_tests {
@@ -1291,6 +1959,7 @@ mod import_tests {
         LibraryImportSelection {
             candidate_id: format!("cand-{name}"),
             category,
+            agent: None,
             name: name.into(),
             source_kind: ImportSourceKind::Global,
             source_path: "/tmp/source".into(),
@@ -1660,5 +2329,67 @@ mod import_tests {
             assert_eq!(sym_res.status, LibraryImportItemStatus::Failed);
             assert!(!lib.join("skills/sym-skill").exists());
         }
+    }
+
+    #[test]
+    fn import_preserves_agent_on_settings_candidates_and_items() {
+        let tmp = tempdir().unwrap();
+        let lib = tmp.path().join("library");
+        let state = tmp.path().join("state");
+        let sources = vec![
+            ImportSourceEntry {
+                agent: AgentKind::ClaudeCode,
+                category: ConfigCategory::Settings,
+                format: ConfigFormat::Json,
+                source_kind: ImportSourceKind::Global,
+                source_label: "Global".into(),
+                project_id: None,
+                ssh_env_id: None,
+                source_path: "/home/u/.claude/settings.json".into(),
+                label: "settings.json".into(),
+                content: r#"{"theme":"dark"}"#.into(),
+                has_aux_secrets: false,
+            },
+            ImportSourceEntry {
+                agent: AgentKind::Codex,
+                category: ConfigCategory::Settings,
+                format: ConfigFormat::Toml,
+                source_kind: ImportSourceKind::Global,
+                source_label: "Global".into(),
+                project_id: None,
+                ssh_env_id: None,
+                source_path: "/home/u/.codex/config.toml".into(),
+                label: "config.toml".into(),
+                content: "model = \"gpt-5\"\n".into(),
+                has_aux_secrets: false,
+            },
+        ];
+
+        let candidates = build_import_candidates_with_state(&lib, &state, &sources).unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(
+            candidates[0].target_item_id,
+            "settings--claude-code--settings"
+        );
+        assert_eq!(candidates[1].target_item_id, "settings--codex--config");
+
+        let mut sel = base_selection(
+            ConfigCategory::Settings,
+            "settings",
+            ImportConflictAction::Rename,
+            None,
+        );
+        sel.agent = Some(AgentKind::ClaudeCode);
+        let imported =
+            import_single_item_with_state(&lib, &state, &sel, r#"{"theme":"dark"}"#, None, None);
+        assert_eq!(imported.status, LibraryImportItemStatus::Imported);
+        let item = imported.item.unwrap();
+        assert_eq!(item.id, "settings--claude-code--settings");
+        assert_eq!(item.agent, Some(AgentKind::ClaudeCode));
+        assert!(lib.join("settings/claude-code/settings.json").is_file());
+
+        let after = build_import_candidates_with_state(&lib, &state, &sources).unwrap();
+        assert_eq!(after[0].conflict_status, ImportConflictStatus::Existing);
+        assert_eq!(after[1].conflict_status, ImportConflictStatus::New);
     }
 }

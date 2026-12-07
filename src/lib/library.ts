@@ -5,22 +5,32 @@ import { agentKindSchema } from "@/lib/schemas";
 
 const category = z.enum(["mcps", "skills", "rules", "settings"]);
 const scope = z.enum(["global", "project"]);
+const librarySourceKind = z.enum(["local", "ssh"]);
+const librarySourceConfig = z.object({
+	kind: librarySourceKind,
+	localPath: z.string().nullish(),
+	sshEnvId: z.string().nullish(),
+	remotePath: z.string().nullish(),
+});
 const selection = z.object({
 	agent: agentKindSchema,
 	scope,
 	projectId: z.string().nullish(),
-	copy: z.boolean().optional(),
+	sshEnvId: z.string().nullish(),
+	copy: z.boolean().nullish(),
 });
 const target = z.object({
 	agent: agentKindSchema,
 	scope,
 	projectId: z.string().nullish(),
+	sshEnvId: z.string().nullish(),
 	path: z.string(),
 	status: z.enum(["in-sync", "drifted", "not-linked", "broken-symlink"]),
 });
 const item = z.object({
 	id: z.string(),
 	category,
+	agent: agentKindSchema.nullish(),
 	name: z.string(),
 	sourcePath: z.string(),
 	hasLiteralSecrets: z.boolean(),
@@ -37,6 +47,7 @@ const preview = z.object({
 	targetPath: z.string(),
 	agent: agentKindSchema,
 	scope,
+	sshEnvId: z.string().nullish(),
 	strategy: z.enum(["symlink", "copy", "merge"]),
 	currentContent: z.string().nullable(),
 	proposedContent: z.string(),
@@ -85,6 +96,9 @@ const importResult = z.object({
 	failedCount: z.number(),
 });
 
+export type AgentKind = z.infer<typeof agentKindSchema>;
+export type LibrarySourceKind = z.infer<typeof librarySourceKind>;
+export type LibrarySourceConfig = z.infer<typeof librarySourceConfig>;
 export type LibraryItem = z.infer<typeof item>;
 export type SyncSelection = z.infer<typeof selection>;
 export type SyncPreview = z.infer<typeof preview>;
@@ -96,6 +110,7 @@ export type LibraryImportResult = z.infer<typeof importResult>;
 export interface LibraryImportSelection {
 	candidateId: string;
 	category: Category;
+	agent?: AgentKind | null;
 	name: string;
 	sourceKind: ImportSourceKind;
 	sourcePath: string;
@@ -107,22 +122,28 @@ export interface LibraryImportSelection {
 }
 
 export const library = {
+	getSource: async () =>
+		librarySourceConfig.parse(await commands.getLibrarySource()),
+	setSource: async (config: LibrarySourceConfig) =>
+		librarySourceConfig.parse(await commands.setLibrarySource(config)),
 	list: async () => item.array().parse(await commands.listLibraryItems()),
-	promote: (request: {
+	promote: async (request: {
 		path: string;
 		category: Category;
+		agent?: AgentKind | null;
 		name: string;
 		confirmLiteralSecrets?: boolean;
 		mcpServerName?: string;
-	}) => commands.promoteToLibrary(request),
+	}) => item.parse(await commands.promoteToLibrary(request)),
 	read: (id: string) => commands.readLibraryItem(id),
-	save: (request: {
+	save: async (request: {
 		itemId?: string;
 		category: Category;
+		agent?: AgentKind | null;
 		name: string;
 		content: string;
 		confirmLiteralSecrets?: boolean;
-	}) => commands.saveLibraryItem(request),
+	}) => item.parse(await commands.saveLibraryItem(request)),
 	delete: (id: string) => commands.deleteLibraryItem(id),
 	unlink: (id: string, path: string) => commands.unlinkSync(id, path),
 	preview: async (itemId: string, targets: SyncSelection[]) =>

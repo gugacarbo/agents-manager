@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import socket
 import stat
 import sys
@@ -15,6 +16,9 @@ MAX_SKILL_AUX_FILES = 64
 MAX_SKILL_AUX_FILE_SIZE = 256 * 1024
 MAX_SKILL_AUX_TOTAL = 1024 * 1024
 MAX_DISCOVER_TOTAL = 4 * 1024 * 1024
+ALLOWED_AGENTS = ("claude-code", "codex", "antigravity")
+ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
+SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 ALLOWED_SKILL_ROOTS = (
     (".claude", "skills"),
     (".codex", "skills"),
@@ -336,23 +340,754 @@ def read_library_skill(relative_path):
     finally:
         os.close(skill_fd)
 
-reply({"host":socket.gethostname(),"user":account.pw_name,"home":home})
-for line in sys.stdin:
+
+class UnconfirmedError(Exception):
+    pass
+
+
+def is_valid_slug(value):
+    return isinstance(value, str) and bool(SLUG_RE.match(value))
+
+
+def resolve_remote_root_parts(raw_path):
+    if not isinstance(raw_path, str):
+        raise ValueError('unsupported')
+    if not raw_path or not raw_path.strip() or '\0' in raw_path or '\\' in raw_path:
+        raise ValueError('unsupported')
+    if raw_path == '~':
+        return (home, ())
+    if raw_path.startswith('~/'):
+        base_dir = home
+        rest = raw_path[2:]
+    elif raw_path.startswith('~'):
+        raise ValueError('unsupported')
+    elif raw_path.startswith('/'):
+        base_dir = '/'
+        rest = raw_path[1:]
+    else:
+        base_dir = home
+        rest = raw_path
+    parts = []
+    for segment in rest.split('/'):
+        if segment == '':
+            continue
+        if segment in ('.', '..'):
+            raise ValueError('unsupported')
+        parts.append(segment)
+    return (base_dir, tuple(parts))
+
+
+def format_resolved_root(base_dir, parts):
+    return base_dir if not parts else os.path.join(base_dir, *parts)
+
+
+def open_dir_chain_at(start_fd, parts, create=False):
+    fd = os.dup(start_fd)
     try:
-        if len(line) > 8 * LIMIT: raise ValueError('unsupported')
-        request=json.loads(line)
-        op=request['op']
-        if op=='discover_library': reply(discover_library())
-        elif op=='read_library_skill': reply(read_library_skill(request['relative_path']))
+        for component in parts:
+            if (
+                not isinstance(component, str)
+                or component in ('', '.', '..')
+                or '/' in component
+                or '\\' in component
+                or '\0' in component
+            ):
+                raise ValueError('unsupported')
+            try:
+                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(component, 0o755, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def open_dir_chain_abs(base_dir, parts, create=False):
+    fd = os.open(base_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return open_dir_chain_at(fd, parts, create=create)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_at(dir_fd, filename, data, limit=LIMIT):
+    if (
+        not isinstance(filename, str)
+        or filename in ('', '.', '..')
+        or '/' in filename
+        or '\\' in filename
+        or '\0' in filename
+    ):
+        raise ValueError('unsupported')
+    if len(data) > limit:
+        raise ValueError('unsupported')
+    mode = 0o600
+    try:
+        st = os.lstat(filename, dir_fd=dir_fd)
+        if stat.S_ISLNK(st.st_mode):
+            raise OSError(errno.ELOOP, 'symlink')
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError('unsupported')
+        mode = stat.S_IMODE(st.st_mode)
+    except FileNotFoundError:
+        pass
+    tmpname = None
+    try:
+        for _ in range(32):
+            candidate = '.agents-manager-' + os.urandom(16).hex()
+            try:
+                new_fd = os.open(
+                    candidate,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=dir_fd,
+                )
+                tmpname = candidate
+                break
+            except FileExistsError:
+                continue
         else:
-            parts=FILES[request['id']]
-            if op=='read': reply(load(parts))
-            elif op=='save': reply(save(parts,request['expected'],request['content']))
-            else: raise ValueError('unsupported')
-    except FileNotFoundError: reply({"error":"missing"})
-    except PermissionError: reply({"error":"permission"})
-    except UnicodeError: reply({"error":"encoding"})
-    except OSError as e:
-        if e.errno in (errno.ELOOP,errno.ENOTDIR): reply({"error":"disallowed"})
-        else: reply({"error":"io"})
-    except (ValueError,KeyError,TypeError): reply({"error":"unsupported"})
+            raise OSError('temporary file unavailable')
+        try:
+            os.fchmod(new_fd, mode)
+            remaining = data
+            while remaining:
+                written = os.write(new_fd, remaining)
+                remaining = remaining[written:]
+            os.fsync(new_fd)
+        finally:
+            os.close(new_fd)
+        os.rename(tmpname, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        tmpname = None
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            raise UnconfirmedError()
+        return hashlib.sha256(data).hexdigest()
+    finally:
+        if tmpname is not None:
+            try:
+                os.unlink(tmpname, dir_fd=dir_fd)
+            except FileNotFoundError:
+                pass
+
+
+def fingerprint_dir(dir_fd, hasher):
+    for name in sorted(os.listdir(dir_fd)):
+        st = os.lstat(name, dir_fd=dir_fd)
+        if stat.S_ISLNK(st.st_mode):
+            raise OSError(errno.ELOOP, 'symlink')
+        hasher.update(name.encode('utf-8'))
+        if stat.S_ISDIR(st.st_mode):
+            child_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            try:
+                fingerprint_dir(child_fd, hasher)
+            finally:
+                os.close(child_fd)
+        elif stat.S_ISREG(st.st_mode):
+            hasher.update(read_bytes_at(dir_fd, name, LIMIT))
+        else:
+            raise ValueError('unsupported')
+
+
+def validate_aux_files(aux_files):
+    if aux_files is None:
+        return []
+    if not isinstance(aux_files, list) or len(aux_files) > MAX_SKILL_AUX_FILES:
+        raise ValueError('unsupported')
+    validated = []
+    seen_paths = set()
+    seen_dirs = set()
+    total_bytes = 0
+    for entry in aux_files:
+        if not isinstance(entry, dict):
+            raise ValueError('unsupported')
+        rel = entry.get('relative_path')
+        b64 = entry.get('content_base64')
+        if not isinstance(rel, str) or not isinstance(b64, str):
+            raise ValueError('unsupported')
+        if not rel or rel.startswith('/') or '\0' in rel or '\\' in rel:
+            raise ValueError('unsupported')
+        parts = rel.split('/')
+        if any(p in ('', '.', '..') for p in parts):
+            raise ValueError('unsupported')
+        parts_tuple = tuple(parts)
+        if parts_tuple == ('SKILL.md',):
+            raise ValueError('unsupported')
+        if parts_tuple in seen_paths or parts_tuple in seen_dirs:
+            raise ValueError('unsupported')
+        for idx in range(1, len(parts_tuple)):
+            prefix = parts_tuple[:idx]
+            if prefix in seen_paths:
+                raise ValueError('unsupported')
+            seen_dirs.add(prefix)
+        seen_paths.add(parts_tuple)
+        try:
+            raw = base64.b64decode(b64.encode('ascii'), validate=True)
+        except Exception:
+            raise ValueError('unsupported')
+        if len(raw) > MAX_SKILL_AUX_FILE_SIZE:
+            raise ValueError('unsupported')
+        total_bytes += len(raw)
+        if total_bytes > MAX_SKILL_AUX_TOTAL:
+            raise ValueError('unsupported')
+        validated.append((parts_tuple, raw))
+    return validated
+
+
+def write_skill_aux_at(skill_fd, validated_aux):
+    for aux_parts, raw in validated_aux:
+        if len(aux_parts) > 1:
+            sub_fd = open_dir_chain_at(skill_fd, aux_parts[:-1], create=True)
+        else:
+            sub_fd = os.dup(skill_fd)
+        try:
+            atomic_write_at(sub_fd, aux_parts[-1], raw, MAX_SKILL_AUX_FILE_SIZE)
+        finally:
+            os.close(sub_fd)
+
+
+def validate_library_rel_path(rel_path):
+    if not isinstance(rel_path, str) or not rel_path or rel_path.startswith('/') or '\0' in rel_path or '\\' in rel_path:
+        raise ValueError('unsupported')
+    parts = rel_path.split('/')
+    if any(p in ('', '.', '..') for p in parts):
+        raise ValueError('unsupported')
+    if len(parts) == 2:
+        folder, filename = parts
+        if folder == 'mcps' and filename.endswith('.json'):
+            slug = filename[:-5]
+            if is_valid_slug(slug):
+                return ('mcps', None, slug, ('mcps', filename))
+        elif folder == 'rules' and filename.endswith('.md'):
+            slug = filename[:-3]
+            if is_valid_slug(slug):
+                return ('rules', None, slug, ('rules', filename))
+        elif folder == 'settings' and filename.endswith('.json'):
+            slug = filename[:-5]
+            if is_valid_slug(slug):
+                return ('settings', None, slug, ('settings', filename))
+    elif len(parts) == 3:
+        folder, sub, filename = parts
+        if folder == 'settings' and sub in ALLOWED_AGENTS and (filename.endswith('.json') or filename.endswith('.toml')):
+            slug = filename[:-5]
+            if is_valid_slug(slug):
+                return ('settings', sub, slug, ('settings', sub, filename))
+        elif folder == 'skills' and filename == 'SKILL.md' and is_valid_slug(sub):
+            return ('skills', None, sub, ('skills', sub, 'SKILL.md'))
+    raise ValueError('unsupported')
+
+
+def load_library_index(root_fd):
+    try:
+        st = os.lstat('index.json', dir_fd=root_fd)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return []
+        raw = read_bytes_at(root_fd, 'index.json', LIMIT)
+        parsed = json.loads(raw.decode('utf-8'))
+        if isinstance(parsed, list):
+            return parsed
+    except (FileNotFoundError, PermissionError, UnicodeError, ValueError, OSError):
+        pass
+    return []
+
+
+def build_index_lookup(index_entries):
+    by_rel_suffix = {}
+    by_id = {}
+    for entry in index_entries:
+        if not isinstance(entry, dict):
+            continue
+        entry_id = entry.get('id')
+        name = entry.get('name')
+        source_path = entry.get('sourcePath')
+        if not isinstance(entry_id, str) or not entry_id.strip():
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        by_id[entry_id] = entry
+        if isinstance(source_path, str) and source_path:
+            norm = source_path.replace('\\', '/').rstrip('/')
+            by_rel_suffix[norm] = entry
+    return by_rel_suffix, by_id
+
+
+def match_index_entry(by_rel_suffix, by_id, rel_path, default_id):
+    suffix = '/' + rel_path
+    for src, entry in by_rel_suffix.items():
+        if src == rel_path or src.endswith(suffix):
+            return entry.get('id', default_id), entry.get('name')
+    if default_id in by_id:
+        entry = by_id[default_id]
+        return entry.get('id', default_id), entry.get('name')
+    return default_id, None
+
+
+def library_source_list(root_path):
+    base_dir, root_parts = resolve_remote_root_parts(root_path)
+    resolved_root = format_resolved_root(base_dir, root_parts)
+    try:
+        root_fd = open_dir_chain_abs(base_dir, root_parts, create=False)
+    except FileNotFoundError:
+        return {"root": resolved_root, "items": [], "index": []}
+
+    try:
+        index_entries = load_library_index(root_fd)
+        by_rel_suffix, by_id = build_index_lookup(index_entries)
+        items = []
+        total = [0]
+
+        def add_source_file(dir_fd, filename, category, agent, slug, rel_parts):
+            try:
+                st = os.lstat(filename, dir_fd=dir_fd)
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    return
+                text = read_bytes_at(dir_fd, filename, LIMIT).decode('utf-8')
+            except (FileNotFoundError, PermissionError, UnicodeError, ValueError, OSError):
+                return
+            size = len(text.encode('utf-8'))
+            if total[0] + size > MAX_DISCOVER_TOTAL:
+                return
+            total[0] += size
+            rel_path = "/".join(rel_parts)
+            default_id = f"{category}--{agent}--{slug}" if agent else f"{category}--{slug}"
+            id_hint, idx_name = match_index_entry(by_rel_suffix, by_id, rel_path, default_id)
+            items.append({
+                "id_hint": id_hint,
+                "category": category,
+                "agent": agent,
+                "name": idx_name if idx_name else slug,
+                "rel_path": rel_path,
+                "path": os.path.join(resolved_root, *rel_parts),
+                "content": text,
+                "aux_files": [],
+            })
+
+        # 1. mcps/*.json
+        try:
+            mcps_fd = open_dir_chain_at(root_fd, ('mcps',), create=False)
+        except OSError:
+            mcps_fd = None
+        if mcps_fd is not None:
+            try:
+                for fname in sorted(os.listdir(mcps_fd)):
+                    if fname.endswith('.json') and is_valid_slug(fname[:-5]):
+                        add_source_file(mcps_fd, fname, 'mcps', None, fname[:-5], ('mcps', fname))
+            finally:
+                os.close(mcps_fd)
+
+        # 2. rules/*.md
+        try:
+            rules_fd = open_dir_chain_at(root_fd, ('rules',), create=False)
+        except OSError:
+            rules_fd = None
+        if rules_fd is not None:
+            try:
+                for fname in sorted(os.listdir(rules_fd)):
+                    if fname.endswith('.md') and is_valid_slug(fname[:-3]):
+                        add_source_file(rules_fd, fname, 'rules', None, fname[:-3], ('rules', fname))
+            finally:
+                os.close(rules_fd)
+
+        # 3. settings/*.json and settings/<agent>/*.json|toml
+        try:
+            settings_fd = open_dir_chain_at(root_fd, ('settings',), create=False)
+        except OSError:
+            settings_fd = None
+        if settings_fd is not None:
+            try:
+                for fname in sorted(os.listdir(settings_fd)):
+                    if fname.endswith('.json') and is_valid_slug(fname[:-5]):
+                        add_source_file(settings_fd, fname, 'settings', None, fname[:-5], ('settings', fname))
+                for agent in ALLOWED_AGENTS:
+                    try:
+                        agent_fd = open_dir_chain_at(settings_fd, (agent,), create=False)
+                    except OSError:
+                        continue
+                    try:
+                        for fname in sorted(os.listdir(agent_fd)):
+                            if (fname.endswith('.json') or fname.endswith('.toml')) and is_valid_slug(fname[:-5]):
+                                add_source_file(
+                                    agent_fd,
+                                    fname,
+                                    'settings',
+                                    agent,
+                                    fname[:-5],
+                                    ('settings', agent, fname),
+                                )
+                    finally:
+                        os.close(agent_fd)
+            finally:
+                os.close(settings_fd)
+
+        # 4. skills/*/SKILL.md
+        try:
+            skills_fd = open_dir_chain_at(root_fd, ('skills',), create=False)
+        except OSError:
+            skills_fd = None
+        if skills_fd is not None:
+            try:
+                for skill_slug in sorted(os.listdir(skills_fd)):
+                    if not is_valid_slug(skill_slug):
+                        continue
+                    try:
+                        skill_fd = os.open(skill_slug, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
+                    except OSError:
+                        continue
+                    try:
+                        try:
+                            st = os.lstat('SKILL.md', dir_fd=skill_fd)
+                            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                                continue
+                            text = read_bytes_at(skill_fd, 'SKILL.md', LIMIT).decode('utf-8')
+                        except (FileNotFoundError, PermissionError, UnicodeError, ValueError, OSError):
+                            continue
+                        size = len(text.encode('utf-8'))
+                        if total[0] + size > MAX_DISCOVER_TOTAL:
+                            continue
+                        aux = []
+                        aux_budget = [0]
+                        collect_skill_aux(skill_fd, (), aux, aux_budget, reject_symlinks=False)
+                        if total[0] + size + aux_budget[0] > MAX_DISCOVER_TOTAL:
+                            aux = []
+                        else:
+                            total[0] += aux_budget[0]
+                        total[0] += size
+                        rel_parts = ('skills', skill_slug, 'SKILL.md')
+                        rel_path = "/".join(rel_parts)
+                        default_id = f"skills--{skill_slug}"
+                        id_hint, idx_name = match_index_entry(by_rel_suffix, by_id, rel_path, default_id)
+                        items.append({
+                            "id_hint": id_hint,
+                            "category": "skills",
+                            "agent": None,
+                            "name": idx_name if idx_name else skill_slug,
+                            "rel_path": rel_path,
+                            "path": os.path.join(resolved_root, *rel_parts),
+                            "content": text,
+                            "aux_files": aux,
+                        })
+                    finally:
+                        os.close(skill_fd)
+            finally:
+                os.close(skills_fd)
+
+        return {"root": resolved_root, "items": items, "index": index_entries}
+    finally:
+        os.close(root_fd)
+
+
+def library_source_write(root_path, rel_path, content, aux_files=None):
+    base_dir, root_parts = resolve_remote_root_parts(root_path)
+    resolved_root = format_resolved_root(base_dir, root_parts)
+    category, _, _, rel_parts = validate_library_rel_path(rel_path)
+    if not isinstance(content, str):
+        raise ValueError('unsupported')
+    data = content.encode('utf-8')
+    if len(data) > LIMIT:
+        raise ValueError('unsupported')
+    if category != 'skills':
+        if aux_files:
+            raise ValueError('unsupported')
+        validated_aux = []
+    else:
+        validated_aux = validate_aux_files(aux_files)
+    parent_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-1], create=True)
+    try:
+        if validated_aux:
+            write_skill_aux_at(parent_fd, validated_aux)
+        sha = atomic_write_at(parent_fd, rel_parts[-1], data)
+        return {"path": os.path.join(resolved_root, *rel_parts), "sha256": sha}
+    finally:
+        os.close(parent_fd)
+
+
+def remove_dir_tree_at(parent_fd, name):
+    st_dir = os.lstat(name, dir_fd=parent_fd)
+    if stat.S_ISLNK(st_dir.st_mode):
+        raise OSError(errno.ELOOP, 'symlink')
+    if not stat.S_ISDIR(st_dir.st_mode):
+        raise ValueError('unsupported')
+    dir_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    try:
+        for entry in os.listdir(dir_fd):
+            st = os.lstat(entry, dir_fd=dir_fd)
+            if stat.S_ISLNK(st.st_mode):
+                raise OSError(errno.ELOOP, 'symlink')
+            if stat.S_ISDIR(st.st_mode):
+                remove_dir_tree_at(dir_fd, entry)
+            else:
+                os.unlink(entry, dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
+    os.rmdir(name, dir_fd=parent_fd)
+    try:
+        os.fsync(parent_fd)
+    except OSError:
+        raise UnconfirmedError()
+
+
+def library_source_delete(root_path, rel_path):
+    base_dir, root_parts = resolve_remote_root_parts(root_path)
+    category, _, slug, rel_parts = validate_library_rel_path(rel_path)
+    try:
+        root_fd = open_dir_chain_abs(base_dir, root_parts, create=False)
+    except FileNotFoundError:
+        return {"deleted": False}
+    try:
+        if category == 'skills':
+            try:
+                skills_fd = open_dir_chain_at(root_fd, ('skills',), create=False)
+            except FileNotFoundError:
+                return {"deleted": False}
+            try:
+                try:
+                    remove_dir_tree_at(skills_fd, slug)
+                    return {"deleted": True}
+                except FileNotFoundError:
+                    return {"deleted": False}
+            finally:
+                os.close(skills_fd)
+        else:
+            try:
+                parent_fd = open_dir_chain_at(root_fd, rel_parts[:-1], create=False)
+            except FileNotFoundError:
+                return {"deleted": False}
+            try:
+                try:
+                    st = os.lstat(rel_parts[-1], dir_fd=parent_fd)
+                except FileNotFoundError:
+                    return {"deleted": False}
+                if stat.S_ISLNK(st.st_mode):
+                    raise OSError(errno.ELOOP, 'symlink')
+                if not stat.S_ISREG(st.st_mode):
+                    raise ValueError('unsupported')
+                os.unlink(rel_parts[-1], dir_fd=parent_fd)
+                try:
+                    os.fsync(parent_fd)
+                except OSError:
+                    raise UnconfirmedError()
+                return {"deleted": True}
+            finally:
+                os.close(parent_fd)
+    finally:
+        os.close(root_fd)
+
+
+def safe_stat_under_home(parts):
+    try:
+        parent_fd = open_dir_chain_abs(home, parts[:-1], create=False)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            st = os.lstat(parts[-1], dir_fd=parent_fd)
+        except FileNotFoundError:
+            return False
+        if stat.S_ISLNK(st.st_mode):
+            raise OSError(errno.ELOOP, 'symlink')
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError('unsupported')
+        return True
+    finally:
+        os.close(parent_fd)
+
+
+def resolve_sync_target_parts(agent, category, slug=None):
+    if agent not in ALLOWED_AGENTS or category not in ALLOWED_CATEGORIES:
+        raise ValueError('unsupported')
+    if category == 'skills':
+        if not is_valid_slug(slug):
+            raise ValueError('unsupported')
+    elif slug is not None and slug != '':
+        if not isinstance(slug, str) or '\0' in slug or '\\' in slug or '/' in slug or slug in ('.', '..'):
+            raise ValueError('unsupported')
+    if agent == 'claude-code':
+        if category == 'mcps':
+            return ('.claude.json',)
+        if category == 'settings':
+            return ('.claude', 'settings.json')
+        if category == 'rules':
+            return ('.claude', 'CLAUDE.md')
+        return ('.claude', 'skills', slug, 'SKILL.md')
+    if agent == 'codex':
+        if category in ('mcps', 'settings'):
+            return ('.codex', 'config.toml')
+        if category == 'rules':
+            return ('.codex', 'AGENTS.md')
+        return ('.codex', 'skills', slug, 'SKILL.md')
+    # antigravity
+    if category == 'mcps':
+        return ('.gemini', 'config', 'mcp_config.json')
+    if category == 'settings':
+        primary = ('.gemini', 'config', 'config.json')
+        if safe_stat_under_home(primary):
+            return primary
+        fallback = ('.gemini', 'settings.json')
+        if safe_stat_under_home(fallback):
+            return fallback
+        return primary
+    if category == 'rules':
+        return ('.gemini', 'GEMINI.md')
+    return ('.gemini', 'config', 'skills', slug, 'SKILL.md')
+
+
+def read_sync_target(agent, category, slug=None):
+    parts = resolve_sync_target_parts(agent, category, slug)
+    abs_path = os.path.join(home, *parts)
+    try:
+        parent_fd = open_dir_chain_abs(home, parts[:-1], create=False)
+    except FileNotFoundError:
+        return {
+            "exists": False,
+            "path": abs_path,
+            "content": None,
+            "sha256": None,
+            "fingerprint": None,
+            "aux_files": [],
+        }
+    try:
+        try:
+            st = os.lstat(parts[-1], dir_fd=parent_fd)
+        except FileNotFoundError:
+            return {
+                "exists": False,
+                "path": abs_path,
+                "content": None,
+                "sha256": None,
+                "fingerprint": None,
+                "aux_files": [],
+            }
+        if stat.S_ISLNK(st.st_mode):
+            raise OSError(errno.ELOOP, 'symlink')
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError('unsupported')
+        raw = read_bytes_at(parent_fd, parts[-1], LIMIT)
+        text = raw.decode('utf-8')
+        sha = hashlib.sha256(raw).hexdigest()
+        if category == 'skills':
+            aux = []
+            collect_skill_aux(parent_fd, (), aux, [0], reject_symlinks=True)
+            digest = hashlib.sha256()
+            fingerprint_dir(parent_fd, digest)
+            fp = digest.hexdigest()
+        else:
+            aux = []
+            fp = sha
+        return {
+            "exists": True,
+            "path": abs_path,
+            "content": text,
+            "sha256": sha,
+            "fingerprint": fp,
+            "aux_files": aux,
+        }
+    finally:
+        os.close(parent_fd)
+
+
+def check_sync_target_conflict(parent_fd, filename, category, expected_sha256):
+    try:
+        st = os.lstat(filename, dir_fd=parent_fd)
+    except FileNotFoundError:
+        return expected_sha256 is not None
+    if stat.S_ISLNK(st.st_mode):
+        raise OSError(errno.ELOOP, 'symlink')
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError('unsupported')
+    if expected_sha256 is None:
+        return True
+    current_raw = read_bytes_at(parent_fd, filename, LIMIT)
+    current_sha = hashlib.sha256(current_raw).hexdigest()
+    if category == 'skills':
+        digest = hashlib.sha256()
+        fingerprint_dir(parent_fd, digest)
+        current_fp = digest.hexdigest()
+        return expected_sha256 not in (current_sha, current_fp)
+    return expected_sha256 != current_sha
+
+
+def write_sync_target(agent, category, slug, expected_sha256, content, aux_files=None):
+    if not isinstance(content, str):
+        raise ValueError('unsupported')
+    data = content.encode('utf-8')
+    if len(data) > LIMIT:
+        raise ValueError('unsupported')
+    if expected_sha256 is not None and (not isinstance(expected_sha256, str) or not expected_sha256):
+        raise ValueError('unsupported')
+    if category != 'skills':
+        if aux_files:
+            raise ValueError('unsupported')
+        validated_aux = []
+    else:
+        validated_aux = validate_aux_files(aux_files)
+
+    parts = resolve_sync_target_parts(agent, category, slug)
+    abs_path = os.path.join(home, *parts)
+
+    try:
+        pre_fd = open_dir_chain_abs(home, parts[:-1], create=False)
+    except FileNotFoundError:
+        if expected_sha256 is not None:
+            return {"error": "conflict"}
+    else:
+        try:
+            if check_sync_target_conflict(pre_fd, parts[-1], category, expected_sha256):
+                return {"error": "conflict"}
+        finally:
+            os.close(pre_fd)
+
+    parent_fd = open_dir_chain_abs(home, parts[:-1], create=True)
+    try:
+        if check_sync_target_conflict(parent_fd, parts[-1], category, expected_sha256):
+            return {"error": "conflict"}
+        if validated_aux:
+            write_skill_aux_at(parent_fd, validated_aux)
+        new_sha = atomic_write_at(parent_fd, parts[-1], data)
+        if category == 'skills':
+            digest = hashlib.sha256()
+            fingerprint_dir(parent_fd, digest)
+            new_fp = digest.hexdigest()
+        else:
+            new_fp = new_sha
+        return {"path": abs_path, "sha256": new_sha, "fingerprint": new_fp}
+    finally:
+        os.close(parent_fd)
+
+
+if __name__ == '__main__':
+    reply({"host":socket.gethostname(),"user":account.pw_name,"home":home})
+    for line in sys.stdin:
+        try:
+            if len(line) > 8 * LIMIT: raise ValueError('unsupported')
+            request=json.loads(line)
+            op=request['op']
+            if op=='discover_library': reply(discover_library())
+            elif op=='read_library_skill': reply(read_library_skill(request['relative_path']))
+            elif op=='library_source_list': reply(library_source_list(request['root_path']))
+            elif op=='library_source_write': reply(library_source_write(request['root_path'],request['rel_path'],request['content'],request.get('aux_files')))
+            elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path']))
+            elif op=='read_sync_target': reply(read_sync_target(request['agent'],request['category'],request.get('slug')))
+            elif op=='write_sync_target': reply(write_sync_target(request['agent'],request['category'],request.get('slug'),request.get('expected_sha256'),request['content'],request.get('aux_files')))
+            else:
+                parts=FILES[request['id']]
+                if op=='read': reply(load(parts))
+                elif op=='save': reply(save(parts,request['expected'],request['content']))
+                else: raise ValueError('unsupported')
+        except UnconfirmedError: reply({"error":"unconfirmed"})
+        except FileNotFoundError: reply({"error":"missing"})
+        except PermissionError: reply({"error":"permission"})
+        except UnicodeError: reply({"error":"encoding"})
+        except OSError as e:
+            if e.errno in (errno.ELOOP,errno.ENOTDIR): reply({"error":"disallowed"})
+            else: reply({"error":"io"})
+        except (ValueError,KeyError,TypeError): reply({"error":"unsupported"})

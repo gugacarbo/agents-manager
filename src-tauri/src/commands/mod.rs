@@ -27,7 +27,9 @@ pub use projects::*;
 pub use ssh::*;
 pub use tray::*;
 
-use agents_manager_core::domain::{AgentKind, ConfigCategory, ConfigFileEntry};
+use agents_manager_core::domain::{
+    AgentKind, ConfigCategory, ConfigFileEntry, LibrarySourceConfig, LibrarySourceKind,
+};
 use agents_manager_core::error::CoreError;
 use directories::BaseDirs;
 use std::{
@@ -55,7 +57,11 @@ pub(crate) fn registry() -> Result<PathBuf, CoreError> {
     Ok(data_dir()?.join("projects.json"))
 }
 
-pub(crate) fn library_dir() -> Result<PathBuf, CoreError> {
+pub(crate) fn library_state_dir() -> Result<PathBuf, CoreError> {
+    Ok(data_dir()?.join("library-state"))
+}
+
+pub(crate) fn default_library_source_dir() -> Result<PathBuf, CoreError> {
     Ok(data_dir()?.join("library"))
 }
 
@@ -137,7 +143,24 @@ pub(crate) fn authorized_in(
     if let Some(entry) = agents_manager_adapters::allowed_project_config(&roots, path) {
         return Ok(entry);
     }
-    if agents_manager_core::library::is_managed_target(&library_dir()?, path)? {
+    let state_dir = library_state_dir()?;
+    let source_cfg = agents_manager_core::library::load_source_config(
+        &state_dir,
+        &default_library_source_dir()?,
+    )?;
+    let is_managed = match source_cfg {
+        LibrarySourceConfig {
+            kind: LibrarySourceKind::Local,
+            local_path: Some(source_path),
+            ..
+        } => agents_manager_core::library::is_managed_target_with_state(
+            Path::new(&source_path),
+            &state_dir,
+            path,
+        )?,
+        _ => false,
+    };
+    if is_managed {
         for root in std::iter::once(home.to_path_buf()).chain(roots) {
             if root != home && !root.canonicalize().is_ok_and(|canonical| canonical == root) {
                 continue;

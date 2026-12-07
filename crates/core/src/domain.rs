@@ -163,12 +163,33 @@ pub enum SyncTargetStatus {
     NotLinked,
     BrokenSymlink,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum LibrarySourceKind {
+    Local,
+    Ssh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySourceConfig {
+    pub kind: LibrarySourceKind,
+    #[serde(default)]
+    pub local_path: Option<String>,
+    #[serde(default)]
+    pub ssh_env_id: Option<String>,
+    #[serde(default)]
+    pub remote_path: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncTarget {
     pub agent: AgentKind,
     pub scope: ConfigScope,
     pub project_id: Option<String>,
+    #[serde(default)]
+    pub ssh_env_id: Option<String>,
     pub path: String,
     pub status: SyncTargetStatus,
 }
@@ -177,6 +198,8 @@ pub struct SyncTarget {
 pub struct LibraryItem {
     pub id: String,
     pub category: ConfigCategory,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
     pub name: String,
     pub source_path: String,
     pub has_literal_secrets: bool,
@@ -193,6 +216,8 @@ pub struct LibraryItemContent {
 pub struct SaveLibraryItemRequest {
     pub item_id: Option<String>,
     pub category: ConfigCategory,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
     pub name: String,
     pub content: String,
     pub confirm_literal_secrets: Option<bool>,
@@ -202,6 +227,8 @@ pub struct SaveLibraryItemRequest {
 pub struct PromoteLibraryRequest {
     pub path: String,
     pub category: ConfigCategory,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
     pub name: String,
     pub confirm_literal_secrets: Option<bool>,
     #[serde(default)]
@@ -256,6 +283,8 @@ pub struct LibraryImportCandidate {
 pub struct LibraryImportSelection {
     pub candidate_id: String,
     pub category: ConfigCategory,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
     pub name: String,
     pub source_kind: ImportSourceKind,
     pub source_path: String,
@@ -306,6 +335,8 @@ pub struct SyncSelection {
     pub agent: AgentKind,
     pub scope: ConfigScope,
     pub project_id: Option<String>,
+    #[serde(default)]
+    pub ssh_env_id: Option<String>,
     pub copy: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -331,6 +362,7 @@ pub struct ResolvedSyncTarget {
     pub entry: ConfigFileEntry,
     pub scope: ConfigScope,
     pub project_id: Option<String>,
+    pub ssh_env_id: Option<String>,
     pub copy: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -339,6 +371,8 @@ pub struct SyncPreviewItem {
     pub target_path: String,
     pub agent: AgentKind,
     pub scope: ConfigScope,
+    #[serde(default)]
+    pub ssh_env_id: Option<String>,
     pub strategy: SyncStrategy,
     pub current_content: Option<String>,
     pub proposed_content: String,

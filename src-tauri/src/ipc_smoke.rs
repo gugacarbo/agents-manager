@@ -257,4 +257,101 @@ fn assert_list_agents_response(home: &Path) {
             .join(".local/share/agents-manager/library/sync-state.json")
             .exists()
     );
+
+    let source_resp = test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "get_library_source".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: webview.url().expect("webview URL"),
+            body: Default::default(),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("get_library_source must succeed over IPC");
+    let InvokeResponseBody::Json(source_json) = source_resp else {
+        panic!("expected a JSON IPC response, got {source_resp:?}");
+    };
+    let source_payload = tauri::utils::config::parse::parse_json_value(
+        &source_json,
+        Path::new("get_library_source IPC"),
+    )
+    .expect("deserialize get_library_source response JSON");
+    assert_eq!(source_payload["kind"], "local");
+    assert_eq!(
+        source_payload["localPath"].as_str(),
+        home.join(".local/share/agents-manager/library").to_str()
+    );
+    assert!(source_payload["sshEnvId"].is_null());
+    assert!(source_payload["remotePath"].is_null());
+
+    let preview_body = tauri::utils::config::parse::parse_json_value(
+        r#"{"request":{"itemId":"mcps--docs","targets":[{"agent":"codex","scope":"global","projectId":null,"sshEnvId":null,"copy":null}]}}"#,
+        Path::new("preview_sync IPC"),
+    )
+    .expect("parse preview_sync request");
+    let preview_resp = test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "preview_sync".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: webview.url().expect("webview URL"),
+            body: InvokeBody::Json(preview_body),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("preview_sync must succeed over IPC");
+    let InvokeResponseBody::Json(preview_json) = preview_resp else {
+        panic!("expected a JSON IPC response, got {preview_resp:?}");
+    };
+    let preview_items = tauri::utils::config::parse::parse_json_value(
+        &preview_json,
+        Path::new("preview_sync IPC response"),
+    )
+    .expect("deserialize preview_sync response JSON");
+    let expected_sha =
+        &preview_items.as_array().expect("array of preview items")[0]["expectedSha256"];
+
+    let apply_body_str = format!(
+        r#"{{"request":{{"itemId":"mcps--docs","targets":[{{"selection":{{"agent":"codex","scope":"global","projectId":null,"sshEnvId":null,"copy":null}},"expectedSha256":{expected_sha}}}]}}}}"#
+    );
+    let apply_body =
+        tauri::utils::config::parse::parse_json_value(&apply_body_str, Path::new("apply_sync IPC"))
+            .expect("parse apply_sync request");
+    let apply_resp = test::get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: "apply_sync".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: webview.url().expect("webview URL"),
+            body: InvokeBody::Json(apply_body),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("apply_sync must succeed over IPC");
+    let InvokeResponseBody::Json(apply_json) = apply_resp else {
+        panic!("expected a JSON IPC response, got {apply_resp:?}");
+    };
+    let apply_items = tauri::utils::config::parse::parse_json_value(
+        &apply_json,
+        Path::new("apply_sync IPC response"),
+    )
+    .expect("deserialize apply_sync response JSON");
+    assert_eq!(apply_items[0]["applied"], true);
+    assert!(home.join(".codex/config.toml").is_file());
+    assert!(
+        home.join(".local/share/agents-manager/library-state/sync-state.json")
+            .is_file()
+    );
+    assert!(
+        !home
+            .join(".local/share/agents-manager/library/sync-state.json")
+            .exists()
+    );
 }

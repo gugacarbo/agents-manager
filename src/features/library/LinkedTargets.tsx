@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import type { SshEnvironment } from "@/lib/environments";
 import type { LibraryItem, SyncSelection } from "@/lib/library";
 
 const statuses = {
@@ -10,15 +11,20 @@ const statuses = {
 	"not-linked": "Not linked",
 	"broken-symlink": "Broken symlink",
 };
-export function LinkedTargets({
-	item,
-	onInspect,
-	onUnlink,
-}: {
+
+interface LinkedTargetsProps {
 	item: LibraryItem;
+	sshEnvs?: SshEnvironment[];
 	onInspect: (selection: SyncSelection[]) => void;
 	onUnlink: (path: string) => void;
-}) {
+}
+
+export function LinkedTargets({
+	item,
+	sshEnvs = [],
+	onInspect,
+	onUnlink,
+}: LinkedTargetsProps) {
 	return (
 		<div className="space-y-2">
 			<h3 className="font-medium">Linked targets</h3>
@@ -30,48 +36,59 @@ export function LinkedTargets({
 				</Empty>
 			) : (
 				<ul className="divide-y divide-border">
-					{item.targets.map((target) => (
-						<li
-							key={target.path}
-							className="flex flex-wrap items-center justify-between gap-2 py-2"
-						>
-							<div className="flex flex-wrap items-center gap-2 text-sm">
-								<span>{target.path}</span>
-								<Badge
-									variant={target.status === "in-sync" ? "success" : "muted"}
-								>
-									{statuses[target.status]}
-								</Badge>
-							</div>
-							<ButtonGroup>
-								{(target.status === "drifted" ||
-									target.status === "broken-symlink") && (
+					{item.targets.map((target) => {
+						const envName = target.sshEnvId
+							? sshEnvs.find((env) => env.id === target.sshEnvId)?.name
+							: undefined;
+						return (
+							<li
+								key={`${target.sshEnvId ?? "local"}:${target.path}`}
+								className="flex flex-wrap items-center justify-between gap-2 py-2"
+							>
+								<div className="flex flex-wrap items-center gap-2 text-sm">
+									<span className="break-all">{target.path}</span>
+									{target.sshEnvId ? (
+										<Badge variant="muted">
+											{envName ? `SSH: ${envName}` : "SSH"}
+										</Badge>
+									) : null}
+									<Badge
+										variant={target.status === "in-sync" ? "success" : "muted"}
+									>
+										{statuses[target.status]}
+									</Badge>
+								</div>
+								<ButtonGroup>
+									{(target.status === "drifted" ||
+										target.status === "broken-symlink") && (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => {
+												onInspect([
+													{
+														agent: target.agent,
+														scope: target.scope,
+														projectId: target.projectId,
+														sshEnvId: target.sshEnvId,
+													},
+												]);
+											}}
+										>
+											Inspect / repair
+										</Button>
+									)}
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => {
-											onInspect([
-												{
-													agent: target.agent,
-													scope: target.scope,
-													projectId: target.projectId,
-												},
-											]);
-										}}
+										onClick={() => onUnlink(target.path)}
 									>
-										Inspect / repair
+										Unlink
 									</Button>
-								)}
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => onUnlink(target.path)}
-								>
-									Unlink
-								</Button>
-							</ButtonGroup>
-						</li>
-					))}
+								</ButtonGroup>
+							</li>
+						);
+					})}
 				</ul>
 			)}
 		</div>
