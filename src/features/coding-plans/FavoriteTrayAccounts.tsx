@@ -17,7 +17,7 @@ import {
 	favoritePlatonEntries,
 } from "./favorite-tray-accounts-utils";
 
-export interface FavoriteTrayAccountsProps {
+interface FavoriteTrayAccountsProps {
 	/** Increment this value from the tray refresh action to refresh both providers. */
 	refreshKey?: number;
 	className?: string;

@@ -3,7 +3,7 @@ import type { PlatonAccount } from "@/lib/platon-accounts";
 
 export type FavoriteProvider = "codex" | "platon";
 
-export interface FavoriteQuotaWindow {
+interface FavoriteQuotaWindow {
 	label: string;
 	value: number | null;
 }

@@ -74,7 +74,6 @@ const accountSchema = z.object({
 });
 
 export type PlatonPoolEntry = z.infer<typeof poolEntrySchema>;
-export type PlatonUsage = z.infer<typeof usageSchema>;
 export type PlatonRateLimits = z.infer<typeof rateLimitsSchema>;
 export type PlatonAccount = z.infer<typeof accountSchema>;
 export type PlatonCredentialInput =
