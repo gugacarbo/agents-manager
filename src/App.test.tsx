@@ -35,6 +35,7 @@ function renderApp() {
 afterEach(() => {
 	toast.dismiss();
 	cleanup();
+	localStorage.removeItem("coding-plans-favorite-accounts");
 	clearMocks();
 	delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 	window.location.hash = "";
@@ -102,6 +103,10 @@ describe("App", () => {
 	])(
 		"updates the open %s window when a quota read completes elsewhere",
 		async (label, hash, role, name, refreshLabel) => {
+			localStorage.setItem(
+				"coding-plans-favorite-accounts",
+				JSON.stringify(["claude:personal"]),
+			);
 			let session = 81;
 			let finishRefresh = () => {};
 			let startedRefresh = false;
