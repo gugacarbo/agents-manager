@@ -8,7 +8,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	SwitcherAccount_Serialize,
 	SwitcherStateView_Serialize,
@@ -105,10 +105,43 @@ function renderTrayMenu() {
 }
 
 describe("TrayMenuView", () => {
+	beforeEach(() => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["claude:acct-personal", "claude:acct-work"]),
+		);
+	});
 	afterEach(() => {
 		cleanup();
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+	});
+
+	it("shows only favorite Claude accounts and updates when favorites change", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["claude:acct-personal"]),
+		);
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+			makeState([
+				makeAccount(),
+				makeAccount({ uuid: "acct-work", displayName: "Work", active: false }),
+			]),
+		);
+		renderTrayMenu();
+		await screen.findByRole("button", { name: "Personal (Active)" });
+		expect(
+			screen.queryByRole("button", { name: "Switch to Work" }),
+		).not.toBeInTheDocument();
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["claude:acct-work"]),
+		);
+		fireEvent(window, new Event("storage"));
+		await screen.findByRole("button", { name: "Switch to Work" });
+		expect(
+			screen.queryByRole("button", { name: "Personal (Active)" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("renders progress bars and compact reset times with hover details", async () => {

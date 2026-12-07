@@ -1,6 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import {
 	Tooltip,
@@ -17,8 +15,10 @@ import { useClaudeSwitcherState } from "./use-claude-accounts";
 
 function SidebarAccountRow({
 	account,
+	compact,
 }: {
 	account: SwitcherAccount_Serialize;
+	compact: boolean;
 }) {
 	const title = account.displayName.trim() || account.email || account.uuid;
 	const fiveHour = toUsedPercent(account.usage?.session);
@@ -39,9 +39,17 @@ function SidebarAccountRow({
 					<Link
 						to="/accounts/claude"
 						aria-label={`${title}: 5h ${fiveHourText}, 7d ${sevenDayText}`}
-						className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs text-foreground transition-colors hover:bg-accent group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-1"
+						className={cn(
+							"flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-1",
+							compact && "justify-center p-0.5",
+						)}
 					>
-						<div className="flex min-w-0 items-center gap-1.5 group-data-[state=collapsed]/sidebar:md:hidden">
+						<div
+							className={cn(
+								"flex min-w-0 items-center gap-1.5 group-data-[state=collapsed]/sidebar:md:hidden",
+								compact && "hidden",
+							)}
+						>
 							<span
 								aria-hidden="true"
 								className={cn(
@@ -56,6 +64,7 @@ function SidebarAccountRow({
 							<span className="min-w-0 truncate font-medium">{title}</span>
 						</div>
 						<NestedLimitRings
+							className={compact ? "size-4.5" : undefined}
 							plan={account.quotaIcon}
 							fiveHour={fiveHour}
 							sevenDay={sevenDay}
@@ -80,7 +89,11 @@ function SidebarAccountRow({
 }
 
 /** Compact bottom-sidebar widget showing Claude accounts with circular quota-usage rings. */
-export function ClaudeSidebarAccounts() {
+export function ClaudeSidebarAccounts({
+	compact = false,
+}: {
+	compact?: boolean;
+}) {
 	const stateQuery = useClaudeSwitcherState();
 	const favorites = useFavoriteAccounts();
 
@@ -94,19 +107,30 @@ export function ClaudeSidebarAccounts() {
 	return (
 		<section
 			aria-label="Claude account limits"
-			className="hidden shrink-0 px-2 py-2.5 md:block"
+			className={cn(
+				"hidden shrink-0 px-2 py-1 md:block",
+				compact && "px-1 py-0",
+			)}
 		>
-			<Separator className="-mx-2 mb-2.5 data-[orientation=horizontal]:w-auto" />
-			<SidebarGroupLabel className="mb-1.5 h-auto whitespace-nowrap px-2 py-0">
+			<SidebarGroupLabel
+				className={cn(
+					"mb-0.5 h-auto whitespace-nowrap px-2 py-0",
+					compact && "sr-only",
+				)}
+			>
 				Claude limits
 			</SidebarGroupLabel>
-			<ScrollArea className="max-h-44">
-				<ul className="space-y-1">
+			<div className="max-h-44 overflow-y-auto">
+				<ul className={cn(compact && "flex flex-wrap gap-0.5")}>
 					{accounts.map((account) => (
-						<SidebarAccountRow key={account.uuid} account={account} />
+						<SidebarAccountRow
+							key={account.uuid}
+							account={account}
+							compact={compact}
+						/>
 					))}
 				</ul>
-			</ScrollArea>
+			</div>
 		</section>
 	);
 }

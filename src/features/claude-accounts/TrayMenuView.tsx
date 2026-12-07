@@ -5,6 +5,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { FavoriteTrayAccounts } from "@/features/coding-plans";
+import { useFavoriteAccounts } from "@/lib/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/tray";
 import { cn } from "@/lib/utils";
 import { TrayAccountItem } from "./TrayAccountItem";
@@ -13,6 +15,8 @@ import { useTrayWindowLifecycle } from "./use-tray-window";
 
 /** Compact React popover view rendered inside the system tray menu window. */
 export function TrayMenuView() {
+	const favorites = useFavoriteAccounts();
+	const [refreshKey, setRefreshKey] = useState(0);
 	const {
 		state,
 		isLoading,
@@ -70,9 +74,9 @@ export function TrayMenuView() {
 		onPointerLeaveMenu: clearPointerHover,
 	});
 
-	const accounts = [...(state?.accounts ?? [])].sort(
-		(a, b) => Number(b.active) - Number(a.active),
-	);
+	const accounts = (state?.accounts ?? [])
+		.filter((account) => favorites.includes(`claude:${account.uuid}`))
+		.sort((a, b) => Number(b.active) - Number(a.active));
 	const isRefreshing = pendingAction?.kind === "refresh-all";
 	const handleSwitchRequest = (accountId: string) => {
 		setIsConfirmingQuit(false);
@@ -126,7 +130,10 @@ export function TrayMenuView() {
 						disabled={isBusy}
 						aria-label="Refresh quotas"
 						title="Refresh quotas"
-						onClick={() => refreshQuotas(null)}
+						onClick={() => {
+							refreshQuotas(null);
+							setRefreshKey((key) => key + 1);
+						}}
 						className="size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 					>
 						<RefreshCw
@@ -157,9 +164,9 @@ export function TrayMenuView() {
 								<Spinner className="size-3.5" aria-hidden="true" />
 								Loading accounts...
 							</div>
-						) : accounts.length === 0 ? (
+						) : accounts.length === 0 && favorites.length === 0 ? (
 							<div className="flex items-center justify-center px-3 py-4 text-center text-xs text-muted-foreground">
-								No saved Claude accounts yet.
+								No favorite accounts yet.
 							</div>
 						) : (
 							<ul aria-label="Claude accounts" className="space-y-1.5">
@@ -185,6 +192,10 @@ export function TrayMenuView() {
 								))}
 							</ul>
 						)}
+						<FavoriteTrayAccounts
+							refreshKey={refreshKey}
+							className={accounts.length ? "mt-2" : undefined}
+						/>
 					</div>
 				</main>
 

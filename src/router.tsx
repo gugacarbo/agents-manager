@@ -19,7 +19,7 @@ import {
 	Library,
 	Users,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AppPreferencesMenu } from "@/components/app-preferences-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
@@ -85,6 +85,22 @@ const navigation = [
 ] as const;
 
 function RootLayout() {
+	const [compactFavorites, setCompactFavorites] = useState(() => {
+		try {
+			return localStorage.getItem("favorite-limits-compact") === "true";
+		} catch {
+			return false;
+		}
+	});
+	function toggleFavoriteLimits() {
+		const next = !compactFavorites;
+		setCompactFavorites(next);
+		try {
+			localStorage.setItem("favorite-limits-compact", String(next));
+		} catch {
+			/* Session state remains available. */
+		}
+	}
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const pathname = useLocation({ select: (location) => location.pathname });
@@ -230,10 +246,30 @@ function RootLayout() {
 							</SidebarGroup>
 						</SidebarContent>
 						{desktop ? (
-							<>
-								<ClaudeSidebarAccounts />
-								<FavoriteSidebarAccounts />
-							</>
+							<div
+								data-testid="favorite-sidebar-groups"
+								data-compact={compactFavorites}
+								className={
+									compactFavorites
+										? "hidden shrink-0 flex-wrap pb-2 md:has-[section]:flex"
+										: "hidden shrink-0 pb-2 md:has-[section]:block"
+								}
+							>
+								<Button
+									size="sm"
+									className="h-3 w-full rounded-none border-t border-sidebar-border p-0"
+									variant="ghost"
+									aria-label={
+										compactFavorites
+											? "Expand favorite limits"
+											: "Collapse favorite limits"
+									}
+									aria-expanded={!compactFavorites}
+									onClick={toggleFavoriteLimits}
+								/>
+								<ClaudeSidebarAccounts compact={compactFavorites} />
+								<FavoriteSidebarAccounts compact={compactFavorites} />
+							</div>
 						) : null}
 						<SidebarFooter className="flex p-2">
 							<AppPreferencesMenu showTrayOption={desktop} />

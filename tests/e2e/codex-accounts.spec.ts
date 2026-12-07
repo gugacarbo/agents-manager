@@ -344,19 +344,91 @@ for (const theme of ["light", "dark"] as const) {
 		await expect(
 			page.getByRole("region", { name: "Claude account limits" }),
 		).toContainText("Example");
+		await expect(
+			page.getByRole("button", { name: "Collapse favorite limits" }),
+		).toHaveCSS("border-top-width", "1px");
 		await codexCard
 			.getByRole("button", { name: "Add demo@example.com to favorites" })
 			.click();
+		await platonCard
+			.getByRole("button", { name: "Add Platon team to favorites" })
+			.click();
 		await expect(
-			page.getByRole("region", { name: "Favorite account limits" }),
+			page.getByRole("region", { name: "Platon account limits" }),
+		).toContainText("Platon team");
+		await expect(
+			page.getByRole("region", { name: "Codex account limits" }),
 		).toContainText("demo@example.com");
 		await expect(
-			page.getByRole("region", { name: "Favorite account limits" }),
-		).toContainText("63% remaining");
+			page
+				.getByRole("region", { name: "Codex account limits" })
+				.getByRole("img", { name: /63% remaining/ }),
+		).toBeVisible();
+		const sidebarName = page
+			.getByRole("region", { name: "Codex account limits" })
+			.getByText("demo@example.com");
+		const nameMetrics = await sidebarName.evaluate((element) => {
+			const original = element.textContent;
+			element.textContent =
+				"an-extremely-long-account-name-that-should-not-push-the-indicator@example.com";
+			const metrics = {
+				scroll: element.scrollWidth,
+				client: element.clientWidth,
+				overflow: getComputedStyle(element).textOverflow,
+			};
+			element.textContent = original;
+			return metrics;
+		});
+		expect(nameMetrics.scroll).toBeGreaterThan(nameMetrics.client);
+		expect(nameMetrics.overflow).toBe("ellipsis");
+		for (const provider of ["Claude", "Codex", "Platon"]) {
+			await expect(
+				page
+					.getByRole("region", { name: `${provider} account limits` })
+					.locator('[data-slot="separator"]'),
+			).toHaveCount(0);
+		}
+		await page
+			.getByRole("button", { name: "Collapse favorite limits" })
+			.click();
+		await expect(
+			page.getByRole("button", { name: "Expand favorite limits" }),
+		).toBeVisible();
+		await expect(
+			page
+				.getByRole("region", { name: "Codex account limits" })
+				.getByText("demo@example.com"),
+		).toBeHidden();
+		await expect(
+			page
+				.getByRole("region", { name: "Codex account limits" })
+				.getByRole("img", { name: /63% remaining/ }),
+		).toBeVisible();
+		const compactIcon = page
+			.getByRole("region", { name: "Codex account limits" })
+			.getByRole("img", { name: /63% remaining/ });
+		await expect(compactIcon).toHaveCSS("width", "18px");
+		await page.screenshot({
+			path: testInfo.outputPath("favorite-limits-compact.png"),
+			animations: "disabled",
+		});
+		await page.getByRole("button", { name: "Expand favorite limits" }).click();
+		await expect(
+			page
+				.getByRole("region", { name: "Codex account limits" })
+				.getByText("demo@example.com"),
+		).toBeVisible();
+		await page.screenshot({
+			path: testInfo.outputPath("favorite-limits.png"),
+			animations: "disabled",
+		});
 		await page.getByRole("button", { name: "Favorites", exact: true }).click();
 		await expect(claudeCard).toBeVisible();
 		await expect(codexCard).toBeVisible();
-		await expect(platonCard).toBeHidden();
+		await expect(platonCard).toBeVisible();
+		await platonCard
+			.getByRole("button", { name: "Remove Platon team from favorites" })
+			.click();
 		await codexCard
 			.getByRole("button", { name: "Remove demo@example.com from favorites" })
 			.click();

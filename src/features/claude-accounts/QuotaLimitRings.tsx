@@ -44,12 +44,14 @@ export function NestedLimitRings({
 	sevenDay,
 	hasProblem = false,
 	className,
+	label,
 }: {
 	plan: QuotaIconPlan;
 	fiveHour: number | null;
 	sevenDay: number | null;
 	hasProblem?: boolean;
 	className?: string;
+	label?: string;
 }) {
 	const clipId = useId();
 	const preference = useQuotaDisplay();
@@ -80,13 +82,13 @@ export function NestedLimitRings({
 	return (
 		<span
 			role="img"
-			aria-label={`${fiveHourLabel}, ${sevenDayLabel}`}
+			aria-label={label ?? `${fiveHourLabel}, ${sevenDayLabel}`}
 			className={cn(
 				"inline-flex size-6 shrink-0 items-center justify-center",
 				className,
 			)}
 		>
-			<svg viewBox="0 0 100 100" className="size-6" aria-hidden="true">
+			<svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
 				<defs>
 					<clipPath id={clipId}>
 						<path d="M50 19 76.85 34.5 76.85 65.5 50 81 23.15 65.5 23.15 34.5Z" />
