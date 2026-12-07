@@ -16,7 +16,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { isTauriRuntime } from "@/lib/agents";
 import type { AgentSummary } from "@/lib/schemas";
 
 const agentIcons = {
@@ -26,8 +25,6 @@ const agentIcons = {
 };
 
 export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
-	const desktop = isTauriRuntime();
-
 	return (
 		<div className="border-t border-border">
 			<Table aria-label="Agent inventory" className="table-fixed">
@@ -73,14 +70,6 @@ export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
 												<span className="font-medium wrap-anywhere">
 													{agent.name}
 												</span>
-											)}
-											{agent.kind === "claude-code" && desktop && (
-												<Link
-													to="/rules"
-													className="block w-fit rounded-sm text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-												>
-													Edit rules
-												</Link>
 											)}
 										</div>
 									</div>

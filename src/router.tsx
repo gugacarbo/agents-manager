@@ -13,7 +13,6 @@ import {
 } from "@tanstack/react-router";
 import {
 	FileCode2,
-	FileText,
 	FolderOpen,
 	LayoutGrid,
 	Library,
@@ -68,7 +67,6 @@ import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { LibraryPage } from "@/features/library";
 import { ProjectsPage } from "@/features/projects";
-import { RulesPage } from "@/features/rules";
 import { isTauriRuntime } from "@/lib/agents";
 import { appPreferencesQueryKey, getAppPreferences } from "@/lib/preferences";
 import { agentKindSchema } from "@/lib/schemas";
@@ -133,7 +131,6 @@ function RootLayout() {
 	const links = desktop
 		? ([
 				...navigation,
-				{ to: "/rules", label: "Rules", icon: FileText },
 				{ to: "/accounts", label: "Coding plans", icon: Users },
 			] as const)
 		: ([
@@ -331,11 +328,6 @@ const demoRoute = createRoute({
 	path: "/demo",
 	component: DiffDemoPage,
 });
-const rulesRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/rules",
-	component: RulesPage,
-});
 const agentRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/agents/$agentKind",
@@ -405,7 +397,6 @@ const routeTree = rootRoute.addChildren([
 	indexRoute,
 	editorRoute,
 	demoRoute,
-	rulesRoute,
 	agentRoute,
 	projectsRoute,
 	projectAgentRoute,
