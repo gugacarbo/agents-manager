@@ -213,10 +213,46 @@ fn export_with_builder(builder: &Builder<tauri::Wry>, path: &Path) -> Result<(),
     Ok(())
 }
 
+/// Wayland forbids clients from positioning their own windows, so the `tray-menu` popover would be
+/// centered by the compositor. Run on XWayland instead (ADR-0014 anchors the popover to the icon),
+/// unless the user picked a backend via `GDK_BACKEND` or no X server is available.
+#[cfg(target_os = "linux")]
+fn prefer_x11_backend() {
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if should_force_x11(
+        var("GDK_BACKEND").is_some(),
+        var("DISPLAY").is_some(),
+        var("WAYLAND_DISPLAY").is_some(),
+    ) {
+        gdk::set_allowed_backends("x11");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn should_force_x11(gdk_backend_set: bool, has_x_display: bool, has_wayland_display: bool) -> bool {
+    !gdk_backend_set && has_x_display && has_wayland_display
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod backend_tests {
+    use super::should_force_x11;
+
+    #[test]
+    fn forces_x11_only_on_wayland_with_xwayland_and_no_user_override() {
+        assert!(should_force_x11(false, true, true));
+        assert!(!should_force_x11(true, true, true));
+        assert!(!should_force_x11(false, false, true));
+        assert!(!should_force_x11(false, true, false));
+    }
+}
+
 /// Launches the Tauri desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    prefer_x11_backend();
+
     let builder = specta_builder();
 
     #[cfg(debug_assertions)]
