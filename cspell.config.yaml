@@ -114,6 +114,7 @@ words:
   - autoscrolling
   - wcag
   - darwin
+  - libfuse
   - patchelf
   - appimage
   - xattr

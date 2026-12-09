@@ -11,6 +11,8 @@ APP_NAME="agents-manager"
 # Matches the Tauri identifier so the desktop shell ties the running window to this launcher.
 DESKTOP_ID="dev.agentsmanager.app"
 VERSION="${AGENTS_MANAGER_VERSION:-latest}"
+# Installs this local package (AppImage, .deb or .app.tar.gz) instead of a GitHub release; used by CI.
+LOCAL_ASSET="${AGENTS_MANAGER_LOCAL_ASSET:-}"
 INSTALL_DIR=""
 LINUX_FORMAT="appimage"
 UNINSTALL=0
@@ -30,6 +32,10 @@ Options:
                          Linux package format (default: appimage, supports auto-update)
   --uninstall            Remove Agents Manager installed by this script
   -h, --help             Show this help message
+
+Environment:
+  AGENTS_MANAGER_LOCAL_ASSET
+                         Install this local package instead of downloading a release
 EOF
 }
 
@@ -106,31 +112,53 @@ fi
 
 require_cmd curl
 
-if [[ "${VERSION}" == "latest" ]]; then
-  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
-else
-  TAG="${VERSION#v}"
-  API_URL="https://api.github.com/repos/${REPO}/releases/tags/v${TAG}"
-fi
-
 TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT
 
-log "Fetching release metadata from ${API_URL}..."
-RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API_URL}")" || fail "Could not fetch release metadata. Verify that a release exists on GitHub."
+RELEASE_TAG=""
+ASSET_URLS=""
+if [[ -n "${LOCAL_ASSET}" ]]; then
+  [[ -f "${LOCAL_ASSET}" ]] || fail "Local asset not found: ${LOCAL_ASSET}"
+  log "Using local package ${LOCAL_ASSET}."
+elif [[ "${VERSION}" == "latest" ]]; then
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+else
+  TAG="${VERSION#v}"
+  API_URL="https://api.github.com/repos/${REPO}/releases/tags/v${TAG}"
+fi
 
-RELEASE_TAG="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"tag_name":[[:space:]]*"[^"]+"' | head -n 1 | sed -E 's/^"tag_name":[[:space:]]*"([^"]+)"$/\1/')"
-ASSET_URLS="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"browser_download_url":[[:space:]]*"[^"]+"' | sed -E 's/^"browser_download_url":[[:space:]]*"([^"]+)"$/\1/')"
+if [[ -z "${LOCAL_ASSET}" ]]; then
+  log "Fetching release metadata from ${API_URL}..."
+  RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API_URL}")" || fail "Could not fetch release metadata. Verify that a release exists on GitHub."
 
-[[ -n "${ASSET_URLS}" ]] || fail "No downloadable assets found in release ${RELEASE_TAG:-${VERSION}}."
-log "Found release ${RELEASE_TAG:-${VERSION}}."
+  RELEASE_TAG="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"tag_name":[[:space:]]*"[^"]+"' | head -n 1 | sed -E 's/^"tag_name":[[:space:]]*"([^"]+)"$/\1/')"
+  ASSET_URLS="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"browser_download_url":[[:space:]]*"[^"]+"' | sed -E 's/^"browser_download_url":[[:space:]]*"([^"]+)"$/\1/')"
+
+  [[ -n "${ASSET_URLS}" ]] || fail "No downloadable assets found in release ${RELEASE_TAG:-${VERSION}}."
+  log "Found release ${RELEASE_TAG:-${VERSION}}."
+fi
 
 pick_asset() {
   local pattern="$1"
+  if [[ -n "${LOCAL_ASSET}" ]]; then
+    printf '%s\n' "${LOCAL_ASSET}" | grep -E "${pattern}" | head -n 1 || true
+    return
+  fi
   printf '%s\n' "${ASSET_URLS}" | grep -E "${pattern}" | head -n 1 || true
+}
+
+# Downloads a release asset, or copies the local package, to the given path.
+fetch_asset() {
+  local source="$1" dest="$2"
+  if [[ -n "${LOCAL_ASSET}" ]]; then
+    cp "${source}" "${dest}"
+    return
+  fi
+  log "Downloading ${source}..."
+  curl -fL --progress-bar "${source}" -o "${dest}"
 }
 
 install_linux() {
@@ -150,8 +178,7 @@ install_linux() {
       DEST_BIN="${DEST_DIR}/${APP_NAME}"
       mkdir -p "${DEST_DIR}"
 
-      log "Downloading ${ASSET_URL}..."
-      curl -fL --progress-bar "${ASSET_URL}" -o "${TMP_DIR}/${APP_NAME}.AppImage"
+      fetch_asset "${ASSET_URL}" "${TMP_DIR}/${APP_NAME}.AppImage"
       chmod +x "${TMP_DIR}/${APP_NAME}.AppImage"
       mv -f "${TMP_DIR}/${APP_NAME}.AppImage" "${DEST_BIN}"
 
@@ -196,8 +223,7 @@ EOF
       [[ -n "${ASSET_URL}" ]] || fail "No .deb asset found in release ${RELEASE_TAG:-${VERSION}}."
 
       DEB_PATH="${TMP_DIR}/${APP_NAME}.deb"
-      log "Downloading ${ASSET_URL}..."
-      curl -fL --progress-bar "${ASSET_URL}" -o "${DEB_PATH}"
+      fetch_asset "${ASSET_URL}" "${DEB_PATH}"
 
       if command -v apt-get > /dev/null 2>&1; then
         sudo apt-get install -y "${DEB_PATH}"
@@ -235,8 +261,7 @@ install_macos() {
   [[ -n "${ASSET_URL}" ]] || fail "No macOS .app.tar.gz asset found for ${ARCH} in release ${RELEASE_TAG:-${VERSION}}."
 
   ARCHIVE_PATH="${TMP_DIR}/${APP_NAME}.app.tar.gz"
-  log "Downloading ${ASSET_URL}..."
-  curl -fL --progress-bar "${ASSET_URL}" -o "${ARCHIVE_PATH}"
+  fetch_asset "${ASSET_URL}" "${ARCHIVE_PATH}"
 
   EXTRACT_DIR="${TMP_DIR}/extract"
   mkdir -p "${EXTRACT_DIR}"
