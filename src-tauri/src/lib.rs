@@ -223,9 +223,15 @@ pub fn run() {
         eprintln!("failed to export TypeScript bindings: {err}");
     }
 
-    configure_app(tauri::Builder::default(), &builder, true)
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    configure_app(
+        tauri::Builder::default()
+            .plugin(tauri_plugin_process::init())
+            .plugin(tauri_plugin_updater::Builder::new().build()),
+        &builder,
+        true,
+    )
+    .run(tauri::generate_context!())
+    .expect("error while running tauri application");
 }
 
 #[cfg(test)]

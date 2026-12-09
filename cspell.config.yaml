@@ -113,3 +113,5 @@ words:
   - cartesian
   - autoscrolling
   - wcag
+  - darwin
+  - patchelf

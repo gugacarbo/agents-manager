@@ -19,7 +19,9 @@ import {
 	Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { AppPreferencesMenu } from "@/components/app-preferences-menu";
+import { AppUpdateBanner } from "@/components/app-update-banner";
 import { BrandMark } from "@/components/brand-mark";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
 import {
@@ -72,6 +74,8 @@ import { appPreferencesQueryKey, getAppPreferences } from "@/lib/preferences";
 import { agentKindSchema } from "@/lib/schemas";
 import { matchesShortcut } from "@/lib/shortcut";
 import { toggleTrayMenu } from "@/lib/tray";
+import { formatUpdateError } from "@/lib/updater";
+import { useAppUpdater } from "@/lib/use-app-updater";
 
 const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";
@@ -103,6 +107,10 @@ function RootLayout() {
 	const queryClient = useQueryClient();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const desktop = isTauriRuntime();
+	const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
+		string | null
+	>(null);
+	const appUpdater = useAppUpdater(desktop);
 	const { data: preferences } = useQuery({
 		queryKey: appPreferencesQueryKey,
 		queryFn: getAppPreferences,
@@ -279,6 +287,23 @@ function RootLayout() {
 								breadcrumb={breadcrumb}
 								actions={toolbarActions}
 								offsetSidebar
+							/>
+						) : null}
+						{desktop &&
+						appUpdater.update &&
+						dismissedUpdateVersion !== appUpdater.update.version ? (
+							<AppUpdateBanner
+								version={appUpdater.update.version}
+								isInstalling={appUpdater.isInstalling}
+								downloadProgress={appUpdater.downloadProgress}
+								onInstall={() => {
+									void appUpdater.installUpdate().catch((error: unknown) => {
+										toast.error(formatUpdateError(error));
+									});
+								}}
+								onDismiss={() =>
+									setDismissedUpdateVersion(appUpdater.update?.version ?? null)
+								}
 							/>
 						) : null}
 						<div className="min-h-0 flex-1 overflow-y-auto">

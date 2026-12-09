@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare release
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.compute.outputs.should_release }}
+      version: ${{ steps.compute.outputs.version }}
+      tag: ${{ steps.compute.outputs.tag }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Compute next SemVer release
+        id: compute
+        run: |
+          bun scripts/compute-release.ts \
+            --github-output "$GITHUB_OUTPUT" \
+            --notes-file /tmp/release-notes.md
+
+      - name: Verify updater signing configuration
+        if: steps.compute.outputs.should_release == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY secret."
+            exit 1
+          fi
+          PUBKEY=$(bun -e 'const c = JSON.parse(await Bun.file("src-tauri/tauri.conf.json").text()); console.log(c.plugins?.updater?.pubkey ?? "");')
+          if [ -z "$PUBKEY" ] && [ -z "$TAURI_SIGNING_PUBLIC_KEY" ]; then
+            echo "::error::Set plugins.updater.pubkey in src-tauri/tauri.conf.json or provide TAURI_SIGNING_PUBLIC_KEY secret."
+            exit 1
+          fi
+
+      - name: Bump version, commit, and tag
+        if: steps.compute.outputs.should_release == 'true'
+        run: |
+          bun scripts/compute-release.ts --apply
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json Cargo.toml src-tauri/tauri.conf.json
+          git commit -m "chore(release): ${{ steps.compute.outputs.tag }} [skip ci]"
+          git tag "${{ steps.compute.outputs.tag }}"
+          git push origin main "${{ steps.compute.outputs.tag }}"
+
+      - name: Create draft GitHub Release
+        if: steps.compute.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.compute.outputs.tag }}" \
+            --draft \
+            --title "Agents Manager ${{ steps.compute.outputs.tag }}" \
+            --notes-file /tmp/release-notes.md
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    fail-fast: false
+    strategy:
+      matrix:
+        include:
+          - label: Linux x86_64
+            platform: ubuntu-22.04
+            args: ""
+          - label: macOS Apple Silicon
+            platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+            rust_target: aarch64-apple-darwin
+          - label: macOS Intel
+            platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+            rust_target: x86_64-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libssl-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libxdo-dev \
+            patchelf
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Inject updater public key if provided via secret
+        if: env.TAURI_SIGNING_PUBLIC_KEY != ''
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          bun -e '
+            const path = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(await Bun.file(path).text());
+            conf.plugins ??= {};
+            conf.plugins.updater ??= {};
+            if (!conf.plugins.updater.pubkey) {
+              conf.plugins.updater.pubkey = process.env.TAURI_SIGNING_PUBLIC_KEY;
+              await Bun.write(path, JSON.stringify(conf, null, 2) + "\n");
+            }
+          '
+
+      - name: Build and upload Tauri release artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: "Agents Manager ${{ needs.prepare.outputs.tag }}"
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ needs.prepare.outputs.tag }}" --draft=false

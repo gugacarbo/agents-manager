@@ -14,6 +14,7 @@ import {
 	SettingsHotkeyHint,
 	SettingsNavigation,
 	type SettingsSection,
+	UpdatesSetting,
 } from "@/features/app-settings";
 import { EnvironmentSwitcher } from "@/features/environments";
 import { useTrayPreferences } from "@/lib/use-tray-preferences";
@@ -44,6 +45,9 @@ export function AppPreferencesMenu({
 	);
 	const desktopMatches =
 		showTrayOption && matches("desktop run in background system tray closed");
+	const updatesMatches =
+		showTrayOption &&
+		matches("updates update version check for updates release install");
 	const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
 	const { data, isPending, isError, refetch, mutation } = useTrayPreferences(
 		showTrayOption,
@@ -202,11 +206,15 @@ export function AppPreferencesMenu({
 									)}
 								</section>
 							) : null}
+							{updatesMatches && (query || section === "updates-heading") ? (
+								<UpdatesSetting />
+							) : null}
 							{!appearanceMatches &&
 							!environmentsMatches &&
 							!quotaMatches &&
 							!shortcutsMatches &&
-							!desktopMatches ? (
+							!desktopMatches &&
+							!updatesMatches ? (
 								<p className="text-sm text-muted-foreground" role="status">
 									No settings found.
 								</p>

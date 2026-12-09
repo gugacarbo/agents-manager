@@ -26,10 +26,14 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "linux": {
       "deb": {
-        "depends": ["libsecret-tools", "xdg-utils"]
+        "depends": [
+          "libsecret-tools",
+          "xdg-utils"
+        ]
       }
     },
     "icon": [
@@ -38,5 +42,13 @@
       "icons/128x128@2x.png",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4Rjc2QjY4QzBFQTg3MjkKUldRcGgrckFhR3YzR092V216YzdFdUJwVG1rVzdsdWgxQjRQZzNHTmlzVUYyRi9pWDZCR2JLQngK",
+      "endpoints": [
+        "https://github.com/gugacarbo/agents-manager/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

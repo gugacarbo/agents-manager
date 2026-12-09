@@ -1,4 +1,11 @@
-import { ChartPie, Keyboard, Monitor, Server, Sun } from "lucide-react";
+import {
+	ChartPie,
+	Download,
+	Keyboard,
+	Monitor,
+	Server,
+	Sun,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export type SettingsSection =
@@ -6,6 +13,7 @@ export type SettingsSection =
 	| "quota-heading"
 	| "shortcuts-heading"
 	| "desktop-heading"
+	| "updates-heading"
 	| "environments-heading";
 
 export function SettingsNavigation({
@@ -29,7 +37,10 @@ export function SettingsNavigation({
 					{ id: "environments-heading", label: "Environments", icon: Server },
 					{ id: "shortcuts-heading", label: "Shortcuts", icon: Keyboard },
 					...(showTrayOption
-						? [{ id: "desktop-heading", label: "Desktop", icon: Monitor }]
+						? [
+								{ id: "desktop-heading", label: "Desktop", icon: Monitor },
+								{ id: "updates-heading", label: "Updates", icon: Download },
+							]
 						: []),
 				] as const
 			).map(({ id, label, icon: Icon }) => (
