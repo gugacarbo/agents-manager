@@ -115,3 +115,6 @@ words:
   - wcag
   - darwin
   - patchelf
+  - appimage
+  - xattr
+  - linux

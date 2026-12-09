@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# Installs or updates Agents Manager from GitHub Releases (Linux & macOS).
+#
+# Usage:
+#   curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash
+#   ./install.sh [--version vX.Y.Z] [--dir PATH] [--format appimage|deb] [--uninstall]
+set -euo pipefail
+
+REPO="gugacarbo/agents-manager"
+APP_NAME="agents-manager"
+VERSION="${AGENTS_MANAGER_VERSION:-latest}"
+INSTALL_DIR=""
+LINUX_FORMAT="appimage"
+UNINSTALL=0
+
+usage() {
+  cat << 'EOF'
+Agents Manager CLI installer (Linux & macOS)
+
+Usage:
+  install.sh [options]
+
+Options:
+  --version <tag>        Install a specific release tag (e.g. v0.2.0). Default: latest
+  --dir <path>           Custom install directory
+                         (default: ~/.local/bin on Linux, /Applications on macOS)
+  --format <appimage|deb>
+                         Linux package format (default: appimage, supports auto-update)
+  --uninstall            Remove Agents Manager installed by this script
+  -h, --help             Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version)
+      VERSION="${2:?Missing value for --version}"
+      shift 2
+      ;;
+    --dir)
+      INSTALL_DIR="${2:?Missing value for --dir}"
+      shift 2
+      ;;
+    --format)
+      LINUX_FORMAT="${2:?Missing value for --format}"
+      shift 2
+      ;;
+    --uninstall)
+      UNINSTALL=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+log() {
+  printf '[%s] %s\n' "${APP_NAME}" "$*"
+}
+
+fail() {
+  printf '[%s] Error: %s\n' "${APP_NAME}" "$*" >&2
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" > /dev/null 2>&1 || fail "Required command not found: $1"
+}
+
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+
+if [[ "${UNINSTALL}" == 1 ]]; then
+  case "${OS}" in
+    Linux)
+      BIN_PATH="${INSTALL_DIR:-${HOME}/.local/bin}/${APP_NAME}"
+      DESKTOP_FILE="${XDG_DATA_HOME:-${HOME}/.local/share}/applications/${APP_NAME}.desktop"
+      ICON_FILE="${XDG_DATA_HOME:-${HOME}/.local/share}/icons/hicolor/128x128/apps/${APP_NAME}.png"
+      rm -f "${BIN_PATH}" "${DESKTOP_FILE}" "${ICON_FILE}"
+      if command -v update-desktop-database > /dev/null 2>&1; then
+        update-desktop-database "${XDG_DATA_HOME:-${HOME}/.local/share}/applications" 2> /dev/null || true
+      fi
+      log "Removed ${BIN_PATH} and desktop entry."
+      ;;
+    Darwin)
+      DEST_DIR="${INSTALL_DIR:-/Applications}"
+      rm -rf "${DEST_DIR}/${APP_NAME}.app" "${DEST_DIR}/Agents Manager.app"
+      log "Removed app bundle from ${DEST_DIR}."
+      ;;
+    *)
+      fail "Unsupported operating system: ${OS}"
+      ;;
+  esac
+  exit 0
+fi
+
+require_cmd curl
+
+if [[ "${VERSION}" == "latest" ]]; then
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+else
+  TAG="${VERSION#v}"
+  API_URL="https://api.github.com/repos/${REPO}/releases/tags/v${TAG}"
+fi
+
+TMP_DIR="$(mktemp -d)"
+cleanup() {
+  rm -rf "${TMP_DIR}"
+}
+trap cleanup EXIT
+
+log "Fetching release metadata from ${API_URL}..."
+RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API_URL}")" || fail "Could not fetch release metadata. Verify that a release exists on GitHub."
+
+RELEASE_TAG="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"tag_name":[[:space:]]*"[^"]+"' | head -n 1 | sed -E 's/^"tag_name":[[:space:]]*"([^"]+)"$/\1/')"
+ASSET_URLS="$(printf '%s' "${RELEASE_JSON}" | grep -Eo '"browser_download_url":[[:space:]]*"[^"]+"' | sed -E 's/^"browser_download_url":[[:space:]]*"([^"]+)"$/\1/')"
+
+[[ -n "${ASSET_URLS}" ]] || fail "No downloadable assets found in release ${RELEASE_TAG:-${VERSION}}."
+log "Found release ${RELEASE_TAG:-${VERSION}}."
+
+pick_asset() {
+  local pattern="$1"
+  printf '%s\n' "${ASSET_URLS}" | grep -E "${pattern}" | head -n 1 || true
+}
+
+install_linux() {
+  case "${ARCH}" in
+    x86_64 | amd64) ;;
+    *)
+      fail "Unsupported Linux architecture: ${ARCH} (only x86_64 is published)."
+      ;;
+  esac
+
+  case "${LINUX_FORMAT}" in
+    appimage)
+      ASSET_URL="$(pick_asset '\.AppImage$')"
+      [[ -n "${ASSET_URL}" ]] || fail "No .AppImage asset found in release ${RELEASE_TAG:-${VERSION}}."
+
+      DEST_DIR="${INSTALL_DIR:-${HOME}/.local/bin}"
+      DEST_BIN="${DEST_DIR}/${APP_NAME}"
+      mkdir -p "${DEST_DIR}"
+
+      log "Downloading ${ASSET_URL}..."
+      curl -fL --progress-bar "${ASSET_URL}" -o "${TMP_DIR}/${APP_NAME}.AppImage"
+      chmod +x "${TMP_DIR}/${APP_NAME}.AppImage"
+      mv -f "${TMP_DIR}/${APP_NAME}.AppImage" "${DEST_BIN}"
+
+      DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
+      ICON_DIR="${DATA_HOME}/icons/hicolor/128x128/apps"
+      DESKTOP_DIR="${DATA_HOME}/applications"
+      mkdir -p "${ICON_DIR}" "${DESKTOP_DIR}"
+
+      ICON_URL="https://raw.githubusercontent.com/${REPO}/${RELEASE_TAG:-main}/src-tauri/icons/128x128.png"
+      curl -fsSL "${ICON_URL}" -o "${ICON_DIR}/${APP_NAME}.png" 2> /dev/null || true
+
+      cat > "${DESKTOP_DIR}/${APP_NAME}.desktop" << EOF
+[Desktop Entry]
+Type=Application
+Name=Agents Manager
+Comment=Manage AI coding agent configurations
+Exec=${DEST_BIN} %U
+Icon=${APP_NAME}
+Terminal=false
+Categories=Development;Utility;
+EOF
+      if command -v update-desktop-database > /dev/null 2>&1; then
+        update-desktop-database "${DESKTOP_DIR}" 2> /dev/null || true
+      fi
+
+      log "Installed ${APP_NAME} ${RELEASE_TAG:-} to ${DEST_BIN} (with auto-update support)."
+      case ":${PATH}:" in
+        *":${DEST_DIR}:"*) ;;
+        *)
+          log "Note: add ${DEST_DIR} to your PATH to launch '${APP_NAME}' directly from the terminal."
+          ;;
+      esac
+      ;;
+    deb)
+      ASSET_URL="$(pick_asset '\.deb$')"
+      [[ -n "${ASSET_URL}" ]] || fail "No .deb asset found in release ${RELEASE_TAG:-${VERSION}}."
+
+      DEB_PATH="${TMP_DIR}/${APP_NAME}.deb"
+      log "Downloading ${ASSET_URL}..."
+      curl -fL --progress-bar "${ASSET_URL}" -o "${DEB_PATH}"
+
+      if command -v apt-get > /dev/null 2>&1; then
+        sudo apt-get install -y "${DEB_PATH}"
+      else
+        require_cmd dpkg
+        sudo dpkg -i "${DEB_PATH}"
+      fi
+      log "Installed ${APP_NAME} ${RELEASE_TAG:-} via .deb package."
+      log "Note: .deb installations do not auto-update in-place; re-run this script to update."
+      ;;
+    *)
+      fail "Unsupported Linux format: ${LINUX_FORMAT} (use 'appimage' or 'deb')."
+      ;;
+  esac
+}
+
+install_macos() {
+  require_cmd tar
+
+  case "${ARCH}" in
+    arm64 | aarch64)
+      ASSET_URL="$(pick_asset 'aarch64.*\.app\.tar\.gz$')"
+      ;;
+    x86_64)
+      ASSET_URL="$(pick_asset '(x64|x86_64).*\.app\.tar\.gz$')"
+      ;;
+    *)
+      fail "Unsupported macOS architecture: ${ARCH}."
+      ;;
+  esac
+
+  if [[ -z "${ASSET_URL}" ]]; then
+    ASSET_URL="$(pick_asset '\.app\.tar\.gz$')"
+  fi
+  [[ -n "${ASSET_URL}" ]] || fail "No macOS .app.tar.gz asset found for ${ARCH} in release ${RELEASE_TAG:-${VERSION}}."
+
+  ARCHIVE_PATH="${TMP_DIR}/${APP_NAME}.app.tar.gz"
+  log "Downloading ${ASSET_URL}..."
+  curl -fL --progress-bar "${ASSET_URL}" -o "${ARCHIVE_PATH}"
+
+  EXTRACT_DIR="${TMP_DIR}/extract"
+  mkdir -p "${EXTRACT_DIR}"
+  tar -xzf "${ARCHIVE_PATH}" -C "${EXTRACT_DIR}"
+
+  APP_BUNDLE="$(find "${EXTRACT_DIR}" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+  [[ -n "${APP_BUNDLE}" ]] || fail "Could not find .app bundle inside archive."
+
+  BUNDLE_NAME="$(basename "${APP_BUNDLE}")"
+  DEST_DIR="${INSTALL_DIR:-/Applications}"
+  DEST_APP="${DEST_DIR}/${BUNDLE_NAME}"
+  mkdir -p "${DEST_DIR}"
+  rm -rf "${DEST_APP}"
+  mv "${APP_BUNDLE}" "${DEST_APP}"
+
+  if command -v xattr > /dev/null 2>&1; then
+    xattr -cr "${DEST_APP}" 2> /dev/null || true
+  fi
+
+  log "Installed ${BUNDLE_NAME} ${RELEASE_TAG:-} to ${DEST_APP} (with auto-update support)."
+  log "Launch with: open \"${DEST_APP}\""
+}
+
+case "${OS}" in
+  Linux)
+    install_linux
+    ;;
+  Darwin)
+    install_macos
+    ;;
+  *)
+    fail "Unsupported operating system: ${OS} (only Linux and macOS are supported)."
+    ;;
+esac

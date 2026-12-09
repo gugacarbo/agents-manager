@@ -4,6 +4,31 @@ Local desktop application built with **Tauri v2** (Rust Cargo workspace core +
 React/Vite/Tailwind/Bun UI) to centralize viewing, in-place editing, and optional shared-library
 synchronization of AI coding agent configurations (**Claude Code**, **Codex**, and **Antigravity**).
 
+## Installation
+
+Install the latest release on **Linux** (AppImage with auto-update) or **macOS** (Apple Silicon &
+Intel with auto-update):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash
+```
+
+Options:
+
+```bash
+# Install a specific version
+curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --version v0.2.0
+
+# Install the .deb package on Debian/Ubuntu (manual updates)
+curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --format deb
+
+# Uninstall
+curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --uninstall
+```
+
+You can also download installers manually from
+[GitHub Releases](https://github.com/gugacarbo/agents-manager/releases).
+
 ## Scope & Architecture
 
 - **Desktop & IPC (`src-tauri/`)**: Tauri v2 host, window capabilities, and end-to-end TypeScript
