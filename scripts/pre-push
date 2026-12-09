@@ -28,3 +28,23 @@ changed_base() {
 current_step="validate:fast"
 base="$(changed_base)"
 VALIDATE_CHANGED_BASE="$base" bun run validate:fast
+
+changed_files="$(git diff --name-only "$base"...HEAD 2>/dev/null || true)"
+
+if printf '%s\n' "$changed_files" | grep -Eq '(^|/)Cargo\.toml$|\.rs$'; then
+	if command -v cargo-machete >/dev/null 2>&1; then
+		current_step="cargo machete"
+		cargo machete
+	else
+		echo "pre-push: cargo-machete not installed (skipping; install via: cargo install --locked cargo-machete)" >&2
+	fi
+fi
+
+if printf '%s\n' "$changed_files" | grep -Eq '(^|/)(Cargo\.(toml|lock)|deny\.toml)$'; then
+	if command -v cargo-deny >/dev/null 2>&1; then
+		current_step="cargo deny check"
+		cargo deny check
+	else
+		echo "pre-push: cargo-deny not installed (skipping; install via: cargo install --locked cargo-deny)" >&2
+	fi
+fi
