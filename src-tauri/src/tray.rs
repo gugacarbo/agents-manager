@@ -604,10 +604,80 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         let _ = window.set_icon(app_icon);
     }
 
+    #[cfg(target_os = "linux")]
+    cleanup_legacy_desktop_entries();
+
     #[cfg(all(debug_assertions, target_os = "linux"))]
     ensure_dev_desktop_entry();
 
     Ok(())
+}
+
+/// Prefix of the temporary `.desktop` handlers written by the removed Claude Desktop sign-in flow.
+#[cfg(target_os = "linux")]
+const LEGACY_LOGIN_ENTRY_PREFIX: &str = "agents-manager-claude-login-";
+
+/// Removes sign-in handlers leaked by older versions (left behind when the app crashed) and the
+/// `mimeapps.list` defaults that still point `claude://` at them.
+#[cfg(target_os = "linux")]
+fn cleanup_legacy_desktop_entries() {
+    let Some(base_dirs) = directories::BaseDirs::new() else {
+        return;
+    };
+    let apps_dir = base_dirs.data_local_dir().join("applications");
+    remove_legacy_login_entries_in(&apps_dir);
+    for mimeapps in [
+        base_dirs.config_dir().join("mimeapps.list"),
+        apps_dir.join("mimeapps.list"),
+    ] {
+        let _ = strip_legacy_login_associations(&mimeapps);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn remove_legacy_login_entries_in(apps_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(apps_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(LEGACY_LOGIN_ENTRY_PREFIX) && name.ends_with(".desktop") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn strip_legacy_login_associations(mimeapps: &std::path::Path) -> std::io::Result<()> {
+    let content = match std::fs::read_to_string(mimeapps) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !content.contains(LEGACY_LOGIN_ENTRY_PREFIX) {
+        return Ok(());
+    }
+    let mut kept = String::with_capacity(content.len());
+    for line in content.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            kept.push_str(line);
+            kept.push('\n');
+            continue;
+        };
+        let handlers: Vec<&str> = value
+            .split(';')
+            .filter(|handler| !handler.trim().starts_with(LEGACY_LOGIN_ENTRY_PREFIX))
+            .collect();
+        if handlers.iter().all(|handler| handler.trim().is_empty()) {
+            continue;
+        }
+        kept.push_str(key);
+        kept.push('=');
+        kept.push_str(&handlers.join(";"));
+        kept.push('\n');
+    }
+    std::fs::write(mimeapps, kept)
 }
 
 #[cfg(target_os = "linux")]
@@ -1062,6 +1132,22 @@ fn ensure_dev_desktop_entry() {
     let _ = write_dev_desktop_entry_in(base_dirs.data_local_dir(), &exe);
 }
 
+/// Dev builds use their own file name so they never shadow the installed `dev.agentsmanager.app.desktop`.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+const DEV_DESKTOP_FILE: &str = "dev.agentsmanager.app.dev.desktop";
+
+/// Older dev builds wrote `dev.agentsmanager.app.desktop`, the name the installer now owns; remove it
+/// only when it still launches a `target/debug` binary.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+fn remove_previous_dev_desktop_entry(apps_dir: &std::path::Path) {
+    let legacy = apps_dir.join("dev.agentsmanager.app.desktop");
+    if std::fs::read_to_string(&legacy)
+        .is_ok_and(|content| content.contains("/target/debug/agents-manager"))
+    {
+        let _ = std::fs::remove_file(legacy);
+    }
+}
+
 #[cfg(all(debug_assertions, target_os = "linux"))]
 fn write_dev_desktop_entry_in(
     data_local_dir: &std::path::Path,
@@ -1075,9 +1161,10 @@ fn write_dev_desktop_entry_in(
     }
 
     let apps_dir = data_local_dir.join("applications");
-    let desktop_path = apps_dir.join("dev.agentsmanager.app.desktop");
+    remove_previous_dev_desktop_entry(&apps_dir);
+    let desktop_path = apps_dir.join(DEV_DESKTOP_FILE);
     let desktop_content = format!(
-        "[Desktop Entry]\nType=Application\nName=Agents Manager\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
+        "[Desktop Entry]\nType=Application\nName=Agents Manager (Dev)\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
         exe.display(),
     );
     if std::fs::read_to_string(&desktop_path).ok().as_deref() != Some(desktop_content.as_str()) {
@@ -1143,13 +1230,91 @@ mod tests {
             .join("icons/hicolor/512x512/apps/agents-manager.png");
         let desktop = temp
             .path()
-            .join("applications/dev.agentsmanager.app.desktop");
+            .join("applications/dev.agentsmanager.app.dev.desktop");
 
         assert_eq!(std::fs::read(&icon).unwrap(), APP_ICON_PNG);
         let content = std::fs::read_to_string(&desktop).unwrap();
+        assert!(content.contains("Name=Agents Manager (Dev)\n"));
         assert!(content.contains("Icon=agents-manager"));
         assert!(content.contains("StartupWMClass=agents-manager"));
         assert!(content.contains(&format!("Exec=env GDK_BACKEND=x11 {}", exe.display())));
+    }
+
+    #[test]
+    fn dev_desktop_entry_removes_previous_debug_entry_but_keeps_installed_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let apps = temp.path().join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let legacy = apps.join("dev.agentsmanager.app.desktop");
+
+        std::fs::write(
+            &legacy,
+            "Exec=/home/u/agents-manager/target/release/agents-manager\n",
+        )
+        .unwrap();
+        remove_previous_dev_desktop_entry(&apps);
+        assert!(legacy.exists());
+
+        std::fs::write(
+            &legacy,
+            "Exec=env GDK_BACKEND=x11 /home/u/agents-manager/target/debug/agents-manager\n",
+        )
+        .unwrap();
+        remove_previous_dev_desktop_entry(&apps);
+        assert!(!legacy.exists());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::unwrap_used)]
+mod legacy_cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn removes_only_leaked_login_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let leaked = temp
+            .path()
+            .join("agents-manager-claude-login-iDowLz.desktop");
+        let kept = temp.path().join("dev.agentsmanager.app.desktop");
+        std::fs::write(&leaked, "").unwrap();
+        std::fs::write(&kept, "").unwrap();
+
+        remove_legacy_login_entries_in(temp.path());
+
+        assert!(!leaked.exists());
+        assert!(kept.exists());
+    }
+
+    #[test]
+    fn strips_login_handlers_from_mimeapps() {
+        let temp = tempfile::tempdir().unwrap();
+        let mimeapps = temp.path().join("mimeapps.list");
+        std::fs::write(
+            &mimeapps,
+            "[Default Applications]\nx-scheme-handler/http=google-chrome.desktop\nx-scheme-handler/claude=agents-manager-claude-login-iDowLz.desktop\n\n[Added Associations]\nx-scheme-handler/claude=agents-manager-claude-login-nkW1Fm.desktop;com.anthropic.Claude.desktop;\n",
+        )
+        .unwrap();
+
+        strip_legacy_login_associations(&mimeapps).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&mimeapps).unwrap(),
+            "[Default Applications]\nx-scheme-handler/http=google-chrome.desktop\n\n[Added Associations]\nx-scheme-handler/claude=com.anthropic.Claude.desktop;\n",
+        );
+    }
+
+    #[test]
+    fn leaves_mimeapps_untouched_without_login_handlers() {
+        let temp = tempfile::tempdir().unwrap();
+        let mimeapps = temp.path().join("mimeapps.list");
+        let original =
+            "[Default Applications]\nx-scheme-handler/claude=com.anthropic.Claude.desktop";
+        std::fs::write(&mimeapps, original).unwrap();
+
+        strip_legacy_login_associations(&mimeapps).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&mimeapps).unwrap(), original);
     }
 }
 

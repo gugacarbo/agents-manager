@@ -8,6 +8,8 @@ set -euo pipefail
 
 REPO="gugacarbo/agents-manager"
 APP_NAME="agents-manager"
+# Matches the Tauri identifier so the desktop shell ties the running window to this launcher.
+DESKTOP_ID="dev.agentsmanager.app"
 VERSION="${AGENTS_MANAGER_VERSION:-latest}"
 INSTALL_DIR=""
 LINUX_FORMAT="appimage"
@@ -81,9 +83,10 @@ if [[ "${UNINSTALL}" == 1 ]]; then
   case "${OS}" in
     Linux)
       BIN_PATH="${INSTALL_DIR:-${HOME}/.local/bin}/${APP_NAME}"
-      DESKTOP_FILE="${XDG_DATA_HOME:-${HOME}/.local/share}/applications/${APP_NAME}.desktop"
+      APPS_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
       ICON_FILE="${XDG_DATA_HOME:-${HOME}/.local/share}/icons/hicolor/128x128/apps/${APP_NAME}.png"
-      rm -f "${BIN_PATH}" "${DESKTOP_FILE}" "${ICON_FILE}"
+      # Also drops the legacy ${APP_NAME}.desktop written by earlier versions of this script.
+      rm -f "${BIN_PATH}" "${APPS_DIR:?}/${DESKTOP_ID:?}.desktop" "${APPS_DIR:?}/${APP_NAME:?}.desktop" "${ICON_FILE}"
       if command -v update-desktop-database > /dev/null 2>&1; then
         update-desktop-database "${XDG_DATA_HOME:-${HOME}/.local/share}/applications" 2> /dev/null || true
       fi
@@ -160,7 +163,9 @@ install_linux() {
       ICON_URL="https://raw.githubusercontent.com/${REPO}/${RELEASE_TAG:-main}/src-tauri/icons/128x128.png"
       curl -fsSL "${ICON_URL}" -o "${ICON_DIR}/${APP_NAME}.png" 2> /dev/null || true
 
-      cat > "${DESKTOP_DIR}/${APP_NAME}.desktop" << EOF
+      # Replace the legacy ${APP_NAME}.desktop so upgrades never leave two launchers.
+      rm -f "${DESKTOP_DIR:?}/${APP_NAME:?}.desktop"
+      cat > "${DESKTOP_DIR}/${DESKTOP_ID}.desktop" << EOF
 [Desktop Entry]
 Type=Application
 Name=Agents Manager
@@ -169,9 +174,13 @@ Exec=${DEST_BIN} %U
 Icon=${APP_NAME}
 Terminal=false
 Categories=Development;Utility;
+StartupWMClass=${APP_NAME}
 EOF
       if command -v update-desktop-database > /dev/null 2>&1; then
         update-desktop-database "${DESKTOP_DIR}" 2> /dev/null || true
+      fi
+      if command -v gtk-update-icon-cache > /dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "${DATA_HOME}/icons/hicolor" 2> /dev/null || true
       fi
 
       log "Installed ${APP_NAME} ${RELEASE_TAG:-} to ${DEST_BIN} (with auto-update support)."
