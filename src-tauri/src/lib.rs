@@ -234,7 +234,11 @@ fn prefer_x11_backend() {
         // On X11 the shell matches a window to its launcher through WM_CLASS, which GTK would
         // otherwise derive as "Agents-manager" and miss `StartupWMClass=agents-manager`, leaving
         // the dock and app switcher without the icon.
-        gdk::set_program_class(X11_WM_CLASS);
+        // GDK must be initialised before the class can be set, and it only reads the class when
+        // the window is created, so initialising early is safe.
+        if gtk::init().is_ok() {
+            gdk::set_program_class(X11_WM_CLASS);
+        }
     }
 }
 
