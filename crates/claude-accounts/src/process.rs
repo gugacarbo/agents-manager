@@ -1,4 +1,5 @@
 pub use crate::desktop::{DesktopLaunch, DesktopProcessController, ProcessError, cookies_saved};
+use agents_manager_core::host_command::HostCommandExt;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::{Pid, Uid};
 use std::collections::HashMap;
@@ -221,6 +222,7 @@ pub fn desktop_command(exe: Option<&Path>) -> Result<PathBuf, ProcessError> {
 
 fn start_detached(path: &Path, args: &[String]) -> Result<(), ProcessError> {
     match Command::new("setsid")
+        .host_env()
         .arg("--fork")
         .arg(path)
         .args(args)
@@ -238,6 +240,7 @@ fn start_detached(path: &Path, args: &[String]) -> Result<(), ProcessError> {
     }
 
     let mut child = Command::new(path)
+        .host_env()
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

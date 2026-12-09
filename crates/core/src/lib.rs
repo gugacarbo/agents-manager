@@ -1,6 +1,7 @@
 pub mod config;
 pub mod domain;
 pub mod error;
+pub mod host_command;
 pub mod library;
 pub mod preferences;
 pub mod projects;

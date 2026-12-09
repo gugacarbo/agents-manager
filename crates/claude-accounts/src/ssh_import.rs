@@ -2,6 +2,7 @@ use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::{
     account_org_dirs, prior_cli_sessions, read_session_index, sync_archived_index,
 };
+use agents_manager_core::host_command::HostCommandExt;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::ser::PrettyFormatter;
@@ -165,6 +166,7 @@ impl SshRunner for SystemSshRunner {
             ));
         }
         let mut child = Command::new("ssh")
+            .host_env()
             .args(ssh_command_args(host))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

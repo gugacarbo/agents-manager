@@ -15,6 +15,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use agents_manager_core::host_command::HostCommandExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -151,6 +152,7 @@ impl RpcClient {
             .map_err(|_| "Could not prepare a private Codex profile.".to_owned())?;
         let mut command = Command::new(executable);
         command
+            .host_env()
             .arg("app-server")
             .arg("--stdio")
             .current_dir(profile)
@@ -649,6 +651,7 @@ fn validate_auth_url(url: &str) -> Result<(), String> {
 fn open_browser(url: &str) -> Result<(), String> {
     validate_auth_url(url)?;
     let mut opener = Command::new("xdg-open")
+        .host_env()
         .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

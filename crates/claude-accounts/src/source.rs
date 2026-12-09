@@ -185,6 +185,7 @@ mod linux {
     use super::*;
     use crate::desktop::token_cache_of;
     use aes::Aes128;
+    use agents_manager_core::host_command::HostCommandExt;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     use std::io::Read;
@@ -204,6 +205,7 @@ mod linux {
     fn lookup_keyring_password() -> Result<Vec<u8>, SourceError> {
         // secret-tool queries the user's Secret Service; never pass or log secrets.
         let output = Command::new("timeout")
+            .host_env()
             .args(["10s", "secret-tool", "lookup", "application", "Claude"])
             .stderr(Stdio::null())
             .output()

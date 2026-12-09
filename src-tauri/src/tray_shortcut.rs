@@ -1,4 +1,6 @@
 use agents_manager_core::error::CoreError;
+#[cfg(target_os = "linux")]
+use agents_manager_core::host_command::HostCommandExt;
 
 #[cfg(target_os = "linux")]
 const MEDIA_KEYS_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
@@ -73,6 +75,7 @@ fn format_gsettings_strv(items: &[String]) -> String {
 #[cfg(target_os = "linux")]
 fn run_gsettings(args: &[&str]) -> Result<String, CoreError> {
     let output = std::process::Command::new("gsettings")
+        .host_env()
         .args(args)
         .output()
         .map_err(|err| CoreError::IoError {
@@ -96,6 +99,7 @@ fn run_gsettings(args: &[&str]) -> Result<String, CoreError> {
 #[cfg(target_os = "linux")]
 fn build_dbus_trigger_command() -> String {
     if std::process::Command::new("gdbus")
+        .host_env()
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success())

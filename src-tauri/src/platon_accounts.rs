@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use agents_manager_core::host_command::HostCommandExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -596,6 +597,7 @@ fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
 
 fn lookup_secret_optional(account_id: &str) -> Result<Option<String>, String> {
     let output = Command::new("timeout")
+        .host_env()
         .args([
             "10s",
             "secret-tool",
@@ -632,6 +634,7 @@ fn lookup_secret(account_id: &str) -> Result<String, String> {
 
 fn store_secret(account_id: &str, secret: &str) -> Result<(), String> {
     let mut child = Command::new("timeout")
+        .host_env()
         .args([
             "10s",
             "secret-tool",
@@ -673,6 +676,7 @@ fn store_secret(account_id: &str, secret: &str) -> Result<(), String> {
 
 fn run_secret_tool(args: &[&str]) -> Result<std::process::Output, String> {
     Command::new("timeout")
+        .host_env()
         .args(["10s", "secret-tool"])
         .args(args)
         .stdin(Stdio::null())

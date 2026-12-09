@@ -1,3 +1,4 @@
+use agents_manager_core::host_command::HostCommandExt;
 use agents_manager_core::{
     domain::{SshConnection, SshEnvironment, SshEnvironmentDraft, SshErrorKind, SshInventory},
     error::CoreError,
@@ -185,6 +186,7 @@ impl SshTransport {
     ) -> Result<String, CoreError> {
         validate(draft)?;
         let mut command = Command::new(&self.program);
+        command.host_env();
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -443,6 +445,7 @@ printf 'AM_SSH_END_V1\n'"#,
     ) -> Result<Command, CoreError> {
         validate(draft)?;
         let mut command = Command::new(&self.program);
+        command.host_env();
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
