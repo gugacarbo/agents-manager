@@ -215,6 +215,10 @@ fn export_with_builder(builder: &Builder<tauri::Wry>, path: &Path) -> Result<(),
     Ok(())
 }
 
+/// WM_CLASS the X11 window reports; must equal `StartupWMClass` in the installed `.desktop` entry.
+#[cfg(target_os = "linux")]
+const X11_WM_CLASS: &str = "agents-manager";
+
 /// Wayland forbids clients from positioning their own windows, so the `tray-menu` popover would be
 /// centered by the compositor. Run on XWayland instead (ADR-0014 anchors the popover to the icon),
 /// unless the user picked a backend via `GDK_BACKEND` or no X server is available.
@@ -227,6 +231,10 @@ fn prefer_x11_backend() {
         var("WAYLAND_DISPLAY").is_some(),
     ) {
         gdk::set_allowed_backends("x11");
+        // On X11 the shell matches a window to its launcher through WM_CLASS, which GTK would
+        // otherwise derive as "Agents-manager" and miss `StartupWMClass=agents-manager`, leaving
+        // the dock and app switcher without the icon.
+        gdk::set_program_class(X11_WM_CLASS);
     }
 }
 
