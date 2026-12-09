@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { isTauriRuntime } from "@/lib/agents";
 import {
@@ -11,6 +11,7 @@ import {
 
 const appUpdateQueryKey = ["app-update"] as const;
 const appVersionQueryKey = ["app-version"] as const;
+const appUpdateInstallMutationKey = ["app-update-install"] as const;
 
 export function formatDownloadPercent(
 	progress: UpdateDownloadProgress | null,
@@ -46,7 +47,12 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		refetchOnWindowFocus: false,
 	});
 
+	// Shared across the banner and the settings panel so neither offers a second install.
+	const installsInProgress = useIsMutating({
+		mutationKey: appUpdateInstallMutationKey,
+	});
 	const installMutation = useMutation({
+		mutationKey: appUpdateInstallMutationKey,
 		mutationFn: async (update: AvailableUpdate) => {
 			setDownloadProgress({ downloaded: 0, total: null });
 			try {
@@ -84,7 +90,7 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		update: updateQuery.data ?? null,
 		isChecking: updateQuery.isFetching,
 		checkError: updateQuery.error ? formatUpdateError(updateQuery.error) : null,
-		isInstalling: installMutation.isPending,
+		isInstalling: installMutation.isPending || installsInProgress > 0,
 		downloadProgress,
 		installError: installMutation.error
 			? formatUpdateError(installMutation.error)
