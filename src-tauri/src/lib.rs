@@ -1,4 +1,6 @@
 #[cfg(target_os = "linux")]
+mod appimage_restart;
+#[cfg(target_os = "linux")]
 mod codex_accounts;
 pub mod commands;
 #[cfg(target_os = "linux")]
@@ -267,8 +269,12 @@ pub fn run() {
         &builder,
         true,
     )
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|_app, _event| {
+        #[cfg(target_os = "linux")]
+        appimage_restart::handle_run_event(_app, &_event);
+    });
 }
 
 #[cfg(test)]
