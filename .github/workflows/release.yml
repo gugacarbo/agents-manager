@@ -20,6 +20,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_release: ${{ steps.compute.outputs.should_release }}
       version: ${{ steps.compute.outputs.version }}
@@ -101,6 +102,7 @@ jobs:
             args: "--target x86_64-apple-darwin"
             rust_target: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
     steps:
       - name: Checkout release tag
         uses: actions/checkout@v4
@@ -174,6 +176,7 @@ jobs:
     needs: [prepare, build]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Publish draft release
         env:
