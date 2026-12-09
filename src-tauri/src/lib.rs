@@ -9,6 +9,7 @@ mod remote_state;
 mod sni_tray;
 mod sync_preview;
 mod tray;
+#[cfg(target_os = "linux")]
 mod tray_icon;
 mod tray_shortcut;
 mod watcher;

@@ -1,10 +1,15 @@
 use std::{
-    collections::HashMap,
     sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
+};
+
+#[cfg(target_os = "linux")]
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize},
 };
 
 use tauri::{Manager, image::Image};
@@ -22,8 +27,6 @@ use crate::tray_icon::{
     format_tray_tooltip, render_loading_frame_set, render_switching_frame_set,
     render_tray_icon_set, resolve_weekly_bottleneck,
 };
-#[cfg(target_os = "linux")]
-use std::sync::{OnceLock, atomic::AtomicUsize};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(not(target_os = "linux"))]
