@@ -6,11 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
+use std::collections::HashMap;
 #[cfg(unix)]
-use std::{
-    collections::HashMap,
-    sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize},
-};
+use std::sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize};
 
 use tauri::{Manager, image::Image};
 
