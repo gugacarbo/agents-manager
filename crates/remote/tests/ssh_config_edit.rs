@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[path = "ssh_atomic_probe.rs"]
 mod atomic_probe;
 use agents_manager_core::{

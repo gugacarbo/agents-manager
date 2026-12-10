@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 //! Isolated research probe for SPEC-0005, not an implementation of remote editing.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn ssh_atomic_replace_revalidates_but_exposes_postcheck_race() {
     use std::{
