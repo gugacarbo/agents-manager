@@ -27,12 +27,13 @@ dependencies = [
 
 [[package]]
 name = "agents-manager"
-version = "0.2.9"
+version = "0.3.1"
 dependencies = [
  "agents-manager-adapters",
  "agents-manager-claude-accounts",
  "agents-manager-core",
  "agents-manager-remote",
+ "base64 0.22.1",
  "chrono",
  "directories",
  "gdk",
@@ -43,6 +44,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
  "specta-typescript",
  "tauri",
@@ -58,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-adapters"
-version = "0.2.9"
+version = "0.3.1"
 dependencies = [
  "agents-manager-core",
  "tempfile",
@@ -66,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-claude-accounts"
-version = "0.2.9"
+version = "0.3.1"
 dependencies = [
  "aes",
  "agents-manager-core",
@@ -85,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-core"
-version = "0.2.9"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "regex",
@@ -102,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-remote"
-version = "0.2.9"
+version = "0.3.1"
 dependencies = [
  "agents-manager-core",
  "glob",

@@ -86,6 +86,12 @@ export const commands = {
 	startMetaLogin: (options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginAttempt>("start_meta_login", undefined, options),
 	completeMetaLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginCompletion_Serialize>("complete_meta_login", { attemptId }, options),
 	cancelMetaLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_meta_login", { attemptId }, options),
+	getOpenrouterAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize[]>("get_openrouter_accounts", undefined, options),
+	addOpenrouterAccount: (name: string | null, key: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("add_openrouter_account", { name, key }, options),
+	connectOpenrouterAccount: (name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("connect_openrouter_account", { name }, options),
+	cancelOpenrouterConnection: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_openrouter_connection", undefined, options),
+	refreshOpenrouterAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("refresh_openrouter_account", { accountId }, options),
+	removeOpenrouterAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_openrouter_account", { accountId }, options),
 };
 
 /* Types */
@@ -567,6 +573,50 @@ export type MetaUsageSnapshot_Serialize = {
 	billingKind: string,
 	fiveHour: MetaQuotaWindow_Serialize | null,
 	weekly: MetaQuotaWindow_Serialize | null,
+};
+
+export type OpenRouterAccount = OpenRouterAccount_Serialize | OpenRouterAccount_Deserialize;
+
+export type OpenRouterAccount_Deserialize = {
+	id: string,
+	name: string,
+	source: OpenRouterCredentialSource,
+	usage?: OpenRouterUsage_Deserialize | null,
+	lastCheckedAt?: string | null,
+	error?: string | null,
+};
+
+export type OpenRouterAccount_Serialize = {
+	id: string,
+	name: string,
+	source: OpenRouterCredentialSource,
+	usage: OpenRouterUsage_Serialize | null,
+	lastCheckedAt: string | null,
+	error: string | null,
+};
+
+export type OpenRouterCredentialSource = "api_key" | "oauth";
+
+export type OpenRouterUsage = OpenRouterUsage_Serialize | OpenRouterUsage_Deserialize;
+
+export type OpenRouterUsage_Deserialize = {
+	dailyUsd: number | null,
+	weeklyUsd: number | null,
+	monthlyUsd: number | null,
+	limitUsd?: number | null,
+	remainingUsd?: number | null,
+	limitReset?: string | null,
+	expiresAt?: string | null,
+};
+
+export type OpenRouterUsage_Serialize = {
+	dailyUsd: number | null,
+	weeklyUsd: number | null,
+	monthlyUsd: number | null,
+	limitUsd: number | null,
+	remainingUsd: number | null,
+	limitReset: string | null,
+	expiresAt: string | null,
 };
 
 export type PlatonAccount = PlatonAccount_Serialize | PlatonAccount_Deserialize;
