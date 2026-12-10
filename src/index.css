@@ -26,8 +26,6 @@
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
-	--text-2xs: 0.6875rem;
-	--text-2xs--line-height: 1rem;
 }
 :root {
 	color-scheme: light;
@@ -98,7 +96,6 @@ body {
 }
 html.desktop-app-shell,
 html.desktop-app-shell body {
-	height: 100dvh;
 	overflow: hidden;
 	overscroll-behavior: none;
 }
@@ -137,6 +134,10 @@ html.desktop-app-shell body {
 .diff-removed {
 	background: var(--diff-removed);
 	color: var(--diff-removed-foreground);
+}
+.text-2xs {
+	font-size: 0.6875rem;
+	line-height: 1rem;
 }
 .settings-dialog[data-state="open"] {
 	max-width: 85vw;

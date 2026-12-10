@@ -203,6 +203,9 @@ test("opens settings with the default shortcut and lists it for customization", 
 	page,
 }) => {
 	await page.goto("/#/");
+	await expect(
+		page.getByRole("button", { name: "Settings", exact: true }),
+	).toBeVisible();
 	await page.keyboard.press("Control+Comma");
 	const dialog = page.getByRole("dialog", { name: "Settings" });
 	await expect(dialog).toBeVisible();
