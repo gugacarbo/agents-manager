@@ -1167,7 +1167,7 @@ fn write_dev_desktop_entry_in(
     remove_previous_dev_desktop_entry(&apps_dir);
     let desktop_path = apps_dir.join(DEV_DESKTOP_FILE);
     let desktop_content = format!(
-        "[Desktop Entry]\nType=Application\nName=Agents Manager (Dev)\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
+        "[Desktop Entry]\nType=Application\nName=Agents Manager (Dev)\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nNoDisplay=true\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
         exe.display(),
     );
     if std::fs::read_to_string(&desktop_path).ok().as_deref() != Some(desktop_content.as_str()) {
@@ -1238,6 +1238,7 @@ mod tests {
         assert_eq!(std::fs::read(&icon).unwrap(), APP_ICON_PNG);
         let content = std::fs::read_to_string(&desktop).unwrap();
         assert!(content.contains("Name=Agents Manager (Dev)\n"));
+        assert!(content.contains("NoDisplay=true\n"));
         assert!(content.contains("Icon=agents-manager"));
         assert!(content.contains("StartupWMClass=agents-manager"));
         assert!(content.contains(&format!("Exec=env GDK_BACKEND=x11 {}", exe.display())));
