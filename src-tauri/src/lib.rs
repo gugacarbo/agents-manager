@@ -8,6 +8,8 @@ mod platon_accounts;
 mod preferences_state;
 mod remote_state;
 #[cfg(target_os = "linux")]
+mod shell_env;
+#[cfg(target_os = "linux")]
 mod sni_tray;
 mod sync_preview;
 mod tray;

@@ -734,8 +734,10 @@ fn credential_for(account: &StoredAccount) -> Result<String, String> {
                 .as_deref()
                 .unwrap_or(DEFAULT_ENVIRONMENT_NAME);
             validate_environment_name(name)?;
-            std::env::var(name).ok().filter(|value| !value.is_empty()).ok_or_else(|| {
-                format!("Environment variable {name} is unavailable. Set it and refresh this account.")
+            crate::shell_env::var(name).ok_or_else(|| {
+                format!(
+                    "Environment variable {name} is unavailable. Set it and refresh this account."
+                )
             })
         }
         PlatonCredentialSource::SecretService => lookup_secret(&account.id),
@@ -795,9 +797,7 @@ pub(crate) fn add_account(
             let variable_name =
                 variable_name.unwrap_or_else(|| DEFAULT_ENVIRONMENT_NAME.to_owned());
             validate_environment_name(&variable_name)?;
-            let credential = std::env::var(&variable_name)
-                .ok()
-                .filter(|value| !value.is_empty())
+            let credential = crate::shell_env::var(&variable_name)
                 .ok_or_else(|| format!("Environment variable {variable_name} is unavailable."))?;
             (
                 PlatonCredentialSource::Environment,

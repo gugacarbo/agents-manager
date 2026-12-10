@@ -150,7 +150,8 @@ impl RpcClient {
     fn spawn_with(profile: &Path, executable: &OsStr) -> Result<Self, String> {
         create_private_dir(profile)
             .map_err(|_| "Could not prepare a private Codex profile.".to_owned())?;
-        let mut command = Command::new(executable);
+        let resolved = crate::shell_env::resolve_executable(executable);
+        let mut command = Command::new(&resolved);
         command
             .host_env()
             .arg("app-server")
@@ -163,6 +164,11 @@ impl RpcClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if !crate::shell_env::has_path_separator(executable)
+            && let Some(path) = crate::shell_env::merged_path()
+        {
+            command.env("PATH", path);
+        }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
