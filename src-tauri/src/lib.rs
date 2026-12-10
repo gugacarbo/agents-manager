@@ -379,7 +379,7 @@ mod watcher_tests {
         })
         .unwrap();
         fs::write(temp.path().join("other"), "ignored").unwrap();
-        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(rx.recv_timeout(Duration::from_secs(2)).is_err());
         let staged = temp.path().join("staged");
         fs::write(&staged, "after").unwrap();
         fs::rename(staged, &target).unwrap();
