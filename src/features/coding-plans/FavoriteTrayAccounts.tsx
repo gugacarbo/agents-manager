@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
+import { TrayAccountItem } from "@/components/widgets/TrayAccountItem";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
 	getCodexAccounts,
 	refreshCodexAccountQuotas,
@@ -14,7 +12,6 @@ import {
 } from "@/lib/ipc/platon-accounts";
 import { cn } from "@/lib/utils/utils";
 import {
-	type FavoriteEntry,
 	type FavoriteProvider,
 	favoriteCodexEntries,
 	favoritePlatonEntries,
@@ -23,53 +20,21 @@ import {
 interface FavoriteTrayAccountsProps {
 	/** Increment this value from the tray refresh action to refresh both providers. */
 	refreshKey?: number;
+	/** Current time used for compact reset labels; defaults to mount time. */
+	nowMs?: number;
 	className?: string;
-}
-
-function QuotaBars({ entry }: { entry: FavoriteEntry }) {
-	const preference = useQuotaDisplay();
-	if (entry.windows.length === 0) {
-		return <p className="text-2xs text-muted-foreground">Quota unavailable</p>;
-	}
-	return (
-		<div className="grid gap-1.5">
-			{entry.windows.map((window) => {
-				const shown = displayQuota(window.value, preference, entry.provider);
-				const value =
-					shown.value === null ? null : Math.max(0, Math.min(100, shown.value));
-				const text =
-					value === null ? "Unavailable" : `${value}% ${shown.label}`;
-				return (
-					<div
-						key={`${window.label}-${window.value ?? "unavailable"}`}
-						className="grid gap-0.5"
-					>
-						<div className="flex items-center justify-between gap-2 text-2xs tabular-nums">
-							<span className="truncate text-muted-foreground">
-								{window.label}
-							</span>
-							<span>{text}</span>
-						</div>
-						<Progress
-							value={value ?? 0}
-							aria-label={`${window.label}: ${text}`}
-							className="h-1"
-						/>
-					</div>
-				);
-			})}
-		</div>
-	);
 }
 
 function ProviderSection({
 	provider,
 	entries,
 	isLoading,
+	nowMs,
 }: {
 	provider: FavoriteProvider;
-	entries: FavoriteEntry[];
+	entries: ReturnType<typeof favoriteCodexEntries>;
 	isLoading: boolean;
+	nowMs: number;
 }) {
 	const title = provider === "codex" ? "Codex" : "Platon";
 	return (
@@ -82,17 +47,13 @@ function ProviderSection({
 			) : (
 				<ul className="grid gap-1.5">
 					{entries.map((entry) => (
-						<li
-							key={`${entry.provider}:${entry.id}`}
-							className="grid gap-1 rounded-md border border-border/70 px-2 py-1.5"
-						>
-							<div className="flex items-center justify-between gap-2">
-								<span className="min-w-0 truncate text-xs font-medium">
-									{entry.name}
-								</span>
-								{entry.stale && <Badge variant="muted">Out of date</Badge>}
-							</div>
-							<QuotaBars entry={entry} />
+						<li key={`${provider}:${entry.id}`}>
+							<TrayAccountItem
+								data={entry}
+								service={provider}
+								nowMs={nowMs}
+								showSwitchAction={false}
+							/>
 						</li>
 					))}
 				</ul>
@@ -104,6 +65,7 @@ function ProviderSection({
 /** Compact quota cards for favorite Codex and Platon accounts in the tray menu. */
 export function FavoriteTrayAccounts({
 	refreshKey = 0,
+	nowMs,
 	className,
 }: FavoriteTrayAccountsProps) {
 	const favorites = useFavoriteAccounts();
@@ -167,24 +129,25 @@ export function FavoriteTrayAccounts({
 	]);
 
 	if (codexFavorites.length === 0 && platonFavorites.length === 0) return null;
-	const entries = [
-		...favoriteCodexEntries(codex.data ?? [], favorites),
-		...favoritePlatonEntries(platon.data ?? [], favorites),
-	];
+	const codexEntries = favoriteCodexEntries(codex.data ?? [], favorites);
+	const platonEntries = favoritePlatonEntries(platon.data ?? [], favorites);
+	const resolvedNowMs = nowMs ?? Date.now();
 	return (
 		<div className={cn("grid gap-3", className)}>
 			{codexFavorites.length > 0 && (
 				<ProviderSection
 					provider="codex"
-					entries={entries.filter((entry) => entry.provider === "codex")}
+					entries={codexEntries}
 					isLoading={codex.isPending}
+					nowMs={resolvedNowMs}
 				/>
 			)}
 			{platonFavorites.length > 0 && (
 				<ProviderSection
 					provider="platon"
-					entries={entries.filter((entry) => entry.provider === "platon")}
+					entries={platonEntries}
 					isLoading={platon.isPending}
+					nowMs={resolvedNowMs}
 				/>
 			)}
 		</div>

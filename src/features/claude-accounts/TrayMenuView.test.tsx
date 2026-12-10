@@ -25,8 +25,8 @@ import {
 	quitApp,
 	resizeTrayMenu,
 } from "@/lib/ipc/tray";
+import { formatHoverQuotaSegment } from "@/lib/utils/quota-reset";
 import { TrayMenuView } from "./TrayMenuView";
-import { formatHoverQuotaSegment } from "./tray-menu-utils";
 
 vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
 	const actual =

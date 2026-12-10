@@ -138,6 +138,8 @@ describe("FavoriteTrayAccounts", () => {
 		).not.toBeInTheDocument();
 		expect(await within(platon).findByText("favorite-key")).toBeVisible();
 		expect(within(platon).queryByText("Other")).not.toBeInTheDocument();
+		// Same card as Claude: percent only in the compact view, no "used"/"remaining" suffix.
+		expect(screen.queryByText(/% (used|remaining)/)).not.toBeInTheDocument();
 		expect(screen.getAllByRole("progressbar")).toHaveLength(3);
 		expect(codexApi.refreshCodexAccountQuotas).toHaveBeenCalledWith(
 			"codex-favorite",

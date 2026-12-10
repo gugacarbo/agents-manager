@@ -9,7 +9,7 @@ import { FavoriteTrayAccounts } from "@/features/coding-plans";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
 import { cn } from "@/lib/utils/utils";
-import { TrayAccountItem } from "./TrayAccountItem";
+import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
 import { useClaudeAccounts } from "./use-claude-accounts";
 import { useTrayWindowLifecycle } from "./use-tray-window";
 
@@ -169,31 +169,25 @@ export function TrayMenuView() {
 								No favorite accounts yet.
 							</div>
 						) : (
-							<ul aria-label="Claude accounts" className="space-y-1.5">
-								{accounts.map((account) => (
-									<li key={account.uuid}>
-										<TrayAccountItem
-											account={account}
-											nowMs={nowMs}
-											isBusy={isBusy}
-											isHovered={
-												isPointerInside && hoveredAccountId === account.uuid
-											}
-											isSwitching={
-												pendingAction?.kind === "switch" &&
-												pendingAction.accountId === account.uuid
-											}
-											isConfirmingSwitch={confirmingSwitchId === account.uuid}
-											onSwitch={handleSwitchRequest}
-											onConfirmSwitch={handleConfirmSwitch}
-											onCancelSwitch={() => setConfirmingSwitchId(null)}
-										/>
-									</li>
-								))}
-							</ul>
+							<TrayClaudeAccounts
+								accounts={accounts}
+								nowMs={nowMs}
+								isBusy={isBusy}
+								isPointerInside={isPointerInside}
+								hoveredAccountId={hoveredAccountId}
+								confirmingSwitchId={confirmingSwitchId}
+								isSwitchingAccount={(accountId) =>
+									pendingAction?.kind === "switch" &&
+									pendingAction.accountId === accountId
+								}
+								onSwitch={handleSwitchRequest}
+								onConfirmSwitch={handleConfirmSwitch}
+								onCancelSwitch={() => setConfirmingSwitchId(null)}
+							/>
 						)}
 						<FavoriteTrayAccounts
 							refreshKey={refreshKey}
+							nowMs={nowMs}
 							className={accounts.length ? "mt-2" : undefined}
 						/>
 					</div>

@@ -1,20 +1,10 @@
+import type { TrayAccountData } from "@/components/widgets/TrayAccountItem";
 import type { CodexAccountView } from "@/lib/ipc/codex-accounts";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 
 export type FavoriteProvider = "codex" | "platon";
 
-interface FavoriteQuotaWindow {
-	label: string;
-	value: number | null;
-}
-
-export interface FavoriteEntry {
-	id: string;
-	name: string;
-	provider: FavoriteProvider;
-	stale: boolean;
-	windows: FavoriteQuotaWindow[];
-}
+export type { TrayAccountData };
 
 function formatCodexDuration(minutes: number | null, fallback: string) {
 	if (minutes == null || minutes < 1) return fallback;
@@ -23,17 +13,28 @@ function formatCodexDuration(minutes: number | null, fallback: string) {
 	return `${minutes}m`;
 }
 
+function codexResetAt(resetsAt: number | null): string | null {
+	return resetsAt == null ? null : new Date(resetsAt * 1000).toISOString();
+}
+
 export function favoriteCodexEntries(
 	accounts: CodexAccountView[],
 	favorites: string[],
-): FavoriteEntry[] {
+): TrayAccountData[] {
 	return accounts
 		.filter((account) => favorites.includes(`codex:${account.id}`))
 		.map((account) => ({
 			id: account.id,
-			name: account.email?.trim() || "Codex account",
-			provider: "codex",
+			label: account.email?.trim() || "Codex account",
+			plan: account.plan?.trim() || null,
+			planStatus:
+				account.status === "ready"
+					? "Ready"
+					: account.status === "loginRequired"
+						? "Login required"
+						: "Unavailable",
 			stale: account.stale,
+			hasProblem: account.status !== "ready" || Boolean(account.error),
 			windows: (account.quota?.groups ?? []).flatMap((group) =>
 				[group.primary, group.secondary]
 					.filter((window) => window !== null)
@@ -42,7 +43,9 @@ export function favoriteCodexEntries(
 							window.windowDurationMins,
 							group.name || "Quota",
 						),
-						value: window.usedPercent,
+						used: window.usedPercent,
+						resetAt: codexResetAt(window.resetsAt),
+						includeDateInHover: (window.windowDurationMins ?? 0) >= 24 * 60,
 					})),
 			),
 		}));
@@ -51,7 +54,7 @@ export function favoriteCodexEntries(
 export function favoritePlatonEntries(
 	accounts: PlatonAccount[],
 	favorites: string[],
-): FavoriteEntry[] {
+): TrayAccountData[] {
 	return accounts
 		.filter((account) => favorites.includes(`platon:${account.id}`))
 		.map((account) => {
@@ -59,23 +62,38 @@ export function favoritePlatonEntries(
 				? [
 						...account.usage.pools.auto.map((window) => ({
 							label: `Auto ${window.duration || ""}`.trim(),
-							value: window.pct,
+							used: window.pct,
+							resetAt: window.resetAt,
+							includeDateInHover: true,
 						})),
 						...account.usage.pools.nomeados.map((window) => ({
 							label: `Named ${window.duration || ""}`.trim(),
-							value: window.pct,
+							used: window.pct,
+							resetAt: window.resetAt,
+							includeDateInHover: true,
 						})),
 					]
 				: (account.usage?.windows ?? []).map((window) => ({
 						label: window.duration || "Quota",
-						value: window.pct,
+						used: window.pct,
+						resetAt: window.resetAt,
+						includeDateInHover: true,
 					}));
 			return {
 				id: account.id,
-				name:
+				label:
 					account.keyAlias?.trim() || account.name?.trim() || "Platon account",
-				provider: "platon",
+				plan: account.usage?.payg
+					? "Pay as you go"
+					: account.usage
+						? "Plan"
+						: null,
+				planStatus: account.status === "ready" ? "Ready" : "Unavailable",
 				stale: account.stale,
+				hasProblem:
+					account.status !== "ready" ||
+					Boolean(account.error) ||
+					Boolean(account.usage?.blocked),
 				windows,
 			};
 		});

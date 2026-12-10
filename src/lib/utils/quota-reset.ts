@@ -16,3 +16,43 @@ export function formatResetClock(
 		? `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)} ${clock}`
 		: clock;
 }
+
+export function formatPercentText(used: number | null): string {
+	return used === null ? "N/A" : `${used}%`;
+}
+
+const resetDate = new Intl.DateTimeFormat("en-GB", {
+	day: "2-digit",
+	month: "2-digit",
+});
+
+/** Compact tray reset text: relative remaining time, or the reset date when far away. */
+export function formatTrayReset(
+	resetAt: string | null | undefined,
+	nowMs: number,
+): string | null {
+	if (!resetAt) return null;
+	const resetMs = Date.parse(resetAt);
+	if (Number.isNaN(resetMs)) return null;
+	const remainingMs = resetMs - nowMs;
+	if (remainingMs > 36 * 60 * 60 * 1000) return resetDate.format(resetMs);
+	if (remainingMs <= 0) return "now";
+	const minutes = Math.ceil(remainingMs / 60_000);
+	const hours = Math.floor(minutes / 60);
+	const remainder = minutes % 60;
+	return hours
+		? `${hours}h${remainder ? ` ${remainder}min` : ""}`
+		: `${remainder}min`;
+}
+
+/** Hover line for a tray quota window, e.g. `5h 42% - reset 15:15`. */
+export function formatHoverQuotaSegment(
+	label: string,
+	used: number | null,
+	resetAt: string | null | undefined,
+	includeDate: boolean,
+): string {
+	const pct = formatPercentText(used);
+	const clock = formatResetClock(resetAt, includeDate);
+	return clock ? `${label} ${pct} - reset ${clock}` : `${label} ${pct}`;
+}
