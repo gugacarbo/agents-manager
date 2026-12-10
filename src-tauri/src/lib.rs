@@ -63,7 +63,7 @@ macro_rules! build_specta {
             commands::remote::save_remote_config,
             commands::remote::verify_remote_config,
             commands::get_app_preferences,
-            commands::set_app_preferences,
+            commands::set_app_preferences::<$runtime>,
             commands::open_main_window::<$runtime>,
             commands::hide_tray_menu::<$runtime>,
             commands::resize_tray_menu::<$runtime>,
@@ -196,6 +196,7 @@ fn configure_app<R: tauri::Runtime>(
                 }));
             if enable_tray {
                 tray::setup_tray(app)?;
+                commands::sync_autostart_with_preferences(app.handle())?;
             }
             Ok(())
         })
@@ -299,6 +300,10 @@ pub fn run() {
     configure_app(
         tauri::Builder::default()
             .plugin(tauri_plugin_process::init())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
             .plugin(tauri_plugin_updater::Builder::new().build()),
         &builder,
         true,

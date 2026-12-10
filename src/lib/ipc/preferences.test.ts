@@ -29,12 +29,18 @@ describe("preferences", () => {
 		await expect(getAppPreferences()).resolves.toEqual({
 			minimizeToTray: true,
 			trayShortcut: null,
+			launchOnStartup: true,
 		});
 		await expect(
-			setAppPreferences({ minimizeToTray: false, trayShortcut: "Ctrl+Alt+A" }),
+			setAppPreferences({
+				minimizeToTray: false,
+				trayShortcut: "Ctrl+Alt+A",
+				launchOnStartup: false,
+			}),
 		).resolves.toEqual({
 			minimizeToTray: false,
 			trayShortcut: "Ctrl+Alt+A",
+			launchOnStartup: false,
 		});
 		expect(getAppPreferencesCommandMock).not.toHaveBeenCalled();
 		expect(setAppPreferencesCommandMock).not.toHaveBeenCalled();
@@ -45,10 +51,12 @@ describe("preferences", () => {
 		getAppPreferencesCommandMock.mockResolvedValueOnce({
 			minimizeToTray: false,
 			trayShortcut: "Super+Shift+A",
+			launchOnStartup: false,
 		});
 		await expect(getAppPreferences()).resolves.toEqual({
 			minimizeToTray: false,
 			trayShortcut: "Super+Shift+A",
+			launchOnStartup: false,
 		});
 
 		getAppPreferencesCommandMock.mockRejectedValueOnce({
@@ -59,17 +67,27 @@ describe("preferences", () => {
 		setAppPreferencesCommandMock.mockResolvedValueOnce({
 			minimizeToTray: true,
 			trayShortcut: null,
+			launchOnStartup: true,
 		});
 		await expect(
-			setAppPreferences({ minimizeToTray: true, trayShortcut: null }),
+			setAppPreferences({
+				minimizeToTray: true,
+				trayShortcut: null,
+				launchOnStartup: true,
+			}),
 		).resolves.toEqual({
 			minimizeToTray: true,
 			trayShortcut: null,
+			launchOnStartup: true,
 		});
 
 		setAppPreferencesCommandMock.mockRejectedValueOnce("PermissionDenied");
 		await expect(
-			setAppPreferences({ minimizeToTray: true, trayShortcut: null }),
+			setAppPreferences({
+				minimizeToTray: true,
+				trayShortcut: null,
+				launchOnStartup: true,
+			}),
 		).rejects.toThrow("PermissionDenied");
 	});
 });

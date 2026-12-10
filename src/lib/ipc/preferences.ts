@@ -4,8 +4,9 @@ import { isTauriRuntime } from "./agents";
 import { formatCoreError } from "./ipc-errors";
 
 const appPreferencesSchema = z.object({
-	minimizeToTray: z.boolean(),
+	minimizeToTray: z.boolean().default(true),
 	trayShortcut: z.string().nullable().default(null),
+	launchOnStartup: z.boolean().default(true),
 });
 
 export type AppPreferences = z.infer<typeof appPreferencesSchema>;
@@ -14,7 +15,7 @@ export const appPreferencesQueryKey = ["app-preferences"] as const;
 
 export async function getAppPreferences(): Promise<AppPreferences> {
 	if (!isTauriRuntime()) {
-		return { minimizeToTray: true, trayShortcut: null };
+		return { minimizeToTray: true, trayShortcut: null, launchOnStartup: true };
 	}
 
 	try {

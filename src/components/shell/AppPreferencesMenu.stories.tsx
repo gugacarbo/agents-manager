@@ -35,6 +35,7 @@ export const Desktop: Story = {
 				client={createStoryQueryClient({
 					minimizeToTray: true,
 					trayShortcut: "Ctrl+Shift+A",
+					launchOnStartup: true,
 				})}
 			>
 				<div className="flex justify-end p-8">
@@ -52,6 +53,7 @@ export const BrowserPreview: Story = {
 				client={createStoryQueryClient({
 					minimizeToTray: false,
 					trayShortcut: null,
+					launchOnStartup: true,
 				})}
 			>
 				<div className="flex justify-end p-8">

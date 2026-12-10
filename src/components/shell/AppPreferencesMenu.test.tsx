@@ -38,6 +38,7 @@ function setup(desktop: boolean) {
 	vi.mocked(getAppPreferences).mockResolvedValue({
 		minimizeToTray: true,
 		trayShortcut: "Ctrl+Shift+A",
+		launchOnStartup: true,
 	});
 	vi.mocked(setAppPreferences).mockImplementation(async (value) => value);
 	render(
@@ -78,6 +79,22 @@ describe("app preferences dialog", () => {
 			expect(client.getQueryData(appPreferencesQueryKey)).toEqual({
 				minimizeToTray: false,
 				trayShortcut: "Ctrl+Shift+A",
+				launchOnStartup: true,
+			}),
+		);
+	});
+	it("saves the startup setting without changing the other preferences", async () => {
+		const client = setup(true);
+		const toggle = await screen.findByRole("switch", {
+			name: "Start when you sign in",
+		});
+		expect(toggle).toHaveAttribute("aria-checked", "true");
+		fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(client.getQueryData(appPreferencesQueryKey)).toEqual({
+				minimizeToTray: true,
+				trayShortcut: "Ctrl+Shift+A",
+				launchOnStartup: false,
 			}),
 		);
 	});
@@ -107,6 +124,7 @@ describe("app preferences dialog", () => {
 		expect(client.getQueryData(appPreferencesQueryKey)).toEqual({
 			minimizeToTray: true,
 			trayShortcut: "Ctrl+Shift+A",
+			launchOnStartup: true,
 		});
 		report.mockRestore();
 	});

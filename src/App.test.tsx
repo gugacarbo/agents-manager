@@ -399,7 +399,13 @@ describe("App", () => {
 			).toHaveAttribute("aria-checked", "false"),
 		);
 		expect(setCalls).toEqual([
-			{ preferences: { minimizeToTray: false, trayShortcut: null } },
+			{
+				preferences: {
+					minimizeToTray: false,
+					trayShortcut: null,
+					launchOnStartup: true,
+				},
+			},
 		]);
 	});
 

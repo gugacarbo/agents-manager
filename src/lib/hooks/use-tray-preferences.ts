@@ -7,7 +7,7 @@ import {
 	setAppPreferences,
 } from "@/lib/ipc/preferences";
 
-type UpdateReason = "tray-behavior" | "tray-shortcut";
+type UpdateReason = "tray-behavior" | "tray-shortcut" | "launch-on-startup";
 export function useTrayPreferences(
 	showTrayOption: boolean,
 	setShortcutDialogOpen: (value: boolean) => void,
@@ -37,6 +37,14 @@ export function useTrayPreferences(
 				);
 				return;
 			}
+			if (reason === "launch-on-startup") {
+				toast.success(
+					saved.launchOnStartup
+						? "The app will now start when you sign in."
+						: "The app will no longer start automatically.",
+				);
+				return;
+			}
 			toast.success(
 				saved.minimizeToTray
 					? "Closing the window now keeps the app in the system tray."
@@ -47,7 +55,9 @@ export function useTrayPreferences(
 			toast.error(
 				variables.reason === "tray-shortcut"
 					? "Could not update tray shortcut. Try again."
-					: "Could not update tray behavior. Try again.",
+					: variables.reason === "launch-on-startup"
+						? "Could not update the startup setting. Try again."
+						: "Could not update tray behavior. Try again.",
 			);
 		},
 	});

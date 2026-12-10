@@ -1,14 +1,14 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
-import { Keyboard, PanelBottomClose, SlidersHorizontal } from "lucide-react";
+import { Keyboard, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { TrayShortcutDialog } from "@/components/shell/TrayShortcutDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import {
 	AppearanceSetting,
+	DesktopSetting,
 	HotkeySettings,
 	QuotaDisplaySetting,
 	SettingsHotkeyHint,
@@ -44,7 +44,10 @@ export function AppPreferencesMenu({
 		"keyboard shortcuts hotkeys command palette sidebar toggle open tray shortcut menu anywhere",
 	);
 	const desktopMatches =
-		showTrayOption && matches("desktop run in background system tray closed");
+		showTrayOption &&
+		matches(
+			"desktop run in background system tray closed start automatically startup login sign in launch on startup",
+		);
 	const updatesMatches =
 		showTrayOption &&
 		matches("updates update version check for updates release install");
@@ -55,6 +58,7 @@ export function AppPreferencesMenu({
 	);
 	const minimizeToTray = data?.minimizeToTray ?? true;
 	const trayShortcut = data?.trayShortcut ?? null;
+	const launchOnStartup = data?.launchOnStartup ?? true;
 	return (
 		<>
 			<Button
@@ -142,69 +146,17 @@ export function AppPreferencesMenu({
 								</>
 							) : null}
 							{desktopMatches && (query || section === "desktop-heading") ? (
-								<section aria-labelledby="desktop-heading">
-									<h2
-										id="desktop-heading"
-										className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-									>
-										Desktop
-									</h2>
-									{isError ? (
-										<div
-											role="alert"
-											className="mt-3 rounded-lg border border-border p-4 text-sm"
-										>
-											<p>Could not load desktop preferences.</p>
-											<Button
-												variant="outline"
-												size="sm"
-												className="mt-3"
-												onClick={() => void refetch()}
-											>
-												Retry
-											</Button>
-										</div>
-									) : isPending ? (
-										<p className="mt-3 text-sm text-muted-foreground">
-											Loading preferences…
-										</p>
-									) : (
-										<div className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
-											<div className="flex items-center justify-between gap-4 p-4">
-												<div className="flex items-start gap-3">
-													<div className="rounded-md bg-muted p-2 text-muted-foreground">
-														<PanelBottomClose
-															className="size-4"
-															aria-hidden="true"
-														/>
-													</div>
-													<div>
-														<p className="text-sm font-medium">
-															Run in background
-														</p>
-														<p className="mt-1 text-sm text-muted-foreground">
-															Keep the app in the system tray when closed.
-														</p>
-													</div>
-												</div>
-												<Switch
-													aria-label="Run in background"
-													checked={minimizeToTray}
-													disabled={mutation.isPending}
-													onCheckedChange={(checked) =>
-														mutation.mutate({
-															preferences: {
-																minimizeToTray: checked,
-																trayShortcut,
-															},
-															reason: "tray-behavior",
-														})
-													}
-												/>
-											</div>
-										</div>
-									)}
-								</section>
+								<DesktopSetting
+									isError={isError}
+									isPending={isPending}
+									refetch={refetch}
+									preferences={{
+										minimizeToTray,
+										trayShortcut,
+										launchOnStartup,
+									}}
+									mutation={mutation}
+								/>
 							) : null}
 							{updatesMatches && (query || section === "updates-heading") ? (
 								<UpdatesSetting />
@@ -231,7 +183,11 @@ export function AppPreferencesMenu({
 					isPending={mutation.isPending}
 					onSave={(nextShortcut) =>
 						mutation.mutate({
-							preferences: { minimizeToTray, trayShortcut: nextShortcut },
+							preferences: {
+								minimizeToTray,
+								trayShortcut: nextShortcut,
+								launchOnStartup,
+							},
 							reason: "tray-shortcut",
 						})
 					}

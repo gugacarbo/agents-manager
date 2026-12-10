@@ -483,6 +483,10 @@ fn default_minimize_to_tray() -> bool {
     true
 }
 
+fn default_launch_on_startup() -> bool {
+    true
+}
+
 /// User preferences for desktop window and tray behavior.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -491,6 +495,8 @@ pub struct AppPreferences {
     pub minimize_to_tray: bool,
     #[serde(default)]
     pub tray_shortcut: Option<String>,
+    #[serde(default = "default_launch_on_startup")]
+    pub launch_on_startup: bool,
 }
 
 impl Default for AppPreferences {
@@ -498,6 +504,7 @@ impl Default for AppPreferences {
         Self {
             minimize_to_tray: default_minimize_to_tray(),
             tray_shortcut: None,
+            launch_on_startup: default_launch_on_startup(),
         }
     }
 }

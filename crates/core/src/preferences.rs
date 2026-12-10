@@ -263,6 +263,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
+                launch_on_startup: true,
             }
         );
     }
@@ -279,6 +280,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
+                launch_on_startup: true,
             }
         );
     }
@@ -295,6 +297,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: false,
                 tray_shortcut: None,
+                launch_on_startup: true,
             }
         );
     }
@@ -309,6 +312,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: false,
                 tray_shortcut: Some("shift+ctrl+a".to_owned()),
+                launch_on_startup: false,
             },
         )
         .unwrap();
@@ -317,6 +321,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: false,
                 tray_shortcut: Some("Ctrl+Shift+A".to_owned()),
+                launch_on_startup: false,
             }
         );
         assert_eq!(
@@ -324,6 +329,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: false,
                 tray_shortcut: Some("Ctrl+Shift+A".to_owned()),
+                launch_on_startup: false,
             }
         );
 
@@ -332,6 +338,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: Some("   ".to_owned()),
+                launch_on_startup: true,
             },
         )
         .unwrap();
@@ -340,6 +347,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
+                launch_on_startup: true,
             }
         );
         assert_eq!(
@@ -347,6 +355,7 @@ mod tests {
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
+                launch_on_startup: true,
             }
         );
     }

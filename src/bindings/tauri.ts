@@ -136,12 +136,14 @@ export type AppPreferences = AppPreferences_Serialize | AppPreferences_Deseriali
 export type AppPreferences_Deserialize = {
 	minimizeToTray?: boolean,
 	trayShortcut?: string | null,
+	launchOnStartup?: boolean,
 };
 
 /**  User preferences for desktop window and tray behavior. */
 export type AppPreferences_Serialize = {
 	minimizeToTray: boolean,
 	trayShortcut: string | null,
+	launchOnStartup: boolean,
 };
 
 export type CodexAccount = CodexAccount_Serialize | CodexAccount_Deserialize;
