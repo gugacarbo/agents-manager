@@ -7,7 +7,7 @@
     "beforeDevCommand": "bun run dev:web",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "bun run build:web",
-    "frontendDist": "../dist"
+    "frontendDist": "../.artifacts/dist"
   },
   "app": {
     "windows": [

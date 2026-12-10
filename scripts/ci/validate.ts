@@ -2,20 +2,21 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const UI_GUARD_SCRIPTS = [
-	"scripts/check-component-size.ts",
-	"scripts/check-style-drift.ts",
-	"scripts/check-raw-colors.ts",
-	"scripts/check-css-var-usage.ts",
-	"scripts/check-css-files.ts",
-	"scripts/check-ui-conventions.ts",
-	"scripts/check-story-coverage.ts",
-	"scripts/check-design-system.ts",
+	"scripts/guards/check-component-size.ts",
+	"scripts/guards/check-style-drift.ts",
+	"scripts/guards/check-raw-colors.ts",
+	"scripts/guards/check-css-var-usage.ts",
+	"scripts/guards/check-css-files.ts",
+	"scripts/guards/check-ui-conventions.ts",
+	"scripts/guards/check-story-coverage.ts",
+	"scripts/guards/check-naming-conventions.ts",
+	"scripts/guards/check-design-system.ts",
 ];
 
 const GUARD_SCRIPTS = [
-	"scripts/check-feature-boundaries.ts",
+	"scripts/guards/check-feature-boundaries.ts",
 	...UI_GUARD_SCRIPTS,
-	"scripts/check-tanstack-conventions.ts",
+	"scripts/guards/check-tanstack-conventions.ts",
 ];
 
 function runStep(label: string, command: string, args: string[]): boolean {

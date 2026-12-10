@@ -4,19 +4,17 @@ node_modules/
 .pnp.js
 
 # Build artifacts
-dist/
 build/
-storybook-static/
 target/
 src-tauri/target/
 
 # Testing & coverage
-coverage/
-.vitest-coverage*
-test-results/
-playwright-report/
-blob-report/
 playwright/.cache/
+
+# Generated outputs (web build, storybook, coverage, playwright)
+.artifacts/
+.vitest-coverage*
+blob-report/
 
 # Environment
 .env*

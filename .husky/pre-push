@@ -1,2 +1,2 @@
 #!/usr/bin/env sh
-exec "$(git rev-parse --show-toplevel)/scripts/pre-push"
+exec "$(git rev-parse --show-toplevel)/scripts/ci/pre-push"

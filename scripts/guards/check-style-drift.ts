@@ -29,7 +29,9 @@ export function isStyleDriftCheckedFile(relPath: string): boolean {
 	if (relPath.startsWith("src/components/patterns/")) {
 		return true;
 	}
-	return /^src\/components\/[^/]+\.tsx$/.test(relPath);
+	return /^src\/components\/(?!(?:ui|patterns)\/)[^/]+(?:\/[^/]+)*\.tsx$/.test(
+		relPath,
+	);
 }
 
 export function findStyleDriftViolations(

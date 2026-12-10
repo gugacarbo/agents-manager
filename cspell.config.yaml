@@ -22,10 +22,8 @@ ignorePaths:
   - CLAUDE.md
   - bun.lock
   - Cargo.lock
-  - dist/**
-  - storybook-static/**
-  - playwright-report/**
   - node_modules/**
+  - .artifacts/**
 words:
   - canonicalização
   - claude

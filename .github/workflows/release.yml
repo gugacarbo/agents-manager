@@ -40,7 +40,7 @@ jobs:
       - name: Compute next SemVer release
         id: compute
         run: |
-          bun scripts/compute-release.ts \
+          bun scripts/release/compute-release.ts \
             --github-output "$GITHUB_OUTPUT" \
             --notes-file /tmp/release-notes.md
 
@@ -63,7 +63,7 @@ jobs:
       - name: Bump version, commit, and tag
         if: steps.compute.outputs.should_release == 'true'
         run: |
-          bun scripts/compute-release.ts --apply
+          bun scripts/release/compute-release.ts --apply
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json Cargo.toml src-tauri/tauri.conf.json

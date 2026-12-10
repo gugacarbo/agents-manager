@@ -5,7 +5,7 @@ const ROOT = process.cwd();
 const COMPONENTS_DIR = path.join(ROOT, "src", "components");
 const PATTERNS_DIR = path.join(COMPONENTS_DIR, "patterns");
 
-const EXCLUDED_FILES = new Set(["index.ts", "index.tsx", "theme-provider.tsx"]);
+const EXCLUDED_FILES = new Set(["index.ts", "index.tsx", "ThemeProvider.tsx"]);
 
 function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join("/");
@@ -57,6 +57,8 @@ function collectPatternTsxFiles(dir: string): string[] {
 function main(): void {
 	const files = [
 		...collectDirectTsxFiles(COMPONENTS_DIR),
+		...collectDirectTsxFiles(path.join(COMPONENTS_DIR, "shell")),
+		...collectDirectTsxFiles(path.join(COMPONENTS_DIR, "widgets")),
 		...collectPatternTsxFiles(PATTERNS_DIR),
 	];
 

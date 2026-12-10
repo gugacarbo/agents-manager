@@ -14,5 +14,8 @@ export default defineConfig({
 		setupFiles: ["./src/test/setup.ts"],
 		include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
 		exclude: ["tests/e2e/**", "node_modules/**"],
+		coverage: {
+			reportsDirectory: ".artifacts/coverage",
+		},
 	},
 });

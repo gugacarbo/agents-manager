@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { countLines, MAX_COMPONENT_LINES } from "../check-component-size";
-import { findStyleDriftViolations } from "../check-style-drift";
+import {
+	countLines,
+	MAX_COMPONENT_LINES,
+} from "../guards/check-component-size";
+import { findStyleDriftViolations } from "../guards/check-style-drift";
 
 interface HookPayload {
 	tool_input?: {

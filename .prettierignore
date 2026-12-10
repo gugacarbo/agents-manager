@@ -1,12 +1,8 @@
 .husky/_/
 node_modules/
-dist/
-storybook-static/
 target/
 src-tauri/target/
-coverage/
-playwright-report/
-test-results/
+.artifacts/
 docs/adr/README.md
 docs/specs/README.md
 docs/index.json

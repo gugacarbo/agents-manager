@@ -3,7 +3,7 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 
-const ALLOWED_FILES = new Set(["src/components/desktop-title-bar.tsx"]);
+const ALLOWED_FILES = new Set(["src/components/shell/DesktopTitleBar.tsx"]);
 
 const DIRECT_CSS_VAR_RE = /\bvar\(--[a-zA-Z0-9_-]+\)/;
 const TAILWIND_VAR_SHORTHAND_RE = /\b[a-z-]+-\(--[a-zA-Z0-9_-]+\)/;
@@ -33,7 +33,9 @@ export function isCssVarUsageCheckedFile(relPath: string): boolean {
 	) {
 		return true;
 	}
-	return /^src\/components\/[^/]+\.tsx$/.test(relPath);
+	return /^src\/components\/(?!(?:ui|patterns)\/)[^/]+(?:\/[^/]+)*\.tsx$/.test(
+		relPath,
+	);
 }
 
 export function findCssVarUsageViolations(

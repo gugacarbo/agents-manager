@@ -61,8 +61,8 @@ bun run validate:fast      # exit 0 — gate rápido executado no pre-push
 - Empacotamento desktop local completo via `bun run build` (`tauri build`; gera binário/pacotes em
   `src-tauri/target/release/bundle/`).
 - Releases automáticas via `.github/workflows/release.yml` após CI verde na `main` (SemVer por
-  Conventional Commits via `scripts/compute-release.ts`, pacotes Linux + macOS e `latest.json` para
-  `tauri-plugin-updater`; exige secrets `TAURI_SIGNING_PRIVATE_KEY` e
+  Conventional Commits via `scripts/release/compute-release.ts`, pacotes Linux + macOS e
+  `latest.json` para `tauri-plugin-updater`; exige secrets `TAURI_SIGNING_PRIVATE_KEY` e
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` + chave pública em `src-tauri/tauri.conf.json` ou secret
   `TAURI_SIGNING_PUBLIC_KEY`).
 

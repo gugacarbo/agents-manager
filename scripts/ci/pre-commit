@@ -52,7 +52,7 @@ gitleaks git --pre-commit --staged --redact --verbose
 current_step="lint-staged"
 bunx lint-staged
 
-staged_ui="$(git diff --cached --name-only | grep -E '^(src/|scripts/check-.*\.ts$)' || true)"
+staged_ui="$(git diff --cached --name-only | grep -E '^(src/|scripts/guards/check-.*\.ts$)' || true)"
 if [ -n "$staged_ui" ]; then
 	current_step="check:guards:ui"
 	bun run check:guards:ui

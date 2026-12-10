@@ -14,14 +14,11 @@ export default defineConfig({
 		port: 1420,
 		strictPort: true,
 		watch: {
-			ignored: [
-				"**/target/**",
-				"**/storybook-static/**",
-				"**/coverage/**",
-				"**/playwright-report/**",
-				"**/blob-report/**",
-			],
+			ignored: ["**/target/**", "**/.artifacts/**"],
 		},
+	},
+	build: {
+		outDir: ".artifacts/dist",
 	},
 	clearScreen: false,
 });

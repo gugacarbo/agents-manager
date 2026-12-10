@@ -93,11 +93,7 @@ function getFeatureName(relPath: string): string | null {
 }
 
 function isIpcRestricted(relPath: string): boolean {
-	return (
-		relPath === "src/router.tsx" ||
-		relPath.startsWith("src/components/") ||
-		relPath.startsWith("src/features/")
-	);
+	return !relPath.startsWith("src/lib/ipc/");
 }
 
 function isBindingsTauriSpecifier(specifier: string, absPath: string): boolean {
@@ -153,11 +149,12 @@ function checkFile(absPath: string): string[] {
 
 		if (
 			ipcRestricted &&
-			(specifier === "@tauri-apps/api/core" ||
+			(specifier === "@tauri-apps/api" ||
+				specifier === "@tauri-apps/api/core" ||
 				specifier.startsWith("@tauri-apps/api/core/"))
 		) {
 			violations.push(
-				`${relPath}:${line}: direct import of "${specifier}" is forbidden in UI/router layers; route IPC through src/bindings/ or src/lib/.`,
+				`${relPath}:${line}: direct import of "${specifier}" is forbidden outside src/lib/ipc/; route IPC through src/lib/ipc/.`,
 			);
 		}
 
@@ -167,7 +164,7 @@ function checkFile(absPath: string): string[] {
 			isBindingsTauriSpecifier(specifier, absPath)
 		) {
 			violations.push(
-				`${relPath}:${line}: non-type import of "${specifier}" is forbidden in UI/router layers; route IPC through src/lib/.`,
+				`${relPath}:${line}: non-type import of "${specifier}" is forbidden outside src/lib/ipc/; route IPC through src/lib/ipc/.`,
 			);
 		}
 	}

@@ -9,15 +9,10 @@
 			"**/.lintstagedrc.js",
 			"**/*.config.ts",
 			"**/index.html",
-			"!**/dist",
-			"!**/storybook-static",
 			"!**/target",
 			"!**/src-tauri/target",
 			"!**/src/bindings",
-			"!**/coverage",
-			"!**/.vitest-coverage*",
-			"!**/test-results",
-			"!**/playwright-report"
+			"!**/.artifacts"
 		]
 	},
 	"formatter": {

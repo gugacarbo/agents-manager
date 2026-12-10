@@ -3,7 +3,7 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 
-const ALLOWLIST = new Set(["src/components/brand-mark.tsx"]);
+const ALLOWLIST = new Set(["src/components/shell/BrandMark.tsx"]);
 
 const TAILWIND_PALETTE_CLASS_RE =
 	/\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g;
@@ -37,7 +37,9 @@ export function isRawColorsCheckedFile(relPath: string): boolean {
 	) {
 		return true;
 	}
-	return /^src\/components\/[^/]+\.tsx$/.test(relPath);
+	return /^src\/components\/(?!(?:ui|patterns)\/)[^/]+(?:\/[^/]+)*\.tsx$/.test(
+		relPath,
+	);
 }
 
 function consumeTemplateBody(
