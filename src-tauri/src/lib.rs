@@ -4,6 +4,8 @@ mod appimage_restart;
 mod codex_accounts;
 pub mod commands;
 #[cfg(target_os = "linux")]
+mod meta_accounts;
+#[cfg(target_os = "linux")]
 mod platon_accounts;
 mod preferences_state;
 mod remote_state;
@@ -95,6 +97,13 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::platon_accounts::refresh_platon_account,
             commands::platon_accounts::test_platon_rate_limits,
             commands::platon_accounts::remove_platon_account,
+            commands::meta_accounts::get_meta_accounts,
+            commands::meta_accounts::add_meta_account,
+            commands::meta_accounts::refresh_meta_account,
+            commands::meta_accounts::remove_meta_account,
+            commands::meta_accounts::start_meta_login,
+            commands::meta_accounts::complete_meta_login,
+            commands::meta_accounts::cancel_meta_login,
         )
     }
     #[cfg(not(target_os = "linux"))]
@@ -125,6 +134,13 @@ fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
         commands::platon_accounts::refresh_platon_account,
         commands::platon_accounts::test_platon_rate_limits,
         commands::platon_accounts::remove_platon_account,
+        commands::meta_accounts::get_meta_accounts,
+        commands::meta_accounts::add_meta_account,
+        commands::meta_accounts::refresh_meta_account,
+        commands::meta_accounts::remove_meta_account,
+        commands::meta_accounts::start_meta_login,
+        commands::meta_accounts::complete_meta_login,
+        commands::meta_accounts::cancel_meta_login,
     )
 }
 
@@ -146,6 +162,10 @@ fn configure_app<R: tauri::Runtime>(
     let app = app.manage(commands::claude_switcher::PublishedSwitcherState::default());
     #[cfg(target_os = "linux")]
     let app = app.manage(codex_accounts::CodexAccountsState::default());
+    #[cfg(target_os = "linux")]
+    let app = app.manage(std::sync::Arc::new(
+        meta_accounts::MetaAccountsState::default(),
+    ));
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())

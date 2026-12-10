@@ -34,7 +34,7 @@ export function useQuotaDisplay() {
 export function displayQuota(
 	used: number | null,
 	preference: QuotaDisplay,
-	service: "claude" | "codex" | "platon",
+	service: "claude" | "codex" | "platon" | "meta",
 ) {
 	const label =
 		preference === "service"

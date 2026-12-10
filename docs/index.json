@@ -471,5 +471,19 @@
     ],
     "superseded-by": null,
     "implemented-by": []
+  },
+  {
+    "id": "SPEC-0018",
+    "path": "docs/specs/0018-cadastrar-e-monitorar-contas-meta-em-coding-plans.md",
+    "layer": "specs",
+    "title": "Cadastrar e monitorar contas Meta em Coding plans",
+    "status": "accepted",
+    "builds-on": [
+      "SPEC-0015",
+      "SPEC-0016",
+      "SPEC-0017"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
   }
 ]

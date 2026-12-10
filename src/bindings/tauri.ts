@@ -79,6 +79,13 @@ export const commands = {
 	refreshPlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("refresh_platon_account", { accountId }, options),
 	testPlatonRateLimits: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonRateLimitSnapshot_Serialize>("test_platon_rate_limits", { accountId }, options),
 	removePlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_platon_account", { accountId }, options),
+	getMetaAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize[]>("get_meta_accounts", undefined, options),
+	addMetaAccount: (name: string | null, credential: MetaCredentialInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize>("add_meta_account", { name, credential }, options),
+	refreshMetaAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize>("refresh_meta_account", { accountId }, options),
+	removeMetaAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_meta_account", { accountId }, options),
+	startMetaLogin: (options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginAttempt>("start_meta_login", undefined, options),
+	completeMetaLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginCompletion_Serialize>("complete_meta_login", { attemptId }, options),
+	cancelMetaLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_meta_login", { attemptId }, options),
 };
 
 /* Types */
@@ -479,6 +486,88 @@ export type McpServerConfig_Serialize = {
 };
 
 export type McpTransport = "stdio" | "http";
+
+export type MetaAccount = MetaAccount_Serialize | MetaAccount_Deserialize;
+
+export type MetaAccountStatus = "ready" | "loginRequired" | "unavailable";
+
+export type MetaAccount_Deserialize = {
+	id: string,
+	name: string,
+	credentialSource: MetaCredentialSource,
+	status: MetaAccountStatus,
+	email?: string | null,
+	usage?: MetaUsageSnapshot_Deserialize | null,
+	stale: boolean,
+	error?: string | null,
+};
+
+export type MetaAccount_Serialize = {
+	id: string,
+	name: string,
+	credentialSource: MetaCredentialSource,
+	status: MetaAccountStatus,
+	email: string | null,
+	usage: MetaUsageSnapshot_Serialize | null,
+	stale: boolean,
+	error: string | null,
+};
+
+export type MetaCredentialInput = MetaCredentialInput_Serialize | MetaCredentialInput_Deserialize;
+
+export type MetaCredentialInput_Deserialize = { kind: "environment"; variableName?: string | null } | { kind: "pasted"; credential: string };
+
+export type MetaCredentialInput_Serialize = { kind: "environment"; variableName: string | null } | { kind: "pasted"; credential: string };
+
+export type MetaCredentialSource = "environment" | "secretService" | "oAuth";
+
+export type MetaLoginAttempt = {
+	attemptId: string,
+	userCode: string,
+	verificationUrl: string,
+};
+
+export type MetaLoginCompletion = MetaLoginCompletion_Serialize | MetaLoginCompletion_Deserialize;
+
+export type MetaLoginCompletion_Deserialize = { status: "pending" } | { status: "completed"; account: MetaAccount_Deserialize } | { status: "failed"; message: string };
+
+export type MetaLoginCompletion_Serialize = { status: "pending" } | { status: "completed"; account: MetaAccount_Serialize } | { status: "failed"; message: string };
+
+export type MetaQuotaWindow = MetaQuotaWindow_Serialize | MetaQuotaWindow_Deserialize;
+
+export type MetaQuotaWindow_Deserialize = {
+	usedPercent?: number | null,
+	windowDurationMins?: number | null,
+	resetAt?: string | null,
+};
+
+export type MetaQuotaWindow_Serialize = {
+	usedPercent: number | null,
+	windowDurationMins: number | null,
+	resetAt: string | null,
+};
+
+export type MetaUsageSnapshot = MetaUsageSnapshot_Serialize | MetaUsageSnapshot_Deserialize;
+
+export type MetaUsageSnapshot_Deserialize = {
+	fetchedAt: string,
+	email?: string | null,
+	plan?: string | null,
+	subscriptionActive: boolean,
+	billingKind: string,
+	fiveHour?: MetaQuotaWindow_Deserialize | null,
+	weekly?: MetaQuotaWindow_Deserialize | null,
+};
+
+export type MetaUsageSnapshot_Serialize = {
+	fetchedAt: string,
+	email: string | null,
+	plan: string | null,
+	subscriptionActive: boolean,
+	billingKind: string,
+	fiveHour: MetaQuotaWindow_Serialize | null,
+	weekly: MetaQuotaWindow_Serialize | null,
+};
 
 export type PlatonAccount = PlatonAccount_Serialize | PlatonAccount_Deserialize;
 
