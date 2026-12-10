@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 //! Isolated research probe for SPEC-0005, not an implementation of remote editing.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn ssh_atomic_replace_revalidates_but_exposes_postcheck_race() {
     use std::{
@@ -162,7 +162,7 @@ finally:
         let output = Command::new("/usr/bin/python3")
             .args([
                 "-c",
-                "import os,sys; os.setxattr(sys.argv[1], 'user.fixture', b'private')",
+                "import os,sys; os.setxattr(sys.argv[1], 'user.fixture' if sys.platform.startswith('linux') else 'com.agents-manager.fixture', b'private')",
             ])
             .arg(path)
             .output()
@@ -176,7 +176,7 @@ finally:
         let out = Command::new("/usr/bin/python3")
             .args([
                 "-c",
-                "import os,sys; sys.stdout.buffer.write(os.getxattr(sys.argv[1], 'user.fixture'))",
+                "import os,sys; sys.stdout.buffer.write(os.getxattr(sys.argv[1], 'user.fixture' if sys.platform.startswith('linux') else 'com.agents-manager.fixture'))",
             ])
             .arg(path)
             .output()

@@ -120,12 +120,23 @@ pub fn allowed_project_config(
     roots: &[std::path::PathBuf],
     path: &Path,
 ) -> Option<ConfigFileEntry> {
+    // Platforms such as macOS report canonical roots (/private/var) while
+    // callers may register either form. Resolve the root itself, reject a
+    // symlinked root, then match the discovered entry by its resolved path.
+    let requested = path.canonicalize().ok()?;
     roots
         .iter()
-        .filter(|root| {
-            root.canonicalize()
-                .is_ok_and(|canonical| canonical == **root)
-                && safe_relative(root, path)
+        .filter_map(|root| {
+            if std::fs::symlink_metadata(root)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            {
+                return None;
+            }
+            let canonical_root = root.canonicalize().ok()?;
+            if !safe_relative(&canonical_root, &requested) {
+                return None;
+            }
+            Some(canonical_root)
         })
         .flat_map(|root| {
             [
@@ -134,9 +145,13 @@ pub fn allowed_project_config(
                 AgentKind::Antigravity,
             ]
             .into_iter()
-            .flat_map(move |kind| list_project_configs(kind, root))
+            .flat_map(move |kind| list_project_configs(kind, &root))
         })
-        .find(|entry| Path::new(&entry.path) == path)
+        .find(|entry| {
+            Path::new(&entry.path)
+                .canonicalize()
+                .is_ok_and(|canonical| canonical == requested)
+        })
 }
 
 fn safe_relative(root: &Path, path: &Path) -> bool {

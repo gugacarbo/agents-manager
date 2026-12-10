@@ -896,6 +896,7 @@ fn sync_tray_animation() {
 
 /// RAII guard that animates the tray icon while an account switch or data fetch
 /// is in flight and restores the latest account icon when dropped.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct TrayActivityGuard {
     #[cfg(target_os = "linux")]
     kind: TrayAnimKind,
@@ -938,12 +939,14 @@ pub fn begin_loading() -> TrayActivityGuard {
 
 /// No-op on non-Linux targets.
 #[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 pub fn begin_account_switch() -> TrayActivityGuard {
     TrayActivityGuard {}
 }
 
 /// No-op on non-Linux targets.
 #[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 pub fn begin_loading() -> TrayActivityGuard {
     TrayActivityGuard {}
 }

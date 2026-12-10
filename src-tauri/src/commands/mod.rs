@@ -225,7 +225,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&project).unwrap();
         let registry = temp.path().join("data/projects.json");
-        let file = project.join(".mcp.json");
+        let file = std::fs::canonicalize(&project).unwrap().join(".mcp.json");
         std::fs::write(&file, "{}").unwrap();
         let item = agents_manager_core::projects::register_project(&registry, &project).unwrap();
         assert!(authorized_in(&home, &registry, &file).is_ok());

@@ -326,9 +326,13 @@ mod tests {
         assert!(content.contains("resizeTrayMenu"));
         assert!(content.contains("toggleTrayMenu"));
         assert!(content.contains("quitApp"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("getClaudeSwitcherState"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("switchClaudeDesktopAccount"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("SwitcherStateView"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("SwitcherError"));
         assert!(content.contains("AppPreferences"));
         assert!(content.contains("AgentSummary"));
@@ -336,7 +340,24 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn committed_typescript_bindings_are_up_to_date() {
+        let temp = tempdir().unwrap();
+        let generated_path = temp.path().join("tauri.ts");
+
+        export_bindings_to(&generated_path).unwrap();
+
+        let generated = fs::read_to_string(&generated_path).unwrap();
+        let committed = fs::read_to_string(default_bindings_path()).unwrap();
+        assert_eq!(
+            committed, generated,
+            "src/bindings/tauri.ts is out of sync with Rust commands/types; regenerate with: cargo test -p agents-manager export_bindings_to_repo -- --ignored"
+        );
+    }
+
+    #[test]
     #[ignore]
+    #[cfg(target_os = "linux")]
     fn export_bindings_to_repo() {
         export_bindings_to(&default_bindings_path()).unwrap();
     }
@@ -349,8 +370,9 @@ mod watcher_tests {
     use std::{fs, sync::mpsc, time::Duration};
     #[test]
     fn watcher_detects_atomic_replacement_and_ignores_other_files() {
-        let temp = tempfile::tempdir().unwrap();
-        let target = temp.path().join("config.toml");
+        // Backends can report absolute, canonical paths even for a relative watch request.
+        let temp = tempfile::tempdir_in(".").unwrap();
+        let target = std::path::Path::new(temp.path().file_name().unwrap()).join("config.toml");
         fs::write(&target, "before").unwrap();
         let (tx, rx) = mpsc::channel();
         let _watcher = watch_path(&target, move |path| {
@@ -358,7 +380,7 @@ mod watcher_tests {
         })
         .unwrap();
         fs::write(temp.path().join("other"), "ignored").unwrap();
-        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(rx.recv_timeout(Duration::from_secs(2)).is_err());
         let staged = temp.path().join("staged");
         fs::write(&staged, "after").unwrap();
         fs::rename(staged, &target).unwrap();

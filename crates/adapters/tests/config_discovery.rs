@@ -117,6 +117,15 @@ fn discovers_project_paths_and_only_allows_registered_roots() {
     );
     assert!(allowed_project_config(&[], &path).is_none());
     assert!(allowed_project_config(&[root.path().to_path_buf()], &path).is_some());
+    let canonical_root = root.path().canonicalize().unwrap();
+    assert!(allowed_project_config(std::slice::from_ref(&canonical_root), &path).is_some());
+    assert!(
+        allowed_project_config(
+            &[root.path().to_path_buf()],
+            &canonical_root.join(".claude/skills/example/SKILL.md")
+        )
+        .is_some()
+    );
     assert!(
         allowed_project_config(&[root.path().to_path_buf()], &root.path().join("secret")).is_none()
     );
