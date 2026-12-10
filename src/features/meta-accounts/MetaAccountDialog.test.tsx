@@ -50,6 +50,14 @@ describe("MetaAccountDialog", () => {
 			},
 		});
 		expect(screen.getByText("ABCD-1234")).toBeVisible();
+		const link = screen.getByRole("link", {
+			name: "https://auth.meta.com/device?code=ABCD-1234",
+		});
+		expect(link).toBeVisible();
+		expect(link).toHaveAttribute(
+			"href",
+			"https://auth.meta.com/device?code=ABCD-1234",
+		);
 		expect(screen.getByRole("button", { name: /I approved/ })).toBeVisible();
 	});
 

@@ -32,6 +32,7 @@ export function useMetaAccounts() {
 	});
 	const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
 	const [actionError, setActionError] = useState<string | null>(null);
+	const pollingRef = useRef(false);
 	const [activeAttempt, setActiveAttempt] = useState<MetaLoginAttempt | null>(
 		null,
 	);
@@ -176,7 +177,8 @@ export function useMetaAccounts() {
 	}, []);
 
 	const pollLogin = useCallback(async () => {
-		if (!activeAttempt) return;
+		if (!activeAttempt || pollingRef.current) return;
+		pollingRef.current = true;
 		setBusyIds((current) => new Set(current).add("login"));
 		setActionError(null);
 		try {
@@ -192,6 +194,7 @@ export function useMetaAccounts() {
 		} catch (error) {
 			setActionError(toMessage(error, "Meta sign-in could not be checked."));
 		} finally {
+			pollingRef.current = false;
 			setBusyIds((current) => {
 				const next = new Set(current);
 				next.delete("login");

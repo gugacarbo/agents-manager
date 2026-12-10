@@ -135,15 +135,16 @@ export function MetaAccountDialog({
 											{activeAttempt.userCode}
 										</span>
 									</p>
-									<Button
-										type="button"
-										variant="outline"
-										onClick={() => {
-											window.open(activeAttempt.verificationUrl, "_blank");
-										}}
-									>
-										Open sign-in page
-									</Button>
+									<p className="text-sm">
+										<a
+											className="break-all underline underline-offset-2"
+											href={activeAttempt.verificationUrl}
+											target="_blank"
+											rel="noreferrer"
+										>
+											{activeAttempt.verificationUrl}
+										</a>
+									</p>
 									<Button
 										type="button"
 										variant="secondary"
