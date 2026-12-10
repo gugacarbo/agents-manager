@@ -152,8 +152,14 @@ fn real_openssh_alias_and_manual_auth_identity_and_host_key_failures() {
         .to_owned();
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
-    symlink("/usr/bin/hostname", bin.join("hostname")).unwrap();
-    symlink("/usr/bin/id", bin.join("id")).unwrap();
+    for name in ["hostname", "id"] {
+        let source = ["/usr/bin", "/bin", "/usr/local/bin"]
+            .iter()
+            .map(|dir| std::path::Path::new(dir).join(name))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| panic!("{name} not found on this platform"));
+        symlink(source, bin.join(name)).unwrap();
+    }
     let claude = bin.join("claude");
     let marker = root.join("agent_was_executed");
     write_executable(
