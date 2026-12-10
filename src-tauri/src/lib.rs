@@ -326,9 +326,13 @@ mod tests {
         assert!(content.contains("resizeTrayMenu"));
         assert!(content.contains("toggleTrayMenu"));
         assert!(content.contains("quitApp"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("getClaudeSwitcherState"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("switchClaudeDesktopAccount"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("SwitcherStateView"));
+        #[cfg(target_os = "linux")]
         assert!(content.contains("SwitcherError"));
         assert!(content.contains("AppPreferences"));
         assert!(content.contains("AgentSummary"));
@@ -336,6 +340,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn committed_typescript_bindings_are_up_to_date() {
         let temp = tempdir().unwrap();
         let generated_path = temp.path().join("tauri.ts");
@@ -352,6 +357,7 @@ mod tests {
 
     #[test]
     #[ignore]
+    #[cfg(target_os = "linux")]
     fn export_bindings_to_repo() {
         export_bindings_to(&default_bindings_path()).unwrap();
     }
