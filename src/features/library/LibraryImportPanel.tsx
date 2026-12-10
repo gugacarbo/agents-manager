@@ -8,7 +8,7 @@ import {
 	type LibraryImportCandidate,
 	type LibraryImportResult,
 	library,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
 import { LibraryImportFilters } from "./LibraryImportFilters";
 import { LibraryImportRow } from "./LibraryImportRow";
 import { LibraryImportSummary } from "./LibraryImportSummary";
@@ -22,7 +22,7 @@ import {
 	getDraft,
 	hasInvalidRename,
 	type ImportFilters,
-} from "./libraryImportUtils";
+} from "./library-import-utils";
 
 interface LibraryImportPanelProps {
 	onClose: () => void;

@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/utils";
 import { PageHeader } from "./PageHeader";
 
 export interface PageShellProps {

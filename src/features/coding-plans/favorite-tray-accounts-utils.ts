@@ -1,5 +1,5 @@
-import type { CodexAccountView } from "@/lib/codex-accounts";
-import type { PlatonAccount } from "@/lib/platon-accounts";
+import type { CodexAccountView } from "@/lib/ipc/codex-accounts";
+import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 
 export type FavoriteProvider = "codex" | "platon";
 

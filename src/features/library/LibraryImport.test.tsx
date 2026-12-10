@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	LibraryImportCandidate,
 	LibraryImportResult,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryPage } from "./LibraryPage";
 
@@ -24,7 +24,7 @@ const { listMock, discoverMock, importMock } = vi.hoisted(() => ({
 	importMock: vi.fn(),
 }));
 
-vi.mock("@/lib/library", () => ({
+vi.mock("@/lib/ipc/library", () => ({
 	library: {
 		list: listMock,
 		discoverImportCandidates: discoverMock,

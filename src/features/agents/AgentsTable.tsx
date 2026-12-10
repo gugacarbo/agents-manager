@@ -16,7 +16,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import type { AgentSummary } from "@/lib/schemas";
+import type { AgentSummary } from "@/lib/ipc/schemas";
 
 const agentIcons = {
 	"claude-code": Asterisk,

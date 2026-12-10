@@ -2,8 +2,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
-import type { SshEnvironment } from "@/lib/environments";
-import type { LibraryItem, SyncSelection } from "@/lib/library";
+import type { SshEnvironment } from "@/lib/ipc/environments";
+import type { LibraryItem, SyncSelection } from "@/lib/ipc/library";
 
 const statuses = {
 	"in-sync": "In sync",

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
-import type { PlatonCredentialInput } from "@/lib/platon-accounts";
+import type { PlatonCredentialInput } from "@/lib/ipc/platon-accounts";
 
 export function PlatonAccountDialog({
 	open,

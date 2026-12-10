@@ -1,6 +1,4 @@
 import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
-import { AccountPlanBadge } from "@/components/account-plan-badge";
-import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import {
 	AccountQuotaHeader,
 	AccountQuotaRow,
@@ -10,13 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
+import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type {
 	CodexAccountView,
 	CodexQuotaGroup,
 	CodexQuotaWindow,
-} from "@/lib/codex-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { formatResetClock } from "@/lib/quota-reset";
+} from "@/lib/ipc/codex-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
 
 function formatDuration(minutes: number | null | undefined, fallback: string) {
 	if (minutes == null || minutes < 1) return fallback;

@@ -1,7 +1,7 @@
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
-import type { AccountUsage_Serialize } from "@/lib/claude-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { formatResetClock } from "@/lib/quota-reset";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { AccountUsage_Serialize } from "@/lib/ipc/claude-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
 import { toUsedPercent } from "./quota-usage";
 
 export function formatClaudeQuotaTimestamp(value: string | null): string {

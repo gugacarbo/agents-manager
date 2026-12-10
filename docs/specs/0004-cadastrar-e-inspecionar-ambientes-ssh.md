@@ -66,7 +66,7 @@ servidor Linux isolado e chaves e arquivos descartáveis, nunca hosts cadastrado
 cargo test -p agents-manager-remote --test ssh_aliases                 # caso 6
 cargo test --workspace --test ssh_inventory                            # casos 1–4, incluindo os dois modos com OpenSSH real
 bun run test:ts src/features/environments/EnvironmentSwitcher.test.tsx # casos 1–5
-bun run test:ts src/components/app-preferences-menu.test.tsx           # acesso pela seção Environments
+bun run test:ts src/components/shell/AppPreferencesMenu.test.tsx       # acesso pela seção Environments
 ```
 
 ## Human review

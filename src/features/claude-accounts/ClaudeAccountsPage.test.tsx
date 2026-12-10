@@ -12,22 +12,22 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { isTauriRuntime } from "@/lib/agents";
-import { appHotkeys } from "@/lib/app-hotkeys";
+import { isTauriRuntime } from "@/lib/ipc/agents";
 import type {
 	AccountUsage_Serialize,
 	SwitcherAccount_Serialize,
 	SwitcherError,
 	SwitcherStateView_Serialize,
-} from "@/lib/claude-accounts";
+} from "@/lib/ipc/claude-accounts";
 import {
 	getClaudeSwitcherState,
 	switcherErrorMessage,
-} from "@/lib/claude-accounts";
+} from "@/lib/ipc/claude-accounts";
+import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "@/router";
 
-vi.mock("@/lib/agents", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/agents")>();
+vi.mock("@/lib/ipc/agents", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/ipc/agents")>();
 	return {
 		...actual,
 		isTauriRuntime: vi.fn(() => actual.isTauriRuntime()),

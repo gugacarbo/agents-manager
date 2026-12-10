@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import type { Server } from "@/lib/structured";
+import type { Server } from "@/lib/utils/structured";
 import { McpForm } from "./McpForm";
 
 const meta: Meta<typeof McpForm> = {

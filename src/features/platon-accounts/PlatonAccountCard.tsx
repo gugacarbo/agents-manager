@@ -1,14 +1,14 @@
 import { AlertCircle, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { PlatonAccount, PlatonPoolEntry } from "@/lib/platon-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
+import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { PlatonAccount, PlatonPoolEntry } from "@/lib/ipc/platon-accounts";
 import { PlatonRateLimitsPanel } from "./PlatonRateLimitsPanel";
 
 function money(value: number | null) {

@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { type LibraryImportResult, library } from "@/lib/library";
+import { type LibraryImportResult, library } from "@/lib/ipc/library";
 
 interface LibraryImportSummaryProps {
 	hasDuplicates: boolean;

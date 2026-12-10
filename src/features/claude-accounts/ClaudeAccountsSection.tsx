@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { ClaudeAccountCard } from "./ClaudeAccountCard";
 import type { useClaudeAccounts } from "./use-claude-accounts";
 

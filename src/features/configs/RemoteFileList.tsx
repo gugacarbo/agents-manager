@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import type { RemoteEntry } from "@/lib/remote-configs";
+import type { RemoteEntry } from "@/lib/ipc/remote-configs";
 export function RemoteFileList({
 	entries,
 	listing,

@@ -23,7 +23,7 @@ import {
 	type SshEnvironment,
 	type SshInventory,
 	validateEnvironment,
-} from "@/lib/environments";
+} from "@/lib/ipc/environments";
 
 import { SshAliasField } from "./SshAliasField";
 

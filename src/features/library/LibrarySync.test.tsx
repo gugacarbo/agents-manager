@@ -16,16 +16,16 @@ const { state } = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock("@/lib/library", () => ({
+vi.mock("@/lib/ipc/library", () => ({
 	library: { preview: state.preview, message: String },
 }));
-vi.mock("@/lib/projects", () => ({
+vi.mock("@/lib/ipc/projects", () => ({
 	projects: { list: state.listProjects },
 }));
-vi.mock("@/lib/environments", () => ({
+vi.mock("@/lib/ipc/environments", () => ({
 	environments: { list: state.listEnvs },
 }));
-vi.mock("@/components/CodeEditor", () => ({
+vi.mock("@/components/widgets/CodeEditor", () => ({
 	DiffViewer: ({
 		original,
 		modified,

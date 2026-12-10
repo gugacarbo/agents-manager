@@ -3,7 +3,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import { Search, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/utils";
 
 function Command({
 	className,

@@ -1,5 +1,5 @@
-import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
-import { formatResetClock } from "@/lib/quota-reset";
+import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
 
 const TRAY_MENU_MAX_HEIGHT = 400;
 

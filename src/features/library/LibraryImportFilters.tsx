@@ -15,7 +15,7 @@ import type {
 	ImportCategoryFilter,
 	ImportFilters,
 	ImportSourceFilter,
-} from "./libraryImportUtils";
+} from "./library-import-utils";
 
 interface LibraryImportFiltersProps {
 	filters: ImportFilters;

@@ -19,13 +19,13 @@ import {
 import type {
 	ImportConflictAction,
 	LibraryImportCandidate,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
 import {
 	type CandidateDraft,
 	formatAgentLabel,
 	formatCategoryLabel,
 	formatSourceLabel,
-} from "./libraryImportUtils";
+} from "./library-import-utils";
 
 interface LibraryImportRowProps {
 	candidate: LibraryImportCandidate;

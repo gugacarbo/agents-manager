@@ -7,15 +7,18 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { NestedLimitRings } from "@/features/claude-accounts";
-import type { QuotaIconPlan } from "@/lib/claude-accounts";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { QuotaIconPlan } from "@/lib/ipc/claude-accounts";
 import {
 	getCodexAccounts,
 	refreshCodexAccountQuotas,
-} from "@/lib/codex-accounts";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
-import { getPlatonAccounts, refreshPlatonAccount } from "@/lib/platon-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { cn } from "@/lib/utils";
+} from "@/lib/ipc/codex-accounts";
+import {
+	getPlatonAccounts,
+	refreshPlatonAccount,
+} from "@/lib/ipc/platon-accounts";
+import { cn } from "@/lib/utils/utils";
 
 function iconPlan(values: (number | null)[]): QuotaIconPlan {
 	const outer = values[0];

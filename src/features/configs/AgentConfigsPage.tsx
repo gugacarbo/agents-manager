@@ -9,9 +9,13 @@ import { useEffect, useState } from "react";
 import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { type ConfigDocument, type ConfigEntry, configs } from "@/lib/configs";
-import { type Project, projects } from "@/lib/projects";
-import type { AgentSummary } from "@/lib/schemas";
+import {
+	type ConfigDocument,
+	type ConfigEntry,
+	configs,
+} from "@/lib/ipc/configs";
+import { type Project, projects } from "@/lib/ipc/projects";
+import type { AgentSummary } from "@/lib/ipc/schemas";
 import { ConfigEditor } from "./ConfigEditor";
 import { PromoteButton } from "./PromoteButton";
 

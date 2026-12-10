@@ -2,13 +2,13 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CodeEditor } from "@/components/CodeEditor";
 import { PageShell, SplitWorkspace } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
+import { CodeEditor } from "@/components/widgets/CodeEditor";
+import { cn } from "@/lib/utils/utils";
 
 const INITIAL_ORIGINAL = `{
   "mcpServers": {

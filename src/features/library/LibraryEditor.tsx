@@ -1,6 +1,5 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
-import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,14 +14,15 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
-import type { SecretSpan } from "@/lib/editor-secrets";
+import { CodeEditor } from "@/components/widgets/CodeEditor";
 import {
 	type AgentKind,
 	type Category,
 	type LibraryItem,
 	type LibrarySourceConfig,
 	library,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
+import type { SecretSpan } from "@/lib/utils/editor-secrets";
 
 interface LibraryEditorProps {
 	item: LibraryItem | null;

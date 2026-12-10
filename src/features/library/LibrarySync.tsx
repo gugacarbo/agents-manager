@@ -2,14 +2,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import type { SshEnvironment } from "@/lib/environments";
-import type { LibraryItem } from "@/lib/library";
+import type { SshEnvironment } from "@/lib/ipc/environments";
+import type { LibraryItem } from "@/lib/ipc/library";
 import { DeleteConfirmation } from "./DeleteConfirmation";
 import { LinkedTargets } from "./LinkedTargets";
-import { formatAgentLabel, formatCategoryLabel } from "./libraryImportUtils";
+import { formatAgentLabel, formatCategoryLabel } from "./library-import-utils";
 import { SyncDestinations } from "./SyncDestinations";
 import { SyncPreviewList } from "./SyncPreviewList";
-import { useLibrarySync } from "./useLibrarySync";
+import { useLibrarySync } from "./use-library-sync";
 
 interface LibrarySyncProps {
 	item: LibraryItem;

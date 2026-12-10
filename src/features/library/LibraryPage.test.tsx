@@ -14,7 +14,7 @@ const { listMock, getSourceMock, listEnvsMock } = vi.hoisted(() => ({
 	listEnvsMock: vi.fn(),
 }));
 
-vi.mock("@/lib/library", () => ({
+vi.mock("@/lib/ipc/library", () => ({
 	library: {
 		list: listMock,
 		getSource: getSourceMock,
@@ -24,13 +24,13 @@ vi.mock("@/lib/library", () => ({
 	},
 }));
 
-vi.mock("@/lib/environments", () => ({
+vi.mock("@/lib/ipc/environments", () => ({
 	environments: {
 		list: listEnvsMock,
 	},
 }));
 
-vi.mock("@/lib/projects", () => ({
+vi.mock("@/lib/ipc/projects", () => ({
 	projects: {
 		list: async () => [],
 	},

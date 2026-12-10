@@ -15,7 +15,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { CodexAccountCard } from "./CodexAccountCard";
 import type { useCodexAccounts } from "./use-codex-accounts";
 

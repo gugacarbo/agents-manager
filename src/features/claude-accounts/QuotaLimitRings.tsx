@@ -1,11 +1,11 @@
 import { useId } from "react";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type {
 	QuotaIconPlan,
 	QuotaTone,
 	QuotaTrackTone,
-} from "@/lib/claude-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { cn } from "@/lib/utils";
+} from "@/lib/ipc/claude-accounts";
+import { cn } from "@/lib/utils/utils";
 
 const OUTER_TONE_CLASS: Record<QuotaTone, string> = {
 	normal: "text-success-foreground",

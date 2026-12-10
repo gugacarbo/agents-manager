@@ -8,7 +8,7 @@ import {
 	ComboboxList,
 } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
-import { environments } from "@/lib/environments";
+import { environments } from "@/lib/ipc/environments";
 
 export function SshAliasField({
 	id,

@@ -1,6 +1,4 @@
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { AccountPlanBadge } from "@/components/account-plan-badge";
-import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import {
 	AccountQuotaHeader,
 	AccountQuotaRow,
@@ -10,9 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { PlatonAccount } from "@/lib/platon-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { formatResetClock } from "@/lib/quota-reset";
+import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
+import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
 
 export function PlatonAccountSummary({
 	account,

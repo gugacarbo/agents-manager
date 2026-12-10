@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/utils";
 
 function MessageGroup({ className, ...props }: React.ComponentProps<"div">) {
 	return (

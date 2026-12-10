@@ -20,7 +20,7 @@ Before creating or modifying any component in `src/components/` or `src/features
    on demand), (4) exact copy (title, optional description, buttons, empty state), and (5) reused
    patterns.
 4. If you added, renamed, or removed components, regenerate the catalog with:
-   `bun scripts/generate-ui-catalog.ts`.
+   `bun scripts/tools/generate-ui-catalog.ts`.
 
 ## Component Composition Hierarchy
 
@@ -36,10 +36,16 @@ layer covers the need:
 - **Pattern (`src/components/patterns/*.tsx`)**: Reusable multi-part UI compositions (`PageShell`,
   `ActionToolbar`, `SectionCard`, `SplitWorkspace`, `ListRow`, `ConfirmDialog`, `EmptyState`,
   `ErrorState`, `LoadingState`). Must include a sibling `.stories.tsx`.
-- **Product Component (`src/components/*.tsx`)**: Domain-specific reusable blocks (cards, editors,
-  badges). Must include a sibling `.stories.tsx`.
+- **Shell (`src/components/shell/*.tsx`)**: App-wide UI such as the title bar, theme, and
+  preferences.
+- **Widget (`src/components/widgets/*.tsx`)**: Reusable blocks such as cards, editors, and badges.
 - **shadcn Primitive (`src/components/ui/*.tsx`)**: Low-level accessible UI primitives (`Button`,
   `Badge`, `Card`, `Resizable`, `CommandPalette`, `Toaster`).
+
+Outside `src/components/ui/`, use PascalCase for `.tsx` bases in components and features, including
+stories and tests unless they have a same-base `.ts` sibling, and use kebab-case for those module
+bases, `.ts` files (except `index.ts` and `*.d.ts`), and directories in components, features, and
+lib.
 
 ## Copy Budget & Visual Verification
 
@@ -67,9 +73,11 @@ layer covers the need:
 
 ## Stories, Boundaries & Validation
 
-- Every new `.tsx` file in `src/components/` or `src/components/patterns/` (except `ui/`,
-  `index.ts`, `theme-provider.tsx`, `*.test.*`, `*.stories.*`) requires a sibling `.stories.tsx`.
+- Every new `.tsx` file directly in `src/components/shell/` or `src/components/widgets/`, or
+  anywhere under `src/components/patterns/`, requires a sibling `.stories.tsx`, except `index.tsx`,
+  `ThemeProvider.tsx`, tests, and stories.
 - Respect feature boundaries: import features only through `@/features/<name>` (`index.ts`).
-- Never import `@tauri-apps/api/core` inside `src/components/**`, `src/features/**`, or
-  `src/router.tsx`; route IPC through `src/bindings/` or `src/lib/`.
-- Run `bun scripts/validate.ts guards` after UI edits to verify all guardrails pass.
+- Never import `@tauri-apps/api` (root barrel), `@tauri-apps/api/core`, or `src/bindings/` by value
+  outside `src/lib/ipc/`; features and components consume the typed clients in `src/lib/ipc/`
+  (`import type` from `src/bindings/` remains allowed).
+- Run `bun scripts/ci/validate.ts guards` after UI edits to verify all guardrails pass.

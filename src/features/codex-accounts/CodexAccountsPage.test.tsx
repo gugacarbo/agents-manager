@@ -10,8 +10,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isTauriRuntime } from "@/lib/agents";
-import { appHotkeys } from "@/lib/app-hotkeys";
+import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
 	cancelCodexLogin,
 	completeCodexLogin,
@@ -19,7 +18,8 @@ import {
 	refreshAllCodexAccountQuotas,
 	refreshCodexAccountQuotas,
 	startCodexLogin,
-} from "@/lib/codex-accounts";
+} from "@/lib/ipc/codex-accounts";
+import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "@/router";
 
 const codexApi = vi.hoisted(() => ({
@@ -31,10 +31,10 @@ const codexApi = vi.hoisted(() => ({
 	refreshAllCodexAccountQuotas: vi.fn(),
 }));
 
-vi.mock("@/lib/codex-accounts", () => codexApi);
+vi.mock("@/lib/ipc/codex-accounts", () => codexApi);
 
-vi.mock("@/lib/agents", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/agents")>();
+vi.mock("@/lib/ipc/agents", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/ipc/agents")>();
 	return {
 		...actual,
 		isTauriRuntime: vi.fn(() => actual.isTauriRuntime()),

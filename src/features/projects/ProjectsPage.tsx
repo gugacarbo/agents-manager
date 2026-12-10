@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { type Project, projects } from "@/lib/projects";
+import { type Project, projects } from "@/lib/ipc/projects";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 	const pathInputId = useId();

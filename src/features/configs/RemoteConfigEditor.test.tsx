@@ -19,11 +19,11 @@ const { api } = vi.hoisted(() => ({
 		message: (e: unknown) => String(e),
 	},
 }));
-vi.mock("@/lib/remote-configs", async (original) => ({
-	...(await original<typeof import("@/lib/remote-configs")>()),
+vi.mock("@/lib/ipc/remote-configs", async (original) => ({
+	...(await original<typeof import("@/lib/ipc/remote-configs")>()),
 	remoteConfigs: api,
 }));
-vi.mock("@/components/CodeEditor", () => ({
+vi.mock("@/components/widgets/CodeEditor", () => ({
 	CodeEditor: ({
 		value,
 		onChange,

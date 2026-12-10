@@ -54,11 +54,11 @@ Nenhuma para o escopo proposto.
 ## Definition of Done
 
 ```bash
-bun run test:ts -- src/components/app-preferences-menu.test.tsx # exit 0 — casos 1–6
-bun run check:guards                                            # exit 0 — guardrails de arquitetura e interface
-bun run check                                                   # exit 0 — análise estática e tipos
-bun run test:e2e                                                # exit 0 — fluxos e acessibilidade no Chromium
-python3 scripts/docs-check                                      # exit 0 — integridade CASA
+bun run test:ts -- src/components/shell/AppPreferencesMenu.test.tsx # exit 0 — casos 1–6
+bun run check:guards                                                # exit 0 — guardrails de arquitetura e interface
+bun run check                                                       # exit 0 — análise estática e tipos
+bun run test:e2e                                                    # exit 0 — fluxos e acessibilidade no Chromium
+python3 scripts/docs-check                                          # exit 0 — integridade CASA
 ```
 
 ## Human review

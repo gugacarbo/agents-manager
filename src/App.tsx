@@ -6,8 +6,8 @@ import {
 	TrayMenuView,
 	useClaudeSwitcherSync,
 } from "@/features/claude-accounts";
-import { appHotkeys } from "@/lib/app-hotkeys";
-import { isTauriRuntime } from "./lib/agents";
+import { isTauriRuntime } from "@/lib/ipc/agents";
+import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "./router";
 
 function useDesktopWindowCorners() {

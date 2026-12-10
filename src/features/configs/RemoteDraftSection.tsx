@@ -1,11 +1,11 @@
-import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
+import { CodeEditor } from "@/components/widgets/CodeEditor";
 import type {
 	RemoteDocument,
 	RemoteReview as RemoteReviewData,
-} from "@/lib/remote-configs";
+} from "@/lib/ipc/remote-configs";
 import { RemoteReview } from "./RemoteReview";
 
 interface RemoteDraftSectionProps {

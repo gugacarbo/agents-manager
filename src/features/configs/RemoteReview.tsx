@@ -1,8 +1,8 @@
-import { DiffViewer } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { maskedConfig } from "@/lib/editor-secrets";
-import type { RemoteReview as RemoteReviewData } from "@/lib/remote-configs";
+import { DiffViewer } from "@/components/widgets/CodeEditor";
+import type { RemoteReview as RemoteReviewData } from "@/lib/ipc/remote-configs";
+import { maskedConfig } from "@/lib/utils/editor-secrets";
 export function RemoteReview({
 	state,
 	notice,

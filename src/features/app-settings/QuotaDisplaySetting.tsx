@@ -10,7 +10,7 @@ import {
 	type QuotaDisplay,
 	setQuotaDisplay,
 	useQuotaDisplay,
-} from "@/lib/quota-display";
+} from "@/lib/hooks/quota-display";
 
 export function QuotaDisplaySetting() {
 	const quotaDisplay = useQuotaDisplay();

@@ -3,14 +3,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
-import { validateConfig } from "@/lib/config-validation";
 import {
 	type ConfigDocument,
 	configs,
 	isExternalConflict,
 	structuredConfigs,
-} from "@/lib/configs";
-import { maskedConfig } from "@/lib/editor-secrets";
+} from "@/lib/ipc/configs";
+import { validateConfig } from "@/lib/utils/config-validation";
+import { maskedConfig } from "@/lib/utils/editor-secrets";
 import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
 import type { StructuredPatch } from "./StructuredEditor";

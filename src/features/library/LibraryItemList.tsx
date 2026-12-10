@@ -1,10 +1,10 @@
 import { EmptyState, ListRow, SectionCard } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { LibraryItem } from "@/lib/library";
-import { cn } from "@/lib/utils";
-import { formatAgentLabel, formatCategoryLabel } from "./libraryImportUtils";
-import { summarizeTargetDrift } from "./libraryUtils";
+import type { LibraryItem } from "@/lib/ipc/library";
+import { cn } from "@/lib/utils/utils";
+import { formatAgentLabel, formatCategoryLabel } from "./library-import-utils";
+import { summarizeTargetDrift } from "./library-utils";
 
 interface LibraryItemListProps {
 	items: LibraryItem[];

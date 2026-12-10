@@ -1,7 +1,7 @@
 import type { Preview } from "@storybook/react-vite";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { createElement } from "react";
-import { appHotkeys } from "../src/lib/app-hotkeys";
+import { appHotkeys } from "../src/lib/utils/app-hotkeys";
 import "../src/index.css";
 
 if (typeof document !== "undefined") {

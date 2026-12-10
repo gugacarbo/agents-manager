@@ -26,8 +26,8 @@ const { api } = vi.hoisted(() => ({
 		message: (e: unknown) => String(e),
 	},
 }));
-vi.mock("@/lib/environments", async (original) => ({
-	...(await original<typeof import("@/lib/environments")>()),
+vi.mock("@/lib/ipc/environments", async (original) => ({
+	...(await original<typeof import("@/lib/ipc/environments")>()),
 	environments: api,
 }));
 beforeEach(() => {

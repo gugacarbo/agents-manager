@@ -7,12 +7,12 @@ import {
 	SplitWorkspace,
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
-import { environments, type SshEnvironment } from "@/lib/environments";
+import { environments, type SshEnvironment } from "@/lib/ipc/environments";
 import {
 	type LibraryItem,
 	type LibrarySourceConfig,
 	library,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
 import { LibraryEditor } from "./LibraryEditor";
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryItemList } from "./LibraryItemList";
@@ -24,7 +24,7 @@ import {
 	filterLibraryItems,
 	formatSourceBadge,
 	useIsDesktopWorkspace,
-} from "./libraryUtils";
+} from "./library-utils";
 
 export function LibraryPage() {
 	const [items, setItems] = useState<LibraryItem[]>([]);

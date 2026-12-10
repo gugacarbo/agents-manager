@@ -3,7 +3,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { SshEnvironment, SshInventory } from "@/lib/environments";
+import type { SshEnvironment, SshInventory } from "@/lib/ipc/environments";
 
 interface RemoteInventoryPanelProps {
 	selected: SshEnvironment | undefined;

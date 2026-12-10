@@ -5,10 +5,10 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { cn } from "@/lib/utils";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
+import { cn } from "@/lib/utils/utils";
 import { NestedLimitRings } from "./QuotaLimitRings";
 import { toUsedPercent } from "./quota-usage";
 import { useClaudeSwitcherState } from "./use-claude-accounts";

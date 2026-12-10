@@ -12,24 +12,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	SwitcherAccount_Serialize,
 	SwitcherStateView_Serialize,
-} from "@/lib/claude-accounts";
+} from "@/lib/ipc/claude-accounts";
 import {
 	getClaudeSwitcherState,
 	refreshClaudeDesktopQuotas,
 	switchClaudeDesktopAccount,
-} from "@/lib/claude-accounts";
+} from "@/lib/ipc/claude-accounts";
 import {
 	hideTrayMenu,
 	listenTrayPointerLeave,
 	openMainWindow,
 	quitApp,
 	resizeTrayMenu,
-} from "@/lib/tray";
+} from "@/lib/ipc/tray";
 import { TrayMenuView } from "./TrayMenuView";
 import { formatHoverQuotaSegment } from "./tray-menu-utils";
 
-vi.mock("@/lib/claude-accounts", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/claude-accounts")>();
+vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/lib/ipc/claude-accounts")>();
 	return {
 		...actual,
 		getClaudeSwitcherState: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("@/lib/claude-accounts", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/tray", () => ({
+vi.mock("@/lib/ipc/tray", () => ({
 	openMainWindow: vi.fn(async () => {}),
 	hideTrayMenu: vi.fn(async () => {}),
 	resizeTrayMenu: vi.fn(async () => {}),

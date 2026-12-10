@@ -4,7 +4,7 @@ import {
 	hideTrayMenu,
 	listenTrayPointerLeave,
 	resizeTrayMenu,
-} from "@/lib/tray";
+} from "@/lib/ipc/tray";
 import { computeDesiredTrayHeight } from "./tray-menu-utils";
 
 /** Syncs tray popover outside-click/Escape dismissal, pointer leave reset, and dynamic content height. */

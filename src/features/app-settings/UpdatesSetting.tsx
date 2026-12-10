@@ -2,8 +2,11 @@ import { Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { formatUpdateError } from "@/lib/updater";
-import { formatDownloadPercent, useAppUpdater } from "@/lib/use-app-updater";
+import {
+	formatDownloadPercent,
+	useAppUpdater,
+} from "@/lib/hooks/use-app-updater";
+import { formatUpdateError } from "@/lib/ipc/updater";
 
 export function UpdatesSetting() {
 	const {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AgentConfigsPage } from "./AgentConfigsPage";
 
-vi.mock("@/lib/configs", () => ({
+vi.mock("@/lib/ipc/configs", () => ({
 	configs: {
 		listForScope: async () => [
 			{

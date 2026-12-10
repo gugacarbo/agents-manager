@@ -2,9 +2,9 @@ import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
-import type { SshEnvironment } from "@/lib/environments";
-import type { AgentKind, Category, SyncSelection } from "@/lib/library";
-import type { Project } from "@/lib/projects";
+import type { SshEnvironment } from "@/lib/ipc/environments";
+import type { AgentKind, Category, SyncSelection } from "@/lib/ipc/library";
+import type { Project } from "@/lib/ipc/projects";
 
 const agents = [
 	["claude-code", "Claude Code"],

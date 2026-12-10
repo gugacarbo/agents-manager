@@ -14,7 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
-import { envVar, type Server } from "@/lib/structured";
+import { envVar, type Server } from "@/lib/utils/structured";
 
 export function McpForm({
 	servers,

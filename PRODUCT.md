@@ -104,7 +104,7 @@ brand direction has been confirmed by the user.
   `docs/adr/0004-safe-surgical-writes-conflict-detection-and-secrets.md`, and
   `docs/adr/0005-xdg-file-storage-library-layout-and-backup-retention.md`: proposed architecture and
   product direction; all are marked `proposed`.
-- `src/App.tsx`, `src/router.tsx`, and `src/lib/agents.ts`: current routing, overview behavior,
+- `src/App.tsx`, `src/router.tsx`, and `src/lib/ipc/agents.ts`: current routing, overview behavior,
   sample-only editor/diff demonstration, and frontend IPC handling.
 - `crates/adapters/src/` and `src-tauri/src/commands/mod.rs`: implemented detection paths and the
   single agent-listing command.

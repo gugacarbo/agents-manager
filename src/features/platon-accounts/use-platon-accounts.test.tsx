@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PlatonAccount } from "@/lib/platon-accounts";
-import * as api from "@/lib/platon-accounts";
+import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
+import * as api from "@/lib/ipc/platon-accounts";
 import { usePlatonAccounts } from "./use-platon-accounts";
 
-vi.mock("@/lib/platon-accounts", () => ({
+vi.mock("@/lib/ipc/platon-accounts", () => ({
 	addPlatonAccount: vi.fn(),
 	getPlatonAccounts: vi.fn(),
 	refreshPlatonAccount: vi.fn(),

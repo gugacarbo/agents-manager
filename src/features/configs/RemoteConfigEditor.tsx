@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
-import { validateConfig } from "@/lib/config-validation";
 import {
 	assertRemoteEntry,
 	protectedProjects,
@@ -11,7 +10,8 @@ import {
 	remoteConfigs,
 	reviewMatches,
 	sameRemoteTarget,
-} from "@/lib/remote-configs";
+} from "@/lib/ipc/remote-configs";
+import { validateConfig } from "@/lib/utils/config-validation";
 import { RemoteDraftSection } from "./RemoteDraftSection";
 import { RemoteFileList } from "./RemoteFileList";
 

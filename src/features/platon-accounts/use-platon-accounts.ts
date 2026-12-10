@@ -9,7 +9,7 @@ import {
 	refreshPlatonAccount,
 	removePlatonAccount,
 	testPlatonRateLimits,
-} from "@/lib/platon-accounts";
+} from "@/lib/ipc/platon-accounts";
 
 const PLATON_ACCOUNTS_QUERY_KEY = ["platon-accounts"] as const;
 

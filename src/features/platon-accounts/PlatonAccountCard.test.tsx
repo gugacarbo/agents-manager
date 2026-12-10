@@ -6,8 +6,8 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PlatonAccount } from "@/lib/platon-accounts";
-import { setQuotaDisplay } from "@/lib/quota-display";
+import { setQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import { PlatonAccountCard } from "./PlatonAccountCard";
 
 const account: PlatonAccount = {

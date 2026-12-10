@@ -47,17 +47,23 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
 
 - `src/main.tsx` configura `QueryClientProvider` (`@tanstack/react-query`) e `src/router.tsx`
   declara as rotas via `@tanstack/react-router` com `createHashHistory`.
-- `src/lib/` é a fronteira única do frontend com o IPC: encapsula chamadas de
-  `src/bindings/tauri.ts`, valida retornos com `zod`, checa o runtime desktop (`isTauriRuntime()`),
-  normaliza erros de IPC para a UI e isola utilitários puros (validação estruturada, segredos no
-  editor, tema).
+- `src/lib/ipc/` é a fronteira única do frontend com o IPC: encapsula chamadas de
+  `src/bindings/tauri.ts` e dos plugins Tauri, valida retornos com `zod`, checa o runtime desktop
+  (`isTauriRuntime()`) e normaliza erros de IPC para a UI. `src/lib/hooks/` guarda hooks e stores
+  React (`use-*`, favoritos, exibição de cotas) e `src/lib/utils/` guarda utilitários puros
+  (validação estruturada, segredos no editor, tema). Imports não-tipo de `src/bindings/` e `invoke`
+  direto de `@tauri-apps/api/core` só são permitidos dentro de `src/lib/ipc/`.
 - `src/features/*` organiza cada domínio de tela (`agents`, `claude-accounts`, `configs`, `diff`,
   `environments`, `library`, `projects`) atrás de barrel exports em `index.ts`. Importar arquivos
   internos de outra feature é proibido. (`library` suporta uma única fonte configurável Local ou SSH
   em `library-source.json`, mantendo `sync-state.json` e backups locais da máquina isolados no
   `data_dir()` XDG.)
-- `src/components/` reúne componentes compartilhados, padrões em `src/components/patterns/`,
-  primitivas em `src/components/ui/` e tokens semânticos em `src/index.css`.
+- `src/components/` reúne componentes compartilhados em quatro pastas: `ui/` (primitivas shadcn,
+  geradas pelo CLI), `patterns/` (composições como `PageShell`, `ActionToolbar` e `SectionCard`),
+  `shell/` (barra de título, tema, bandeja, atualização, preferências e marca) e `widgets/`
+  (`CodeEditor`, `AccountPlanBadge`, `FavoriteAccountButton`, `AgentCard`); os tokens semânticos
+  ficam em `src/index.css`. Componentes React usam `PascalCase.tsx`, módulos sem JSX usam
+  `kebab-case.ts` e diretórios usam kebab-case; `ui/` é isenta por ser gerada.
 
 ## Subsistema SSH Remoto
 
@@ -93,30 +99,38 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   HTTP 429 e marcação de conta desconectada em HTTP 401.
 - `src-tauri/src/commands/claude_switcher.rs` expõe os comandos IPC tipados (`tauri-specta`) do
   switcher omitindo tokens, cookies, segredos descriptografados e stderr bruto do SSH, enquanto
-  `src/features/claude-accounts/` implementa a interface unificada consumindo `src/lib/`.
+  `src/features/claude-accounts/` implementa a interface unificada consumindo `src/lib/ipc/`.
 
 ## Guardrails de Qualidade e Arquitetura
 
 - `scripts/docs-check`: valida `AGENTS.md` (metadados CASA, DoD global, ponteiros em `Context map` e
   limite de 150 linhas), frontmatter, grafo causal, imutabilidade de ADRs aceitas e índices gerados
   (`docs/index.json`, `docs/adr/README.md`, `docs/specs/README.md`).
-- `scripts/validate.ts`: executa `guards`, `fast` e `local`. Os dez guardrails em `scripts/` cobrem:
-  `check-feature-boundaries.ts` (sem imports profundos/cruzados entre `src/features/*`, sem
-  `@tauri-apps/api/core` direto em UI/router e sem imports não-tipo de `src/bindings/` em camadas de
-  UI/router), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de `src/components/` e
+- `scripts/ci/validate.ts`: executa `guards`, `fast` e `local`. Os onze guardrails em
+  `scripts/guards/` cobrem: `check-feature-boundaries.ts` (sem imports profundos/cruzados entre
+  `src/features/*` e sem imports não-tipo de `src/bindings/` nem `@tauri-apps/api/core` fora de
+  `src/lib/ipc/`), `check-naming-conventions.ts` (`PascalCase.tsx` para componentes, `kebab-case.ts`
+  para módulos e kebab-case para diretórios em `src/components/` exceto `ui/`, `src/features/` e
+  `src/lib/`), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de `src/components/` e
   `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem `style={{...}}`,
   classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`, `src/components/patterns/`,
-  componentes de produto em `src/components/*.tsx` e `src/router.tsx`), `check-raw-colors.ts`
-  (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de allowlists),
-  `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades customizadas
-  inline fora do design system), `check-css-files.ts` (garante `src/index.css` como stylesheet única
-  e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy Budget de até
-  110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em `<PageShell>` ou
-  overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
+  componentes em `src/components/shell/` e `src/components/widgets/` e `src/router.tsx`),
+  `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de
+  allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades
+  customizadas inline fora do design system), `check-css-files.ts` (garante `src/index.css` como
+  stylesheet única e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy
+  Budget de até 110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em
+  `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
   `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes compartilhados),
   `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige `tableFeatures(...)`
   no topo do módulo) e `check-design-system.ts` (máximo de 160 linhas, tokens obrigatórios, paridade
   `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
   `src/index.css`).
+- `scripts/` se divide em `guards/` (guardrails), `ci/` (`validate.ts` e os hooks `pre-commit` e
+  `pre-push` invocados pelo Husky), `release/` (`compute-release.ts`) e `tools/`
+  (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA (`docs-check`, `docs-reserve`,
+  `casa-update-check`), `install-smoke.sh` e `claude-hooks/`. Saídas geradas (build do Vite,
+  Storybook, coverage e Playwright) vão para `.artifacts/`, ignorada pelo git, e
+  `src-tauri/tauri.conf.json` aponta `frontendDist` para `.artifacts/dist`.
 - `bun run check` complementa os guardrails com Biome (`biome.json`: máximo de 400 linhas fora de
   testes e `noConsole`), `tsc --noEmit`, `cargo fmt --all -- --check` e `cargo clippy`.

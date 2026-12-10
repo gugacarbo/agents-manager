@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { DiffViewer } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
-import { maskedConfig } from "@/lib/editor-secrets";
-import type { SshEnvironment } from "@/lib/environments";
-import type { SyncPreview } from "@/lib/library";
+import { DiffViewer } from "@/components/widgets/CodeEditor";
+import type { SshEnvironment } from "@/lib/ipc/environments";
+import type { SyncPreview } from "@/lib/ipc/library";
+import { maskedConfig } from "@/lib/utils/editor-secrets";
 
 interface SyncPreviewListProps {
 	items: SyncPreview[];

@@ -14,7 +14,7 @@ import {
 	useState,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/utils";
 
 const SIDEBAR_STORAGE_KEY = "agents-manager-sidebar-open";
 

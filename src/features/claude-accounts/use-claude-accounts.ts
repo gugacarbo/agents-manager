@@ -22,7 +22,7 @@ import {
 	setClaudeSshImport,
 	switchClaudeDesktopAccount,
 	switcherErrorMessage,
-} from "@/lib/claude-accounts";
+} from "@/lib/ipc/claude-accounts";
 
 const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
 

@@ -1,11 +1,11 @@
 import { ArrowRightLeft, X } from "lucide-react";
-import { AccountPlanBadge } from "@/components/account-plan-badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { cn } from "@/lib/utils";
+import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
+import { cn } from "@/lib/utils/utils";
 import { toQuotaProgress, toUsedPercent } from "./quota-usage";
 import {
 	accountLabel,

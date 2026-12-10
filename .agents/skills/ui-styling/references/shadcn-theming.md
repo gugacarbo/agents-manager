@@ -15,7 +15,7 @@ npm install next-themes
 **2. Create theme provider:**
 
 ```tsx
-// components/theme-provider.tsx
+// src/components/shell/ThemeProvider.tsx
 "use client";
 
 import * as React from "react";
@@ -33,7 +33,7 @@ export function ThemeProvider({
 
 ```tsx
 // app/layout.tsx
-import { ThemeProvider } from "@/components/theme-provider";
+import { ThemeProvider } from "@/components/shell/ThemeProvider";
 
 export default function RootLayout({ children }) {
   return (

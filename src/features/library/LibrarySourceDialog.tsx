@@ -20,12 +20,12 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { SshEnvironment } from "@/lib/environments";
+import type { SshEnvironment } from "@/lib/ipc/environments";
 import {
 	type LibrarySourceConfig,
 	type LibrarySourceKind,
 	library,
-} from "@/lib/library";
+} from "@/lib/ipc/library";
 
 interface LibrarySourceDialogProps {
 	open: boolean;

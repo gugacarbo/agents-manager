@@ -3,7 +3,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldSet } from "@/components/ui/field";
-import { parseStructured, type Server } from "@/lib/structured";
+import { parseStructured, type Server } from "@/lib/utils/structured";
 import { McpForm } from "./McpForm";
 import { SettingsForm } from "./SettingsForm";
 export type StructuredPatch = {

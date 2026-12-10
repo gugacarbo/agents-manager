@@ -1,5 +1,5 @@
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/utils";
 
 interface LoadingStateProps {
 	message?: string;

@@ -8,12 +8,12 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AppUpdateBanner } from "@/components/app-update-banner";
-import { checkForAppUpdate, getAppVersion } from "@/lib/updater";
+import { AppUpdateBanner } from "@/components/shell/AppUpdateBanner";
+import { checkForAppUpdate, getAppVersion } from "@/lib/ipc/updater";
 import { UpdatesSetting } from "./UpdatesSetting";
 
-vi.mock("@/lib/updater", async (original) => ({
-	...(await original<typeof import("@/lib/updater")>()),
+vi.mock("@/lib/ipc/updater", async (original) => ({
+	...(await original<typeof import("@/lib/ipc/updater")>()),
 	checkForAppUpdate: vi.fn(),
 	getAppVersion: vi.fn(),
 }));

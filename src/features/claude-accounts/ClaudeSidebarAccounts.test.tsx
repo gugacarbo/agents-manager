@@ -4,8 +4,8 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { appHotkeys } from "@/lib/app-hotkeys";
-import type { SwitcherStateView_Serialize } from "@/lib/claude-accounts";
+import type { SwitcherStateView_Serialize } from "@/lib/ipc/claude-accounts";
+import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "@/router";
 
 function renderAppAt(path = "/") {

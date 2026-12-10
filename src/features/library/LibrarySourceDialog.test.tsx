@@ -12,7 +12,7 @@ const { setSourceMock } = vi.hoisted(() => ({
 	setSourceMock: vi.fn(),
 }));
 
-vi.mock("@/lib/library", () => ({
+vi.mock("@/lib/ipc/library", () => ({
 	library: {
 		setSource: setSourceMock,
 		message: (err: unknown) =>

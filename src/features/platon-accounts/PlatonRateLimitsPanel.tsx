@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { PlatonAccount } from "@/lib/platon-accounts";
+import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 
 function LimitValue({
 	limit,

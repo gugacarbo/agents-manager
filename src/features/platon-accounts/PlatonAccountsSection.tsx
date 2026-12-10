@@ -5,7 +5,7 @@ import {
 	SectionCard,
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { PlatonAccountCard } from "./PlatonAccountCard";
 import { PlatonAccountDialog } from "./PlatonAccountDialog";
 import { PlatonAccountSummary } from "./PlatonAccountSummary";

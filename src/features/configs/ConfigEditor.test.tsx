@@ -18,7 +18,7 @@ const { state } = vi.hoisted(() => ({
 		saveStructured: vi.fn(),
 	},
 }));
-vi.mock("@/components/CodeEditor", () => ({
+vi.mock("@/components/widgets/CodeEditor", () => ({
 	CodeEditor: ({
 		value,
 		onChange,
@@ -44,7 +44,7 @@ vi.mock("@/components/CodeEditor", () => ({
 		</div>
 	),
 }));
-vi.mock("@/lib/configs", () => ({
+vi.mock("@/lib/ipc/configs", () => ({
 	configs: {
 		watch: async (_path: string, changed: (hash: string | null) => void) => {
 			state.changed = changed;

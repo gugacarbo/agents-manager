@@ -8,16 +8,16 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as codexApi from "@/lib/codex-accounts";
-import * as platonApi from "@/lib/platon-accounts";
+import * as codexApi from "@/lib/ipc/codex-accounts";
+import * as platonApi from "@/lib/ipc/platon-accounts";
 import { FavoriteTrayAccounts } from "./FavoriteTrayAccounts";
 
-vi.mock("@/lib/codex-accounts", () => ({
+vi.mock("@/lib/ipc/codex-accounts", () => ({
 	getCodexAccounts: vi.fn(),
 	refreshCodexAccountQuotas: vi.fn(),
 }));
 
-vi.mock("@/lib/platon-accounts", () => ({
+vi.mock("@/lib/ipc/platon-accounts", () => ({
 	getPlatonAccounts: vi.fn(),
 	refreshPlatonAccount: vi.fn(),
 }));

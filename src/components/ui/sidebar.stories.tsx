@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { FolderOpen, LayoutGrid, Library, Monitor } from "lucide-react";
-import { BrandMark } from "@/components/brand-mark";
+import { BrandMark } from "@/components/shell/BrandMark";
 import {
 	Sidebar,
 	SidebarContent,

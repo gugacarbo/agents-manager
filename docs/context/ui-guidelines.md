@@ -82,6 +82,21 @@ Antes de criar ou refatorar qualquer tela, declare um bloco conciso de 5 itens:
 `SectionCard` + `EmptyState`/`ErrorState`/`LoadingState`), ritmo visual e densidade desktop.
 Consulte essa tela ao calibrar novas páginas ou refatorações.
 
+## Organização e Nomes de Arquivos
+
+- **Onde cada componente vive**: primitivas shadcn em `src/components/ui/` (geradas pelo CLI, não
+  reorganizar), composições de tela em `src/components/patterns/`, partes do shell do app (barra de
+  título, tema, bandeja, atualização, preferências, marca) em `src/components/shell/` e blocos de
+  domínio reutilizáveis (`CodeEditor`, `AccountPlanBadge`, `FavoriteAccountButton`, `AgentCard`) em
+  `src/components/widgets/`. Componentes usados por uma única tela ficam em
+  `src/features/<domínio>/`.
+- **Nomes de arquivos**: componentes React em `PascalCase.tsx` (`AccountPlanBadge.tsx`, com a story
+  `AccountPlanBadge.stories.tsx` ao lado); módulos sem JSX em `kebab-case.ts`
+  (`use-library-sync.ts`), inclusive testes e stories desses módulos
+  (`use-platon-accounts.test.tsx`); diretórios em kebab-case. A única exceção é
+  `src/components/ui/`, que segue o padrão kebab-case do shadcn. A convenção é exigida por
+  `scripts/guards/check-naming-conventions.ts`.
+
 ## Verificação Visual Obrigatória
 
 Compilar e passar testes automatizados não encerra uma tarefa de UI. Antes de concluir, inspecione a

@@ -22,7 +22,7 @@ import {
 	PlatonAccountsSection,
 	usePlatonAccounts,
 } from "@/features/platon-accounts";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 
 type ProviderId = "claude" | "codex" | "platon";
 type Provider = "all" | "favorites" | ProviderId;

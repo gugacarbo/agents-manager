@@ -1,5 +1,5 @@
 import { ConfirmDialog } from "@/components/patterns";
-import type { LibraryItem } from "@/lib/library";
+import type { LibraryItem } from "@/lib/ipc/library";
 
 const statuses = {
 	"in-sync": "In sync",

@@ -12,9 +12,9 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { agentKindSchema, agentSummarySchema } from "@/lib/ipc/schemas";
 import { App } from "./App";
-import { CodeEditor } from "./components/CodeEditor";
-import { agentKindSchema, agentSummarySchema } from "./lib/schemas";
+import { CodeEditor } from "./components/widgets/CodeEditor";
 
 function renderApp() {
 	const queryClient = new QueryClient({

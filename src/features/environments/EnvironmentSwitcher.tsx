@@ -6,7 +6,7 @@ import {
 	environments,
 	type SshEnvironment,
 	type SshInventory,
-} from "@/lib/environments";
+} from "@/lib/ipc/environments";
 import { ConnectionForm } from "./ConnectionForm";
 import { RemoteInventoryPanel } from "./RemoteInventoryPanel";
 

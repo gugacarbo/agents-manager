@@ -2,14 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
+import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
 	getCodexAccounts,
 	refreshCodexAccountQuotas,
-} from "@/lib/codex-accounts";
-import { useFavoriteAccounts } from "@/lib/favorite-accounts";
-import { getPlatonAccounts, refreshPlatonAccount } from "@/lib/platon-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/quota-display";
-import { cn } from "@/lib/utils";
+} from "@/lib/ipc/codex-accounts";
+import {
+	getPlatonAccounts,
+	refreshPlatonAccount,
+} from "@/lib/ipc/platon-accounts";
+import { cn } from "@/lib/utils/utils";
 import {
 	type FavoriteEntry,
 	type FavoriteProvider,

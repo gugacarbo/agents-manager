@@ -10,7 +10,7 @@ import {
 	refreshAllCodexAccountQuotas,
 	refreshCodexAccountQuotas,
 	startCodexLogin,
-} from "@/lib/codex-accounts";
+} from "@/lib/ipc/codex-accounts";
 
 const CODEX_ACCOUNTS_QUERY_KEY = ["codex-accounts"] as const;
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;

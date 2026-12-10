@@ -1,6 +1,4 @@
 import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
-import { AccountPlanBadge } from "@/components/account-plan-badge";
-import { FavoriteAccountButton } from "@/components/favorite-account-button";
 import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -16,7 +14,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { SwitcherAccount_Serialize } from "@/lib/claude-accounts";
+import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
+import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
 import {
 	ClaudeAccountQuotas,
 	formatClaudeQuotaTimestamp,

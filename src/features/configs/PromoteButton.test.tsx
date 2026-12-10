@@ -6,10 +6,10 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { library } from "@/lib/library";
+import { library } from "@/lib/ipc/library";
 import { PromoteButton } from "./PromoteButton";
 
-vi.mock("@/lib/library", () => ({
+vi.mock("@/lib/ipc/library", () => ({
 	library: { promote: vi.fn(), message: () => "Error" },
 }));
 

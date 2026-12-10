@@ -20,15 +20,15 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AppPreferencesMenu } from "@/components/app-preferences-menu";
-import { AppUpdateBanner } from "@/components/app-update-banner";
-import { BrandMark } from "@/components/brand-mark";
-import { DesktopTitleBar } from "@/components/desktop-title-bar";
+import { AppPreferencesMenu } from "@/components/shell/AppPreferencesMenu";
+import { AppUpdateBanner } from "@/components/shell/AppUpdateBanner";
+import { BrandMark } from "@/components/shell/BrandMark";
+import { DesktopTitleBar } from "@/components/shell/DesktopTitleBar";
 import {
 	RouteErrorFallback,
 	RouteNotFoundFallback,
-} from "@/components/global-route-fallback";
-import { ThemeProvider } from "@/components/theme-provider";
+} from "@/components/shell/GlobalRouteFallback";
+import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -69,13 +69,16 @@ import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { LibraryPage } from "@/features/library";
 import { ProjectsPage } from "@/features/projects";
-import { isTauriRuntime } from "@/lib/agents";
-import { appPreferencesQueryKey, getAppPreferences } from "@/lib/preferences";
-import { agentKindSchema } from "@/lib/schemas";
-import { matchesShortcut } from "@/lib/shortcut";
-import { toggleTrayMenu } from "@/lib/tray";
-import { formatUpdateError } from "@/lib/updater";
-import { useAppUpdater } from "@/lib/use-app-updater";
+import { useAppUpdater } from "@/lib/hooks/use-app-updater";
+import { isTauriRuntime } from "@/lib/ipc/agents";
+import {
+	appPreferencesQueryKey,
+	getAppPreferences,
+} from "@/lib/ipc/preferences";
+import { agentKindSchema } from "@/lib/ipc/schemas";
+import { toggleTrayMenu } from "@/lib/ipc/tray";
+import { formatUpdateError } from "@/lib/ipc/updater";
+import { matchesShortcut } from "@/lib/utils/shortcut";
 
 const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";

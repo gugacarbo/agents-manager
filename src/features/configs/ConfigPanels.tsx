@@ -1,7 +1,7 @@
-import { CodeEditor, DiffViewer } from "@/components/CodeEditor";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ConfigDocument } from "@/lib/configs";
-import { maskedConfig } from "@/lib/editor-secrets";
+import { CodeEditor, DiffViewer } from "@/components/widgets/CodeEditor";
+import type { ConfigDocument } from "@/lib/ipc/configs";
+import { maskedConfig } from "@/lib/utils/editor-secrets";
 import { StructuredEditor, type StructuredPatch } from "./StructuredEditor";
 
 type Props = {

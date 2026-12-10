@@ -10,7 +10,7 @@ import {
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { isTauriRuntime, listAgents } from "@/lib/agents";
+import { isTauriRuntime, listAgents } from "@/lib/ipc/agents";
 import { AgentFilterForm, type AgentFilterValues } from "./AgentFilterForm";
 import { AgentInventory } from "./AgentsTable";
 

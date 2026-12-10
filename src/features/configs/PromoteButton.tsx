@@ -16,9 +16,9 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import type { ConfigDocument } from "@/lib/configs";
-import { library } from "@/lib/library";
-import { parseStructured } from "@/lib/structured";
+import type { ConfigDocument } from "@/lib/ipc/configs";
+import { library } from "@/lib/ipc/library";
+import { parseStructured } from "@/lib/utils/structured";
 
 const ALL_MCP_SERVERS = "__all__";
 
