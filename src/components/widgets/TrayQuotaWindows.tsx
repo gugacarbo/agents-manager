@@ -61,8 +61,8 @@ function QuotaWindowRow({
 		window.includeDateInHover ?? false,
 	);
 	return (
-		<>
-			<div className="text-2xs flex h-4 items-center gap-1.5 text-muted-foreground">
+		<div className="col-span-4 grid">
+			<div className="text-2xs col-start-1 row-start-1 flex h-4 items-center gap-1.5 text-muted-foreground transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
 				<span className="w-16 shrink-0 truncate font-medium text-muted-foreground/80">
 					{window.label}
 				</span>
@@ -81,10 +81,10 @@ function QuotaWindowRow({
 					{reset ?? "—"}
 				</span>
 			</div>
-			<span className="text-2xs invisible col-span-4 flex h-4 items-center truncate text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
+			<span className="text-2xs invisible col-start-1 row-start-1 flex h-4 items-center truncate text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
 				{hover}
 			</span>
-		</>
+		</div>
 	);
 }
 
@@ -103,7 +103,7 @@ export function TrayQuotaWindows({
 	hasProblem: boolean;
 }) {
 	return (
-		<div className="grid w-full grid-cols-[4rem_1fr_2.25rem_4rem] gap-x-1.5 gap-y-0.5">
+		<div className="grid w-full gap-y-0.5">
 			{windows.map((window) => (
 				<QuotaWindowRow
 					key={`${window.label}-${window.used ?? "n/a"}`}
