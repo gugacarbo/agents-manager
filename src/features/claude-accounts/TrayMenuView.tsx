@@ -1,6 +1,5 @@
-import { ExternalLink, Power, RefreshCw, X } from "lucide-react";
+import { Power, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BrandMark } from "@/components/shell/BrandMark";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -8,14 +7,17 @@ import { Spinner } from "@/components/ui/spinner";
 import { FavoriteTrayAccounts } from "@/features/coding-plans";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
-import { cn } from "@/lib/utils/utils";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
+import { TrayMenuHeader } from "./TrayMenuHeader";
 import { useClaudeAccounts } from "./use-claude-accounts";
+import { useTrayIconState } from "./use-tray-icon-state";
 import { useTrayWindowLifecycle } from "./use-tray-window";
 
 /** Compact React popover view rendered inside the system tray menu window. */
 export function TrayMenuView() {
 	const favorites = useFavoriteAccounts();
+	const { trayIconState, selectPrimaryAccount, toggleExtras } =
+		useTrayIconState(favorites);
 	const [refreshKey, setRefreshKey] = useState(0);
 	const {
 		state,
@@ -78,6 +80,8 @@ export function TrayMenuView() {
 		.filter((account) => favorites.includes(`claude:${account.uuid}`))
 		.sort((a, b) => Number(b.active) - Number(a.active));
 	const isRefreshing = pendingAction?.kind === "refresh-all";
+	const showExtrasToggle =
+		trayIconState.canExpandExtras || trayIconState.extrasExpanded;
 	const handleSwitchRequest = (accountId: string) => {
 		setIsConfirmingQuit(false);
 		if (state?.desktopRunning) {
@@ -103,45 +107,18 @@ export function TrayMenuView() {
 				onPointerLeave={clearPointerHover}
 				className="group/tray flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground select-none"
 			>
-				<header
-					data-tauri-drag-region=""
-					className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.25"
-				>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						aria-label="Open Agents Manager"
-						title="Open Agents Manager"
-						onClick={() => void openMainWindow()}
-						className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
-					>
-						<BrandMark className="size-5 shrink-0" />
-						<span className="truncate text-xs">Agents Manager</span>
-						<ExternalLink
-							className="size-3 shrink-0 text-muted-foreground"
-							aria-hidden="true"
-						/>
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={isBusy}
-						aria-label="Refresh quotas"
-						title="Refresh quotas"
-						onClick={() => {
-							refreshQuotas(null);
-							setRefreshKey((key) => key + 1);
-						}}
-						className="size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
-					>
-						<RefreshCw
-							className={cn("size-3.5", isRefreshing && "animate-spin")}
-							aria-hidden="true"
-						/>
-					</Button>
-				</header>
+				<TrayMenuHeader
+					isBusy={isBusy}
+					isRefreshing={isRefreshing}
+					extrasExpanded={trayIconState.extrasExpanded}
+					showExtrasToggle={showExtrasToggle}
+					onOpenMainWindow={() => void openMainWindow()}
+					onToggleExtras={toggleExtras}
+					onRefresh={() => {
+						refreshQuotas(null);
+						setRefreshKey((key) => key + 1);
+					}}
+				/>
 
 				{errorMessage ? (
 					<Alert
@@ -176,6 +153,11 @@ export function TrayMenuView() {
 								isPointerInside={isPointerInside}
 								hoveredAccountId={hoveredAccountId}
 								confirmingSwitchId={confirmingSwitchId}
+								primaryAccountKey={trayIconState.primaryAccountKey}
+								effectivePrimaryAccountKey={
+									trayIconState.effectivePrimaryAccountKey
+								}
+								onSelectPrimaryAccount={selectPrimaryAccount}
 								isSwitchingAccount={(accountId) =>
 									pendingAction?.kind === "switch" &&
 									pendingAction.accountId === accountId
@@ -188,6 +170,11 @@ export function TrayMenuView() {
 						<FavoriteTrayAccounts
 							refreshKey={refreshKey}
 							nowMs={nowMs}
+							primaryAccountKey={trayIconState.primaryAccountKey}
+							effectivePrimaryAccountKey={
+								trayIconState.effectivePrimaryAccountKey
+							}
+							onSelectPrimaryAccount={selectPrimaryAccount}
 							className={accounts.length ? "mt-2" : undefined}
 						/>
 					</div>

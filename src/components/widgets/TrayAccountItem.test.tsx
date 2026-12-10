@@ -104,4 +104,39 @@ describe("TrayAccountItem", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
 		expect(onSwitch).toHaveBeenCalledWith("acct-3");
 	});
+
+	it("pins the account to the primary tray icon without triggering account switch", () => {
+		const onSwitch = vi.fn();
+		const onSelectPrimaryTray = vi.fn();
+		render(
+			<TrayAccountItem
+				data={{
+					id: "acct-4",
+					label: "Work",
+					email: "work@example.com",
+					plan: "max",
+					windows: [{ label: "5h", used: 20, resetAt: null }],
+				}}
+				service="claude"
+				nowMs={NOW_MS}
+				showSwitchAction
+				onSelectPrimaryTray={onSelectPrimaryTray}
+				switchProps={{
+					isSwitching: false,
+					isConfirmingSwitch: false,
+					confirmPrompt: "Close Claude Desktop and switch to Work?",
+					confirmActionLabel: "Close & switch",
+					onSwitch,
+					onConfirmSwitch: vi.fn(),
+					onCancelSwitch: vi.fn(),
+				}}
+			/>,
+		);
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Show Work in tray icon" }),
+		);
+		expect(onSelectPrimaryTray).toHaveBeenCalledTimes(1);
+		expect(onSwitch).not.toHaveBeenCalled();
+	});
 });

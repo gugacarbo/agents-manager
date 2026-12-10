@@ -21,6 +21,7 @@ mod shell_env;
 mod sni_tray;
 mod sync_preview;
 mod tray;
+mod tray_accounts;
 #[cfg(unix)]
 mod tray_icon;
 mod tray_shortcut;
@@ -74,6 +75,10 @@ macro_rules! build_specta {
             commands::hide_tray_menu::<$runtime>,
             commands::resize_tray_menu::<$runtime>,
             commands::toggle_tray_menu::<$runtime>,
+            commands::get_tray_icon_state::<$runtime>,
+            commands::set_primary_tray_account::<$runtime>,
+            commands::sync_tray_favorites::<$runtime>,
+            commands::toggle_extra_tray_icons::<$runtime>,
             commands::quit_app::<$runtime>
             $(,$extra::$module::$command::<$runtime>)*
         ])

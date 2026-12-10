@@ -8,6 +8,7 @@ import {
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { ProviderAccountCard } from "@/components/widgets/ProviderAccountCard";
+import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import type { OpenRouterAccount } from "@/lib/ipc/openrouter-accounts-api";
 import type { useOpenRouterAccounts } from "./use-openrouter-accounts";
 
@@ -61,14 +62,24 @@ function Usage({ usage }: { usage: OpenRouterAccount["usage"] }) {
 export function OpenRouterAccountsSection({
 	state,
 	overview,
+	favoritesOnly = false,
 }: {
 	state: ReturnType<typeof useOpenRouterAccounts>;
 	overview: boolean;
+	favoritesOnly?: boolean;
 }) {
 	const [disconnect, setDisconnect] = useState<OpenRouterAccount | null>(null);
+	const favorites = useFavoriteAccounts();
 	const { accounts, query, busy } = state;
+	const visibleAccounts = favoritesOnly
+		? accounts.filter((account) =>
+				favorites.includes(`openrouter:${account.id}`),
+			)
+		: accounts;
 	if (query.isLoading)
 		return <LoadingState message="Loading OpenRouter accounts…" />;
+	if (favoritesOnly && !query.isError && visibleAccounts.length === 0)
+		return null;
 	return (
 		<section aria-label="OpenRouter accounts" className="space-y-3">
 			<h2 className="text-sm font-semibold">OpenRouter</h2>
@@ -82,16 +93,17 @@ export function OpenRouterAccountsSection({
 					}
 				/>
 			)}
-			{!query.isError && accounts.length === 0 && (
+			{!query.isError && visibleAccounts.length === 0 && (
 				<EmptyState title="No OpenRouter connections yet" />
 			)}
-			{accounts.map((account) => (
+			{visibleAccounts.map((account) => (
 				<ProviderAccountCard
 					key={account.id}
 					service="openrouter"
 					aligned={overview}
 					data={{
 						title: account.name,
+						favoriteId: `openrouter:${account.id}`,
 						plan: account.source === "oauth" ? "OAuth" : "API key",
 						quotas: <Usage usage={account.usage} />,
 						error: account.error,

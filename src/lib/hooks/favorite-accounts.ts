@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { syncTrayFavorites } from "@/lib/ipc/tray";
 
 const key = "coding-plans-favorite-accounts";
 const event = "favorite-accounts-change";
@@ -34,15 +35,14 @@ export function toggleFavoriteAccount(id: string) {
 		const items = Array.isArray(parsed)
 			? parsed.filter((item): item is string => typeof item === "string")
 			: [];
-		localStorage.setItem(
-			key,
-			JSON.stringify(
-				items.includes(id)
-					? items.filter((item) => item !== id)
-					: [...items, id],
-			),
-		);
+		const next = items.includes(id)
+			? items.filter((item) => item !== id)
+			: [...items, id];
+		localStorage.setItem(key, JSON.stringify(next));
 		window.dispatchEvent(new Event(event));
+		void syncTrayFavorites(next).catch(() => {
+			/* Ignore IPC sync failures in non-desktop or test environments. */
+		});
 	} catch {
 		/* Preserve existing preferences if storage is unavailable. */
 	}

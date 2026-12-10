@@ -44,6 +44,9 @@ interface TrayClaudeAccountsProps {
 	isPointerInside: boolean;
 	hoveredAccountId: string | null;
 	confirmingSwitchId: string | null;
+	primaryAccountKey?: string | null;
+	effectivePrimaryAccountKey?: string | null;
+	onSelectPrimaryAccount?: (accountKey: string) => void;
 	isSwitchingAccount: (accountId: string) => boolean;
 	onSwitch: (accountId: string) => void;
 	onConfirmSwitch: (accountId: string) => void;
@@ -58,6 +61,9 @@ export function TrayClaudeAccounts({
 	isPointerInside,
 	hoveredAccountId,
 	confirmingSwitchId,
+	primaryAccountKey,
+	effectivePrimaryAccountKey,
+	onSelectPrimaryAccount,
 	isSwitchingAccount,
 	onSwitch,
 	onConfirmSwitch,
@@ -67,6 +73,12 @@ export function TrayClaudeAccounts({
 		<ul aria-label="Claude accounts" className="space-y-1.5">
 			{accounts.map((account) => {
 				const data = toClaudeTrayAccountData(account);
+				const accountKey = `claude:${account.uuid}`;
+				const isPinnedPrimary = primaryAccountKey === accountKey;
+				const isPrimaryTray =
+					effectivePrimaryAccountKey === accountKey ||
+					isPinnedPrimary ||
+					(!effectivePrimaryAccountKey && !primaryAccountKey && account.active);
 				return (
 					<li key={account.uuid}>
 						<TrayAccountItem
@@ -75,6 +87,13 @@ export function TrayClaudeAccounts({
 							nowMs={nowMs}
 							isBusy={isBusy}
 							isHovered={isPointerInside && hoveredAccountId === account.uuid}
+							isPrimaryTray={isPrimaryTray}
+							isPinnedPrimary={isPinnedPrimary}
+							onSelectPrimaryTray={
+								onSelectPrimaryAccount
+									? () => onSelectPrimaryAccount(accountKey)
+									: undefined
+							}
 							showSwitchAction
 							switchProps={{
 								isSwitching: isSwitchingAccount(account.uuid),

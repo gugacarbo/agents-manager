@@ -1,7 +1,24 @@
 import { listen } from "@tauri-apps/api/event";
+import { z } from "zod";
 import { commands } from "@/bindings/tauri";
 import { isTauriRuntime } from "./agents";
 import { formatCoreError } from "./ipc-errors";
+
+const trayIconStateSchema = z.object({
+	primaryAccountKey: z.string().nullable(),
+	effectivePrimaryAccountKey: z.string().nullable(),
+	extrasExpanded: z.boolean(),
+	canExpandExtras: z.boolean(),
+});
+
+export type TrayIconState = z.infer<typeof trayIconStateSchema>;
+
+const defaultTrayIconState: TrayIconState = {
+	primaryAccountKey: null,
+	effectivePrimaryAccountKey: null,
+	extrasExpanded: false,
+	canExpandExtras: false,
+};
 
 export async function openMainWindow(): Promise<void> {
 	if (!isTauriRuntime()) return;
@@ -39,6 +56,56 @@ export async function toggleTrayMenu(): Promise<void> {
 	}
 }
 
+export async function getTrayIconState(): Promise<TrayIconState> {
+	if (!isTauriRuntime()) return defaultTrayIconState;
+	try {
+		return trayIconStateSchema.parse(await commands.getTrayIconState());
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function setPrimaryTrayAccount(
+	accountKey: string | null,
+): Promise<TrayIconState> {
+	if (!isTauriRuntime()) {
+		return {
+			...defaultTrayIconState,
+			primaryAccountKey: accountKey,
+			effectivePrimaryAccountKey: accountKey,
+		};
+	}
+	try {
+		return trayIconStateSchema.parse(
+			await commands.setPrimaryTrayAccount(accountKey),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function syncTrayFavorites(
+	favorites: string[],
+): Promise<TrayIconState> {
+	if (!isTauriRuntime()) return defaultTrayIconState;
+	try {
+		return trayIconStateSchema.parse(
+			await commands.syncTrayFavorites(favorites),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function toggleExtraTrayIcons(): Promise<TrayIconState> {
+	if (!isTauriRuntime()) return defaultTrayIconState;
+	try {
+		return trayIconStateSchema.parse(await commands.toggleExtraTrayIcons());
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 export async function quitApp(): Promise<void> {
 	if (!isTauriRuntime()) return;
 	try {
@@ -54,5 +121,17 @@ export async function listenTrayPointerLeave(
 	if (!isTauriRuntime()) return () => {};
 	return listen("tray-menu-pointer-leave", () => {
 		onLeave();
+	});
+}
+
+export async function listenTrayIconState(
+	onChange: (state: TrayIconState) => void,
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {};
+	return listen("tray-icon-state-changed", (event) => {
+		const parsed = trayIconStateSchema.safeParse(event.payload);
+		if (parsed.success) {
+			onChange(parsed.data);
+		}
 	});
 }

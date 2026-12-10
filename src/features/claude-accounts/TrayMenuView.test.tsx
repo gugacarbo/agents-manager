@@ -19,11 +19,16 @@ import {
 	switchClaudeDesktopAccount,
 } from "@/lib/ipc/claude-accounts";
 import {
+	getTrayIconState,
 	hideTrayMenu,
+	listenTrayIconState,
 	listenTrayPointerLeave,
 	openMainWindow,
 	quitApp,
 	resizeTrayMenu,
+	setPrimaryTrayAccount,
+	syncTrayFavorites,
+	toggleExtraTrayIcons,
 } from "@/lib/ipc/tray";
 import { formatHoverQuotaSegment } from "@/lib/utils/quota-reset";
 import { TrayMenuView } from "./TrayMenuView";
@@ -45,6 +50,31 @@ vi.mock("@/lib/ipc/tray", () => ({
 	resizeTrayMenu: vi.fn(async () => {}),
 	quitApp: vi.fn(async () => {}),
 	listenTrayPointerLeave: vi.fn(async () => () => {}),
+	listenTrayIconState: vi.fn(async () => () => {}),
+	getTrayIconState: vi.fn(async () => ({
+		primaryAccountKey: null,
+		effectivePrimaryAccountKey: "claude:acct-personal",
+		extrasExpanded: false,
+		canExpandExtras: true,
+	})),
+	setPrimaryTrayAccount: vi.fn(async (accountKey: string | null) => ({
+		primaryAccountKey: accountKey,
+		effectivePrimaryAccountKey: accountKey ?? "claude:acct-personal",
+		extrasExpanded: false,
+		canExpandExtras: true,
+	})),
+	syncTrayFavorites: vi.fn(async () => ({
+		primaryAccountKey: null,
+		effectivePrimaryAccountKey: "claude:acct-personal",
+		extrasExpanded: false,
+		canExpandExtras: true,
+	})),
+	toggleExtraTrayIcons: vi.fn(async () => ({
+		primaryAccountKey: null,
+		effectivePrimaryAccountKey: "claude:acct-personal",
+		extrasExpanded: true,
+		canExpandExtras: true,
+	})),
 }));
 
 function makeAccount(
@@ -420,5 +450,48 @@ describe("TrayMenuView", () => {
 		});
 		expect(trayRoot).not.toHaveAttribute("data-pointer-inside");
 		expect(workCard).not.toHaveAttribute("data-hovered");
+	});
+
+	it("pins an account to the primary tray icon and toggles extra tray icons", async () => {
+		const personal = makeAccount({
+			uuid: "acct-personal",
+			displayName: "Personal",
+			active: true,
+		});
+		const work = makeAccount({
+			uuid: "acct-work",
+			displayName: "Work",
+			email: "work@example.com",
+			active: false,
+		});
+		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+			makeState([personal, work], "acct-personal"),
+		);
+
+		renderTrayMenu();
+
+		await screen.findByText("Work");
+		expect(getTrayIconState).toHaveBeenCalled();
+		expect(listenTrayIconState).toHaveBeenCalled();
+		expect(syncTrayFavorites).toHaveBeenCalledWith([
+			"claude:acct-personal",
+			"claude:acct-work",
+		]);
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Show Work in tray icon" }),
+		);
+		await waitFor(() => {
+			expect(setPrimaryTrayAccount).toHaveBeenCalledWith("claude:acct-work");
+		});
+		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+
+		const extrasBtn = await screen.findByRole("button", {
+			name: "Show extra tray icons",
+		});
+		fireEvent.click(extrasBtn);
+		await waitFor(() => {
+			expect(toggleExtraTrayIcons).toHaveBeenCalledTimes(1);
+		});
 	});
 });

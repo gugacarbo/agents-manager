@@ -193,7 +193,11 @@ export function CodingPlansPage({
 				/>
 			</div>
 			{visible("openrouter") && (
-				<OpenRouterAccountsSection state={openRouter} overview={overview} />
+				<OpenRouterAccountsSection
+					state={openRouter}
+					overview={overview}
+					favoritesOnly={provider === "favorites"}
+				/>
 			)}
 			<OpenRouterAddDialog
 				open={openRouterDialogOpen}

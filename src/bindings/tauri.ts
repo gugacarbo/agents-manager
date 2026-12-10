@@ -52,6 +52,17 @@ export const commands = {
 	resizeTrayMenu: (height: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("resize_tray_menu", { height }, options),
 	/**  Toggles visibility of the custom tray popover window. */
 	toggleTrayMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("toggle_tray_menu", undefined, options),
+	/**  Returns the current tray icon selection and extra-icons expansion state. */
+	getTrayIconState: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("get_tray_icon_state", undefined, options),
+	/**
+	 *  Selects which account (`"<provider>:<id>"`) is displayed in the primary system tray icon.
+	 *  Pass `null` to restore automatic selection (active Claude account).
+	 */
+	setPrimaryTrayAccount: (accountKey: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("set_primary_tray_account", { accountKey }, options),
+	/**  Syncs the list of favorite account keys (`"<provider>:<id>"`) used for extra tray icons. */
+	syncTrayFavorites: (favorites: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("sync_tray_favorites", { favorites }, options),
+	/**  Toggles visibility of extra system tray icons for the other favorite accounts. */
+	toggleExtraTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_extra_tray_icons", undefined, options),
 	/**  Exits the desktop application. */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */
@@ -1140,4 +1151,31 @@ export type SyncTarget_Serialize = {
 	sshEnvId: string | null,
 	path: string,
 	status: SyncTargetStatus,
+};
+
+/**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */
+export type TrayIconState = TrayIconState_Serialize | TrayIconState_Deserialize;
+
+/**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */
+export type TrayIconState_Deserialize = {
+	/**  User-pinned primary account key (e.g. `"codex:abc"`), or `None` for automatic active Claude. */
+	primaryAccountKey?: string | null,
+	/**  Effective account key currently displayed in the primary tray icon. */
+	effectivePrimaryAccountKey?: string | null,
+	/**  Whether extra tray icons are currently expanded in the system tray. */
+	extrasExpanded: boolean,
+	/**  Whether this platform can expand extra tray icons and has at least one extra account. */
+	canExpandExtras: boolean,
+};
+
+/**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */
+export type TrayIconState_Serialize = {
+	/**  User-pinned primary account key (e.g. `"codex:abc"`), or `None` for automatic active Claude. */
+	primaryAccountKey: string | null,
+	/**  Effective account key currently displayed in the primary tray icon. */
+	effectivePrimaryAccountKey: string | null,
+	/**  Whether extra tray icons are currently expanded in the system tray. */
+	extrasExpanded: boolean,
+	/**  Whether this platform can expand extra tray icons and has at least one extra account. */
+	canExpandExtras: boolean,
 };
