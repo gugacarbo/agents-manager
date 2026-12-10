@@ -9,6 +9,8 @@ const actions = vi.hoisted(() => ({
 	refreshCodex: vi.fn(),
 	addPlaton: vi.fn(),
 	refreshPlaton: vi.fn(),
+	addMeta: vi.fn(),
+	refreshMeta: vi.fn(),
 }));
 
 vi.mock("@/features/claude-accounts", () => ({
@@ -30,6 +32,21 @@ vi.mock("@/features/codex-accounts", () => ({
 		refreshAll: actions.refreshCodex,
 	}),
 	CodexAccountsSection: () => <div>Codex group</div>,
+}));
+vi.mock("@/features/meta-accounts", () => ({
+	useMetaAccounts: () => ({
+		accounts: [],
+		isLoading: false,
+		isBusy: false,
+		addAccount: actions.addMeta,
+		refreshAll: actions.refreshMeta,
+	}),
+	MetaAccountsSection: ({ addDialogOpen }: { addDialogOpen: boolean }) => (
+		<div>
+			Meta group
+			{addDialogOpen && <div role="dialog" aria-label="Add Meta account" />}
+		</div>
+	),
 }));
 vi.mock("@/features/platon-accounts", () => ({
 	usePlatonAccounts: () => ({
@@ -113,6 +130,25 @@ describe("CodingPlansPage", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
 		expect(
 			screen.getByRole("dialog", { name: "Add Platon account" }),
+		).toBeVisible();
+	});
+
+	it("offers Meta from the overview add-account selector and refreshes it", () => {
+		render(<CodingPlansPage initialProvider="all" />);
+		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
+		expect(actions.refreshMeta).toHaveBeenCalledOnce();
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(screen.getByRole("button", { name: "Meta" }));
+		expect(
+			screen.getByRole("dialog", { name: "Add Meta account" }),
+		).toBeVisible();
+	});
+
+	it("starts Meta registration directly when its filter is selected", () => {
+		render(<CodingPlansPage initialProvider="meta" />);
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		expect(
+			screen.getByRole("dialog", { name: "Add Meta account" }),
 		).toBeVisible();
 	});
 });

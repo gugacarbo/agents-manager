@@ -100,6 +100,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
 - `src-tauri/src/commands/claude_switcher.rs` expõe os comandos IPC tipados (`tauri-specta`) do
   switcher omitindo tokens, cookies, segredos descriptografados e stderr bruto do SSH, enquanto
   `src/features/claude-accounts/` implementa a interface unificada consumindo `src/lib/ipc/`.
+- O provider Meta (Muse) vive em `src-tauri/src/meta_accounts.rs` (Linux): cadastro pay-as-you-go
+  por API key (ambiente `META_`/`MODEL_` ou Secret Service `agents-manager-meta`, validado via
+  `GET /v1/models`, sem barra de quota por falta de endpoint público de uso) e login OAuth
+  device-code próprio contra `auth.meta.com`, cujas janelas de 5 horas/semanal vêm de
+  `POST /muse-code/key` (endpoint sem contrato público, com cache de 5 minutos por conta).
 
 ## Guardrails de Qualidade e Arquitetura
 

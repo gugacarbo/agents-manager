@@ -18,13 +18,14 @@ import {
 	CodexAccountsSection,
 	useCodexAccounts,
 } from "@/features/codex-accounts";
+import { MetaAccountsSection, useMetaAccounts } from "@/features/meta-accounts";
 import {
 	PlatonAccountsSection,
 	usePlatonAccounts,
 } from "@/features/platon-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 
-type ProviderId = "claude" | "codex" | "platon";
+type ProviderId = "claude" | "codex" | "platon" | "meta";
 type Provider = "all" | "favorites" | ProviderId;
 const providers = [
 	{ id: "favorites", label: "Favorites" },
@@ -32,6 +33,7 @@ const providers = [
 	{ id: "claude", label: "Claude" },
 	{ id: "codex", label: "Codex" },
 	{ id: "platon", label: "Platon" },
+	{ id: "meta", label: "Meta" },
 ] as const;
 
 export function CodingPlansPage({
@@ -53,8 +55,10 @@ export function CodingPlansPage({
 	const claude = useClaudeAccounts();
 	const codex = useCodexAccounts();
 	const platon = usePlatonAccounts();
+	const meta = useMetaAccounts();
 	const [providerDialogOpen, setProviderDialogOpen] = useState(false);
 	const [platonDialogOpen, setPlatonDialogOpen] = useState(false);
+	const [metaDialogOpen, setMetaDialogOpen] = useState(false);
 	function refresh() {
 		if (provider === "favorites") return;
 		if (visible("claude") && !claude.isBusy && claude.state)
@@ -63,12 +67,15 @@ export function CodingPlansPage({
 			codex.refreshAll();
 		if (visible("platon") && !platon.isBusy && !platon.isLoading)
 			void platon.refreshAll();
+		if (visible("meta") && !meta.isBusy && !meta.isLoading)
+			void meta.refreshAll();
 	}
 	function addSelectedProvider(selected: ProviderId) {
 		setProviderDialogOpen(false);
 		if (selected === "claude") void claude.addAccount();
 		if (selected === "codex") void codex.beginLogin();
 		if (selected === "platon") setPlatonDialogOpen(true);
+		if (selected === "meta") setMetaDialogOpen(true);
 	}
 	function addAccount() {
 		if (overview) setProviderDialogOpen(true);
@@ -83,9 +90,12 @@ export function CodingPlansPage({
 					? codex.isBusy || codex.isLoading
 					: provider === "platon"
 						? platon.isBusy || platon.isLoading
-						: (!visible("claude") || claude.isBusy || !claude.state) &&
-							(!visible("codex") || codex.isBusy || codex.isLoading) &&
-							(!visible("platon") || platon.isBusy || platon.isLoading);
+						: provider === "meta"
+							? meta.isBusy || meta.isLoading
+							: (!visible("claude") || claude.isBusy || !claude.state) &&
+								(!visible("codex") || codex.isBusy || codex.isLoading) &&
+								(!visible("platon") || platon.isBusy || platon.isLoading) &&
+								(!visible("meta") || meta.isBusy || meta.isLoading);
 	const addDisabled =
 		provider === "claude"
 			? claude.isBusy || !claude.state
@@ -93,7 +103,9 @@ export function CodingPlansPage({
 				? codex.isBusy || codex.isLoading
 				: provider === "platon"
 					? platon.isBusy || platon.isLoading
-					: false;
+					: provider === "meta"
+						? meta.isBusy || meta.isLoading
+						: false;
 	return (
 		<PageShell
 			title="Coding plans"
@@ -164,6 +176,15 @@ export function CodingPlansPage({
 					favoritesOnly={provider === "favorites"}
 					addDialogOpen={platonDialogOpen}
 					onAddDialogOpenChange={setPlatonDialogOpen}
+					overview={overview}
+				/>
+			</div>
+			<div hidden={!visible("meta")}>
+				<MetaAccountsSection
+					accountState={meta}
+					favoritesOnly={provider === "favorites"}
+					addDialogOpen={metaDialogOpen}
+					onAddDialogOpenChange={setMetaDialogOpen}
 					overview={overview}
 				/>
 			</div>

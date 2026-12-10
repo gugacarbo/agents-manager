@@ -1,0 +1,100 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MetaAccount } from "@/lib/ipc/meta-accounts";
+import { MetaAccountCard } from "./MetaAccountCard";
+
+const oauthAccount: MetaAccount = {
+	id: "meta-1",
+	name: "person@example.com",
+	status: "ready",
+	credentialSource: "oAuth",
+	email: "person@example.com",
+	usage: {
+		fetchedAt: "2026-12-10T12:00:00.000Z",
+		email: "person@example.com",
+		plan: "Power Usage",
+		subscriptionActive: true,
+		billingKind: "subscriptionWindow",
+		fiveHour: {
+			usedPercent: 12,
+			windowDurationMins: 300,
+			resetAt: "2026-12-10T15:00:00.000Z",
+		},
+		weekly: {
+			usedPercent: 34.5,
+			windowDurationMins: 10080,
+			resetAt: "2026-12-17T12:00:00.000Z",
+		},
+	},
+	stale: false,
+	error: null,
+};
+
+const paygAccount: MetaAccount = {
+	...oauthAccount,
+	id: "meta-2",
+	name: "META_API_KEY",
+	status: "ready",
+	credentialSource: "environment",
+	email: null,
+	usage: {
+		fetchedAt: "2026-12-10T12:00:00.000Z",
+		email: null,
+		plan: null,
+		subscriptionActive: false,
+		billingKind: "payAsYouGo",
+		fiveHour: null,
+		weekly: null,
+	},
+};
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+});
+
+describe("MetaAccountCard", () => {
+	it("renders subscription windows with plan and percent", () => {
+		render(
+			<MetaAccountCard
+				account={oauthAccount}
+				isBusy={false}
+				onRefresh={vi.fn()}
+				onRemove={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Power Usage")).toBeVisible();
+		expect(screen.getByText("5h")).toBeVisible();
+		expect(screen.getByText("12%")).toBeVisible();
+		expect(screen.getByText("Weekly")).toBeVisible();
+		expect(screen.getByText("34.5%")).toBeVisible();
+	});
+
+	it("renders the pay-as-you-go note without invented quota bars", () => {
+		render(
+			<MetaAccountCard
+				account={paygAccount}
+				isBusy={false}
+				onRefresh={vi.fn()}
+				onRemove={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Pay as you go")).toBeVisible();
+		expect(screen.getByText("API key")).toBeVisible();
+		expect(
+			screen.getByText(/does not publish usage for API keys/),
+		).toBeVisible();
+	});
+
+	it("renders the unavailable text when no window was checked", () => {
+		render(
+			<MetaAccountCard
+				account={{ ...oauthAccount, usage: null, stale: true }}
+				isBusy={false}
+				onRefresh={vi.fn()}
+				onRemove={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Usage has not been checked yet.")).toBeVisible();
+	});
+});
