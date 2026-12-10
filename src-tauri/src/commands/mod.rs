@@ -8,6 +8,8 @@ mod library;
 #[cfg(target_os = "linux")]
 pub mod meta_accounts;
 #[cfg(target_os = "linux")]
+pub mod openrouter_accounts;
+#[cfg(target_os = "linux")]
 pub mod platon_accounts;
 mod preferences;
 mod projects;
@@ -23,6 +25,8 @@ pub use configs::*;
 pub use library::*;
 #[cfg(target_os = "linux")]
 pub use meta_accounts::*;
+#[cfg(target_os = "linux")]
+pub use openrouter_accounts::*;
 #[cfg(target_os = "linux")]
 pub use platon_accounts::*;
 pub(crate) use preferences::load_initial_preferences;

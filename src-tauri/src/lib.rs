@@ -6,6 +6,8 @@ pub mod commands;
 #[cfg(target_os = "linux")]
 mod meta_accounts;
 #[cfg(target_os = "linux")]
+mod openrouter_accounts;
+#[cfg(target_os = "linux")]
 mod platon_accounts;
 mod preferences_state;
 mod remote_state;
@@ -104,6 +106,12 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::meta_accounts::start_meta_login,
             commands::meta_accounts::complete_meta_login,
             commands::meta_accounts::cancel_meta_login,
+            commands::openrouter_accounts::get_openrouter_accounts,
+            commands::openrouter_accounts::add_openrouter_account,
+            commands::openrouter_accounts::connect_openrouter_account,
+            commands::openrouter_accounts::cancel_openrouter_connection,
+            commands::openrouter_accounts::refresh_openrouter_account,
+            commands::openrouter_accounts::remove_openrouter_account,
         )
     }
     #[cfg(not(target_os = "linux"))]
@@ -141,6 +149,12 @@ fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
         commands::meta_accounts::start_meta_login,
         commands::meta_accounts::complete_meta_login,
         commands::meta_accounts::cancel_meta_login,
+        commands::openrouter_accounts::get_openrouter_accounts,
+        commands::openrouter_accounts::add_openrouter_account,
+        commands::openrouter_accounts::connect_openrouter_account,
+        commands::openrouter_accounts::cancel_openrouter_connection,
+        commands::openrouter_accounts::refresh_openrouter_account,
+        commands::openrouter_accounts::remove_openrouter_account,
     )
 }
 
