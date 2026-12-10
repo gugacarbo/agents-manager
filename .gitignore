@@ -5,11 +5,15 @@ node_modules/
 
 # Build artifacts
 build/
+dist/
 target/
 src-tauri/target/
+__pycache__/
+*.py[cod]
 
 # Testing & coverage
 playwright/.cache/
+test-results/
 
 # Generated outputs (web build, storybook, coverage, playwright)
 .artifacts/
