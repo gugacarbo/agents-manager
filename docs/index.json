@@ -239,6 +239,23 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0019",
+    "path": "docs/adr/0019-armazenar-coding-plans-em-cofre-ssh-criptografado-sem-clone-local.md",
+    "layer": "adr",
+    "title": "Armazenar coding plans em cofre SSH criptografado sem clone local",
+    "status": "proposed",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0005",
+      "ADR-0007",
+      "ADR-0015",
+      "ADR-0017",
+      "ADR-0018"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -482,6 +499,19 @@
       "SPEC-0015",
       "SPEC-0016",
       "SPEC-0017"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0019",
+    "path": "docs/specs/0019-configurar-fonte-ssh-para-coding-plans-sem-clone-local.md",
+    "layer": "specs",
+    "title": "Configurar fonte SSH para coding plans sem clone local",
+    "status": "draft",
+    "builds-on": [
+      "ADR-0019",
+      "SPEC-0016"
     ],
     "superseded-by": null,
     "implemented-by": []

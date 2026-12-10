@@ -22,3 +22,4 @@
 | [SPEC-0016](0016-centralizar-contas-de-coding-plans.md) | Centralizar contas de coding plans | accepted |
 | [SPEC-0017](0017-monitorar-consumo-e-limites-da-platon-em-coding-plans.md) | Monitorar consumo e limites da Platon em Coding plans | accepted |
 | [SPEC-0018](0018-cadastrar-e-monitorar-contas-meta-em-coding-plans.md) | Cadastrar e monitorar contas Meta em Coding plans | accepted |
+| [SPEC-0019](0019-configurar-fonte-ssh-para-coding-plans-sem-clone-local.md) | Configurar fonte SSH para coding plans sem clone local | draft |
