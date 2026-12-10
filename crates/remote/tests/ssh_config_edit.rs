@@ -227,7 +227,7 @@ for line in child.stdout:
     let xattr = Command::new("/usr/bin/python3")
         .args([
             "-c",
-            "import os,sys; os.setxattr(sys.argv[1], 'user.fixture', b'preserved')",
+            "import os,sys; os.setxattr(sys.argv[1], 'user.fixture' if sys.platform.startswith('linux') else 'com.apple.agents-manager.fixture', b'preserved')",
         ])
         .arg(&file)
         .status()
@@ -262,7 +262,7 @@ for line in child.stdout:
     let xattr = Command::new("/usr/bin/python3")
         .args([
             "-c",
-            "import os,sys; sys.stdout.buffer.write(os.getxattr(sys.argv[1], 'user.fixture'))",
+            "import os,sys; sys.stdout.buffer.write(os.getxattr(sys.argv[1], 'user.fixture' if sys.platform.startswith('linux') else 'com.apple.agents-manager.fixture'))",
         ])
         .arg(&file)
         .output()
