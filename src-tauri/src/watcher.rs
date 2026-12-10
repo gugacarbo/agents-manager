@@ -31,12 +31,6 @@ pub fn watch_path(
     let last_observed_hash = Arc::clone(&last_hash);
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event
-            && matches!(
-                event.kind,
-                notify::EventKind::Create(_)
-                    | notify::EventKind::Modify(_)
-                    | notify::EventKind::Remove(_)
-            )
             && event.paths.iter().any(|event_path| {
                 event_path == &target
                     || event_path == &watched_directory
