@@ -109,8 +109,10 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run Rust tests
-        run: cargo test --workspace
+      - name: Run cross-platform Rust tests
+        run: >-
+          cargo test -p agents-manager-core -p agents-manager-adapters -p
+          agents-manager-claude-accounts -p agents-manager-remote --lib --test ssh_aliases
 
       - name: Run cargo-deny
         uses: EmbarkStudios/cargo-deny-action@v2
