@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "agents-manager-adapters",
  "agents-manager-claude-accounts",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-adapters"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "agents-manager-core",
  "tempfile",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-claude-accounts"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "aes",
  "agents-manager-core",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-core"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "regex",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-remote"
-version = "0.3.1"
+version = "0.4.1"
 dependencies = [
  "agents-manager-core",
  "glob",
