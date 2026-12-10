@@ -20,20 +20,23 @@ pub fn watch_path(
     on_change: impl Fn(PathBuf) + Send + 'static,
 ) -> Result<RecommendedWatcher, CoreError> {
     let target = path.to_path_buf();
-    let parent = path
-        .parent()
-        .ok_or_else(|| CoreError::PathNotAllowed {
-            path: path.display().to_string(),
-        })?
-        .to_path_buf();
+    let parent = path.parent().ok_or_else(|| CoreError::PathNotAllowed {
+        path: path.display().to_string(),
+    })?;
+    // FSEvents reports canonical paths (for example /private/var instead of /var).
+    // Resolve only the parent: the file may be missing or replaced atomically.
+    let parent = fs::canonicalize(parent).map_err(|err| CoreError::IoError {
+        message: err.to_string(),
+    })?;
     let watched_directory = parent.clone();
     let last_hash = Arc::new(Mutex::new(observed_hash(&target)));
     let last_observed_hash = Arc::clone(&last_hash);
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event
+            // Reading to hash the file can itself emit access events on Linux.
+            && !matches!(event.kind, notify::EventKind::Access(_))
             && event.paths.iter().any(|event_path| {
-                event_path == &target
-                    || event_path == &watched_directory
+                event_path == &watched_directory
                     || event_path.parent() == Some(watched_directory.as_path())
             })
         {

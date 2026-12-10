@@ -370,8 +370,9 @@ mod watcher_tests {
     use std::{fs, sync::mpsc, time::Duration};
     #[test]
     fn watcher_detects_atomic_replacement_and_ignores_other_files() {
-        let temp = tempfile::tempdir().unwrap();
-        let target = temp.path().join("config.toml");
+        // Backends can report absolute, canonical paths even for a relative watch request.
+        let temp = tempfile::tempdir_in(".").unwrap();
+        let target = std::path::Path::new(temp.path().file_name().unwrap()).join("config.toml");
         fs::write(&target, "before").unwrap();
         let (tx, rx) = mpsc::channel();
         let _watcher = watch_path(&target, move |path| {
