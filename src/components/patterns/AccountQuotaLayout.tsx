@@ -71,7 +71,7 @@ export function AccountQuotaRow({
 		<div
 			role="group"
 			aria-label={label}
-			className="grid grid-cols-[minmax(0,1fr)_2.5rem_5rem] items-center gap-x-2 gap-y-0.5 text-xs tabular-nums"
+			className="grid grid-cols-[minmax(0,1fr)_2.5rem_5rem] items-center gap-x-2 gap-y-0 text-xs tabular-nums"
 		>
 			<span
 				className="col-start-1 text-2xs leading-none text-muted-foreground"
