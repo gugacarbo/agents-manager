@@ -119,3 +119,4 @@ words:
   - appimage
   - xattr
   - linux
+  - shellcheck

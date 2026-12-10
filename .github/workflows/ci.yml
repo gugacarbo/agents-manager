@@ -10,7 +10,7 @@ jobs:
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,14 +41,50 @@ jobs:
       - name: Guardrails check
         run: bun run check:guards
 
+      - name: Shell script lint (ShellCheck)
+        run: shellcheck install.sh scripts/install-smoke.sh extras/gnome-extension/install.sh
+
       - name: TypeScript typecheck
         run: bun run typecheck
 
-      - name: Frontend unit tests
-        run: bun run test:ts
+      - name: Frontend unit tests with coverage
+        run: bun run test:coverage
+
+      - name: Publish frontend coverage summary
+        if: always() && hashFiles('coverage/coverage-summary.json') != ''
+        run: |
+          bun -e '
+            const fs = await import("node:fs");
+            const summary = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8")).total;
+            const rows = [
+              "### Frontend Coverage (Vitest)",
+              "",
+              "| Metric | Covered | Total | Pct |",
+              "| --- | ---: | ---: | ---: |",
+              ...["statements", "branches", "functions", "lines"].map((k) => {
+                const m = summary[k];
+                return `| ${k} | ${m.covered} | ${m.total} | ${m.pct}% |`;
+              }),
+              "",
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, rows.join("\n"));
+          '
+
+      - name: Upload frontend coverage artifact
+        if: always() && hashFiles('coverage/lcov.info') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: |
+            coverage/lcov.info
+            coverage/coverage-summary.json
+          retention-days: 14
 
       - name: Frontend production build
         run: bun run build:web
+
+      - name: Storybook static build
+        run: bun run build-storybook
 
   e2e:
     name: Playwright E2E
@@ -72,13 +108,24 @@ jobs:
       - name: Run Playwright E2E tests
         run: bun run test:e2e
 
+      - name: Upload Playwright artifacts on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Run Storybook Chromium tests
         run: bun run test:storybook
 
   rust:
-    name: Rust
+    name: Rust (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -98,7 +145,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -109,8 +156,32 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run Rust tests
-        run: cargo test --workspace
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Run Rust tests with coverage
+        run: |
+          mkdir -p target/llvm-cov
+          cargo llvm-cov --workspace --lcov --output-path target/llvm-cov/lcov.info
+
+      - name: Publish Rust coverage summary
+        if: always() && hashFiles('target/llvm-cov/lcov.info') != ''
+        run: |
+          {
+            echo "### Rust Coverage (cargo-llvm-cov)"
+            echo ""
+            echo '```text'
+            cargo llvm-cov report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Rust coverage artifact
+        if: always() && hashFiles('target/llvm-cov/lcov.info') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-coverage
+          path: target/llvm-cov/lcov.info
+          retention-days: 14
 
       - name: Run cargo-deny
         uses: EmbarkStudios/cargo-deny-action@v2
@@ -120,6 +191,28 @@ jobs:
 
       - name: Check unused Rust dependencies
         run: cargo machete
+
+  rust-macos:
+    name: Rust (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo test --workspace
 
   gitleaks:
     name: Gitleaks
