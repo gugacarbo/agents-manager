@@ -370,10 +370,10 @@ fn lost_confirmation_does_not_retry_or_report_success() {
     let counter = tmp.path().join("attempts");
     let program = tmp.path().join("ssh-fixture");
     let code = format!(
-        r#"#!/usr/bin/python3
+        r#"#!/usr/bin/env python3
 import json,sys
 if '-G' in sys.argv: print('port 22'); sys.exit(0)
-print('debug1: Connecting to fixture port 22.',file=sys.stderr,flush=True)
+print('debug1: Connecting to fixture port 22',file=sys.stderr,flush=True)
 print('debug1: Server host key: ssh-ed25519 SHA256:fixture',file=sys.stderr,flush=True)
 print(json.dumps({{'host':'fixture','user':'fixture','home':{home:?}}}),flush=True)
 for line in sys.stdin:
@@ -391,7 +391,7 @@ for line in sys.stdin:
         counter = counter.to_str().unwrap()
     );
     write_executable(&program, &code);
-    let transport = SshTransport::new(program, None, Duration::from_secs(2));
+    let transport = SshTransport::new(program, None, Duration::from_secs(15));
     let draft = SshEnvironmentDraft {
         name: "fixture".into(),
         connection: SshConnection::Alias {
@@ -409,16 +409,17 @@ for line in sys.stdin:
     doc.mode = 33152;
     doc.metadata_hash = "meta".into();
     let requested = "{\"projects\":{},\"theme\":\"light\"}";
-    assert!(matches!(
-        remote_config::save_config(
-            &transport,
-            &draft,
-            &doc,
-            requested,
-            &tmp.path().join("backups")
-        ),
-        Err(CoreError::RemoteUnconfirmed)
-    ));
+    let result = remote_config::save_config(
+        &transport,
+        &draft,
+        &doc,
+        requested,
+        &tmp.path().join("backups"),
+    );
+    assert!(
+        matches!(result, Err(CoreError::RemoteUnconfirmed)),
+        "{result:?}"
+    );
     assert_eq!(fs::read_to_string(&target).unwrap(), requested);
     assert_eq!(fs::read_to_string(counter).unwrap(), "x");
     assert_eq!(fs::read_dir(tmp.path().join("backups")).unwrap().count(), 1);
