@@ -189,15 +189,15 @@ pub fn probe_sessions(
     if output.len() > MAX_OUTPUT {
         return Err(protocol_error("SSH response exceeded the limit."));
     }
-    if let Ok(Err(())) = write_rx.try_recv() {
-        return Err(protocol_error("SSH request could not be sent."));
-    }
     drop(stderr);
     if !status.success() {
         return Err(CoreError::SshError {
             kind: SshErrorKind::Connection,
             message: "SSH session probe failed.".into(),
         });
+    }
+    if let Ok(Err(())) = write_rx.try_recv() {
+        return Err(protocol_error("SSH request could not be sent."));
     }
     let mut output = BufReader::new(output.as_slice());
     let hello: Hello = serde_json::from_slice(&read_line(&mut output)?)
