@@ -49,6 +49,7 @@ bun run format:check       # exit 0 — Prettier em md/yml/yaml/sh
 bun run spell              # exit 0 — CSpell (en, pt_BR)
 bun run knip               # exit 0 — detecção de código/deps não usados
 bun run test               # exit 0 — Vitest + cargo test --workspace em paralelo
+bun run test:coverage      # exit 0 — Vitest com cobertura V8 e thresholds
 bun run test:storybook     # exit 0 — stories do Storybook no Chromium (Vitest Browser)
 bun run build:web          # exit 0 — Vite production build
 bun run build-storybook    # exit 0 — Storybook static build
