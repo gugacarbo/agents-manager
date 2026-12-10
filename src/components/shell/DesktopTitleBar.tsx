@@ -99,7 +99,7 @@ export function DesktopTitleBar({
 	return (
 		<div
 			data-testid="desktop-title-bar"
-			className="workspace-toolbar-grid relative z-20 grid min-h-(--title-bar-height) shrink-0 select-none items-center border-b border-border bg-sidebar py-1.5 text-foreground"
+			className="workspace-toolbar-grid relative z-20 grid min-h-(--title-bar-height) shrink-0 select-none items-center overscroll-contain border-b border-border bg-sidebar py-1.5 text-foreground"
 		>
 			<div className="flex min-w-0 items-center overflow-hidden">
 				{leading ? (

@@ -16,6 +16,8 @@ function useDesktopWindowCorners() {
 
 		const root = document.documentElement;
 		const roundedClass = "desktop-window-rounded";
+		const shellClass = "desktop-app-shell";
+		root.classList.add(shellClass);
 		let revision = 0;
 
 		const syncCorners = async () => {
@@ -49,6 +51,7 @@ function useDesktopWindowCorners() {
 			window.removeEventListener("resize", update);
 			window.removeEventListener("focus", update);
 			root.classList.remove(roundedClass);
+			root.classList.remove(shellClass);
 		};
 	}, []);
 }

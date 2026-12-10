@@ -232,6 +232,8 @@ describe("App", () => {
 		const frame = document.documentElement;
 		const className = "desktop-window-rounded";
 		await waitFor(() => expect(frame).toHaveClass(className));
+		// The shell locks html/body height+overflow so the document never scrolls.
+		await expect(frame).toHaveClass("desktop-app-shell");
 
 		maximized = true;
 		fireEvent.resize(window);

@@ -309,7 +309,7 @@ function RootLayout() {
 								}
 							/>
 						) : null}
-						<div className="min-h-0 flex-1 overflow-y-auto">
+						<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 							{desktop ? null : (
 								<header className="workspace-toolbar-grid grid min-h-16 items-center border-b border-border px-4 py-2 sm:px-8 lg:px-12">
 									<div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted-foreground sm:text-sm">

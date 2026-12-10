@@ -212,6 +212,47 @@ test("opens settings with the default shortcut and lists it for customization", 
 	).toBeVisible();
 });
 
+test("does not scroll the whole app from the desktop title bar", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(window, "__TAURI_INTERNALS__", {
+			value: { invoke: async () => [] },
+		});
+	});
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await page.goto("/#/accounts/claude");
+	const titleBar = page.getByTestId("desktop-title-bar");
+	await expect(titleBar).toBeVisible();
+	const titleBarBox = await titleBar.boundingBox();
+	if (!titleBarBox) throw new Error("Desktop title bar must be visible");
+	const metrics = await page.evaluate(() => {
+		const root = document.documentElement;
+		const body = document.body;
+		return {
+			shellClass: root.classList.contains("desktop-app-shell"),
+			htmlOverflow: getComputedStyle(root).overflowY,
+			bodyOverflow: getComputedStyle(body).overflowY,
+			docScrollHeight: root.scrollHeight,
+			innerHeight: window.innerHeight,
+		};
+	});
+	expect(metrics.shellClass).toBe(true);
+	expect(metrics.htmlOverflow).toBe("hidden");
+	expect(metrics.bodyOverflow).toBe("hidden");
+	expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.innerHeight);
+	await page.mouse.move(
+		titleBarBox.x + titleBarBox.width / 2,
+		titleBarBox.y + titleBarBox.height / 2,
+	);
+	await page.mouse.wheel(0, 1200);
+	await page.mouse.wheel(0, -1200);
+	expect(await page.evaluate(() => window.scrollY)).toBe(0);
+	expect(
+		await titleBar.evaluate((node) => node.getBoundingClientRect().top),
+	).toBe(0);
+});
+
 test("opens settings directly from the sidebar", async ({ page }) => {
 	await page.goto("/#/");
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
