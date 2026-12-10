@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Mutex, OnceLock},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -37,6 +38,40 @@ const API_VERSION: &str = "1.0.0";
 const MIN_KEY_CALL_INTERVAL: Duration = Duration::from_secs(300);
 static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
 static ATTEMPTS_LOCK: Mutex<()> = Mutex::new(());
+
+fn validate_verification_url(url: &str) -> Result<(), String> {
+    let parsed =
+        url::Url::parse(url).map_err(|_| "Meta returned an invalid sign-in address.".to_owned())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("auth.meta.com")
+        || parsed.port_or_known_default() != Some(443)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Meta returned an invalid sign-in address.".into());
+    }
+    Ok(())
+}
+
+fn open_browser(url: &str) -> Result<(), String> {
+    validate_verification_url(url)?;
+    let mut opener = Command::new("xdg-open")
+        .host_env()
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Could not open the sign-in page in a browser.".to_owned())?;
+    thread::sleep(Duration::from_millis(100));
+    if opener
+        .try_wait()
+        .is_ok_and(|status| status.is_some_and(|status| !status.success()))
+    {
+        return Err("Could not open the sign-in page in a browser.".into());
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(
@@ -448,9 +483,7 @@ impl MetaApi for HttpMetaApi {
         let verification_url = parse_text(value.get("verification_uri_complete"))
             .or_else(|| parse_text(value.get("verification_uri")))
             .ok_or_else(|| "Meta returned an incompatible sign-in response.".to_owned())?;
-        if !verification_url.starts_with("https://") {
-            return Err("Meta returned an invalid sign-in address.".into());
-        }
+        validate_verification_url(&verification_url)?;
         let interval = parse_number(value.get("interval")).unwrap_or(5.0).max(1.0) as u64;
         let expires_in = parse_number(value.get("expires_in"))
             .unwrap_or(600.0)
@@ -1051,6 +1084,9 @@ impl MetaAccountsState {
         let api = HttpMetaApi::new()?;
         let (device_code, user_code, verification_url, interval_secs, expires_in) =
             api.start_device_flow()?;
+        if let Err(error) = open_browser(&verification_url) {
+            let _ = error;
+        }
         let attempt_id = uuid::Uuid::new_v4().to_string();
         let mut attempt = DeviceAttempt {
             device_code,
@@ -1201,6 +1237,15 @@ impl MetaAccountsState {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verification_url_is_limited_to_meta_oauth_host() {
+        assert!(validate_verification_url("https://auth.meta.com/device?code=ABCD-1234").is_ok());
+        assert!(validate_verification_url("http://auth.meta.com/device").is_err());
+        assert!(validate_verification_url("https://example.com/device").is_err());
+        assert!(validate_verification_url("https://auth.meta.com.evil.com/device").is_err());
+        assert!(validate_verification_url("https://user@auth.meta.com/device").is_err());
+    }
 
     #[test]
     fn environment_references_are_limited_to_meta_names() {
