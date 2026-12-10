@@ -78,6 +78,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-coverage
+          include-hidden-files: true
           path: |
             .artifacts/coverage/lcov.info
             .artifacts/coverage/coverage-summary.json
@@ -116,8 +117,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-e2e-artifacts
-          path: |
-            .artifacts/test-results/
+          include-hidden-files: true
+          path: .artifacts/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
