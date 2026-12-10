@@ -6,12 +6,10 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Mutex, OnceLock},
     time::Duration,
 };
 
-use agents_manager_core::host_command::HostCommandExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -596,130 +594,19 @@ fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
 }
 
 fn lookup_secret_optional(account_id: &str) -> Result<Option<String>, String> {
-    let output = Command::new("timeout")
-        .host_env()
-        .args([
-            "10s",
-            "secret-tool",
-            "lookup",
-            "application",
-            SECRET_APPLICATION,
-            "account-id",
-            account_id,
-        ])
-        .output()
-        .map_err(|_| {
-            "Linux Secret Service is unavailable. Unlock the keyring and try again.".to_owned()
-        })?;
-    if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
-        return Ok(None);
-    }
-    if !output.status.success() || output.stdout.len() > 16 * 1024 {
-        return Err(
-            "Linux Secret Service could not read this key. Unlock the keyring and try again."
-                .to_owned(),
-        );
-    }
-    let secret = String::from_utf8(output.stdout)
-        .map_err(|_| "Linux Secret Service returned an invalid key.".to_owned())?;
-    let secret = secret.trim_end_matches(['\r', '\n']).to_owned();
-    Ok((!secret.is_empty()).then_some(secret))
+    crate::secret_store::lookup_optional(SECRET_APPLICATION, account_id)
 }
 
 fn lookup_secret(account_id: &str) -> Result<String, String> {
-    lookup_secret_optional(account_id)?.ok_or_else(|| {
-        "Linux Secret Service does not contain this key. Add the account again.".to_owned()
-    })
+    crate::secret_store::lookup(SECRET_APPLICATION, account_id)
 }
 
 fn store_secret(account_id: &str, secret: &str) -> Result<(), String> {
-    let mut child = Command::new("timeout")
-        .host_env()
-        .args([
-            "10s",
-            "secret-tool",
-            "store",
-            "--label=Platon API key",
-            "application",
-            SECRET_APPLICATION,
-            "account-id",
-            account_id,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| {
-            "Linux Secret Service is unavailable. Unlock the keyring and try again.".to_owned()
-        })?;
-    let Some(mut stdin) = child.stdin.take() else {
-        let _ = child.kill();
-        return Err("Could not store the Platon key in Linux Secret Service.".to_owned());
-    };
-    if stdin
-        .write_all(secret.as_bytes())
-        .and_then(|_| stdin.write_all(b"\n"))
-        .is_err()
-    {
-        let _ = child.kill();
-        return Err("Could not store the Platon key in Linux Secret Service.".to_owned());
-    }
-    drop(stdin);
-    let status = child
-        .wait()
-        .map_err(|_| "Could not store the Platon key in Linux Secret Service.".to_owned())?;
-    if !status.success() {
-        return Err("Could not store the Platon key in Linux Secret Service. Unlock the keyring and try again.".to_owned());
-    }
-    Ok(())
-}
-
-fn run_secret_tool(args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("timeout")
-        .host_env()
-        .args(["10s", "secret-tool"])
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|_| {
-            "Linux Secret Service is unavailable. Unlock the keyring and try again.".to_owned()
-        })
+    crate::secret_store::store(SECRET_APPLICATION, account_id, "Platon API key", secret)
 }
 
 fn remove_secret(account_id: &str) -> Result<(), String> {
-    let cleared = run_secret_tool(&[
-        "clear",
-        "application",
-        SECRET_APPLICATION,
-        "account-id",
-        account_id,
-    ])?;
-    if cleared.status.success() {
-        return Ok(());
-    }
-    if cleared.status.code() != Some(1) || !cleared.stdout.is_empty() || !cleared.stderr.is_empty()
-    {
-        return Err(
-            "Linux Secret Service could not remove this key. Unlock the keyring and try again."
-                .to_owned(),
-        );
-    }
-    // secret-tool clear returns exit code 1 for an absent item; verify that the empty result is
-    // absence rather than a locked or unavailable Secret Service before dropping metadata.
-    let lookup = run_secret_tool(&[
-        "lookup",
-        "application",
-        SECRET_APPLICATION,
-        "account-id",
-        account_id,
-    ])?;
-    if lookup.status.code() == Some(1) && lookup.stdout.is_empty() && lookup.stderr.is_empty() {
-        return Ok(());
-    }
-    Err(
-        "Linux Secret Service could not confirm key removal. Unlock the keyring and try again."
-            .to_owned(),
-    )
+    crate::secret_store::remove(SECRET_APPLICATION, account_id)
 }
 
 fn discard_secret(account_id: &str) {

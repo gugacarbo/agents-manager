@@ -250,15 +250,9 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(import_payload["failedCount"], 1);
     assert_eq!(import_payload["skippedCount"], 0);
     assert_eq!(import_payload["overwrittenCount"], 0);
-    assert!(
-        home.join(".local/share/agents-manager/library/mcps/docs.json")
-            .is_file()
-    );
-    assert!(
-        !home
-            .join(".local/share/agents-manager/library/sync-state.json")
-            .exists()
-    );
+    let data_dir = crate::commands::data_dir().expect("resolve application data dir");
+    assert!(data_dir.join("library/mcps/docs.json").is_file());
+    assert!(!data_dir.join("library/sync-state.json").exists());
 
     let source_resp = test::get_ipc_response(
         &webview,
@@ -284,7 +278,7 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(source_payload["kind"], "local");
     assert_eq!(
         source_payload["localPath"].as_str(),
-        home.join(".local/share/agents-manager/library").to_str()
+        data_dir.join("library").to_str()
     );
     assert!(source_payload["sshEnvId"].is_null());
     assert!(source_payload["remotePath"].is_null());
@@ -347,13 +341,37 @@ fn assert_list_agents_response(home: &Path) {
     .expect("deserialize apply_sync response JSON");
     assert_eq!(apply_items[0]["applied"], true);
     assert!(home.join(".codex/config.toml").is_file());
-    assert!(
-        home.join(".local/share/agents-manager/library-state/sync-state.json")
-            .is_file()
-    );
-    assert!(
-        !home
-            .join(".local/share/agents-manager/library/sync-state.json")
-            .exists()
-    );
+    assert!(data_dir.join("library-state/sync-state.json").is_file());
+    assert!(!data_dir.join("library/sync-state.json").exists());
+
+    for cmd in [
+        "get_platon_accounts",
+        "get_meta_accounts",
+        "get_openrouter_accounts",
+        "get_codex_accounts",
+    ] {
+        let resp = test::get_ipc_response(
+            &webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: webview.url().expect("webview URL"),
+                body: Default::default(),
+                headers: Default::default(),
+                invoke_key: test::INVOKE_KEY.into(),
+            },
+        )
+        .unwrap_or_else(|err| panic!("{cmd} must succeed over IPC, got {err:?}"));
+        let InvokeResponseBody::Json(json) = resp else {
+            panic!("expected a JSON IPC response for {cmd}, got {resp:?}");
+        };
+        let payload = tauri::utils::config::parse::parse_json_value(&json, Path::new(cmd))
+            .unwrap_or_else(|err| panic!("deserialize {cmd} response JSON: {err}"));
+        assert_eq!(
+            payload.as_array().map(Vec::len),
+            Some(0),
+            "expected empty account list for {cmd}, got {payload:?}"
+        );
+    }
 }

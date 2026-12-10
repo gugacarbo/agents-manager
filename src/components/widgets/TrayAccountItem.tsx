@@ -1,4 +1,4 @@
-import { ArrowRightLeft, X } from "lucide-react";
+import { ArrowRightLeft, Pin, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useQuotaDisplay } from "@/lib/hooks/quota-display";
@@ -49,12 +49,7 @@ interface TrayAccountItemSwitchProps {
 	onCancelSwitch: () => void;
 }
 
-/**
- * Single account card used by every provider in the tray popover (based on the
- * Claude card): plan badge, name/email header, and quota bars with compact
- * reset times that swap to detailed reset clocks on hover. Claude accounts
- * additionally get the switch action and its confirmation prompt.
- */
+/** Shared account card used by every provider in the tray popover. */
 export function TrayAccountItem({
 	data,
 	service,
@@ -63,14 +58,20 @@ export function TrayAccountItem({
 	isBusy = false,
 	showSwitchAction = true,
 	switchProps,
+	isPrimaryTray = false,
+	isPinnedPrimary = false,
+	onSelectPrimaryTray,
 }: {
 	data: TrayAccountData;
-	service: "claude" | "codex" | "platon";
+	service: "claude" | "codex" | "platon" | "meta" | "openrouter";
 	nowMs: number;
 	isHovered?: boolean;
 	isBusy?: boolean;
 	showSwitchAction?: boolean;
 	switchProps?: TrayAccountItemSwitchProps;
+	isPrimaryTray?: boolean;
+	isPinnedPrimary?: boolean;
+	onSelectPrimaryTray?: () => void;
 }) {
 	const { label, email, windows } = data;
 	const hasProblem = Boolean(data.hasProblem);
@@ -78,6 +79,11 @@ export function TrayAccountItem({
 	const isConfirmingSwitch = switchProps?.isConfirmingSwitch ?? false;
 	const preference = useQuotaDisplay();
 	const emailText = email?.trim() ?? "";
+	const pinLabel = isPinnedPrimary
+		? `Unpin ${label} from tray icon`
+		: isPrimaryTray
+			? `${label} is shown in tray icon (pin to keep)`
+			: `Show ${label} in tray icon`;
 
 	return (
 		<div
@@ -159,6 +165,31 @@ export function TrayAccountItem({
 							Out of date
 						</span>
 					) : null}
+					{onSelectPrimaryTray && !isConfirmingSwitch && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							aria-label={pinLabel}
+							aria-pressed={isPrimaryTray}
+							title={pinLabel}
+							onClick={(event) => {
+								event.stopPropagation();
+								onSelectPrimaryTray();
+							}}
+							className={cn(
+								"relative z-10 size-5 shrink-0 p-0",
+								isPrimaryTray
+									? "text-primary hover:bg-primary/10 hover:text-primary"
+									: "text-muted-foreground/60 opacity-60 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",
+							)}
+						>
+							<Pin
+								className={cn("size-3", isPinnedPrimary && "fill-current")}
+								aria-hidden="true"
+							/>
+						</Button>
+					)}
 				</div>
 			</div>
 

@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	cleanup,
+	fireEvent,
+	render as renderWithTestingLibrary,
+	screen,
+	within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodingPlansPage } from "./CodingPlansPage";
 
@@ -63,6 +70,41 @@ vi.mock("@/features/platon-accounts", () => ({
 		</div>
 	),
 }));
+
+const openRouter = vi.hoisted(() => ({
+	getOpenRouterAccounts: vi.fn(async () => [] as unknown[]),
+	addOpenRouterAccount: vi.fn(),
+	connectOpenRouterAccount: vi.fn(),
+	cancelOpenRouterConnection: vi.fn(),
+	refreshOpenRouterAccount: vi.fn(),
+	removeOpenRouterAccount: vi.fn(),
+}));
+vi.mock("@/lib/ipc/openrouter-accounts-api", () => openRouter);
+
+const openRouterFixture = {
+	id: "openrouter-fixture",
+	name: "Agent key",
+	source: "api_key",
+	usage: {
+		dailyUsd: 0.25,
+		weeklyUsd: 1,
+		monthlyUsd: 2,
+		limitUsd: null,
+		remainingUsd: null,
+		limitReset: null,
+		expiresAt: null,
+	},
+	lastCheckedAt: null,
+	error: null,
+};
+
+function render(page: React.ReactElement) {
+	return renderWithTestingLibrary(
+		<QueryClientProvider client={new QueryClient()}>
+			{page}
+		</QueryClientProvider>,
+	);
+}
 
 afterEach(cleanup);
 
@@ -142,6 +184,89 @@ describe("CodingPlansPage", () => {
 		expect(
 			screen.getByRole("dialog", { name: "Add Meta account" }),
 		).toBeVisible();
+	});
+
+	it("offers OpenRouter from the overview account selector", () => {
+		render(<CodingPlansPage initialProvider="all" />);
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		const chooser = screen.getByRole("dialog", { name: "Choose provider" });
+		fireEvent.click(
+			within(chooser).getByRole("button", { name: "OpenRouter" }),
+		);
+		expect(
+			screen.getByRole("dialog", { name: "Add OpenRouter account" }),
+		).toBeVisible();
+	});
+
+	it("adds an existing key and displays spending without a configured limit", async () => {
+		openRouter.addOpenRouterAccount.mockResolvedValueOnce(openRouterFixture);
+		openRouter.getOpenRouterAccounts
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([openRouterFixture]);
+		render(<CodingPlansPage initialProvider="openrouter" />);
+		await screen.findByText("No OpenRouter connections yet");
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add API key" }));
+		fireEvent.change(screen.getByLabelText("API key"), {
+			target: { value: "test-only-placeholder" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Add API key" }));
+		expect(await screen.findByText("Agent key")).toBeVisible();
+		expect(screen.getByText("No limit set")).toBeVisible();
+		expect(screen.getByText(/0[.,]25/)).toBeVisible();
+	});
+
+	it("preserves cached usage after a failed refresh and confirms disconnect", async () => {
+		openRouter.getOpenRouterAccounts.mockResolvedValueOnce([openRouterFixture]);
+		openRouter.refreshOpenRouterAccount.mockRejectedValueOnce(
+			new Error("Network unavailable"),
+		);
+		openRouter.removeOpenRouterAccount.mockResolvedValueOnce(undefined);
+		render(<CodingPlansPage initialProvider="openrouter" />);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Refresh Agent key" }),
+		);
+		expect(await screen.findByText("Network unavailable")).toBeVisible();
+		expect(screen.getByText("No limit set")).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("button", { name: "Disconnect Agent key" }),
+		);
+		const confirmation = screen.getByRole("alertdialog");
+		expect(within(confirmation).getByText(/does not revoke/)).toBeVisible();
+		expect(screen.getByText("Agent key")).toBeInTheDocument();
+		fireEvent.click(
+			within(confirmation).getByRole("button", { name: "Disconnect" }),
+		);
+		expect(
+			await screen.findByText("No OpenRouter connections yet"),
+		).toBeVisible();
+	});
+
+	it("can cancel browser authorization without adding an account", async () => {
+		let rejectAttempt: (reason: Error) => void = () => {};
+		const attempt = new Promise<never>((_resolve, reject) => {
+			rejectAttempt = reject;
+		});
+		openRouter.connectOpenRouterAccount.mockReturnValueOnce(attempt);
+		openRouter.cancelOpenRouterConnection.mockImplementationOnce(async () => {
+			rejectAttempt(new Error("Authorization canceled."));
+		});
+		render(<CodingPlansPage initialProvider="openrouter" />);
+		await screen.findByText("No OpenRouter connections yet");
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Connect with OpenRouter" }),
+		);
+		expect(
+			screen.getByText("Finish authorization in your browser."),
+		).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("button", { name: "Cancel authorization" }),
+		);
+		expect(await screen.findByText("Authorization canceled.")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Connect with OpenRouter" }),
+		).toBeEnabled();
 	});
 
 	it("starts Meta registration directly when its filter is selected", () => {

@@ -12,6 +12,8 @@ import {
 import { cn } from "@/lib/utils/utils";
 import type { TrayQuotaWindow } from "./TrayAccountItem";
 
+type TrayService = "claude" | "codex" | "platon" | "meta" | "openrouter";
+
 function QuotaProgressBar({
 	used,
 	hasProblem,
@@ -19,7 +21,7 @@ function QuotaProgressBar({
 }: {
 	used: number | null;
 	hasProblem: boolean;
-	service: "claude" | "codex" | "platon";
+	service: TrayService;
 }) {
 	const preference = useQuotaDisplay();
 	const pct = Math.max(
@@ -49,7 +51,7 @@ function QuotaWindowRow({
 	window: TrayQuotaWindow;
 	nowMs: number;
 	preference: QuotaDisplay;
-	service: "claude" | "codex" | "platon";
+	service: TrayService;
 	hasProblem: boolean;
 }) {
 	const shown = displayQuota(window.used, preference, service);
@@ -99,7 +101,7 @@ export function TrayQuotaWindows({
 	windows: TrayQuotaWindow[];
 	nowMs: number;
 	preference: QuotaDisplay;
-	service: "claude" | "codex" | "platon";
+	service: TrayService;
 	hasProblem: boolean;
 }) {
 	return (

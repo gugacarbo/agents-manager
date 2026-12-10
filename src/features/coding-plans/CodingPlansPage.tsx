@@ -20,12 +20,17 @@ import {
 } from "@/features/codex-accounts";
 import { MetaAccountsSection, useMetaAccounts } from "@/features/meta-accounts";
 import {
+	OpenRouterAccountsSection,
+	OpenRouterAddDialog,
+	useOpenRouterAccounts,
+} from "@/features/openrouter-accounts";
+import {
 	PlatonAccountsSection,
 	usePlatonAccounts,
 } from "@/features/platon-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 
-type ProviderId = "claude" | "codex" | "platon" | "meta";
+type ProviderId = "claude" | "codex" | "platon" | "meta" | "openrouter";
 type Provider = "all" | "favorites" | ProviderId;
 const providers = [
 	{ id: "favorites", label: "Favorites" },
@@ -34,6 +39,7 @@ const providers = [
 	{ id: "codex", label: "Codex" },
 	{ id: "platon", label: "Platon" },
 	{ id: "meta", label: "Meta" },
+	{ id: "openrouter", label: "OpenRouter" },
 ] as const;
 
 export function CodingPlansPage({
@@ -56,6 +62,10 @@ export function CodingPlansPage({
 	const codex = useCodexAccounts();
 	const platon = usePlatonAccounts();
 	const meta = useMetaAccounts();
+	const openRouter = useOpenRouterAccounts(visible("openrouter"));
+	const [openRouterDialogOpen, setOpenRouterDialogOpen] = useState(false);
+	const canRefreshOpenRouter =
+		!openRouter.busy && openRouter.accounts.length > 0;
 	const [providerDialogOpen, setProviderDialogOpen] = useState(false);
 	const [platonDialogOpen, setPlatonDialogOpen] = useState(false);
 	const [metaDialogOpen, setMetaDialogOpen] = useState(false);
@@ -69,6 +79,8 @@ export function CodingPlansPage({
 			void platon.refreshAll();
 		if (visible("meta") && !meta.isBusy && !meta.isLoading)
 			void meta.refreshAll();
+		if (visible("openrouter") && canRefreshOpenRouter)
+			void openRouter.refresh(openRouter.accounts.map((account) => account.id));
 	}
 	function addSelectedProvider(selected: ProviderId) {
 		setProviderDialogOpen(false);
@@ -76,36 +88,28 @@ export function CodingPlansPage({
 		if (selected === "codex") void codex.beginLogin();
 		if (selected === "platon") setPlatonDialogOpen(true);
 		if (selected === "meta") setMetaDialogOpen(true);
+		if (selected === "openrouter") setOpenRouterDialogOpen(true);
 	}
 	function addAccount() {
 		if (overview) setProviderDialogOpen(true);
 		else addSelectedProvider(provider as ProviderId);
 	}
+	const unavailable = {
+		claude: claude.isBusy || !claude.state,
+		codex: codex.isBusy || codex.isLoading,
+		platon: platon.isBusy || platon.isLoading,
+		meta: meta.isBusy || meta.isLoading,
+		openrouter: !canRefreshOpenRouter,
+	};
 	const refreshDisabled =
-		provider === "favorites"
-			? true
-			: provider === "claude"
-				? claude.isBusy || !claude.state
-				: provider === "codex"
-					? codex.isBusy || codex.isLoading
-					: provider === "platon"
-						? platon.isBusy || platon.isLoading
-						: provider === "meta"
-							? meta.isBusy || meta.isLoading
-							: (!visible("claude") || claude.isBusy || !claude.state) &&
-								(!visible("codex") || codex.isBusy || codex.isLoading) &&
-								(!visible("platon") || platon.isBusy || platon.isLoading) &&
-								(!visible("meta") || meta.isBusy || meta.isLoading);
+		provider === "favorites" ||
+		(provider === "all"
+			? Object.values(unavailable).every(Boolean)
+			: unavailable[provider]);
 	const addDisabled =
-		provider === "claude"
-			? claude.isBusy || !claude.state
-			: provider === "codex"
-				? codex.isBusy || codex.isLoading
-				: provider === "platon"
-					? platon.isBusy || platon.isLoading
-					: provider === "meta"
-						? meta.isBusy || meta.isLoading
-						: false;
+		!overview &&
+		provider !== "openrouter" &&
+		unavailable[provider as ProviderId];
 	return (
 		<PageShell
 			title="Coding plans"
@@ -188,6 +192,18 @@ export function CodingPlansPage({
 					overview={overview}
 				/>
 			</div>
+			{visible("openrouter") && (
+				<OpenRouterAccountsSection
+					state={openRouter}
+					overview={overview}
+					favoritesOnly={provider === "favorites"}
+				/>
+			)}
+			<OpenRouterAddDialog
+				open={openRouterDialogOpen}
+				onOpenChange={setOpenRouterDialogOpen}
+				onAdded={openRouter.save}
+			/>
 			<Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
 				<DialogContent>
 					<DialogHeader>

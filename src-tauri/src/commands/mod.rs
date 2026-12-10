@@ -1,13 +1,15 @@
 mod agents;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod claude_switcher;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod codex_accounts;
 mod configs;
 mod library;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod meta_accounts;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+pub mod openrouter_accounts;
+#[cfg(unix)]
 pub mod platon_accounts;
 mod preferences;
 mod projects;
@@ -16,14 +18,16 @@ mod ssh;
 mod tray;
 
 pub use agents::*;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub use codex_accounts::*;
 pub(crate) use configs::ConfigFileChanged;
 pub use configs::*;
 pub use library::*;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub use meta_accounts::*;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+pub use openrouter_accounts::*;
+#[cfg(unix)]
 pub use platon_accounts::*;
 pub(crate) use preferences::load_initial_preferences;
 pub use preferences::*;
@@ -83,7 +87,7 @@ pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
 }
 
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         let data = data_dir()?;
         let stores = [
@@ -96,14 +100,14 @@ fn account_private_path(path: &Path) -> Result<bool, CoreError> {
         ];
         Ok(matches_private_store(path, &stores))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = path;
         Ok(false)
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn matches_private_store(path: &Path, stores: &[PathBuf]) -> bool {
     stores
         .iter()
@@ -203,7 +207,7 @@ pub(crate) fn authorized_in(
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     #[test]
     fn codex_account_storage_is_private_through_symlink_aliases() {
         let temp = tempfile::tempdir().unwrap();

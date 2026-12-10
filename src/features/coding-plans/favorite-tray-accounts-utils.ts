@@ -1,8 +1,10 @@
 import type { TrayAccountData } from "@/components/widgets/TrayAccountItem";
 import type { CodexAccountView } from "@/lib/ipc/codex-accounts";
+import type { MetaAccount } from "@/lib/ipc/meta-accounts";
+import type { OpenRouterAccount } from "@/lib/ipc/openrouter-accounts-api";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 
-export type FavoriteProvider = "codex" | "platon";
+export type FavoriteProvider = "codex" | "platon" | "meta" | "openrouter";
 
 export type { TrayAccountData };
 
@@ -94,6 +96,96 @@ export function favoritePlatonEntries(
 					account.status !== "ready" ||
 					Boolean(account.error) ||
 					Boolean(account.usage?.blocked),
+				windows,
+			};
+		});
+}
+
+export function favoriteMetaEntries(
+	accounts: MetaAccount[],
+	favorites: string[],
+): TrayAccountData[] {
+	return accounts
+		.filter((account) => favorites.includes(`meta:${account.id}`))
+		.map((account) => {
+			const windows = [
+				account.usage?.fiveHour
+					? {
+							label: "5h",
+							used: account.usage.fiveHour.usedPercent,
+							resetAt: account.usage.fiveHour.resetAt,
+						}
+					: null,
+				account.usage?.weekly
+					? {
+							label: "7d",
+							hoverLabel: "week",
+							used: account.usage.weekly.usedPercent,
+							resetAt: account.usage.weekly.resetAt,
+							includeDateInHover: true,
+						}
+					: null,
+			].filter((window) => window !== null);
+			return {
+				id: account.id,
+				label: account.name.trim() || account.email?.trim() || "Meta account",
+				email: account.email,
+				plan:
+					account.usage?.plan?.trim() ||
+					(account.credentialSource === "oAuth" ? "OAuth" : "API key"),
+				planStatus:
+					account.status === "ready"
+						? "Ready"
+						: account.status === "loginRequired"
+							? "Login required"
+							: "Unavailable",
+				stale: account.stale,
+				hasProblem: account.status !== "ready" || Boolean(account.error),
+				windows,
+			};
+		});
+}
+
+export function favoriteOpenRouterEntries(
+	accounts: OpenRouterAccount[],
+	favorites: string[],
+): TrayAccountData[] {
+	return accounts
+		.filter((account) => favorites.includes(`openrouter:${account.id}`))
+		.map((account) => {
+			const usage = account.usage;
+			const limit = usage?.limitUsd ?? null;
+			const windows =
+				usage && limit !== null && Number.isFinite(limit) && limit > 0
+					? [
+							{
+								label: usage.limitReset
+									? `Limit (${usage.limitReset})`
+									: "Limit",
+								used: Math.max(
+									0,
+									Math.min(
+										100,
+										((usage.remainingUsd !== null &&
+										Number.isFinite(usage.remainingUsd)
+											? Math.max(0, limit - usage.remainingUsd)
+											: usage.monthlyUsd) /
+											limit) *
+											100,
+									),
+								),
+								resetAt: usage.expiresAt,
+								includeDateInHover: true,
+							},
+						]
+					: [];
+			return {
+				id: account.id,
+				label: account.name.trim() || "OpenRouter",
+				plan: account.source === "oauth" ? "OAuth" : "API key",
+				planStatus: account.error ? "Unavailable" : "Ready",
+				stale: Boolean(account.error && account.usage),
+				hasProblem: Boolean(account.error),
 				windows,
 			};
 		});

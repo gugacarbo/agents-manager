@@ -64,7 +64,7 @@ export function ProviderAccountCard({
 	actions: ProviderAccountAction[];
 	aligned?: boolean;
 	/** Provider used for quota meaning labels (`displayQuota` service defaults). */
-	service: "claude" | "codex" | "platon" | "meta";
+	service: "claude" | "codex" | "platon" | "meta" | "openrouter";
 	preference?: QuotaDisplay;
 }) {
 	const { title, subtitle, planStatus, quotas, error, lastCheckedAt, footer } =

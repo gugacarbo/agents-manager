@@ -7,11 +7,12 @@ use agents_manager_claude_accounts::quota_icon::{
     resolve_weekly_bottleneck as resolve_quota_bottleneck, sanitize_pct,
 };
 
-/// Width and height of the default rendered RGBA tray icon in pixels (used by unit tests).
-#[cfg(test)]
+/// Width and height of the default rendered RGBA tray icon in pixels.
+#[cfg(any(test, not(target_os = "linux")))]
 pub const ICON_SIZE: u32 = 64;
 
 /// Native pixel sizes rendered for multi-resolution `StatusNotifierItem` `IconPixmap`.
+#[cfg(any(test, target_os = "linux"))]
 pub const TRAY_ICON_SIZES: &[u32] = &[22, 32, 64, 128];
 
 /// Number of frames in one full rotation of the tray animations.
@@ -70,20 +71,68 @@ const SWITCH_INNER_ALPHA: f64 = 0.16;
 const LOADING_ARC_PCT: f64 = 30.0;
 const LOADING_TRACK_ALPHA: f64 = 0.20;
 
-/// Snapshot of current Claude usage state displayed by the system tray icon and tooltip.
+/// Snapshot of current account usage state displayed by the system tray icon and tooltip.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TrayUsageSnapshot {
     /// No active or reachable account state.
     Offline,
-    /// Active account with optional 5-hour and 7-day utilization percentages (`0.0..=100.0`).
+    /// Active account with optional outer-ring and inner-fill utilization percentages (`0.0..=100.0`).
     Active {
+        /// Optional provider prefix shown in the tooltip (omitted for Claude).
+        provider_label: Option<String>,
         /// Display label for the active account (falls back to `"Claude"` when blank).
         account_label: String,
-        /// Five-hour window utilization percentage.
+        /// Label for the outer-ring quota window (e.g. `"5h"`, `"Auto 7d"`, `"Limit"`).
+        primary_label: String,
+        /// Optional label for the inner-hexagon quota window (e.g. `"7d"`, `"Named 7d"`).
+        secondary_label: Option<String>,
+        /// Outer-ring window utilization percentage.
         five_hour: Option<f64>,
-        /// Seven-day window utilization percentage.
+        /// Inner-hexagon window utilization percentage.
         seven_day: Option<f64>,
+        /// Whether the 5:1 weekly-bottleneck heuristic applies to this pair of windows.
+        apply_weekly_bottleneck: bool,
     },
+}
+
+impl TrayUsageSnapshot {
+    /// Builds an active snapshot for a Claude account (`5h` + `7d` with weekly bottleneck).
+    pub fn claude(
+        account_label: impl Into<String>,
+        five_hour: Option<f64>,
+        seven_day: Option<f64>,
+    ) -> Self {
+        Self::Active {
+            provider_label: None,
+            account_label: account_label.into(),
+            primary_label: "5h".to_owned(),
+            secondary_label: Some("7d".to_owned()),
+            five_hour,
+            seven_day,
+            apply_weekly_bottleneck: true,
+        }
+    }
+
+    /// Builds an active snapshot for a non-Claude provider account.
+    pub fn provider(
+        provider_label: impl Into<String>,
+        account_label: impl Into<String>,
+        primary_label: impl Into<String>,
+        primary_pct: Option<f64>,
+        secondary_label: Option<String>,
+        secondary_pct: Option<f64>,
+        apply_weekly_bottleneck: bool,
+    ) -> Self {
+        Self::Active {
+            provider_label: Some(provider_label.into()),
+            account_label: account_label.into(),
+            primary_label: primary_label.into(),
+            secondary_label,
+            five_hour: primary_pct,
+            seven_day: secondary_pct,
+            apply_weekly_bottleneck,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -227,19 +276,36 @@ pub fn format_tray_tooltip(snapshot: &TrayUsageSnapshot) -> String {
     match snapshot {
         TrayUsageSnapshot::Offline => "Agents Manager".to_string(),
         TrayUsageSnapshot::Active {
+            provider_label,
             account_label,
+            primary_label,
+            secondary_label,
             five_hour,
             seven_day,
+            ..
         } => {
-            let trimmed = account_label.trim();
-            let label = if trimmed.is_empty() {
-                "Claude"
-            } else {
-                trimmed
+            let trimmed_provider = provider_label
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            let trimmed_account = account_label.trim();
+            let subject = match (trimmed_provider, trimmed_account.is_empty()) {
+                (Some(provider), false) => format!("{provider} · {trimmed_account}"),
+                (Some(provider), true) => provider.to_owned(),
+                (None, false) => trimmed_account.to_owned(),
+                (None, true) => "Claude".to_owned(),
             };
             let p5 = format_pct(*five_hour);
-            let p7 = format_pct(*seven_day);
-            format!("Agents Manager — {label} (5h: {p5} · 7d: {p7})")
+            if let Some(sec_label) = secondary_label
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                let p7 = format_pct(*seven_day);
+                format!("Agents Manager — {subject} ({primary_label}: {p5} · {sec_label}: {p7})")
+            } else {
+                format!("Agents Manager — {subject} ({primary_label}: {p5})")
+            }
         }
     }
 }
@@ -247,13 +313,20 @@ pub fn format_tray_tooltip(snapshot: &TrayUsageSnapshot) -> String {
 /// Renders the default `64x64` RGBA8 system tray icon for the given usage snapshot.
 #[cfg(test)]
 pub fn render_tray_icon(snapshot: &TrayUsageSnapshot) -> Vec<u8> {
-    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let bottleneck = resolve_weekly_bottleneck(snapshot, false);
-    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, bottleneck);
+    render_tray_icon_rgba(snapshot, bottleneck)
+}
+
+/// Renders the `64x64` RGBA8 system tray icon for the given usage snapshot and bottleneck state.
+#[cfg(any(test, not(target_os = "linux")))]
+pub fn render_tray_icon_rgba(snapshot: &TrayUsageSnapshot, weekly_bottleneck: bool) -> Vec<u8> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, weekly_bottleneck);
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
 /// Renders the multi-resolution icon set (`TRAY_ICON_SIZES`) sharing one geometry/plan pass.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_tray_icon_set(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
@@ -268,6 +341,7 @@ pub fn render_tray_icon_set(
 
 /// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the opposite dual-arc swap animation
 /// across all `TRAY_ICON_SIZES`.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_switching_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
@@ -279,6 +353,7 @@ pub fn render_switching_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
 
 /// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the hexagonal loading spinner
 /// across all `TRAY_ICON_SIZES`.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_loading_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
@@ -288,14 +363,16 @@ pub fn render_loading_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
         .collect()
 }
 
-#[cfg(test)]
+/// Renders one `64x64` RGBA8 frame (`0..SWITCH_ANIMATION_FRAMES`) of the hexagonal loading spinner.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn render_loading_frame(frame_index: usize) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
-#[cfg(test)]
+/// Renders one `64x64` RGBA8 frame (`0..SWITCH_ANIMATION_FRAMES`) of the opposite dual-arc swap animation.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn render_switching_frame(frame_index: usize) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
@@ -565,11 +642,15 @@ pub fn resolve_weekly_bottleneck(snapshot: &TrayUsageSnapshot, was_active: bool)
     let TrayUsageSnapshot::Active {
         five_hour,
         seven_day,
+        apply_weekly_bottleneck,
         ..
     } = snapshot
     else {
         return false;
     };
+    if !*apply_weekly_bottleneck {
+        return false;
+    }
     resolve_quota_bottleneck(*five_hour, *seven_day, was_active)
 }
 
@@ -837,16 +918,14 @@ mod tests {
 
     #[test]
     fn render_returns_exact_rgba_byte_length() {
-        let active = TrayUsageSnapshot::Active {
-            account_label: "Work".to_string(),
-            five_hour: Some(42.0),
-            seven_day: Some(15.0),
-        };
+        let active = TrayUsageSnapshot::claude("Work", Some(42.0), Some(15.0));
         let offline = TrayUsageSnapshot::Offline;
 
         let expected_len = (ICON_SIZE * ICON_SIZE * 4) as usize;
         assert_eq!(render_tray_icon(&active).len(), expected_len);
         assert_eq!(render_tray_icon(&offline).len(), expected_len);
+        assert_eq!(render_tray_icon_rgba(&active, false).len(), expected_len);
+        assert_eq!(render_tray_icon_rgba(&active, true).len(), expected_len);
 
         let set = render_tray_icon_set(&active, false);
         assert_eq!(set.len(), TRAY_ICON_SIZES.len());
@@ -858,11 +937,7 @@ mod tests {
 
     #[test]
     fn zero_to_two_percent_rule_produces_identical_buffers() {
-        let make = |p5: f64, p7: f64| TrayUsageSnapshot::Active {
-            account_label: "Personal".to_string(),
-            five_hour: Some(p5),
-            seven_day: Some(p7),
-        };
+        let make = |p5: f64, p7: f64| TrayUsageSnapshot::claude("Personal", Some(p5), Some(p7));
 
         let base = render_tray_icon(&make(0.0, 0.0));
         assert_eq!(render_tray_icon(&make(1.0, 0.0)), base);
@@ -872,27 +947,15 @@ mod tests {
 
     #[test]
     fn progress_above_two_percent_differs_from_zero() {
-        let zero = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(0.0),
-            seven_day: Some(0.0),
-        });
-        let fifty = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(50.0),
-            seven_day: Some(50.0),
-        });
+        let zero = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(0.0), Some(0.0)));
+        let fifty = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(50.0), Some(50.0)));
 
         assert_ne!(zero, fifty);
     }
 
     #[test]
     fn inner_fill_respects_level_and_gap() {
-        let half = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(10.0),
-            seven_day: Some(50.0),
-        });
+        let half = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(10.0), Some(50.0)));
         assert_rgb_near(pixel_at(&half, 32, 46), COLOR_GOLD, 2);
         let top_half = pixel_at(&half, 32, 22);
         assert_eq!(
@@ -904,23 +967,14 @@ mod tests {
         // Clean transparent gap between outer ring and inner fill.
         assert_eq!(pixel_at(&half, 32, 12), [0, 0, 0, 0]);
 
-        let full = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(80.0),
-            seven_day: Some(90.0),
-        });
+        let full = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(80.0), Some(90.0)));
         assert_rgb_near(pixel_at(&full, 32, 40), COLOR_RED, 2);
     }
 
     #[test]
     fn inner_fill_color_tracks_seven_day_thresholds() {
-        let make = |p7: f64| {
-            render_tray_icon(&TrayUsageSnapshot::Active {
-                account_label: "Claude".to_string(),
-                five_hour: Some(80.0),
-                seven_day: Some(p7),
-            })
-        };
+        let make =
+            |p7: f64| render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(80.0), Some(p7)));
 
         let gold_img = make(40.0);
         let orange_img = make(80.0);
@@ -933,32 +987,20 @@ mod tests {
 
     #[test]
     fn outer_and_inner_rings_have_independent_colors() {
-        let img = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(95.0),
-            seven_day: Some(40.0),
-        });
+        let img = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(95.0), Some(40.0)));
         assert_rgb_near(pixel_at(&img, 32, 4), COLOR_RED, 2);
         assert_rgb_near(pixel_at(&img, 32, 46), COLOR_GOLD, 2);
 
-        let green_outer = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(40.0),
-            seven_day: Some(80.0),
-        });
+        let green_outer =
+            render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(40.0), Some(80.0)));
         assert_rgb_near(pixel_at(&green_outer, 32, 4), COLOR_GREEN, 2);
         assert_rgb_near(pixel_at(&green_outer, 32, 46), COLOR_ORANGE, 2);
     }
 
     #[test]
     fn outer_ring_grows_until_threshold_then_drains() {
-        let make = |p5: f64| {
-            render_tray_icon(&TrayUsageSnapshot::Active {
-                account_label: "Claude".to_string(),
-                five_hour: Some(p5),
-                seven_day: Some(10.0),
-            })
-        };
+        let make =
+            |p5: f64| render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(p5), Some(10.0)));
         // Left-middle of the ring (~83% along the clockwise path).
         let probe = |img: &[u8]| pixel_at(img, 4, 32);
 
@@ -976,13 +1018,8 @@ mod tests {
 
     #[test]
     fn inner_fill_grows_until_threshold_then_drains() {
-        let make = |p7: f64| {
-            render_tray_icon(&TrayUsageSnapshot::Active {
-                account_label: "Claude".to_string(),
-                five_hour: Some(98.0),
-                seven_day: Some(p7),
-            })
-        };
+        let make =
+            |p7: f64| render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(98.0), Some(p7)));
         // 90% used -> full red hexagon (100% remaining of the final 10% window).
         let at_90 = make(90.0);
         assert_rgb_near(pixel_at(&at_90, 32, 22), COLOR_RED, 2);
@@ -1005,16 +1042,24 @@ mod tests {
 
     #[test]
     fn weekly_bottleneck_mode_shows_exclamation_and_drains_red_ring() {
-        let snap = |p5: f64, p7: f64| TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(p5),
-            seven_day: Some(p7),
-        };
+        let snap = |p5: f64, p7: f64| TrayUsageSnapshot::claude("Claude", Some(p5), Some(p7));
         assert!(!resolve_weekly_bottleneck(&snap(0.0, 85.0), false));
         assert!(resolve_weekly_bottleneck(&snap(0.0, 95.0), false));
         assert!(resolve_weekly_bottleneck(&snap(0.0, 100.0), false));
         // When 5h runs out first (rem5=20 <= rem7*5=25), normal mode stays active.
         assert!(!resolve_weekly_bottleneck(&snap(80.0, 95.0), false));
+
+        // Non-bottleneck providers (e.g. independent Platon pools) never enter weekly bottleneck mode.
+        let independent = TrayUsageSnapshot::provider(
+            "Platon",
+            "gustavo-atplus",
+            "Auto 7d",
+            Some(12.6),
+            Some("Named 7d".to_owned()),
+            Some(95.0),
+            false,
+        );
+        assert!(!resolve_weekly_bottleneck(&independent, false));
 
         // Hysteresis: once active at 5h=59/7d=92 (rem5=41 > 40), a 5h bump to 62%
         // (rem5=38) stays active instead of flickering out.
@@ -1044,11 +1089,7 @@ mod tests {
 
     #[test]
     fn outer_ring_touches_but_never_clips_canvas_edges() {
-        let img = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(74.0),
-            seven_day: Some(10.0),
-        });
+        let img = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(74.0), Some(10.0)));
         let last = ICON_SIZE - 1;
         for x in 0..ICON_SIZE {
             assert!(pixel_at(&img, x, 0)[3] < 128, "top row clipped at x={x}");
@@ -1106,11 +1147,7 @@ mod tests {
     #[test]
     fn offline_state_differs_from_active_state() {
         let offline = render_tray_icon(&TrayUsageSnapshot::Offline);
-        let active = render_tray_icon(&TrayUsageSnapshot::Active {
-            account_label: "Claude".to_string(),
-            five_hour: Some(0.0),
-            seven_day: Some(0.0),
-        });
+        let active = render_tray_icon(&TrayUsageSnapshot::claude("Claude", Some(0.0), Some(0.0)));
 
         assert_ne!(offline, active);
     }
@@ -1123,30 +1160,44 @@ mod tests {
         );
 
         assert_eq!(
-            format_tray_tooltip(&TrayUsageSnapshot::Active {
-                account_label: "Work".to_string(),
-                five_hour: Some(42.6),
-                seven_day: Some(18.2),
-            }),
+            format_tray_tooltip(&TrayUsageSnapshot::claude("Work", Some(42.6), Some(18.2))),
             "Agents Manager — Work (5h: 43% · 7d: 18%)"
         );
 
         assert_eq!(
-            format_tray_tooltip(&TrayUsageSnapshot::Active {
-                account_label: "Personal".to_string(),
-                five_hour: None,
-                seven_day: Some(f64::NAN),
-            }),
+            format_tray_tooltip(&TrayUsageSnapshot::claude("Personal", None, Some(f64::NAN),)),
             "Agents Manager — Personal (5h: -- · 7d: --)"
         );
 
         assert_eq!(
-            format_tray_tooltip(&TrayUsageSnapshot::Active {
-                account_label: "   ".to_string(),
-                five_hour: Some(120.0),
-                seven_day: Some(-5.0),
-            }),
+            format_tray_tooltip(&TrayUsageSnapshot::claude("   ", Some(120.0), Some(-5.0))),
             "Agents Manager — Claude (5h: 100% · 7d: 0%)"
+        );
+
+        assert_eq!(
+            format_tray_tooltip(&TrayUsageSnapshot::provider(
+                "Platon",
+                "gustavo-atplus",
+                "Auto 7d",
+                Some(12.6),
+                Some("Named 7d".to_owned()),
+                Some(16.0),
+                false,
+            )),
+            "Agents Manager — Platon · gustavo-atplus (Auto 7d: 13% · Named 7d: 16%)"
+        );
+
+        assert_eq!(
+            format_tray_tooltip(&TrayUsageSnapshot::provider(
+                "OpenRouter",
+                "Work key",
+                "Limit",
+                Some(64.2),
+                None,
+                None,
+                false,
+            )),
+            "Agents Manager — OpenRouter · Work key (Limit: 64%)"
         );
     }
 }

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
+	fireEvent,
 	render,
 	screen,
 	waitFor,
@@ -9,6 +10,8 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as codexApi from "@/lib/ipc/codex-accounts";
+import * as metaApi from "@/lib/ipc/meta-accounts";
+import * as openRouterApi from "@/lib/ipc/openrouter-accounts-api";
 import * as platonApi from "@/lib/ipc/platon-accounts";
 import { FavoriteTrayAccounts } from "./FavoriteTrayAccounts";
 
@@ -20,6 +23,16 @@ vi.mock("@/lib/ipc/codex-accounts", () => ({
 vi.mock("@/lib/ipc/platon-accounts", () => ({
 	getPlatonAccounts: vi.fn(),
 	refreshPlatonAccount: vi.fn(),
+}));
+
+vi.mock("@/lib/ipc/meta-accounts", () => ({
+	getMetaAccounts: vi.fn(),
+	refreshMetaAccount: vi.fn(),
+}));
+
+vi.mock("@/lib/ipc/openrouter-accounts-api", () => ({
+	getOpenRouterAccounts: vi.fn(),
+	refreshOpenRouterAccount: vi.fn(),
 }));
 
 function renderWidget(refreshKey = 0) {
@@ -179,5 +192,94 @@ describe("FavoriteTrayAccounts", () => {
 			expect(codexApi.refreshCodexAccountQuotas).toHaveBeenCalledTimes(2);
 			expect(platonApi.refreshPlatonAccount).toHaveBeenCalledTimes(2);
 		});
+	});
+
+	it("renders favorite Meta and OpenRouter accounts and allows pinning to the tray icon", async () => {
+		const onSelectPrimaryAccount = vi.fn();
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["meta:meta-1", "openrouter:or-1"]),
+		);
+		const metaAccount: metaApi.MetaAccount = {
+			id: "meta-1",
+			name: "Muse",
+			status: "ready",
+			credentialSource: "oAuth",
+			email: "muse@example.com",
+			usage: {
+				fetchedAt: "2026-12-07T10:00:00Z",
+				email: "muse@example.com",
+				plan: "Pro",
+				subscriptionActive: true,
+				billingKind: "subscription",
+				fiveHour: {
+					usedPercent: 30,
+					windowDurationMins: 300,
+					resetAt: null,
+				},
+				weekly: {
+					usedPercent: 55,
+					windowDurationMins: 10080,
+					resetAt: null,
+				},
+			},
+			stale: false,
+			error: null,
+		};
+		const openRouterAccount: openRouterApi.OpenRouterAccount = {
+			id: "or-1",
+			name: "Work Router",
+			source: "api_key",
+			usage: {
+				dailyUsd: 1,
+				weeklyUsd: 3,
+				monthlyUsd: 10,
+				limitUsd: 20,
+				remainingUsd: 10,
+				limitReset: "monthly",
+				expiresAt: null,
+			},
+			lastCheckedAt: "2026-12-07T10:00:00Z",
+			error: null,
+		};
+		vi.mocked(metaApi.getMetaAccounts).mockResolvedValue([metaAccount]);
+		vi.mocked(metaApi.refreshMetaAccount).mockResolvedValue(metaAccount);
+		vi.mocked(openRouterApi.getOpenRouterAccounts).mockResolvedValue([
+			openRouterAccount,
+		]);
+		vi.mocked(openRouterApi.refreshOpenRouterAccount).mockResolvedValue(
+			openRouterAccount,
+		);
+
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		render(
+			wrapper(
+				<FavoriteTrayAccounts
+					primaryAccountKey={null}
+					effectivePrimaryAccountKey="meta:meta-1"
+					onSelectPrimaryAccount={onSelectPrimaryAccount}
+				/>,
+				queryClient,
+			),
+		);
+
+		const metaRegion = await screen.findByRole("region", {
+			name: "Favorite Meta accounts",
+		});
+		const orRegion = await screen.findByRole("region", {
+			name: "Favorite OpenRouter accounts",
+		});
+		expect(await within(metaRegion).findByText("Muse")).toBeVisible();
+		expect(await within(orRegion).findByText("Work Router")).toBeVisible();
+		expect(within(orRegion).getByText("50%")).toBeVisible();
+
+		fireEvent.click(
+			within(orRegion).getByRole("button", {
+				name: "Show Work Router in tray icon",
+			}),
+		);
+		expect(onSelectPrimaryAccount).toHaveBeenCalledWith("openrouter:or-1");
 	});
 });

@@ -6,30 +6,38 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(target_os = "linux")]
-use std::{
-    collections::HashMap,
-    sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize},
-};
+#[cfg(any(target_os = "linux", all(test, unix)))]
+use std::collections::HashMap;
+#[cfg(unix)]
+use std::sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize};
 
 use tauri::{Manager, image::Image};
 
 #[cfg(not(target_os = "linux"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-#[cfg(target_os = "linux")]
-use agents_manager_claude_accounts::switcher::{SwitcherAccount, SwitcherStateView};
+#[cfg(all(test, unix))]
+use agents_manager_claude_accounts::switcher::SwitcherAccount;
+#[cfg(unix)]
+use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
 use crate::preferences_state::PreferencesState;
-#[cfg(target_os = "linux")]
+#[cfg(all(unix, not(target_os = "linux")))]
+use crate::tray_icon::{
+    ICON_SIZE, render_loading_frame, render_switching_frame, render_tray_icon_rgba,
+};
+#[cfg(unix)]
 use crate::tray_icon::{
     LOADING_TOOLTIP, SWITCH_ANIMATION_FRAMES, SWITCHING_TOOLTIP, TrayUsageSnapshot,
-    format_tray_tooltip, render_loading_frame_set, render_switching_frame_set,
-    render_tray_icon_set, resolve_weekly_bottleneck,
+    format_tray_tooltip, resolve_weekly_bottleneck,
+};
+#[cfg(target_os = "linux")]
+use crate::tray_icon::{
+    render_loading_frame_set, render_switching_frame_set, render_tray_icon_set,
 };
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray.png");
 #[cfg(not(target_os = "linux"))]
 const TRAY_ID: &str = "main-tray";
@@ -524,7 +532,7 @@ pub(crate) fn toggle_tray_menu<R: tauri::Runtime>(
         }
         TrayClickAction::ToggleExtraAccounts => {
             hide_tray_menu(app);
-            toggle_extra_account_icons();
+            let _ = toggle_extra_tray_icons(app);
             return;
         }
         TrayClickAction::OpenMenu => {}
@@ -556,13 +564,13 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             Arc::clone(&open_main_cb),
         );
         if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
-            *guard = Some(TraySniController::new(
-                handle.clone(),
+            *guard = Some(TrayController::new(
+                PrimaryTrayTarget(handle.clone()),
                 toggle_cb,
                 open_main_cb,
             ));
         }
-        spawn_tray_usage_sync(app.handle().clone(), handle);
+        spawn_tray_usage_sync(app.handle().clone(), move || handle.is_closed());
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
 
@@ -571,9 +579,8 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
 
     #[cfg(not(target_os = "linux"))]
     {
-        let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-            .tooltip("Agents Manager")
-            .on_tray_icon_event(|tray, event| match event {
+        let mut tray =
+            TrayIconBuilder::with_id(TRAY_ID).on_tray_icon_event(|tray, event| match event {
                 TrayIconEvent::Click {
                     button: MouseButton::Left | MouseButton::Right,
                     button_state: MouseButtonState::Up,
@@ -588,14 +595,38 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
                 _ => {}
             });
 
-        let tray_icon = Image::from_bytes(TRAY_ICON_PNG)
-            .ok()
-            .or_else(|| app.default_window_icon().cloned());
-        if let Some(icon) = tray_icon {
-            tray = tray.icon(icon);
+        #[cfg(unix)]
+        {
+            let initial_snapshot = TrayUsageSnapshot::Offline;
+            let initial_rgba = render_tray_icon_rgba(&initial_snapshot, false);
+            tray = tray
+                .tooltip(format_tray_tooltip(&initial_snapshot))
+                .icon(Image::new_owned(initial_rgba, ICON_SIZE, ICON_SIZE));
+        }
+
+        #[cfg(not(unix))]
+        {
+            tray = tray.tooltip("Agents Manager");
+            let tray_icon = Image::from_bytes(TRAY_ICON_PNG)
+                .ok()
+                .or_else(|| app.default_window_icon().cloned());
+            if let Some(icon) = tray_icon {
+                tray = tray.icon(icon);
+            }
         }
 
         tray.build(app)?;
+
+        #[cfg(unix)]
+        {
+            let sink: Arc<dyn NativeTraySink> = Arc::new(TauriTraySink {
+                app: app.handle().clone(),
+            });
+            if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
+                *guard = Some(TrayController::new(PrimaryTrayTarget(Arc::clone(&sink))));
+            }
+            spawn_tray_usage_sync(app.handle().clone(), move || sink.is_closed());
+        }
     }
 
     if let Some(window) = app.get_webview_window("main")
@@ -681,60 +712,281 @@ fn strip_legacy_login_associations(mimeapps: &std::path::Path) -> std::io::Resul
 }
 
 #[cfg(target_os = "linux")]
-struct TraySniController {
-    primary: crate::sni_tray::SniTrayHandle,
-    primary_weekly_bottleneck: bool,
-    extras_expanded: bool,
-    extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
-    extra_weekly_bottlenecks: HashMap<String, bool>,
-    latest_state: Option<SwitcherStateView>,
-    toggle_cb: crate::sni_tray::ToggleCallback,
-    open_main_cb: crate::sni_tray::OpenMainCallback,
+type TrayFrame = Vec<crate::sni_tray::ArgbIcon>;
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct PrimaryTrayTarget(crate::sni_tray::SniTrayHandle);
+
+#[cfg(target_os = "linux")]
+impl PrimaryTrayTarget {
+    fn update_snapshot(&self, snapshot: &TrayUsageSnapshot, bottleneck: bool, tooltip: String) {
+        let icons =
+            crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(snapshot, bottleneck));
+        self.0.update(icons, tooltip);
+    }
+
+    fn update_frame(&self, frame: &TrayFrame, tooltip: &str) {
+        self.0.update(frame.clone(), tooltip.to_owned());
+    }
+
+    fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
 }
 
 #[cfg(target_os = "linux")]
-impl TraySniController {
+fn render_switching_cached_frame(frame_index: usize) -> TrayFrame {
+    crate::sni_tray::rgba_set_to_argb_icons(render_switching_frame_set(frame_index))
+}
+
+#[cfg(target_os = "linux")]
+fn render_loading_cached_frame(frame_index: usize) -> TrayFrame {
+    crate::sni_tray::rgba_set_to_argb_icons(render_loading_frame_set(frame_index))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+type TrayFrame = Vec<u8>;
+
+#[cfg(all(unix, not(target_os = "linux")))]
+trait NativeTraySink: Send + Sync {
+    fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str);
+    fn is_closed(&self) -> bool;
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+struct TauriTraySink<R: tauri::Runtime> {
+    app: tauri::AppHandle<R>,
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+impl<R: tauri::Runtime> NativeTraySink for TauriTraySink<R> {
+    fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str) {
+        if let Some(tray) = self.app.tray_by_id(TRAY_ID) {
+            let image = Image::new_owned(rgba, ICON_SIZE, ICON_SIZE);
+            let _ = tray.set_icon(Some(image));
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.app.tray_by_id(TRAY_ID).is_none()
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+#[derive(Clone)]
+struct PrimaryTrayTarget(Arc<dyn NativeTraySink>);
+
+#[cfg(all(unix, not(target_os = "linux")))]
+impl PrimaryTrayTarget {
+    fn update_snapshot(&self, snapshot: &TrayUsageSnapshot, bottleneck: bool, tooltip: String) {
+        let rgba = render_tray_icon_rgba(snapshot, bottleneck);
+        self.0.update_rgba(rgba, &tooltip);
+    }
+
+    fn update_frame(&self, frame: &TrayFrame, tooltip: &str) {
+        self.0.update_rgba(frame.clone(), tooltip);
+    }
+
+    fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn render_switching_cached_frame(frame_index: usize) -> TrayFrame {
+    render_switching_frame(frame_index)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn render_loading_cached_frame(frame_index: usize) -> TrayFrame {
+    render_loading_frame(frame_index)
+}
+
+#[cfg(unix)]
+struct TrayController {
+    primary: PrimaryTrayTarget,
+    primary_key_rendered: Option<String>,
+    primary_weekly_bottleneck: bool,
+    store: crate::tray_accounts::MultiProviderTrayStore,
+    config: crate::tray_accounts::PersistedTrayIconsConfig,
+    #[cfg(target_os = "linux")]
+    extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
+    #[cfg(target_os = "linux")]
+    extra_weekly_bottlenecks: HashMap<String, bool>,
+    #[cfg(target_os = "linux")]
+    toggle_cb: crate::sni_tray::ToggleCallback,
+    #[cfg(target_os = "linux")]
+    open_main_cb: crate::sni_tray::OpenMainCallback,
+}
+
+#[cfg(unix)]
+fn load_tray_icons_config() -> crate::tray_accounts::PersistedTrayIconsConfig {
+    crate::tray_accounts::tray_icons_config_path()
+        .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path))
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn persist_tray_icons_config(config: &crate::tray_accounts::PersistedTrayIconsConfig) {
+    if let Some(path) = crate::tray_accounts::tray_icons_config_path() {
+        let _ = crate::tray_accounts::save_tray_icons_config_to(&path, config);
+    }
+}
+
+#[cfg(unix)]
+impl TrayController {
+    #[cfg(target_os = "linux")]
     fn new(
-        primary: crate::sni_tray::SniTrayHandle,
+        primary: PrimaryTrayTarget,
         toggle_cb: crate::sni_tray::ToggleCallback,
         open_main_cb: crate::sni_tray::OpenMainCallback,
     ) -> Self {
         Self {
             primary,
+            primary_key_rendered: None,
             primary_weekly_bottleneck: false,
-            extras_expanded: false,
+            store: crate::tray_accounts::MultiProviderTrayStore::default(),
+            config: load_tray_icons_config(),
             extra_handles: Vec::new(),
             extra_weekly_bottlenecks: HashMap::new(),
-            latest_state: None,
             toggle_cb,
             open_main_cb,
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
+    fn new(primary: PrimaryTrayTarget) -> Self {
+        Self {
+            primary,
+            primary_key_rendered: None,
+            primary_weekly_bottleneck: false,
+            store: crate::tray_accounts::MultiProviderTrayStore::default(),
+            config: load_tray_icons_config(),
+        }
+    }
+
     fn sync_state(&mut self, state: SwitcherStateView) {
-        let primary_snapshot = snapshot_from_switcher_state(&state);
-        let primary_tooltip = format_tray_tooltip(&primary_snapshot);
+        self.store.claude = Some(state);
+        self.reconcile_all();
+    }
+
+    fn sync_codex(&mut self, accounts: Vec<crate::codex_accounts::CodexAccount>) {
+        self.store.codex = accounts;
+        self.reconcile_all();
+    }
+
+    fn sync_platon(&mut self, accounts: Vec<crate::platon_accounts::PlatonAccount>) {
+        self.store.platon = accounts;
+        self.reconcile_all();
+    }
+
+    fn sync_meta(&mut self, accounts: Vec<crate::meta_accounts::MetaAccount>) {
+        self.store.meta = accounts;
+        self.reconcile_all();
+    }
+
+    fn sync_openrouter(&mut self, accounts: Vec<crate::openrouter_accounts::OpenRouterAccount>) {
+        self.store.openrouter = accounts;
+        self.reconcile_all();
+    }
+
+    fn set_primary_account(&mut self, account_key: Option<String>) {
+        let normalized = crate::tray_accounts::normalize_account_key(account_key);
+        if self.config.primary_account_key != normalized {
+            self.config.primary_account_key = normalized;
+            persist_tray_icons_config(&self.config);
+        }
+        self.reconcile_all();
+    }
+
+    fn set_favorites(&mut self, favorites: Vec<String>) {
+        let normalized = crate::tray_accounts::normalize_favorite_keys(favorites);
+        if self.config.favorite_account_keys != normalized {
+            self.config.favorite_account_keys = normalized;
+            persist_tray_icons_config(&self.config);
+        }
+        self.reconcile_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn toggle_extras(&mut self) {
+        self.config.extras_expanded = !self.config.extras_expanded;
+        persist_tray_icons_config(&self.config);
+        self.reconcile_all();
+    }
+
+    fn current_icon_state(&self) -> crate::tray_accounts::TrayIconState {
+        let effective = self
+            .store
+            .resolve_primary(self.config.primary_account_key.as_deref())
+            .map(|entry| entry.key);
+        let extras = self
+            .store
+            .resolve_extras(effective.as_deref(), &self.config.favorite_account_keys);
+        crate::tray_accounts::TrayIconState {
+            primary_account_key: self.config.primary_account_key.clone(),
+            effective_primary_account_key: effective,
+            extras_expanded: cfg!(target_os = "linux") && self.config.extras_expanded,
+            can_expand_extras: cfg!(target_os = "linux") && !extras.is_empty(),
+        }
+    }
+
+    fn visible_non_claude_keys(&self) -> Vec<String> {
+        let primary = self
+            .store
+            .resolve_primary(self.config.primary_account_key.as_deref())
+            .map(|entry| entry.key);
+        let mut keys = Vec::new();
+        if let Some(key) = primary.as_ref()
+            && !key.starts_with("claude:")
+        {
+            keys.push(key.clone());
+        }
+        if cfg!(target_os = "linux") && self.config.extras_expanded {
+            for entry in self
+                .store
+                .resolve_extras(primary.as_deref(), &self.config.favorite_account_keys)
+            {
+                if !entry.key.starts_with("claude:") && !keys.contains(&entry.key) {
+                    keys.push(entry.key);
+                }
+            }
+        }
+        keys
+    }
+
+    fn reconcile_all(&mut self) {
+        let primary_entry = self
+            .store
+            .resolve_primary(self.config.primary_account_key.as_deref());
+        let effective_key = primary_entry.as_ref().map(|entry| entry.key.clone());
+        if effective_key != self.primary_key_rendered {
+            self.primary_weekly_bottleneck = false;
+            self.primary_key_rendered = effective_key.clone();
+        }
+        let (primary_snapshot, primary_tooltip) = match primary_entry {
+            Some(entry) => (entry.snapshot, entry.tooltip),
+            None => (
+                TrayUsageSnapshot::Offline,
+                format_tray_tooltip(&TrayUsageSnapshot::Offline),
+            ),
+        };
         let bottleneck =
             resolve_weekly_bottleneck(&primary_snapshot, self.primary_weekly_bottleneck);
         self.primary_weekly_bottleneck = bottleneck;
         if !is_tray_animating() {
-            let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
-                &primary_snapshot,
-                bottleneck,
-            ));
-            self.primary.update(icons, primary_tooltip);
+            self.primary
+                .update_snapshot(&primary_snapshot, bottleneck, primary_tooltip);
         }
-        self.latest_state = Some(state);
-        self.reconcile_extras();
+        #[cfg(target_os = "linux")]
+        self.reconcile_extras(effective_key.as_deref());
     }
 
-    fn toggle_extras(&mut self) {
-        self.extras_expanded = !self.extras_expanded;
-        self.reconcile_extras();
-    }
-
-    fn reconcile_extras(&mut self) {
-        if !self.extras_expanded {
+    #[cfg(target_os = "linux")]
+    fn reconcile_extras(&mut self, effective_primary_key: Option<&str>) {
+        if !self.config.extras_expanded {
             for (_, handle) in self.extra_handles.drain(..) {
                 handle.shutdown();
             }
@@ -743,41 +995,40 @@ impl TraySniController {
         }
 
         let desired = self
-            .latest_state
-            .as_ref()
-            .map(build_extra_account_icons)
-            .unwrap_or_default();
+            .store
+            .resolve_extras(effective_primary_key, &self.config.favorite_account_keys);
 
         let mut existing: HashMap<String, crate::sni_tray::SniTrayHandle> =
             self.extra_handles.drain(..).collect();
         let mut next_bottlenecks = HashMap::with_capacity(desired.len());
 
-        for (uuid, label, snapshot, tooltip) in desired {
+        for entry in desired {
             let prev_bottleneck = self
                 .extra_weekly_bottlenecks
-                .get(&uuid)
+                .get(&entry.key)
                 .copied()
                 .unwrap_or(false);
-            let bottleneck = resolve_weekly_bottleneck(&snapshot, prev_bottleneck);
-            next_bottlenecks.insert(uuid.clone(), bottleneck);
+            let bottleneck = resolve_weekly_bottleneck(&entry.snapshot, prev_bottleneck);
+            next_bottlenecks.insert(entry.key.clone(), bottleneck);
             let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set(
-                &snapshot, bottleneck,
+                &entry.snapshot,
+                bottleneck,
             ));
-            if let Some(handle) = existing.remove(&uuid) {
-                handle.update(icons, tooltip);
-                self.extra_handles.push((uuid, handle));
+            if let Some(handle) = existing.remove(&entry.key) {
+                handle.update(icons, entry.tooltip);
+                self.extra_handles.push((entry.key, handle));
             } else {
                 let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
                 let handle = crate::sni_tray::SniTrayHandle::spawn_named(
-                    format!("dev.agentsmanager.app.account.{uuid}"),
-                    format!("Agents Manager — {label}"),
+                    crate::tray_accounts::sni_id_for_account_key(&entry.key),
+                    format!("Agents Manager — {}", entry.label),
                     seq.to_string(),
                     icons,
-                    tooltip,
+                    entry.tooltip,
                     Arc::clone(&self.toggle_cb),
                     Arc::clone(&self.open_main_cb),
                 );
-                self.extra_handles.push((uuid, handle));
+                self.extra_handles.push((entry.key, handle));
             }
         }
         self.extra_weekly_bottlenecks = next_bottlenecks;
@@ -788,29 +1039,29 @@ impl TraySniController {
     }
 }
 
-#[cfg(target_os = "linux")]
-static TRAY_CONTROLLER: Mutex<Option<TraySniController>> = Mutex::new(None);
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+static TRAY_CONTROLLER: Mutex<Option<TrayController>> = Mutex::new(None);
+#[cfg(unix)]
 static SWITCHING_COUNT: AtomicUsize = AtomicUsize::new(0);
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 static LOADING_COUNT: AtomicUsize = AtomicUsize::new(0);
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 static ANIM_GEN: AtomicU64 = AtomicU64::new(0);
-#[cfg(target_os = "linux")]
-static SWITCHING_FRAMES: OnceLock<Vec<Vec<crate::sni_tray::ArgbIcon>>> = OnceLock::new();
-#[cfg(target_os = "linux")]
-static LOADING_FRAMES: OnceLock<Vec<Vec<crate::sni_tray::ArgbIcon>>> = OnceLock::new();
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+static SWITCHING_FRAMES: OnceLock<Vec<TrayFrame>> = OnceLock::new();
+#[cfg(unix)]
+static LOADING_FRAMES: OnceLock<Vec<TrayFrame>> = OnceLock::new();
+#[cfg(unix)]
 const ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(83);
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TrayAnimKind {
     Loading,
     Switching,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn active_anim_kind() -> Option<TrayAnimKind> {
     if SWITCHING_COUNT.load(Ordering::SeqCst) > 0 {
         Some(TrayAnimKind::Switching)
@@ -821,38 +1072,37 @@ fn active_anim_kind() -> Option<TrayAnimKind> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn is_tray_animating() -> bool {
     active_anim_kind().is_some()
 }
 
-#[cfg(target_os = "linux")]
-fn switching_animation_frames() -> &'static [Vec<crate::sni_tray::ArgbIcon>] {
+#[cfg(unix)]
+fn switching_animation_frames() -> &'static [TrayFrame] {
     SWITCHING_FRAMES.get_or_init(|| {
         (0..SWITCH_ANIMATION_FRAMES)
-            .map(|frame| crate::sni_tray::rgba_set_to_argb_icons(render_switching_frame_set(frame)))
+            .map(render_switching_cached_frame)
             .collect()
     })
 }
 
-#[cfg(target_os = "linux")]
-fn loading_animation_frames() -> &'static [Vec<crate::sni_tray::ArgbIcon>] {
+#[cfg(unix)]
+fn loading_animation_frames() -> &'static [TrayFrame] {
     LOADING_FRAMES.get_or_init(|| {
         (0..SWITCH_ANIMATION_FRAMES)
-            .map(|frame| crate::sni_tray::rgba_set_to_argb_icons(render_loading_frame_set(frame)))
+            .map(render_loading_cached_frame)
             .collect()
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn sync_tray_animation() {
     let token = ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(kind) = active_anim_kind() else {
         if let Ok(mut guard) = TRAY_CONTROLLER.lock()
             && let Some(controller) = guard.as_mut()
-            && let Some(state) = controller.latest_state.clone()
         {
-            controller.sync_state(state);
+            controller.reconcile_all();
         }
         return;
     };
@@ -883,7 +1133,7 @@ fn sync_tray_animation() {
             }
             let mut idx = 0usize;
             while ANIM_GEN.load(Ordering::SeqCst) == token && !handle.is_closed() {
-                handle.update(frames[idx % frames.len()].clone(), tooltip.to_owned());
+                handle.update_frame(&frames[idx % frames.len()], tooltip);
                 idx = idx.wrapping_add(1);
                 let _ = tauri::async_runtime::spawn_blocking(|| {
                     std::thread::sleep(ANIMATION_FRAME_INTERVAL);
@@ -896,13 +1146,13 @@ fn sync_tray_animation() {
 
 /// RAII guard that animates the tray icon while an account switch or data fetch
 /// is in flight and restores the latest account icon when dropped.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct TrayActivityGuard {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     kind: TrayAnimKind,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl Drop for TrayActivityGuard {
     fn drop(&mut self) {
         match self.kind {
@@ -918,7 +1168,7 @@ impl Drop for TrayActivityGuard {
 }
 
 /// Starts the rotating dual-arc tray animation for the lifetime of the returned guard.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn begin_account_switch() -> TrayActivityGuard {
     SWITCHING_COUNT.fetch_add(1, Ordering::SeqCst);
     sync_tray_animation();
@@ -928,7 +1178,7 @@ pub fn begin_account_switch() -> TrayActivityGuard {
 }
 
 /// Starts the hexagonal loading spinner for the lifetime of the returned guard.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn begin_loading() -> TrayActivityGuard {
     LOADING_COUNT.fetch_add(1, Ordering::SeqCst);
     sync_tray_animation();
@@ -937,26 +1187,136 @@ pub fn begin_loading() -> TrayActivityGuard {
     }
 }
 
-/// No-op on non-Linux targets.
-#[cfg(not(target_os = "linux"))]
+/// No-op on non-Unix targets.
+#[cfg(not(unix))]
 #[allow(dead_code)]
 pub fn begin_account_switch() -> TrayActivityGuard {
     TrayActivityGuard {}
 }
 
-/// No-op on non-Linux targets.
-#[cfg(not(target_os = "linux"))]
+/// No-op on non-Unix targets.
+#[cfg(not(unix))]
 #[allow(dead_code)]
 pub fn begin_loading() -> TrayActivityGuard {
     TrayActivityGuard {}
 }
 
+#[cfg(unix)]
+fn emit_tray_icon_state<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &crate::tray_accounts::TrayIconState,
+) {
+    use tauri::Emitter;
+    let _ = app.emit("tray-icon-state-changed", state);
+}
+
+/// Returns the current tray icon selection and extra-icons expansion state.
+#[cfg(unix)]
+pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
+    if let Ok(guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_ref()
+    {
+        return controller.current_icon_state();
+    }
+    let config = load_tray_icons_config();
+    crate::tray_accounts::TrayIconState {
+        primary_account_key: config.primary_account_key,
+        effective_primary_account_key: None,
+        extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
+        can_expand_extras: false,
+    }
+}
+
+/// Returns the current tray icon state on non-Unix targets.
+#[cfg(not(unix))]
+pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
+    crate::tray_accounts::TrayIconState {
+        primary_account_key: None,
+        effective_primary_account_key: None,
+        extras_expanded: false,
+        can_expand_extras: false,
+    }
+}
+
+/// Updates which account (`"<provider>:<id>"`) is rendered in the primary system tray icon.
+#[cfg(unix)]
+pub fn set_primary_tray_account<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    account_key: Option<String>,
+) -> crate::tray_accounts::TrayIconState {
+    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.set_primary_account(account_key);
+        controller.current_icon_state()
+    } else {
+        let mut config = load_tray_icons_config();
+        config.primary_account_key = crate::tray_accounts::normalize_account_key(account_key);
+        persist_tray_icons_config(&config);
+        crate::tray_accounts::TrayIconState {
+            primary_account_key: config.primary_account_key,
+            effective_primary_account_key: None,
+            extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
+            can_expand_extras: false,
+        }
+    };
+    emit_tray_icon_state(app, &state);
+    state
+}
+
+/// No-op primary tray account setter on non-Unix targets.
+#[cfg(not(unix))]
+pub fn set_primary_tray_account<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _account_key: Option<String>,
+) -> crate::tray_accounts::TrayIconState {
+    get_tray_icon_state()
+}
+
+/// Syncs favorite account keys (`"<provider>:<id>"`) used for extra system tray icons.
+#[cfg(unix)]
+pub fn sync_tray_favorites<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    favorites: Vec<String>,
+) -> crate::tray_accounts::TrayIconState {
+    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.set_favorites(favorites);
+        controller.current_icon_state()
+    } else {
+        let mut config = load_tray_icons_config();
+        config.favorite_account_keys = crate::tray_accounts::normalize_favorite_keys(favorites);
+        persist_tray_icons_config(&config);
+        crate::tray_accounts::TrayIconState {
+            primary_account_key: config.primary_account_key,
+            effective_primary_account_key: None,
+            extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
+            can_expand_extras: false,
+        }
+    };
+    emit_tray_icon_state(app, &state);
+    state
+}
+
+/// No-op favorite sync on non-Unix targets.
+#[cfg(not(unix))]
+pub fn sync_tray_favorites<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _favorites: Vec<String>,
+) -> crate::tray_accounts::TrayIconState {
+    get_tray_icon_state()
+}
+
+/// Toggles extra system tray icons for the remaining favorite accounts.
 #[cfg(target_os = "linux")]
-fn toggle_extra_account_icons() {
+pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> crate::tray_accounts::TrayIconState {
     let needs_state = TRAY_CONTROLLER
         .lock()
         .ok()
-        .and_then(|guard| guard.as_ref().map(|c| c.latest_state.is_none()))
+        .and_then(|guard| guard.as_ref().map(|c| c.store.claude.is_none()))
         .unwrap_or(false);
     let fallback_state = if needs_state {
         crate::commands::claude_switcher::read_current_state().ok()
@@ -964,23 +1324,33 @@ fn toggle_extra_account_icons() {
         None
     };
 
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
         && let Some(controller) = guard.as_mut()
     {
-        if controller.latest_state.is_none()
+        if controller.store.claude.is_none()
             && let Some(state) = fallback_state
         {
             controller.sync_state(state);
         }
         controller.toggle_extras();
-    }
+        controller.current_icon_state()
+    } else {
+        get_tray_icon_state()
+    };
+    emit_tray_icon_state(app, &state);
+    state
 }
 
+/// No-op extra tray icon toggle on non-Linux targets.
 #[cfg(not(target_os = "linux"))]
-fn toggle_extra_account_icons() {}
+pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+) -> crate::tray_accounts::TrayIconState {
+    get_tray_icon_state()
+}
 
 /// Updates the system tray icon and tooltip if the tray has been initialized.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn notify_switcher_state(state: &SwitcherStateView) {
     if let Ok(mut guard) = TRAY_CONTROLLER.lock()
         && let Some(controller) = guard.as_mut()
@@ -989,7 +1359,47 @@ pub fn notify_switcher_state(state: &SwitcherStateView) {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// Updates cached Codex accounts used for system tray icons.
+#[cfg(unix)]
+pub fn notify_codex_accounts(accounts: &[crate::codex_accounts::CodexAccount]) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.sync_codex(accounts.to_vec());
+    }
+}
+
+/// Updates cached Platon accounts used for system tray icons.
+#[cfg(unix)]
+pub fn notify_platon_accounts(accounts: &[crate::platon_accounts::PlatonAccount]) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.sync_platon(accounts.to_vec());
+    }
+}
+
+/// Updates cached Meta accounts used for system tray icons.
+#[cfg(unix)]
+pub fn notify_meta_accounts(accounts: &[crate::meta_accounts::MetaAccount]) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.sync_meta(accounts.to_vec());
+    }
+}
+
+/// Updates cached OpenRouter accounts used for system tray icons.
+#[cfg(unix)]
+pub fn notify_openrouter_accounts(accounts: &[crate::openrouter_accounts::OpenRouterAccount]) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.sync_openrouter(accounts.to_vec());
+    }
+}
+
+#[cfg(all(test, unix))]
 fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {
     state.accounts.iter().find(|a| a.active).or_else(|| {
         state
@@ -999,7 +1409,7 @@ fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
 fn base_account_label(account: &SwitcherAccount) -> String {
     let display_name = account.display_name.trim();
     let email = account.email.trim();
@@ -1012,7 +1422,7 @@ fn base_account_label(account: &SwitcherAccount) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
 fn count_base_labels(accounts: &[SwitcherAccount]) -> HashMap<String, usize> {
     let mut counts = HashMap::new();
     for account in accounts {
@@ -1021,7 +1431,7 @@ fn count_base_labels(accounts: &[SwitcherAccount]) -> HashMap<String, usize> {
     counts
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
 fn disambiguated_account_label(
     account: &SwitcherAccount,
     label_counts: &HashMap<String, usize>,
@@ -1035,7 +1445,7 @@ fn disambiguated_account_label(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
 fn snapshot_from_account(account: &SwitcherAccount, account_label: String) -> TrayUsageSnapshot {
     let Some(usage) = account.usage.as_ref() else {
         return TrayUsageSnapshot::Offline;
@@ -1043,14 +1453,10 @@ fn snapshot_from_account(account: &SwitcherAccount, account_label: String) -> Tr
     if usage.session.is_none() && usage.weekly.is_none() {
         return TrayUsageSnapshot::Offline;
     }
-    TrayUsageSnapshot::Active {
-        account_label,
-        five_hour: usage.session,
-        seven_day: usage.weekly,
-    }
+    TrayUsageSnapshot::claude(account_label, usage.session, usage.weekly)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, target_os = "linux"))]
 fn tooltip_for_account(label: &str, snapshot: &TrayUsageSnapshot) -> String {
     match snapshot {
         TrayUsageSnapshot::Offline => format!("Agents Manager — {label}"),
@@ -1058,7 +1464,7 @@ fn tooltip_for_account(label: &str, snapshot: &TrayUsageSnapshot) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, target_os = "linux"))]
 fn build_extra_account_icons(
     state: &SwitcherStateView,
 ) -> Vec<(String, String, TrayUsageSnapshot, String)> {
@@ -1079,7 +1485,7 @@ fn build_extra_account_icons(
 }
 
 /// Converts a Claude switcher state view into a tray usage snapshot.
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
 pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
     let Some(account) = find_active_account(state) else {
         return TrayUsageSnapshot::Offline;
@@ -1089,10 +1495,80 @@ pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnaps
     snapshot_from_account(account, label)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(codex_state) = app.try_state::<crate::codex_accounts::CodexAccountsState>()
+        && let Ok(accounts) = codex_state.list()
+    {
+        notify_codex_accounts(&accounts);
+    }
+    if let Ok(accounts) = crate::platon_accounts::list_accounts() {
+        notify_platon_accounts(&accounts);
+    }
+    if let Ok(accounts) = crate::meta_accounts::list_accounts() {
+        notify_meta_accounts(&accounts);
+    }
+    if let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
+        notify_openrouter_accounts(&accounts);
+    }
+}
+
+#[cfg(unix)]
+fn refresh_visible_non_claude_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let keys = TRAY_CONTROLLER
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(TrayController::visible_non_claude_keys))
+        .unwrap_or_default();
+    if keys.is_empty() {
+        return;
+    }
+    let mut refreshed_codex = false;
+    let mut refreshed_platon = false;
+    let mut refreshed_meta = false;
+    let mut refreshed_openrouter = false;
+
+    for key in keys {
+        if let Some(id) = key.strip_prefix("codex:") {
+            if let Some(state) = app.try_state::<crate::codex_accounts::CodexAccountsState>() {
+                let _ = state.refresh_one(id);
+                refreshed_codex = true;
+            }
+        } else if let Some(id) = key.strip_prefix("platon:") {
+            let _ = crate::platon_accounts::refresh_account(id);
+            refreshed_platon = true;
+        } else if let Some(id) = key.strip_prefix("meta:") {
+            if let Some(state) = app.try_state::<Arc<crate::meta_accounts::MetaAccountsState>>() {
+                let _ = crate::meta_accounts::refresh_account(&state, id);
+                refreshed_meta = true;
+            }
+        } else if let Some(id) = key.strip_prefix("openrouter:") {
+            let _ = crate::openrouter_accounts::refresh_account(id);
+            refreshed_openrouter = true;
+        }
+    }
+
+    if refreshed_codex
+        && let Some(state) = app.try_state::<crate::codex_accounts::CodexAccountsState>()
+        && let Ok(accounts) = state.list()
+    {
+        notify_codex_accounts(&accounts);
+    }
+    if refreshed_platon && let Ok(accounts) = crate::platon_accounts::list_accounts() {
+        notify_platon_accounts(&accounts);
+    }
+    if refreshed_meta && let Ok(accounts) = crate::meta_accounts::list_accounts() {
+        notify_meta_accounts(&accounts);
+    }
+    if refreshed_openrouter && let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
+        notify_openrouter_accounts(&accounts);
+    }
+}
+
+#[cfg(unix)]
 fn spawn_tray_usage_sync<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
-    handle: crate::sni_tray::SniTrayHandle,
+    is_closed: impl Fn() -> bool + Send + 'static,
 ) {
     use crate::commands::claude_switcher::{
         publish_switcher_state, read_current_state, refresh_active_account_quota,
@@ -1102,13 +1578,14 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
         .spawn(move || {
             {
                 let _startup_loading = begin_loading();
+                load_cached_provider_accounts(&app);
                 if let Ok(state) = read_current_state() {
                     publish_switcher_state(&app, &state);
                 }
             }
 
             loop {
-                if handle.is_closed() {
+                if is_closed() {
                     break;
                 }
                 {
@@ -1118,6 +1595,7 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
                     {
                         publish_switcher_state(&app, &state);
                     }
+                    refresh_visible_non_claude_accounts(&app);
                 }
                 std::thread::sleep(Duration::from_secs(300));
             }
@@ -1167,7 +1645,7 @@ fn write_dev_desktop_entry_in(
     remove_previous_dev_desktop_entry(&apps_dir);
     let desktop_path = apps_dir.join(DEV_DESKTOP_FILE);
     let desktop_content = format!(
-        "[Desktop Entry]\nType=Application\nName=Agents Manager (Dev)\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
+        "[Desktop Entry]\nType=Application\nName=Agents Manager (Dev)\nComment=Manage local and remote AI coding agent configurations\nExec=env GDK_BACKEND=x11 {}\nIcon=agents-manager\nTerminal=false\nNoDisplay=true\nCategories=Development;Utility;\nStartupWMClass=agents-manager\n",
         exe.display(),
     );
     if std::fs::read_to_string(&desktop_path).ok().as_deref() != Some(desktop_content.as_str()) {
@@ -1238,6 +1716,7 @@ mod tests {
         assert_eq!(std::fs::read(&icon).unwrap(), APP_ICON_PNG);
         let content = std::fs::read_to_string(&desktop).unwrap();
         assert!(content.contains("Name=Agents Manager (Dev)\n"));
+        assert!(content.contains("NoDisplay=true\n"));
         assert!(content.contains("Icon=agents-manager"));
         assert!(content.contains("StartupWMClass=agents-manager"));
         assert!(content.contains(&format!("Exec=env GDK_BACKEND=x11 {}", exe.display())));
@@ -1424,7 +1903,7 @@ mod positioning_tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod snapshot_tests {
     use super::*;
@@ -1488,11 +1967,7 @@ mod snapshot_tests {
 
         assert_eq!(
             snapshot_from_switcher_state(&state),
-            TrayUsageSnapshot::Active {
-                account_label: "Work".to_owned(),
-                five_hour: Some(42.5),
-                seven_day: Some(15.0),
-            }
+            TrayUsageSnapshot::claude("Work", Some(42.5), Some(15.0))
         );
     }
 
@@ -1561,11 +2036,7 @@ mod snapshot_tests {
         );
         assert_eq!(
             snapshot_from_switcher_state(&email_fallback),
-            TrayUsageSnapshot::Active {
-                account_label: "user@example.com".to_owned(),
-                five_hour: Some(10.0),
-                seven_day: None,
-            }
+            TrayUsageSnapshot::claude("user@example.com", Some(10.0), None)
         );
 
         let uuid_fallback = make_state(
@@ -1580,11 +2051,7 @@ mod snapshot_tests {
         );
         assert_eq!(
             snapshot_from_switcher_state(&uuid_fallback),
-            TrayUsageSnapshot::Active {
-                account_label: "acct-1".to_owned(),
-                five_hour: None,
-                seven_day: Some(30.0),
-            }
+            TrayUsageSnapshot::claude("acct-1", None, Some(30.0))
         );
     }
 
@@ -1612,11 +2079,7 @@ mod snapshot_tests {
 
         assert_eq!(
             snapshot_from_switcher_state(&state),
-            TrayUsageSnapshot::Active {
-                account_label: "Second".to_owned(),
-                five_hour: Some(60.0),
-                seven_day: Some(20.0),
-            }
+            TrayUsageSnapshot::claude("Second", Some(60.0), Some(20.0))
         );
     }
 
@@ -1661,6 +2124,7 @@ mod snapshot_tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names() {
         let state = make_state(
@@ -1697,5 +2161,55 @@ mod snapshot_tests {
         assert_eq!(extras[1].1, "Work");
         assert_eq!(extras[1].2, TrayUsageSnapshot::Offline);
         assert_eq!(extras[1].3, "Agents Manager — Work");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
+        #[derive(Default)]
+        struct FakeSink {
+            updates: Mutex<Vec<(Vec<u8>, String)>>,
+        }
+
+        impl NativeTraySink for FakeSink {
+            fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str) {
+                self.updates
+                    .lock()
+                    .unwrap()
+                    .push((rgba, tooltip.to_owned()));
+            }
+
+            fn is_closed(&self) -> bool {
+                false
+            }
+        }
+
+        let sink = Arc::new(FakeSink::default());
+        let mut controller = TrayController::new(PrimaryTrayTarget(
+            Arc::clone(&sink) as Arc<dyn NativeTraySink>
+        ));
+
+        let active_state = make_state(
+            vec![make_account(
+                "acct-1",
+                "Work",
+                "work@example.com",
+                true,
+                Some(make_usage(Some(42.5), Some(15.0))),
+            )],
+            Some("acct-1"),
+        );
+        controller.sync_state(active_state);
+
+        let offline_state = make_state(vec![], None);
+        controller.sync_state(offline_state);
+
+        let updates = sink.updates.lock().unwrap();
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].0.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+        assert_eq!(updates[0].1, "Agents Manager — Work (5h: 43% · 7d: 15%)");
+        assert_eq!(updates[1].0.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+        assert_ne!(updates[0].0, updates[1].0);
+        assert_eq!(updates[1].1, "Agents Manager");
     }
 }

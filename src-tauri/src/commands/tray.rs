@@ -1,3 +1,5 @@
+use crate::tray_accounts::TrayIconState;
+
 /// Hides the tray popover and restores focus to the main application window.
 #[tauri::command]
 #[specta::specta]
@@ -32,6 +34,45 @@ pub fn resize_tray_menu<R: tauri::Runtime>(
 pub fn toggle_tray_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     crate::tray::toggle_tray_menu_from_shortcut(&app);
     Ok(())
+}
+
+/// Returns the current tray icon selection and extra-icons expansion state.
+#[tauri::command]
+#[specta::specta]
+pub fn get_tray_icon_state<R: tauri::Runtime>(
+    _app: tauri::AppHandle<R>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::get_tray_icon_state())
+}
+
+/// Selects which account (`"<provider>:<id>"`) is displayed in the primary system tray icon.
+/// Pass `null` to restore automatic selection (active Claude account).
+#[tauri::command]
+#[specta::specta]
+pub fn set_primary_tray_account<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    account_key: Option<String>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::set_primary_tray_account(&app, account_key))
+}
+
+/// Syncs the list of favorite account keys (`"<provider>:<id>"`) used for extra tray icons.
+#[tauri::command]
+#[specta::specta]
+pub fn sync_tray_favorites<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    favorites: Vec<String>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::sync_tray_favorites(&app, favorites))
+}
+
+/// Toggles visibility of extra system tray icons for the other favorite accounts.
+#[tauri::command]
+#[specta::specta]
+pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::toggle_extra_tray_icons(&app))
 }
 
 /// Exits the desktop application.

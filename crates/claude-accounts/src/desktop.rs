@@ -56,6 +56,40 @@ impl ClaudeDesktopDir {
         Some(Self::from_config_home(&config_home))
     }
 
+    /// Resolves `home/Library/Application Support/Claude` when `home` is absolute.
+    pub fn from_macos_home(home: &Path) -> Option<Self> {
+        if !home.is_absolute() {
+            return None;
+        }
+        Some(Self::new(
+            home.join("Library")
+                .join("Application Support")
+                .join("Claude"),
+        ))
+    }
+
+    /// Resolves `$HOME/Library/Application Support/Claude` when `$HOME` is absolute.
+    pub fn default_macos() -> Option<Self> {
+        let home = std::env::var_os("HOME")?;
+        Self::from_macos_home(Path::new(&home))
+    }
+
+    /// Resolves the default Claude Desktop data directory for the current OS.
+    pub fn default_for_os() -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            Self::default_linux()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Self::default_macos()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            None
+        }
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -439,4 +473,44 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     }
     tmp.persist(dst).map_err(|err| err.error)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::ClaudeDesktopDir;
+    use std::path::Path;
+
+    #[test]
+    fn from_macos_home_resolves_application_support_claude_for_absolute_home() {
+        let resolved = ClaudeDesktopDir::from_macos_home(Path::new("/Users/alice"));
+        assert_eq!(
+            resolved.as_ref().map(ClaudeDesktopDir::dir),
+            Some(Path::new("/Users/alice/Library/Application Support/Claude"))
+        );
+    }
+
+    #[test]
+    fn from_macos_home_rejects_relative_or_empty_home() {
+        assert_eq!(
+            ClaudeDesktopDir::from_macos_home(Path::new("Users/alice")),
+            None
+        );
+        assert_eq!(ClaudeDesktopDir::from_macos_home(Path::new("")), None);
+    }
+
+    #[test]
+    fn default_for_os_matches_host_platform_behavior() {
+        let dir = ClaudeDesktopDir::default_for_os();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if std::env::var_os("HOME").is_some_and(|h| Path::new(&h).is_absolute()) {
+            let desktop = dir.expect("default_for_os should resolve when HOME is absolute");
+            assert_eq!(
+                desktop.dir().file_name().and_then(|n| n.to_str()),
+                Some("Claude")
+            );
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        assert_eq!(dir, None);
+    }
 }

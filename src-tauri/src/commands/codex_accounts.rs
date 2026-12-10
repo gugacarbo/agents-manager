@@ -10,7 +10,9 @@ pub fn get_codex_accounts<R: Runtime>(
     _app: AppHandle<R>,
     state: State<'_, CodexAccountsState>,
 ) -> Result<Vec<CodexAccount>, String> {
-    state.list()
+    let accounts = state.list()?;
+    crate::tray::notify_codex_accounts(&accounts);
+    Ok(accounts)
 }
 
 #[tauri::command]
@@ -31,7 +33,11 @@ pub fn complete_codex_login<R: Runtime>(
     attempt_id: String,
     confirm_identity: bool,
 ) -> Result<CodexLoginCompletion, String> {
-    state.complete_login(&attempt_id, confirm_identity)
+    let completion = state.complete_login(&attempt_id, confirm_identity)?;
+    if let Ok(accounts) = state.list() {
+        crate::tray::notify_codex_accounts(&accounts);
+    }
+    Ok(completion)
 }
 
 #[tauri::command]
@@ -52,7 +58,12 @@ pub async fn refresh_codex_account_quotas<R: Runtime>(
     account_id: String,
 ) -> Result<CodexAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<CodexAccountsState>().refresh_one(&account_id)
+        let state = app.state::<CodexAccountsState>();
+        let account = state.refresh_one(&account_id)?;
+        if let Ok(accounts) = state.list() {
+            crate::tray::notify_codex_accounts(&accounts);
+        }
+        Ok(account)
     })
     .await
     .map_err(|_| "Codex account service is unavailable.".to_owned())?
@@ -64,9 +75,13 @@ pub async fn refresh_all_codex_account_quotas<R: Runtime>(
     app: AppHandle<R>,
     _state: State<'_, CodexAccountsState>,
 ) -> Result<Vec<CodexAccount>, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<CodexAccountsState>().refresh_all())
-        .await
-        .map_err(|_| "Codex account service is unavailable.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let accounts = app.state::<CodexAccountsState>().refresh_all()?;
+        crate::tray::notify_codex_accounts(&accounts);
+        Ok(accounts)
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
 }
 
 #[cfg(test)]
