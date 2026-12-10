@@ -248,15 +248,9 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(import_payload["failedCount"], 1);
     assert_eq!(import_payload["skippedCount"], 0);
     assert_eq!(import_payload["overwrittenCount"], 0);
-    assert!(
-        home.join(".local/share/agents-manager/library/mcps/docs.json")
-            .is_file()
-    );
-    assert!(
-        !home
-            .join(".local/share/agents-manager/library/sync-state.json")
-            .exists()
-    );
+    let data_dir = crate::commands::data_dir().expect("resolve application data dir");
+    assert!(data_dir.join("library/mcps/docs.json").is_file());
+    assert!(!data_dir.join("library/sync-state.json").exists());
 
     let source_resp = test::get_ipc_response(
         &webview,
@@ -282,7 +276,7 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(source_payload["kind"], "local");
     assert_eq!(
         source_payload["localPath"].as_str(),
-        home.join(".local/share/agents-manager/library").to_str()
+        data_dir.join("library").to_str()
     );
     assert!(source_payload["sshEnvId"].is_null());
     assert!(source_payload["remotePath"].is_null());
@@ -345,15 +339,8 @@ fn assert_list_agents_response(home: &Path) {
     .expect("deserialize apply_sync response JSON");
     assert_eq!(apply_items[0]["applied"], true);
     assert!(home.join(".codex/config.toml").is_file());
-    assert!(
-        home.join(".local/share/agents-manager/library-state/sync-state.json")
-            .is_file()
-    );
-    assert!(
-        !home
-            .join(".local/share/agents-manager/library/sync-state.json")
-            .exists()
-    );
+    assert!(data_dir.join("library-state/sync-state.json").is_file());
+    assert!(!data_dir.join("library/sync-state.json").exists());
 
     for cmd in [
         "get_platon_accounts",
