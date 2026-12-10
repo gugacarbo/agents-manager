@@ -68,7 +68,9 @@ pub fn watch_path(
 
 fn observed_hash(path: &Path) -> Option<Option<String>> {
     match fs::symlink_metadata(path) {
-        Ok(_) => agents_manager_core::config::disk_sha256(path).ok().map(Some),
+        Ok(_) => agents_manager_core::config::disk_sha256(path)
+            .ok()
+            .map(Some),
         Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
         Err(_) => None,
     }
