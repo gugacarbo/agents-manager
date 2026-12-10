@@ -3,8 +3,8 @@
 ```yaml
 casa-repo-id: agents-manager # used in cross-repo references (repo:ADR-0001)
 casa-tier: T1 # T0 (light) | T1 (standard) — STANDARD §3
-casa-version: 1.11 # adopted CASA contract version (repo promise, ADR-0010)
-casa-standard-ref: d28335d # source casa-standard snapshot — stamped by casa-init
+casa-version: 1.13 # adopted CASA contract version (repo promise, ADR-0010)
+casa-standard-ref: 96f8d30 # source casa-standard snapshot — stamped by casa-init
 ```
 
 > Standard: https://github.com/atplus-digital/casa-standard (STANDARD.md) ROUTER (CASA §4): always
