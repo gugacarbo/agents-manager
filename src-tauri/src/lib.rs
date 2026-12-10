@@ -1,23 +1,27 @@
 #[cfg(target_os = "linux")]
 mod appimage_restart;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod codex_accounts;
 pub mod commands;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod meta_accounts;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+mod open_url;
+#[cfg(unix)]
 mod openrouter_accounts;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod platon_accounts;
 mod preferences_state;
 mod remote_state;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+mod secret_store;
+#[cfg(unix)]
 mod shell_env;
 #[cfg(target_os = "linux")]
 mod sni_tray;
 mod sync_preview;
 mod tray;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod tray_icon;
 mod tray_shortcut;
 mod watcher;
@@ -77,7 +81,7 @@ macro_rules! build_specta {
 }
 
 fn specta_builder() -> Builder<tauri::Wry> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         build_specta!(
             tauri::Wry,
@@ -114,13 +118,13 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::openrouter_accounts::remove_openrouter_account,
         )
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         build_specta!(tauri::Wry)
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
     build_specta!(
         tauri::test::MockRuntime,
@@ -158,7 +162,7 @@ fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
     )
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 fn with_ipc_handler<R: tauri::Runtime>(
     app: tauri::Builder<R>,
     specta: &Builder<R>,
@@ -172,11 +176,11 @@ fn configure_app<R: tauri::Runtime>(
     enable_tray: bool,
 ) -> tauri::Builder<R> {
     use tauri::{Emitter, Manager};
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let app = app.manage(commands::claude_switcher::PublishedSwitcherState::default());
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let app = app.manage(codex_accounts::CodexAccountsState::default());
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let app = app.manage(std::sync::Arc::new(
         meta_accounts::MetaAccountsState::default(),
     ));
@@ -216,7 +220,7 @@ fn configure_app<R: tauri::Runtime>(
         .invoke_handler(specta.invoke_handler())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 #[allow(clippy::expect_used)]
 mod ipc_smoke;
 
@@ -360,21 +364,24 @@ mod tests {
         assert!(content.contains("resizeTrayMenu"));
         assert!(content.contains("toggleTrayMenu"));
         assert!(content.contains("quitApp"));
-        #[cfg(target_os = "linux")]
-        assert!(content.contains("getClaudeSwitcherState"));
-        #[cfg(target_os = "linux")]
-        assert!(content.contains("switchClaudeDesktopAccount"));
-        #[cfg(target_os = "linux")]
-        assert!(content.contains("SwitcherStateView"));
-        #[cfg(target_os = "linux")]
-        assert!(content.contains("SwitcherError"));
+        #[cfg(unix)]
+        {
+            assert!(content.contains("getClaudeSwitcherState"));
+            assert!(content.contains("switchClaudeDesktopAccount"));
+            assert!(content.contains("SwitcherStateView"));
+            assert!(content.contains("SwitcherError"));
+            assert!(content.contains("addPlatonAccount"));
+            assert!(content.contains("addMetaAccount"));
+            assert!(content.contains("addOpenrouterAccount"));
+            assert!(content.contains("getCodexAccounts"));
+        }
         assert!(content.contains("AppPreferences"));
         assert!(content.contains("AgentSummary"));
         assert!(content.contains("CoreError"));
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn committed_typescript_bindings_are_up_to_date() {
         let temp = tempdir().unwrap();
         let generated_path = temp.path().join("tauri.ts");
@@ -391,7 +398,7 @@ mod tests {
 
     #[test]
     #[ignore]
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn export_bindings_to_repo() {
         export_bindings_to(&default_bindings_path()).unwrap();
     }

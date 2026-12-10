@@ -1,7 +1,7 @@
 use std::path::Path;
 
 pub mod desktop;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod process;
 pub mod quota_icon;
 pub mod sessions;

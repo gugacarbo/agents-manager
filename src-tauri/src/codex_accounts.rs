@@ -656,22 +656,7 @@ fn validate_auth_url(url: &str) -> Result<(), String> {
 
 fn open_browser(url: &str) -> Result<(), String> {
     validate_auth_url(url)?;
-    let mut opener = Command::new("xdg-open")
-        .host_env()
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Could not open the sign-in page in a browser.".to_owned())?;
-    thread::sleep(Duration::from_millis(100));
-    if opener
-        .try_wait()
-        .is_ok_and(|status| status.is_some_and(|status| !status.success()))
-    {
-        return Err("Could not open the sign-in page in a browser.".to_owned());
-    }
-    Ok(())
+    crate::open_url::open_external_url(url)
 }
 
 impl CodexAccountsState {

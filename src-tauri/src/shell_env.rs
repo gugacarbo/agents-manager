@@ -33,7 +33,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const MAX_OUTPUT_BYTES: u64 = 2 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(5);
 
-const FALLBACK_SHELLS: [&str; 2] = ["/bin/bash", "/bin/sh"];
+const FALLBACK_SHELLS: [&str; 3] = ["/bin/zsh", "/bin/bash", "/bin/sh"];
 const USER_BIN_FALLBACKS: [&str; 5] = [
     ".local/bin",
     ".codex/packages/standalone/current/bin",
@@ -279,6 +279,11 @@ fn merge_path_entries(
         }
     }
     push_dir(PathBuf::from("/usr/local/bin"));
+    #[cfg(target_os = "macos")]
+    {
+        push_dir(PathBuf::from("/opt/homebrew/bin"));
+        push_dir(PathBuf::from("/opt/homebrew/sbin"));
+    }
 
     std::env::join_paths(dirs).ok()
 }

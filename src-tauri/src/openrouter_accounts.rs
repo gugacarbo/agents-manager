@@ -12,13 +12,11 @@ use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
 
-use agents_manager_core::host_command::HostCommandExt;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -221,22 +219,7 @@ fn validate_verification_url(url: &str) -> Result<(), String> {
 
 fn open_browser(url: &str) -> Result<(), String> {
     validate_verification_url(url)?;
-    let mut opener = Command::new("xdg-open")
-        .host_env()
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Could not open the sign-in page in a browser.".to_owned())?;
-    thread::sleep(Duration::from_millis(100));
-    if opener
-        .try_wait()
-        .is_ok_and(|status| status.is_some_and(|status| !status.success()))
-    {
-        return Err("Could not open the sign-in page in a browser.".into());
-    }
-    Ok(())
+    crate::open_url::open_external_url(url)
 }
 
 fn extract_callback_code(request_target: &str, expected_state: &str) -> Result<String, String> {
@@ -516,19 +499,19 @@ struct SecretServiceStore;
 
 impl SecretIo for SecretServiceStore {
     fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
-        store_secret(account_id, secret)
+        crate::secret_store::store(SECRET_APPLICATION, account_id, "OpenRouter API key", secret)
     }
 
     fn lookup(&self, account_id: &str) -> Result<String, String> {
-        lookup_secret(account_id)
+        crate::secret_store::lookup(SECRET_APPLICATION, account_id)
     }
 
     fn lookup_optional(&self, account_id: &str) -> Result<Option<String>, String> {
-        lookup_secret_optional(account_id)
+        crate::secret_store::lookup_optional(SECRET_APPLICATION, account_id)
     }
 
     fn remove(&self, account_id: &str) -> Result<(), String> {
-        remove_secret(account_id)
+        crate::secret_store::remove(SECRET_APPLICATION, account_id)
     }
 }
 
@@ -603,128 +586,6 @@ fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
     REGISTRY_LOCK
         .lock()
         .map_err(|_| "OpenRouter account store is unavailable.".to_owned())
-}
-
-fn run_secret_tool(args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("timeout")
-        .host_env()
-        .args(["10s", "secret-tool"])
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|_| {
-            "Linux Secret Service is unavailable. Unlock the keyring and try again.".to_owned()
-        })
-}
-
-fn lookup_secret_optional(account_id: &str) -> Result<Option<String>, String> {
-    let output = run_secret_tool(&[
-        "lookup",
-        "application",
-        SECRET_APPLICATION,
-        "account-id",
-        account_id,
-    ])?;
-    if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
-        return Ok(None);
-    }
-    if !output.status.success() || output.stdout.len() > 16 * 1024 {
-        return Err(
-            "Linux Secret Service could not read this key. Unlock the keyring and try again."
-                .to_owned(),
-        );
-    }
-    let secret = String::from_utf8(output.stdout)
-        .map_err(|_| "Linux Secret Service returned an invalid key.".to_owned())?;
-    let secret = secret.trim_end_matches(['\r', '\n']).to_owned();
-    Ok((!secret.is_empty()).then_some(secret))
-}
-
-fn lookup_secret(account_id: &str) -> Result<String, String> {
-    lookup_secret_optional(account_id)?.ok_or_else(|| {
-        "Linux Secret Service does not contain this key. Add the account again.".to_owned()
-    })
-}
-
-fn store_secret(account_id: &str, secret: &str) -> Result<(), String> {
-    let mut child = Command::new("timeout")
-        .host_env()
-        .args([
-            "10s",
-            "secret-tool",
-            "store",
-            "--label=OpenRouter API key",
-            "application",
-            SECRET_APPLICATION,
-            "account-id",
-            account_id,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| {
-            "Linux Secret Service is unavailable. Unlock the keyring and try again.".to_owned()
-        })?;
-    let Some(mut stdin) = child.stdin.take() else {
-        let _ = child.kill();
-        return Err("Could not store the OpenRouter key in Linux Secret Service.".to_owned());
-    };
-    if stdin
-        .write_all(secret.as_bytes())
-        .and_then(|_| stdin.write_all(b"\n"))
-        .is_err()
-    {
-        let _ = child.kill();
-        return Err("Could not store the OpenRouter key in Linux Secret Service.".to_owned());
-    }
-    drop(stdin);
-    let status = child
-        .wait()
-        .map_err(|_| "Could not store the OpenRouter key in Linux Secret Service.".to_owned())?;
-    if !status.success() {
-        return Err(
-            "Could not store the OpenRouter key in Linux Secret Service. Unlock the keyring and try again."
-                .to_owned(),
-        );
-    }
-    Ok(())
-}
-
-fn remove_secret(account_id: &str) -> Result<(), String> {
-    let cleared = run_secret_tool(&[
-        "clear",
-        "application",
-        SECRET_APPLICATION,
-        "account-id",
-        account_id,
-    ])?;
-    if cleared.status.success() {
-        return Ok(());
-    }
-    if cleared.status.code() != Some(1) || !cleared.stdout.is_empty() || !cleared.stderr.is_empty()
-    {
-        return Err(
-            "Linux Secret Service could not remove this key. Unlock the keyring and try again."
-                .to_owned(),
-        );
-    }
-    // secret-tool clear returns exit code 1 for an absent item; verify that the empty result is
-    // absence rather than a locked or unavailable Secret Service before dropping metadata.
-    let lookup = run_secret_tool(&[
-        "lookup",
-        "application",
-        SECRET_APPLICATION,
-        "account-id",
-        account_id,
-    ])?;
-    if lookup.status.code() == Some(1) && lookup.stdout.is_empty() && lookup.stderr.is_empty() {
-        return Ok(());
-    }
-    Err(
-        "Linux Secret Service could not confirm key removal. Unlock the keyring and try again."
-            .to_owned(),
-    )
 }
 
 fn session_cache() -> &'static Mutex<HashMap<String, SessionAccount>> {

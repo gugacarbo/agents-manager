@@ -180,8 +180,8 @@ pub fn parse_usage(bytes: &[u8]) -> Result<QuotaWindows, SourceError> {
     })
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(unix)]
+mod unix {
     use super::*;
     use crate::desktop::token_cache_of;
     use aes::Aes128;
@@ -190,53 +190,174 @@ mod linux {
     use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     use std::io::Read;
     use std::process::{Command, Stdio};
-    use std::time::Duration;
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+    const MAX_KEYRING_PASSWORD_BYTES: usize = 4096;
+    const KEYRING_TIMEOUT: Duration = Duration::from_secs(10);
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    const LINUX_PBKDF2_ROUNDS: u32 = 1;
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    const MACOS_PBKDF2_ROUNDS: u32 = 1003;
 
-    fn decrypt_with_password(ciphertext: &[u8], password: &[u8]) -> Result<Vec<u8>, SourceError> {
+    pub(super) fn decrypt_with_password_rounds(
+        ciphertext: &[u8],
+        password: &[u8],
+        rounds: u32,
+    ) -> Result<Vec<u8>, SourceError> {
         let mut key = [0u8; 16];
-        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, b"saltysalt", 1, &mut key);
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, b"saltysalt", rounds, &mut key);
         cbc::Decryptor::<Aes128>::new(&key.into(), &[b' '; 16].into())
             .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)
             .map_err(|_| SourceError::Incompatible)
     }
 
-    fn lookup_keyring_password() -> Result<Vec<u8>, SourceError> {
-        // secret-tool queries the user's Secret Service; never pass or log secrets.
-        let output = Command::new("timeout")
-            .host_env()
-            .args(["10s", "secret-tool", "lookup", "application", "Claude"])
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|_| SourceError::KeyringUnavailable)?;
-        if !output.status.success() || output.stdout.len() > 4096 {
-            return Err(SourceError::KeyringUnavailable);
-        }
-        let mut password = output.stdout;
-        if password.last() == Some(&b'\n') {
-            password.pop();
-        }
-        if password.is_empty() {
-            return Err(SourceError::KeyringUnavailable);
-        }
-        Ok(password)
-    }
-
-    /// Decrypts Electron/Chromium `os_crypt` `v10`/`v11` base64 token cache values.
-    pub fn decrypt_cache(cache: &str) -> Result<Vec<u8>, SourceError> {
+    fn decode_cache_parts(cache: &str) -> Result<([u8; 3], Vec<u8>), SourceError> {
         let bytes = STANDARD
             .decode(cache)
             .map_err(|_| SourceError::Incompatible)?;
         let (version, ciphertext) = bytes.split_at_checked(3).ok_or(SourceError::Incompatible)?;
-        match version {
-            b"v10" => decrypt_with_password(ciphertext, b"peanuts"),
+        let prefix: [u8; 3] = version.try_into().map_err(|_| SourceError::Incompatible)?;
+        Ok((prefix, ciphertext.to_vec()))
+    }
+
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(super) fn decrypt_cache_macos_with_password(
+        cache: &str,
+        password: &[u8],
+    ) -> Result<Vec<u8>, SourceError> {
+        let (prefix, ciphertext) = decode_cache_parts(cache)?;
+        match &prefix {
+            b"v10" => decrypt_with_password_rounds(&ciphertext, password, MACOS_PBKDF2_ROUNDS),
+            _ => Err(SourceError::Incompatible),
+        }
+    }
+
+    #[cfg_attr(
+        not(any(test, target_os = "linux", target_os = "macos")),
+        allow(dead_code)
+    )]
+    pub(super) fn parse_keyring_password(mut stdout: Vec<u8>) -> Result<Vec<u8>, SourceError> {
+        if stdout.len() > MAX_KEYRING_PASSWORD_BYTES {
+            return Err(SourceError::KeyringUnavailable);
+        }
+        if stdout.last() == Some(&b'\n') {
+            stdout.pop();
+        }
+        if stdout.is_empty() {
+            return Err(SourceError::KeyringUnavailable);
+        }
+        Ok(stdout)
+    }
+
+    #[cfg_attr(
+        not(any(test, target_os = "linux", target_os = "macos")),
+        allow(dead_code)
+    )]
+    pub(super) fn run_keyring_command(
+        program: &str,
+        args: &[&str],
+    ) -> Result<Vec<u8>, SourceError> {
+        // Keyring/Keychain CLI tools query the user's secret store; never pass or log secrets.
+        let mut child = Command::new(program)
+            .host_env()
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| SourceError::KeyringUnavailable)?;
+
+        let mut child_stdout = child.stdout.take();
+        thread::scope(|scope| {
+            let reader = scope.spawn(move || -> Result<Vec<u8>, SourceError> {
+                let mut out = Vec::new();
+                if let Some(stream) = child_stdout.take() {
+                    stream
+                        .take((MAX_KEYRING_PASSWORD_BYTES + 1) as u64)
+                        .read_to_end(&mut out)
+                        .map_err(|_| SourceError::KeyringUnavailable)?;
+                }
+                Ok(out)
+            });
+
+            let deadline = Instant::now() + KEYRING_TIMEOUT;
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status,
+                    Ok(None) => {}
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(SourceError::KeyringUnavailable);
+                    }
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(SourceError::KeyringUnavailable);
+                }
+                thread::sleep(Duration::from_millis(25));
+            };
+
+            let stdout = reader
+                .join()
+                .map_err(|_| SourceError::KeyringUnavailable)??;
+            if !status.success() {
+                return Err(SourceError::KeyringUnavailable);
+            }
+            parse_keyring_password(stdout)
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lookup_linux_keyring_password() -> Result<Vec<u8>, SourceError> {
+        run_keyring_command("secret-tool", &["lookup", "application", "Claude"])
+    }
+
+    #[cfg(target_os = "macos")]
+    fn lookup_macos_keychain_password() -> Result<Vec<u8>, SourceError> {
+        run_keyring_command(
+            "/usr/bin/security",
+            &["find-generic-password", "-s", "Claude Safe Storage", "-w"],
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn decrypt_cache_linux(cache: &str) -> Result<Vec<u8>, SourceError> {
+        let (prefix, ciphertext) = decode_cache_parts(cache)?;
+        match &prefix {
+            b"v10" => decrypt_with_password_rounds(&ciphertext, b"peanuts", LINUX_PBKDF2_ROUNDS),
             b"v11" => {
-                let password = lookup_keyring_password()?;
-                decrypt_with_password(ciphertext, &password)
-                    .or_else(|_| decrypt_with_password(ciphertext, b""))
+                let password = lookup_linux_keyring_password()?;
+                decrypt_with_password_rounds(&ciphertext, &password, LINUX_PBKDF2_ROUNDS).or_else(
+                    |_| decrypt_with_password_rounds(&ciphertext, b"", LINUX_PBKDF2_ROUNDS),
+                )
             }
             _ => Err(SourceError::Incompatible),
+        }
+    }
+
+    /// Decrypts Electron/Chromium `os_crypt` base64 token cache values for the host OS.
+    pub fn decrypt_cache(cache: &str) -> Result<Vec<u8>, SourceError> {
+        #[cfg(target_os = "linux")]
+        {
+            decrypt_cache_linux(cache)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let (prefix, _) = decode_cache_parts(cache)?;
+            if &prefix != b"v10" {
+                return Err(SourceError::Incompatible);
+            }
+            let password = lookup_macos_keychain_password()?;
+            decrypt_cache_macos_with_password(cache, &password)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = cache;
+            Err(SourceError::Unavailable)
         }
     }
 
@@ -323,10 +444,10 @@ mod linux {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub use linux::{HttpQuotaApiClient, access_token_from_config, decrypt_cache};
+#[cfg(unix)]
+pub use unix::{HttpQuotaApiClient, access_token_from_config, decrypt_cache};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 pub fn access_token_from_config(
     _config_path: &Path,
     _account: &str,
@@ -335,12 +456,21 @@ pub fn access_token_from_config(
     Err(SourceError::Unavailable)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use aes::Aes128;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+
+    fn encrypt_os_crypt(prefix: &[u8; 3], password: &[u8], rounds: u32, plain: &[u8]) -> String {
+        let mut key = [0u8; 16];
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, b"saltysalt", rounds, &mut key);
+        let ciphertext = cbc::Encryptor::<Aes128>::new(&key.into(), &[b' '; 16].into())
+            .encrypt_padded_vec_mut::<Pkcs7>(plain);
+        STANDARD.encode([prefix.as_slice(), ciphertext.as_slice()].concat())
+    }
 
     #[test]
     fn selects_only_unexpired_active_account_profile_token() {
@@ -361,11 +491,13 @@ mod tests {
 
     #[test]
     fn decrypts_v10_cache_and_rejects_unknown_prefix() {
-        let mut key = [0u8; 16];
-        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(b"peanuts", b"saltysalt", 1, &mut key);
-        let ciphertext = cbc::Encryptor::<Aes128>::new(&key.into(), &[b' '; 16].into())
-            .encrypt_padded_vec_mut::<Pkcs7>(br#"{"fixture":true}"#);
-        let encoded = STANDARD.encode([b"v10".as_slice(), ciphertext.as_slice()].concat());
+        let encoded = encrypt_os_crypt(b"v10", b"peanuts", 1, br#"{"fixture":true}"#);
+        let decoded_bytes = STANDARD.decode(&encoded).unwrap();
+        assert_eq!(
+            unix::decrypt_with_password_rounds(&decoded_bytes[3..], b"peanuts", 1).as_deref(),
+            Ok(br#"{"fixture":true}"#.as_slice())
+        );
+        #[cfg(target_os = "linux")]
         assert_eq!(
             decrypt_cache(&encoded).as_deref(),
             Ok(br#"{"fixture":true}"#.as_slice())
@@ -373,6 +505,44 @@ mod tests {
         assert_eq!(
             decrypt_cache(&STANDARD.encode(b"v99invalid")),
             Err(SourceError::Incompatible)
+        );
+    }
+
+    #[test]
+    fn decrypts_macos_v10_cache_with_1003_iterations_and_rejects_invalid() {
+        let encoded = encrypt_os_crypt(b"v10", b"safe-storage-secret", 1003, br#"{"macos":true}"#);
+        assert_eq!(
+            unix::decrypt_cache_macos_with_password(&encoded, b"safe-storage-secret").as_deref(),
+            Ok(br#"{"macos":true}"#.as_slice())
+        );
+        assert_eq!(
+            unix::decrypt_cache_macos_with_password(&encoded, b"wrong-secret"),
+            Err(SourceError::Incompatible)
+        );
+        let v11 = encrypt_os_crypt(b"v11", b"safe-storage-secret", 1003, br#"{"macos":true}"#);
+        assert_eq!(
+            unix::decrypt_cache_macos_with_password(&v11, b"safe-storage-secret"),
+            Err(SourceError::Incompatible)
+        );
+    }
+
+    #[test]
+    fn parses_keyring_password_output_and_handles_missing_command() {
+        assert_eq!(
+            unix::parse_keyring_password(b"secret-pass\n".to_vec()).as_deref(),
+            Ok(b"secret-pass".as_slice())
+        );
+        assert_eq!(
+            unix::parse_keyring_password(b"\n".to_vec()),
+            Err(SourceError::KeyringUnavailable)
+        );
+        assert_eq!(
+            unix::parse_keyring_password(vec![b'a'; 4097]),
+            Err(SourceError::KeyringUnavailable)
+        );
+        assert_eq!(
+            unix::run_keyring_command("/nonexistent-keyring-binary-for-test", &[]),
+            Err(SourceError::KeyringUnavailable)
         );
     }
 

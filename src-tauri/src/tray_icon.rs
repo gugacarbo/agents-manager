@@ -7,11 +7,12 @@ use agents_manager_claude_accounts::quota_icon::{
     resolve_weekly_bottleneck as resolve_quota_bottleneck, sanitize_pct,
 };
 
-/// Width and height of the default rendered RGBA tray icon in pixels (used by unit tests).
-#[cfg(test)]
+/// Width and height of the default rendered RGBA tray icon in pixels.
+#[cfg(any(test, not(target_os = "linux")))]
 pub const ICON_SIZE: u32 = 64;
 
 /// Native pixel sizes rendered for multi-resolution `StatusNotifierItem` `IconPixmap`.
+#[cfg(any(test, target_os = "linux"))]
 pub const TRAY_ICON_SIZES: &[u32] = &[22, 32, 64, 128];
 
 /// Number of frames in one full rotation of the tray animations.
@@ -247,13 +248,20 @@ pub fn format_tray_tooltip(snapshot: &TrayUsageSnapshot) -> String {
 /// Renders the default `64x64` RGBA8 system tray icon for the given usage snapshot.
 #[cfg(test)]
 pub fn render_tray_icon(snapshot: &TrayUsageSnapshot) -> Vec<u8> {
-    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let bottleneck = resolve_weekly_bottleneck(snapshot, false);
-    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, bottleneck);
+    render_tray_icon_rgba(snapshot, bottleneck)
+}
+
+/// Renders the `64x64` RGBA8 system tray icon for the given usage snapshot and bottleneck state.
+#[cfg(any(test, not(target_os = "linux")))]
+pub fn render_tray_icon_rgba(snapshot: &TrayUsageSnapshot, weekly_bottleneck: bool) -> Vec<u8> {
+    let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
+    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, weekly_bottleneck);
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
 /// Renders the multi-resolution icon set (`TRAY_ICON_SIZES`) sharing one geometry/plan pass.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_tray_icon_set(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
@@ -268,6 +276,7 @@ pub fn render_tray_icon_set(
 
 /// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the opposite dual-arc swap animation
 /// across all `TRAY_ICON_SIZES`.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_switching_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
@@ -279,6 +288,7 @@ pub fn render_switching_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
 
 /// Renders one frame (`0..SWITCH_ANIMATION_FRAMES`) of the hexagonal loading spinner
 /// across all `TRAY_ICON_SIZES`.
+#[cfg(any(test, target_os = "linux"))]
 pub fn render_loading_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
@@ -288,14 +298,16 @@ pub fn render_loading_frame_set(frame_index: usize) -> Vec<(u32, Vec<u8>)> {
         .collect()
 }
 
-#[cfg(test)]
+/// Renders one `64x64` RGBA8 frame (`0..SWITCH_ANIMATION_FRAMES`) of the hexagonal loading spinner.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn render_loading_frame(frame_index: usize) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::loading_frame(frame_index, &outer_ring);
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
-#[cfg(test)]
+/// Renders one `64x64` RGBA8 frame (`0..SWITCH_ANIMATION_FRAMES`) of the opposite dual-arc swap animation.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn render_switching_frame(frame_index: usize) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
     let plan = RenderPlan::switching_frame(frame_index, &outer_ring);
@@ -847,6 +859,8 @@ mod tests {
         let expected_len = (ICON_SIZE * ICON_SIZE * 4) as usize;
         assert_eq!(render_tray_icon(&active).len(), expected_len);
         assert_eq!(render_tray_icon(&offline).len(), expected_len);
+        assert_eq!(render_tray_icon_rgba(&active, false).len(), expected_len);
+        assert_eq!(render_tray_icon_rgba(&active, true).len(), expected_len);
 
         let set = render_tray_icon_set(&active, false);
         assert_eq!(set.len(), TRAY_ICON_SIZES.len());

@@ -354,4 +354,35 @@ fn assert_list_agents_response(home: &Path) {
             .join(".local/share/agents-manager/library/sync-state.json")
             .exists()
     );
+
+    for cmd in [
+        "get_platon_accounts",
+        "get_meta_accounts",
+        "get_openrouter_accounts",
+        "get_codex_accounts",
+    ] {
+        let resp = test::get_ipc_response(
+            &webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: webview.url().expect("webview URL"),
+                body: Default::default(),
+                headers: Default::default(),
+                invoke_key: test::INVOKE_KEY.into(),
+            },
+        )
+        .unwrap_or_else(|err| panic!("{cmd} must succeed over IPC, got {err:?}"));
+        let InvokeResponseBody::Json(json) = resp else {
+            panic!("expected a JSON IPC response for {cmd}, got {resp:?}");
+        };
+        let payload = tauri::utils::config::parse::parse_json_value(&json, Path::new(cmd))
+            .unwrap_or_else(|err| panic!("deserialize {cmd} response JSON: {err}"));
+        assert_eq!(
+            payload.as_array().map(Vec::len),
+            Some(0),
+            "expected empty account list for {cmd}, got {payload:?}"
+        );
+    }
 }

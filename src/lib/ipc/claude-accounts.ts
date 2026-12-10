@@ -81,7 +81,7 @@ const SWITCHER_ERROR_MESSAGES = {
 	storageUnavailable:
 		"Local account storage is unavailable. Check access to the app data directory.",
 	keyringUnavailable:
-		"Could not access the Linux keyring. Unlock it and check that secret-tool is installed.",
+		"Could not access the system keyring. Unlock it and try again.",
 	operationInProgress:
 		"Another Claude Desktop account operation is already in progress. Try again shortly.",
 	accountNotFound:

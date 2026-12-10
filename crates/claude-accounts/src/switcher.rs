@@ -217,15 +217,16 @@ impl ClaudeDesktopSwitcher {
         self
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub fn system(store_dir: PathBuf) -> Result<Self, SwitcherError> {
-        let desktop = ClaudeDesktopDir::default_linux().ok_or(SwitcherError::StorageUnavailable)?;
+        let desktop =
+            ClaudeDesktopDir::default_for_os().ok_or(SwitcherError::StorageUnavailable)?;
         let api =
             crate::source::HttpQuotaApiClient::new().map_err(|_| SwitcherError::ApiUnavailable)?;
         Ok(Self::new(
             store_dir,
             desktop,
-            Arc::new(crate::process::LinuxDesktopProcessController),
+            crate::process::default_process_controller(),
             Arc::new(api),
             Arc::new(crate::ssh_import::SystemSshRunner),
         ))
