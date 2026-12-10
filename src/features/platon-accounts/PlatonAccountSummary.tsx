@@ -1,18 +1,21 @@
-import { AlertCircle, RefreshCw } from "lucide-react";
-import {
-	AccountQuotaHeader,
-	AccountQuotaRow,
-} from "@/components/patterns/AccountQuotaLayout";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { RefreshCw } from "lucide-react";
+import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
-import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import {
+	type ProviderAccountAction,
+	ProviderAccountCard,
+} from "@/components/widgets/ProviderAccountCard";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import { formatResetClock } from "@/lib/utils/quota-reset";
+
+function includeDateForDuration(duration: string) {
+	return (
+		duration.endsWith("d") ||
+		(duration.endsWith("h") && Number.parseInt(duration, 10) >= 24)
+	);
+}
 
 export function PlatonAccountSummary({
 	account,
@@ -46,27 +49,37 @@ export function PlatonAccountSummary({
 				group: null,
 				prefix: null,
 			}));
+
+	const actions: ProviderAccountAction[] = [
+		{
+			id: "refresh",
+			label: "Refresh",
+			ariaLabel: `Refresh quota for ${title}`,
+			icon: <RefreshCw aria-hidden="true" />,
+			pendingIcon: <Spinner aria-hidden="true" />,
+			isPending: isBusy,
+			disabled: isBusy,
+			onClick: () => onRefresh(account.id),
+		},
+	];
+
 	return (
-		<Card aria-label={title}>
-			<AccountQuotaHeader
-				aligned
-				identity={
-					<div className="flex flex-wrap items-center gap-2">
-						<AccountPlanBadge
-							plan={usage?.payg ? "Pay as you go" : usage ? "Plan" : null}
-							status={account.status === "ready" ? "Ready" : "Unavailable"}
-						/>
-						<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
-						<FavoriteAccountButton id={`platon:${account.id}`} name={title} />
-						{usage?.blocked && (
-							<Badge variant="muted" className="text-destructive">
-								Blocked
-							</Badge>
-						)}
-						{account.stale && <Badge variant="default">Out of date</Badge>}
-					</div>
-				}
-				quotas={
+		<ProviderAccountCard
+			service="platon"
+			aligned
+			actions={actions}
+			data={{
+				favoriteId: `platon:${account.id}`,
+				title,
+				plan: usage?.payg ? "Pay as you go" : usage ? "Plan" : null,
+				planStatus: account.status === "ready" ? "Ready" : "Unavailable",
+				stale: account.stale,
+				badges: usage?.blocked && (
+					<Badge variant="muted" className="text-destructive">
+						Blocked
+					</Badge>
+				),
+				quotas: (
 					<div className="grid gap-2">
 						{rows.map(({ window, group, prefix }) => {
 							const duration =
@@ -86,9 +99,7 @@ export function PlatonAccountSummary({
 									meaning={shown.label}
 									reset={formatResetClock(
 										window.resetAt,
-										duration.endsWith("d") ||
-											(duration.endsWith("h") &&
-												Number.parseInt(duration, 10) >= 24),
+										includeDateForDuration(duration),
 									)}
 								/>
 							);
@@ -110,33 +121,10 @@ export function PlatonAccountSummary({
 							</p>
 						)}
 					</div>
-				}
-				actions={
-					<Button
-						size="sm"
-						variant="outline"
-						aria-label={`Refresh quota for ${title}`}
-						disabled={isBusy}
-						onClick={() => onRefresh(account.id)}
-					>
-						{isBusy ? (
-							<Spinner aria-hidden="true" />
-						) : (
-							<RefreshCw aria-hidden="true" />
-						)}
-						<span>Refresh</span>
-					</Button>
-				}
-			/>
-			{account.error && (
-				<CardContent className="px-3 pb-3">
-					<Alert variant="destructive">
-						<AlertCircle className="size-4" aria-hidden="true" />
-						<AlertTitle>Platon account needs attention</AlertTitle>
-						<AlertDescription>{account.error}</AlertDescription>
-					</Alert>
-				</CardContent>
-			)}
-		</Card>
+				),
+				error: account.error,
+				errorTitle: "Platon account needs attention",
+			}}
+		/>
 	);
 }

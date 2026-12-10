@@ -10,6 +10,14 @@ import { setQuotaDisplay } from "@/lib/hooks/quota-display";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import { PlatonAccountCard } from "./PlatonAccountCard";
 
+// Mirror the component's host-locale money formatting so expectations hold anywhere.
+const usd = new Intl.NumberFormat(undefined, {
+	style: "currency",
+	currency: "USD",
+});
+const moneyText = (value: number) =>
+	usd.format(value).replace(/[\s\u00a0]+/g, " ");
+
 const account: PlatonAccount = {
 	id: "platon-1",
 	name: "team-key-7f2a",
@@ -98,7 +106,7 @@ describe("PlatonAccountCard", () => {
 		const card = screen.getByRole("article", { name: "team-key-7f2a" });
 		expect(within(card).getByText("Out of date")).toBeVisible();
 		expect(within(card).getByText("The last refresh failed.")).toBeVisible();
-		expect(within(card).getByText("800 credits / 2,000 credits")).toBeVisible();
+		expect(within(card).getByText(/800 credits/)).toBeVisible();
 	});
 
 	it("shows automatic and named budgets separately and uses spent by default", () => {
@@ -117,8 +125,13 @@ describe("PlatonAccountCard", () => {
 			screen.getByRole("heading", { name: "Automatic models" }),
 		).toBeVisible();
 		expect(screen.getByRole("heading", { name: "Named models" })).toBeVisible();
-		expect(screen.getByText("40% used")).toBeVisible();
-		expect(screen.getByText("20% used")).toBeVisible();
+		expect(screen.getByText("40%")).toBeVisible();
+		expect(screen.getByText("20%")).toBeVisible();
+		// Meaning stays available to assistive tech and as a tooltip, like Claude/Codex.
+		expect(screen.getAllByText(/used/)).toHaveLength(2);
+		expect(
+			screen.getByRole("group", { name: "Automatic models, 7d" }),
+		).toHaveTextContent("40%");
 	});
 
 	it("uses remaining percentages when the app preference asks for them", () => {
@@ -134,8 +147,9 @@ describe("PlatonAccountCard", () => {
 				onTestRateLimits={vi.fn()}
 			/>,
 		);
-		expect(screen.getByText("60% remaining")).toBeVisible();
-		expect(screen.getByText("80% remaining")).toBeVisible();
+		expect(screen.getByText("60%")).toBeVisible();
+		expect(screen.getByText("80%")).toBeVisible();
+		expect(screen.getAllByText(/remaining/).length).toBeGreaterThanOrEqual(2);
 	});
 
 	it("shows pay-as-you-go spend and USD balance without a reset", () => {
@@ -176,12 +190,16 @@ describe("PlatonAccountCard", () => {
 			/>,
 		);
 		expect(screen.getByText("Total spend").parentElement).toHaveTextContent(
-			"$0.30",
+			moneyText(0.3),
 		);
 		expect(
-			screen.getByText("Pay as you go budget: $0.30 / $2.00"),
+			screen.getByText(
+				`Pay as you go budget: ${moneyText(0.3)} / ${moneyText(2)}`,
+			),
 		).toBeVisible();
-		expect(screen.getByText("Pay as you go balance: $1.70")).toBeVisible();
+		expect(
+			screen.getByText(`Pay as you go balance: ${moneyText(1.7)}`),
+		).toBeVisible();
 		expect(screen.queryByText(/Resets/)).not.toBeInTheDocument();
 	});
 

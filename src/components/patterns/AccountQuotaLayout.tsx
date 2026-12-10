@@ -56,12 +56,15 @@ export function AccountQuotaRow({
 	percent,
 	meaning,
 	reset,
+	detail,
 }: {
 	label: string;
 	shortLabel: string;
 	percent: number | null;
 	meaning: string;
 	reset: string | null;
+	/** Extra line below the bar (e.g. credit counters); no progress bar when null. */
+	detail?: ReactNode;
 }) {
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: non-form quota summary group.
@@ -90,11 +93,15 @@ export function AccountQuotaRow({
 				<span className="sr-only">Reset: </span>
 				{reset ?? "—"}
 			</span>
-			<Progress
-				aria-hidden="true"
-				value={percent ?? 0}
-				className="col-span-full h-1"
-			/>
+			{detail == null ? (
+				<Progress
+					aria-hidden="true"
+					value={percent ?? 0}
+					className="col-span-full h-1"
+				/>
+			) : (
+				<div className="col-span-full">{detail}</div>
+			)}
 		</div>
 	);
 }

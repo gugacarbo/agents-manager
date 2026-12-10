@@ -138,8 +138,9 @@ describe("CodexAccountsPage", () => {
 		});
 		expect(within(card).getByLabelText("Plan: Plus, Ready")).toBeVisible();
 		expect(within(card).queryByText("Ready")).not.toBeInTheDocument();
-		expect(card).toHaveTextContent("57% remaining");
-		expect(card).toHaveTextContent("79% remaining");
+		expect(card).toHaveTextContent("57%");
+		expect(card).toHaveTextContent("79%");
+		expect(card).toHaveTextContent("remaining");
 		expect(card).toHaveTextContent("Out of date");
 		expect(card).toHaveTextContent("5h");
 		expect(card).toHaveTextContent("7d");

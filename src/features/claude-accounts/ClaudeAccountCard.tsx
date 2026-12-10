@@ -1,6 +1,4 @@
-import { AlertCircle, ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
-import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -11,11 +9,11 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { AccountPlanBadge } from "@/components/widgets/AccountPlanBadge";
-import { FavoriteAccountButton } from "@/components/widgets/FavoriteAccountButton";
+import {
+	type ProviderAccountAction,
+	ProviderAccountCard,
+} from "@/components/widgets/ProviderAccountCard";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
 import {
 	ClaudeAccountQuotas,
@@ -50,8 +48,6 @@ export function ClaudeAccountCard({
 	onRemove,
 }: ClaudeAccountCardProps) {
 	const title = account.displayName.trim() || account.email || account.uuid;
-	const showEmailSubtitle =
-		account.email.trim().length > 0 && account.email !== title;
 	const isSwitching =
 		pendingAction?.kind === "switch" &&
 		pendingAction.accountId === account.uuid;
@@ -62,131 +58,94 @@ export function ClaudeAccountCard({
 		pendingAction?.kind === "remove" &&
 		pendingAction.accountId === account.uuid;
 
-	const quotas = account.usage ? (
-		<ClaudeAccountQuotas usage={account.usage} />
-	) : (
-		<p className="text-xs text-muted-foreground">
-			Quota has not been checked yet.
-		</p>
-	);
+	const actions: ProviderAccountAction[] = [
+		{
+			id: "switch",
+			label: "Switch",
+			ariaLabel: `Switch to ${title}`,
+			icon: <ArrowRightLeft className="size-3.5" aria-hidden="true" />,
+			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
+			isPending: isSwitching,
+			disabled: account.active || isBusy,
+			onClick: () => onSwitch(account.uuid),
+		},
+		{
+			id: "refresh",
+			label: "Refresh",
+			ariaLabel: `Refresh quota for ${title}`,
+			icon: <RefreshCw className="size-3.5" aria-hidden="true" />,
+			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
+			isPending: isRefreshing,
+			disabled: isBusy,
+			onClick: () => onRefresh(account.uuid),
+		},
+	];
+	if (!overview) {
+		actions.push({
+			id: "remove",
+			label: "Remove",
+			ariaLabel: `Remove ${title}`,
+			icon: <Trash2 className="size-3.5" aria-hidden="true" />,
+			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
+			isPending: isRemoving,
+			disabled: account.active || isBusy,
+			onClick: () => onRemove(account.uuid),
+		});
+	}
 
 	return (
-		<Card aria-label={title}>
-			<AccountQuotaHeader
-				aligned={overview}
-				quotas={quotas}
-				identity={
-					<>
-						<div className="flex flex-wrap items-center gap-2">
-							<AccountPlanBadge plan={account.plan} active={account.active} />
-							<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
-							<FavoriteAccountButton
-								id={`claude:${account.uuid}`}
-								name={title}
-							/>
-						</div>
-						{showEmailSubtitle ? (
-							<p className="wrap-anywhere text-xs text-muted-foreground">
-								{account.email}
-							</p>
-						) : null}
-					</>
-				}
-				actions={
-					<>
-						<Button
-							size="sm"
-							variant="outline"
-							aria-label={`Switch to ${title}`}
-							disabled={account.active || isBusy}
-							onClick={() => onSwitch(account.uuid)}
-						>
-							{isSwitching ? (
-								<Spinner className="size-3.5" aria-hidden="true" />
-							) : (
-								<ArrowRightLeft className="size-3.5" aria-hidden="true" />
-							)}
-							<span>Switch</span>
-						</Button>
-						<Button
-							size="sm"
-							variant="outline"
-							aria-label={`Refresh quota for ${title}`}
-							disabled={isBusy}
-							onClick={() => onRefresh(account.uuid)}
-						>
-							{isRefreshing ? (
-								<Spinner className="size-3.5" aria-hidden="true" />
-							) : (
-								<RefreshCw className="size-3.5" aria-hidden="true" />
-							)}
-							<span>Refresh</span>
-						</Button>
-						{!overview && (
-							<Button
-								size="sm"
-								variant="outline"
-								aria-label={`Remove ${title}`}
-								disabled={account.active || isBusy}
-								onClick={() => onRemove(account.uuid)}
-							>
-								{isRemoving ? (
-									<Spinner className="size-3.5" aria-hidden="true" />
-								) : (
-									<Trash2 className="size-3.5" aria-hidden="true" />
-								)}
-								<span>Remove</span>
-							</Button>
-						)}
-					</>
-				}
-			/>
-			<CardContent
-				className={
-					!account.problem && (overview || !account.usage)
-						? "p-0"
-						: "space-y-2 px-3 pb-3"
-				}
-			>
-				<AlertDialog
-					open={isConfirmingSwitch}
-					onOpenChange={(open) => {
-						if (!open) onCancelSwitch?.();
-					}}
-				>
-					<AlertDialogContent>
-						<AlertDialogHeader>
-							<AlertDialogTitle>
-								Switch Claude Desktop account?
-							</AlertDialogTitle>
-							<AlertDialogDescription>
-								Claude Desktop is open. Close it and switch to {title}?
-							</AlertDialogDescription>
-						</AlertDialogHeader>
-						<AlertDialogFooter>
-							<AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-							<AlertDialogAction
-								disabled={isBusy}
-								onClick={() => (onConfirmSwitch ?? onSwitch)(account.uuid)}
-							>
-								Close & switch
-							</AlertDialogAction>
-						</AlertDialogFooter>
-					</AlertDialogContent>
-				</AlertDialog>
-				{account.problem ? (
-					<Alert variant="destructive">
-						<AlertCircle className="size-4" aria-hidden="true" />
-						<AlertTitle>Account attention needed</AlertTitle>
-						<AlertDescription>{account.problem}</AlertDescription>
-					</Alert>
-				) : null}
-				{!overview && account.usage && (
+		<ProviderAccountCard
+			service="claude"
+			aligned={overview}
+			actions={actions}
+			data={{
+				favoriteId: `claude:${account.uuid}`,
+				title,
+				subtitle: account.email,
+				plan: account.plan,
+				active: account.active,
+				quotas: account.usage ? (
+					<ClaudeAccountQuotas usage={account.usage} />
+				) : (
 					<p className="text-xs text-muted-foreground">
-						Last checked: {formatClaudeQuotaTimestamp(account.usage.checkedAt)}
+						Quota has not been checked yet.
 					</p>
-				)}
-			</CardContent>
-		</Card>
+				),
+				errorTitle: "Account attention needed",
+				error: account.problem,
+				lastCheckedAt:
+					!overview && account.usage
+						? formatClaudeQuotaTimestamp(account.usage.checkedAt)
+						: null,
+				footer: (
+					<AlertDialog
+						open={isConfirmingSwitch}
+						onOpenChange={(open) => {
+							if (!open) onCancelSwitch?.();
+						}}
+					>
+						<AlertDialogContent>
+							<AlertDialogHeader>
+								<AlertDialogTitle>
+									Switch Claude Desktop account?
+								</AlertDialogTitle>
+								<AlertDialogDescription>
+									Claude Desktop is open. Close it and switch to {title}?
+								</AlertDialogDescription>
+							</AlertDialogHeader>
+							<AlertDialogFooter>
+								<AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
+								<AlertDialogAction
+									disabled={isBusy}
+									onClick={() => (onConfirmSwitch ?? onSwitch)(account.uuid)}
+								>
+									Close & switch
+								</AlertDialogAction>
+							</AlertDialogFooter>
+						</AlertDialogContent>
+					</AlertDialog>
+				),
+			}}
+		/>
 	);
 }
