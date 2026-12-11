@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -10,13 +11,14 @@ export function SettingsForm({
 	settings: Record<string, string>;
 	onChange: (settings: Record<string, string>) => void;
 }) {
+	const { t } = useTranslation();
 	const id = useId();
 	const [key, setKey] = useState("");
 	const [reveal, setReveal] = useState(false);
 	return (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between">
-				<h3 className="font-medium">Settings</h3>
+				<h3 className="font-medium">{t("settings.title")}</h3>
 				<Toggle
 					variant="outline"
 					size="sm"
@@ -27,7 +29,7 @@ export function SettingsForm({
 				</Toggle>
 			</div>
 			<FieldDescription className="text-xs">
-				Values use JSON syntax. Existing keys and nested objects are preserved.
+				{t("configs.valuesusejsonsyntaxexisting")}
 			</FieldDescription>
 			{Object.entries(settings).map(([name, value]) => (
 				<Field key={name} className="gap-1.5">
@@ -45,7 +47,9 @@ export function SettingsForm({
 			))}
 			<div className="flex items-end gap-2">
 				<Field className="flex-1 gap-1.5">
-					<FieldLabel htmlFor={`${id}-new-key`}>New setting key</FieldLabel>
+					<FieldLabel htmlFor={`${id}-new-key`}>
+						{t("configs.newsettingkey")}
+					</FieldLabel>
 					<Input
 						id={`${id}-new-key`}
 						value={key}
@@ -60,7 +64,7 @@ export function SettingsForm({
 						setKey("");
 					}}
 				>
-					Add setting
+					{t("configs.addsetting")}
 				</Button>
 			</div>
 		</div>

@@ -6,6 +6,7 @@ import {
 	SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function AgentConfigsPage({
 	agentKind: AgentSummary["kind"];
 	projectId?: string;
 }) {
+	const { t } = useTranslation();
 	const [project, setProject] = useState<Project | null>(null);
 	const [entries, setEntries] = useState<ConfigEntry[]>([]);
 	const [doc, setDoc] = useState<ConfigDocument | null>(null);
@@ -99,7 +101,10 @@ export function AgentConfigsPage({
 			}
 		>
 			{error && (
-				<ErrorState title="Could not open configuration" message={error} />
+				<ErrorState
+					title={t("configs.couldnotopenconfiguration")}
+					message={error}
+				/>
 			)}
 			{loading ? (
 				<LoadingState message="Loading configuration files…" />
@@ -125,7 +130,7 @@ export function AgentConfigsPage({
 								</h2>
 								{files.length === 0 ? (
 									<p className="px-4 py-5 text-sm text-muted-foreground">
-										No files found.
+										{t("configs.nofilesfound")}
 									</p>
 								) : (
 									<ul className="divide-y divide-border">
@@ -166,6 +171,7 @@ function ConfigFileRow({
 	selected: boolean;
 	onOpen: () => void;
 }) {
+	const { t } = useTranslation();
 	const file = (
 		<span className="flex min-w-0 flex-col gap-0.5">
 			<span className="font-medium wrap-anywhere">{entry.label}</span>
@@ -193,7 +199,9 @@ function ConfigFileRow({
 				<Badge variant="muted" className="font-mono uppercase">
 					{entry.format}
 				</Badge>
-				{!entry.exists && <Badge variant="muted">Not found</Badge>}
+				{!entry.exists && (
+					<Badge variant="muted">{t("configs.notfound")}</Badge>
+				)}
 			</div>
 		</li>
 	);

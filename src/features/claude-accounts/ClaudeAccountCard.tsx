@@ -1,4 +1,5 @@
 import { ArrowRightLeft, RefreshCw, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -15,10 +16,8 @@ import {
 	ProviderAccountCard,
 } from "@/components/widgets/ProviderAccountCard";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
-import {
-	ClaudeAccountQuotas,
-	formatClaudeQuotaTimestamp,
-} from "./ClaudeAccountQuotas";
+import { ClaudeAccountQuotas } from "./ClaudeAccountQuotas";
+import { formatClaudeQuotaTimestamp } from "./claude-format";
 import type { PendingAction } from "./use-claude-accounts";
 
 interface ClaudeAccountCardProps {
@@ -47,6 +46,7 @@ export function ClaudeAccountCard({
 	onRefresh,
 	onRemove,
 }: ClaudeAccountCardProps) {
+	const { t, i18n } = useTranslation();
 	const title = account.displayName.trim() || account.email || account.uuid;
 	const isSwitching =
 		pendingAction?.kind === "switch" &&
@@ -61,8 +61,8 @@ export function ClaudeAccountCard({
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "switch",
-			label: "Switch",
-			ariaLabel: `Switch to ${title}`,
+			label: t("accounts.claude.actions.switch"),
+			ariaLabel: t("accounts.claude.actions.switchTo", { account: title }),
 			icon: <ArrowRightLeft className="size-3.5" aria-hidden="true" />,
 			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
 			isPending: isSwitching,
@@ -71,8 +71,8 @@ export function ClaudeAccountCard({
 		},
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw className="size-3.5" aria-hidden="true" />,
 			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
 			isPending: isRefreshing,
@@ -83,8 +83,8 @@ export function ClaudeAccountCard({
 	if (!overview) {
 		actions.push({
 			id: "remove",
-			label: "Remove",
-			ariaLabel: `Remove ${title}`,
+			label: t("accounts.common.remove"),
+			ariaLabel: t("accounts.common.removeAccountName", { account: title }),
 			icon: <Trash2 className="size-3.5" aria-hidden="true" />,
 			pendingIcon: <Spinner className="size-3.5" aria-hidden="true" />,
 			isPending: isRemoving,
@@ -108,14 +108,18 @@ export function ClaudeAccountCard({
 					<ClaudeAccountQuotas usage={account.usage} />
 				) : (
 					<p className="text-xs text-muted-foreground">
-						Quota has not been checked yet.
+						{t("accounts.common.quotaNotChecked")}
 					</p>
 				),
-				errorTitle: "Account attention needed",
+				errorTitle: t("accounts.claude.errorTitle"),
 				error: account.problem,
 				lastCheckedAt:
 					!overview && account.usage
-						? formatClaudeQuotaTimestamp(account.usage.checkedAt)
+						? formatClaudeQuotaTimestamp(
+								account.usage.checkedAt,
+								i18n.language,
+								t("accounts.common.unavailable"),
+							)
 						: null,
 				footer: (
 					<AlertDialog
@@ -127,19 +131,21 @@ export function ClaudeAccountCard({
 						<AlertDialogContent>
 							<AlertDialogHeader>
 								<AlertDialogTitle>
-									Switch Claude Desktop account?
+									{t("accounts.claude.switch.title")}
 								</AlertDialogTitle>
 								<AlertDialogDescription>
-									Claude Desktop is open. Close it and switch to {title}?
+									{t("accounts.claude.switch.description", { account: title })}
 								</AlertDialogDescription>
 							</AlertDialogHeader>
 							<AlertDialogFooter>
-								<AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
+								<AlertDialogCancel disabled={isBusy}>
+									{t("accounts.common.cancel")}
+								</AlertDialogCancel>
 								<AlertDialogAction
 									disabled={isBusy}
 									onClick={() => (onConfirmSwitch ?? onSwitch)(account.uuid)}
 								>
-									Close & switch
+									{t("accounts.claude.switch.confirm")}
 								</AlertDialogAction>
 							</AlertDialogFooter>
 						</AlertDialogContent>

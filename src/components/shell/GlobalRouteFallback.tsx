@@ -1,4 +1,5 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { EmptyState, ErrorState } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +10,7 @@ interface RouteNotFoundFallbackProps {
 export function RouteNotFoundFallback({
 	onGoHome,
 }: RouteNotFoundFallbackProps) {
+	const { t } = useTranslation();
 	function handleGoHome() {
 		if (onGoHome) {
 			onGoHome();
@@ -19,11 +21,11 @@ export function RouteNotFoundFallback({
 
 	return (
 		<EmptyState
-			title="Page not found"
+			title={t("shell.pagenotfound")}
 			description="The requested route does not exist in this workspace."
 			action={
 				<Button variant="outline" size="sm" onClick={handleGoHome}>
-					Back to overview
+					{t("shell.backtooverview")}
 				</Button>
 			}
 		/>
@@ -36,12 +38,13 @@ interface RouteErrorFallbackProps {
 }
 
 export function RouteErrorFallback({ error, reset }: RouteErrorFallbackProps) {
+	const { t } = useTranslation();
 	const message =
 		error instanceof Error ? error.message : "An unexpected error occurred.";
 
 	return (
 		<ErrorState
-			title="Failed to render route"
+			title={t("shell.failedtorenderroute")}
 			message={message}
 			action={
 				<Button
@@ -55,7 +58,7 @@ export function RouteErrorFallback({ error, reset }: RouteErrorFallbackProps) {
 						window.location.reload();
 					}}
 				>
-					Try again
+					{t("shell.tryagain")}
 				</Button>
 			}
 		/>

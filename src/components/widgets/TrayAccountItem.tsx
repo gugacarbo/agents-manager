@@ -1,10 +1,12 @@
-import { ArrowRightLeft, Pin, X } from "lucide-react";
+import { Pin } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useQuotaDisplay } from "@/lib/hooks/quota-display";
 import { cn } from "@/lib/utils/utils";
 import { AccountPlanBadge } from "./AccountPlanBadge";
 import { TrayQuotaWindows } from "./TrayQuotaWindows";
+import { TraySwitchConfirm } from "./TraySwitchConfirm";
 
 /** One quota window of a tray account card, in display-neutral (used percent) terms. */
 export interface TrayQuotaWindow {
@@ -73,6 +75,7 @@ export function TrayAccountItem({
 	isPinnedPrimary?: boolean;
 	onSelectPrimaryTray?: () => void;
 }) {
+	const { t } = useTranslation();
 	const { label, email, windows } = data;
 	const hasProblem = Boolean(data.hasProblem);
 	const showSwitch = showSwitchAction && switchProps !== undefined;
@@ -158,11 +161,11 @@ export function TrayAccountItem({
 						/>
 					) : hasProblem && !data.active ? (
 						<span className="text-2xs shrink-0 font-medium text-destructive">
-							Attention
+							{t("widgets.attention")}
 						</span>
 					) : data.stale ? (
 						<span className="text-2xs shrink-0 font-medium text-muted-foreground">
-							Out of date
+							{t("widgets.outofdate")}
 						</span>
 					) : null}
 					{onSelectPrimaryTray && !isConfirmingSwitch && (
@@ -194,45 +197,18 @@ export function TrayAccountItem({
 			</div>
 
 			{showSwitch && isConfirmingSwitch ? (
-				// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside tray card.
-				<div
-					role="group"
-					aria-label={`Confirm switch to ${label}`}
-					className="flex flex-col gap-2"
-				>
-					<p className="text-2xs h-4 truncate leading-4 font-medium text-foreground">
-						{switchProps.confirmPrompt}
-					</p>
-					<div className="grid grid-cols-2 gap-1.5">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={isBusy}
-							onClick={switchProps.onCancelSwitch}
-							className="text-2xs h-7 gap-1 font-medium"
-						>
-							<X className="size-3.5 shrink-0" aria-hidden="true" />
-							Cancel
-						</Button>
-						<Button
-							type="button"
-							variant="default"
-							size="sm"
-							disabled={isBusy}
-							onClick={() => switchProps.onConfirmSwitch(data.id)}
-							className="text-2xs h-7 gap-1 font-medium"
-						>
-							<ArrowRightLeft
-								className="size-3.5 shrink-0"
-								aria-hidden="true"
-							/>
-							{switchProps.confirmActionLabel}
-						</Button>
-					</div>
-				</div>
+				<TraySwitchConfirm
+					label={label}
+					prompt={switchProps.confirmPrompt}
+					actionLabel={switchProps.confirmActionLabel}
+					isBusy={isBusy}
+					onCancel={switchProps.onCancelSwitch}
+					onConfirm={() => switchProps.onConfirmSwitch(data.id)}
+				/>
 			) : windows.length === 0 ? (
-				<p className="text-2xs text-muted-foreground">Quota unavailable</p>
+				<p className="text-2xs text-muted-foreground">
+					{t("widgets.quotaunavailable")}
+				</p>
 			) : (
 				<TrayQuotaWindows
 					windows={windows}

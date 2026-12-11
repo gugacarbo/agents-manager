@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
 import { environments, type SshEnvironment } from "@/lib/ipc/environments";
 import {
 	type LibraryItem,
@@ -141,7 +142,7 @@ export function useLibrarySync({
 	async function unlink(path: string) {
 		try {
 			await library.unlink(item.id, path);
-			toast.success("Target unlinked.");
+			toast.success(i18n.t("library.targetunlinked"));
 			await onRefresh();
 		} catch (err) {
 			const message = library.message(err);
@@ -153,7 +154,7 @@ export function useLibrarySync({
 	async function remove() {
 		try {
 			await library.delete(item.id);
-			toast.success("Library item deleted.");
+			toast.success(i18n.t("library.libraryitemdeleted"));
 			await onRefresh();
 			onClose();
 		} catch (err) {

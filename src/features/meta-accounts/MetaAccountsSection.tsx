@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
 	EmptyState,
 	ErrorState,
@@ -24,6 +25,7 @@ export function MetaAccountsSection({
 	overview?: boolean;
 	favoritesOnly?: boolean;
 }) {
+	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const {
 		accounts,
@@ -51,7 +53,7 @@ export function MetaAccountsSection({
 	};
 	return (
 		<SectionCard
-			title="Meta"
+			title={t("accounts.meta.title")}
 			className="border-0 bg-transparent shadow-none"
 			headerClassName="px-0 pb-2 pt-0 sm:px-0"
 			contentClassName="px-0 pb-0 sm:px-0"
@@ -60,31 +62,32 @@ export function MetaAccountsSection({
 				<ErrorState
 					title={
 						loadingFailure
-							? "Could not load Meta accounts"
-							: "Meta action failed"
+							? t("accounts.meta.error.load")
+							: t("accounts.meta.error.action")
 					}
 					message={errorMessage}
 					action={
 						loadingFailure ? (
 							<Button variant="outline" size="sm" onClick={() => void retry()}>
-								Retry
+								{t("accounts.common.retry")}
 							</Button>
 						) : undefined
 					}
 				/>
 			)}
 			{actionError && !addDialogOpen && (
-				<ErrorState title="Meta action failed" message={actionError} />
+				<ErrorState
+					title={t("accounts.meta.error.action")}
+					message={actionError}
+				/>
 			)}
 			{isLoading ? (
-				<LoadingState message="Loading Meta accounts…" />
+				<LoadingState message={t("accounts.meta.loading")} />
 			) : loadingFailure ? null : accounts.length === 0 ? (
 				<EmptyState
-					title="No accounts yet"
+					title={t("accounts.common.noAccounts")}
 					description={
-						overview
-							? undefined
-							: "Sign in with a Muse Code subscription or add an API key to track usage."
+						overview ? undefined : t("accounts.meta.emptyDescription")
 					}
 				/>
 			) : (

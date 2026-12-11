@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { TrayAccountItem } from "@/components/widgets/TrayAccountItem";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { cn } from "@/lib/utils/utils";
@@ -40,13 +41,16 @@ function ProviderSection({
 	effectivePrimaryAccountKey?: string | null;
 	onSelectPrimaryAccount?: (accountKey: string) => void;
 }) {
+	const { t } = useTranslation();
 	return (
 		<section aria-label={`Favorite ${title} accounts`} className="grid gap-1.5">
 			<h2 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
 				{title}
 			</h2>
 			{isLoading ? (
-				<p className="text-2xs text-muted-foreground">Loading quotas...</p>
+				<p className="text-2xs text-muted-foreground">
+					{t("codingPlans.loadingquotas")}
+				</p>
 			) : (
 				<ul className="grid gap-1.5">
 					{entries.map((entry) => {

@@ -3,14 +3,37 @@ import {
 	CircleHelp,
 	Download,
 	Keyboard,
+	Languages,
 	Monitor,
 	Server,
 	Sun,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+
+export type SettingsSearchKey =
+	| "settings.search.appearance"
+	| "settings.search.appearanceEn"
+	| "settings.search.language"
+	| "settings.search.languageEn"
+	| "settings.language.heading"
+	| "settings.language.label"
+	| "settings.search.environments"
+	| "settings.search.environmentsEn"
+	| "settings.search.quota"
+	| "settings.search.quotaEn"
+	| "settings.search.shortcuts"
+	| "settings.search.shortcutsEn"
+	| "settings.search.desktop"
+	| "settings.search.desktopEn"
+	| "settings.search.updates"
+	| "settings.search.updatesEn"
+	| "settings.search.help"
+	| "settings.search.helpEn";
 
 export type SettingsSection =
 	| "appearance-heading"
+	| "language-heading"
 	| "quota-heading"
 	| "shortcuts-heading"
 	| "desktop-heading"
@@ -27,21 +50,51 @@ export function SettingsNavigation({
 	selected: SettingsSection | null;
 	onNavigate: (section: SettingsSection) => void;
 }) {
+	const { t } = useTranslation();
 	return (
 		<nav
-			aria-label="Settings sections"
+			aria-label={t("settings.navLabel")}
 			className="mt-4 flex flex-1 gap-1 overflow-x-auto sm:flex-col sm:overflow-visible"
 		>
 			{(
 				[
-					{ id: "appearance-heading", label: "Appearance", icon: Sun },
-					{ id: "quota-heading", label: "Quota display", icon: ChartPie },
-					{ id: "environments-heading", label: "Environments", icon: Server },
-					{ id: "shortcuts-heading", label: "Shortcuts", icon: Keyboard },
+					{
+						id: "appearance-heading",
+						label: t("settings.appearance.heading"),
+						icon: Sun,
+					},
+					{
+						id: "language-heading",
+						label: t("settings.language.heading"),
+						icon: Languages,
+					},
+					{
+						id: "quota-heading",
+						label: t("settings.quota.heading"),
+						icon: ChartPie,
+					},
+					{
+						id: "environments-heading",
+						label: t("settings.environments.heading"),
+						icon: Server,
+					},
+					{
+						id: "shortcuts-heading",
+						label: t("settings.shortcuts.heading"),
+						icon: Keyboard,
+					},
 					...(showTrayOption
 						? [
-								{ id: "desktop-heading", label: "Desktop", icon: Monitor },
-								{ id: "updates-heading", label: "Updates", icon: Download },
+								{
+									id: "desktop-heading",
+									label: t("settings.desktop.heading"),
+									icon: Monitor,
+								},
+								{
+									id: "updates-heading",
+									label: t("settings.updates.heading"),
+									icon: Download,
+								},
 							]
 						: []),
 				] as const
@@ -74,7 +127,7 @@ export function SettingsNavigation({
 				onClick={() => onNavigate("help-heading")}
 			>
 				<CircleHelp className="size-3.5" aria-hidden="true" />
-				Help
+				{t("settings.help.heading")}
 			</Button>
 		</nav>
 	);

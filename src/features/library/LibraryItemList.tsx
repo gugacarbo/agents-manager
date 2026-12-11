@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { EmptyState, ListRow, SectionCard } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,9 +24,10 @@ export function LibraryItemList({
 	onSelect,
 	onClearFilters,
 }: LibraryItemListProps) {
+	const { t } = useTranslation();
 	return (
 		<SectionCard
-			title="Library items"
+			title={t("library.libraryitems")}
 			meta={`${items.length} ${items.length === 1 ? "item" : "items"}`}
 			flush
 			className={embedded ? "rounded-none border-0 shadow-none" : undefined}
@@ -33,12 +35,12 @@ export function LibraryItemList({
 			{items.length === 0 ? (
 				<EmptyState
 					className="m-4 border-dashed bg-background"
-					title="No matching items"
+					title={t("library.nomatchingitems")}
 					description="Adjust your search or category filter to see library items."
 					action={
 						hasFilters ? (
 							<Button variant="outline" size="sm" onClick={onClearFilters}>
-								Clear filters
+								{t("library.clearfilters")}
 							</Button>
 						) : undefined
 					}

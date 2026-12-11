@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	Combobox,
 	ComboboxContent,
@@ -19,6 +20,7 @@ export function SshAliasField({
 	value: string;
 	onChange: (value: string) => void;
 }) {
+	const { t } = useTranslation();
 	const [aliases, setAliases] = useState<string[]>([]);
 	const [error, setError] = useState("");
 	useEffect(() => {
@@ -37,7 +39,7 @@ export function SshAliasField({
 	}, []);
 	return (
 		<div className="space-y-1.5">
-			<Label htmlFor={id}>SSH alias</Label>
+			<Label htmlFor={id}>{t("environments.sshalias")}</Label>
 			<Combobox
 				items={aliases}
 				inputValue={value}
@@ -49,7 +51,7 @@ export function SshAliasField({
 				<ComboboxInput id={id} />
 				<ComboboxContent>
 					<ComboboxEmpty>
-						No matching aliases. You can enter one manually.
+						{t("environments.nomatchingaliasesyoucan")}
 					</ComboboxEmpty>
 					<ComboboxList>
 						{(item: string) => (
@@ -62,7 +64,7 @@ export function SshAliasField({
 			</Combobox>
 			{error && (
 				<p role="status" className="text-sm text-muted-foreground">
-					Could not load SSH aliases: {error}. Enter an alias manually.
+					{t("environments.couldnotloadsshaliases", { error })}
 				</p>
 			)}
 		</div>

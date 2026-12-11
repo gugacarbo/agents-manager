@@ -1,5 +1,6 @@
 import { RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,27 +22,28 @@ export function MetaAccountCard({
 	onRefresh: (id: string) => void;
 	onRemove: (id: string) => void;
 }) {
+	const { t, i18n } = useTranslation();
 	const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
-	const title = account.name?.trim() || "Meta account";
+	const title = account.name?.trim() || t("accounts.meta.metaaccount");
 	const usage = account.usage;
 	const isOAuth = account.credentialSource === "oAuth";
 	const plan = usage?.subscriptionActive
-		? (usage.plan ?? "Subscription")
+		? (usage.plan ?? t("accounts.meta.subscription"))
 		: isOAuth
 			? (usage?.plan ?? null)
-			: "Pay as you go";
+			: t("accounts.meta.payasyougo");
 	const planStatus =
 		account.status === "ready"
-			? "Ready"
+			? t("accounts.status.ready")
 			: account.status === "loginRequired"
-				? "Login required"
-				: "Unavailable";
+				? t("accounts.status.loginRequired")
+				: t("accounts.status.unavailable");
 
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isBusy,
@@ -50,8 +52,8 @@ export function MetaAccountCard({
 		},
 		{
 			id: "remove",
-			label: "Remove",
-			ariaLabel: `Remove ${title}`,
+			label: t("accounts.common.remove"),
+			ariaLabel: t("accounts.common.removeAccountName", { account: title }),
 			icon: <Trash2 aria-hidden="true" />,
 			disabled: isBusy,
 			onClick: () => setRemoveDialogOpen(true),
@@ -70,21 +72,23 @@ export function MetaAccountCard({
 				planStatus,
 				stale: account.stale,
 				badges: !usage?.subscriptionActive && !isOAuth && (
-					<Badge variant="muted">API key</Badge>
+					<Badge variant="muted">{t("accounts.meta.apikey")}</Badge>
 				),
 				quotas: <MetaQuotaWindows account={account} />,
 				error: account.error,
-				errorTitle: "Meta account needs attention",
+				errorTitle: t("accounts.meta.accountneedsattention"),
 				lastCheckedAt: usage
-					? new Date(usage.fetchedAt).toLocaleString()
+					? new Date(usage.fetchedAt).toLocaleString(i18n.language)
 					: null,
 				footer: (
 					<ConfirmDialog
 						open={removeDialogOpen}
 						onOpenChange={setRemoveDialogOpen}
-						title="Remove Meta account?"
-						description={`Remove ${title} from this app? This does not revoke the credential at Meta.`}
-						confirmLabel="Remove account"
+						title={t("accounts.meta.removemetaaccount")}
+						description={t("accounts.meta.removeaccountdescription", {
+							name: title,
+						})}
+						confirmLabel={t("accounts.meta.removeaccount")}
 						variant="destructive"
 						pending={isBusy}
 						onConfirm={() => {

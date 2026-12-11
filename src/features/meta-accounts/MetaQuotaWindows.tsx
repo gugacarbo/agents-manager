@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type { MetaAccount, MetaQuotaWindow } from "@/lib/ipc/meta-accounts";
@@ -29,25 +30,26 @@ function QuotaRow({
 
 /** Meta subscription windows (5-hour + weekly), or the pay-as-you-go note. */
 export function MetaQuotaWindows({ account }: { account: MetaAccount }) {
+	const { t } = useTranslation();
 	const usage = account.usage;
 	if (!usage) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				Usage has not been checked yet.
+				{t("accounts.meta.usagehasnotbeenchecked")}
 			</p>
 		);
 	}
 	if (!usage.subscriptionActive) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				Pay-as-you-go key. Meta does not publish usage for API keys.{" "}
+				{t("accounts.meta.payasyougokeynote")}{" "}
 				<a
 					className="underline underline-offset-2"
 					href="https://dev.meta.ai/usage"
 					target="_blank"
 					rel="noreferrer"
 				>
-					View usage on dev.meta.ai
+					{t("accounts.meta.viewusageondevmeta")}
 				</a>
 			</p>
 		);
@@ -55,7 +57,7 @@ export function MetaQuotaWindows({ account }: { account: MetaAccount }) {
 	if (!usage.fiveHour && !usage.weekly) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				No quota windows were returned for this subscription yet.
+				{t("accounts.meta.noquotawindowswerereturned")}
 			</p>
 		);
 	}

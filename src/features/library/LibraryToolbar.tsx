@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { ActionToolbar } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ export function LibraryToolbar({
 	onSearchChange,
 	onCategoryChange,
 }: LibraryToolbarProps) {
+	const { t } = useTranslation();
 	return (
 		<ActionToolbar
 			surface="card"
@@ -33,13 +35,16 @@ export function LibraryToolbar({
 			start={
 				<>
 					<Input
-						aria-label="Search library"
-						placeholder="Search items…"
+						aria-label={t("library.searchlibrary")}
+						placeholder={t("library.searchitems")}
 						value={searchQuery}
 						onChange={(e) => onSearchChange(e.target.value)}
 						className="w-full sm:w-56"
 					/>
-					<ButtonGroup className="flex-wrap" aria-label="Category filter">
+					<ButtonGroup
+						className="flex-wrap"
+						aria-label={t("library.categoryfilter")}
+					>
 						{CATEGORY_OPTIONS.map((option) => {
 							const active = categoryFilter === option.value;
 							return (

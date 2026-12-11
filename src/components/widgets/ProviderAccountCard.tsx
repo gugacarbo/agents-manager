@@ -1,5 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { AccountQuotaHeader } from "@/components/patterns/AccountQuotaLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +26,7 @@ export interface ProviderAccountData {
 	/** Plan badge text; `null` keeps the generic "Account" badge. */
 	plan: string | null | undefined;
 	/** Plan badge status dot/label; omit when not applicable. */
-	planStatus?: "Ready" | "Login required" | "Unavailable";
+	planStatus?: string;
 	/** Active account marker (Claude badge dot). */
 	active?: boolean;
 	stale?: boolean;
@@ -67,6 +68,7 @@ export function ProviderAccountCard({
 	service: "claude" | "codex" | "platon" | "meta" | "openrouter";
 	preference?: QuotaDisplay;
 }) {
+	const { t } = useTranslation();
 	const { title, subtitle, planStatus, quotas, error, lastCheckedAt, footer } =
 		data;
 	const showSubtitle =
@@ -97,7 +99,9 @@ export function ProviderAccountCard({
 								<FavoriteAccountButton id={data.favoriteId} name={title} />
 							)}
 							{data.badges}
-							{data.stale && <Badge variant="muted">Out of date</Badge>}
+							{data.stale && (
+								<Badge variant="muted">{t("widgets.outofdate")}</Badge>
+							)}
 						</div>
 						{showSubtitle ? (
 							<p className="wrap-anywhere text-xs text-muted-foreground">
@@ -140,7 +144,7 @@ export function ProviderAccountCard({
 					{footer}
 					{lastCheckedAt != null && aligned === false && (
 						<p className="text-xs text-muted-foreground">
-							Last checked: {lastCheckedAt}
+							{t("patterns.lastchecked", { value: lastCheckedAt })}
 						</p>
 					)}
 				</CardContent>

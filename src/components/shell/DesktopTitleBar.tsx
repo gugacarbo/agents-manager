@@ -7,10 +7,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { i18n } from "@/lib/i18n";
 
 interface DesktopTitleBarProps {
 	leading?: ReactNode;
@@ -30,6 +32,7 @@ export function DesktopTitleBar({
 	actions,
 	offsetSidebar = false,
 }: DesktopTitleBarProps) {
+	const { t } = useTranslation();
 	const [frameState, setFrameState] = useState<WindowFrameState>({
 		maximized: false,
 		fullscreen: false,
@@ -92,7 +95,7 @@ export function DesktopTitleBar({
 				await syncWindowState();
 			}
 		} catch {
-			toast.error("Could not update the window. Try again.");
+			toast.error(i18n.t("shell.couldnotupdatethewindow"));
 		}
 	};
 
@@ -135,7 +138,7 @@ export function DesktopTitleBar({
 										: "pointer-events-none truncate text-xs font-semibold"
 								}
 							>
-								Agents Manager
+								{t("app.name")}
 							</span>
 						</>
 					)}
@@ -147,14 +150,14 @@ export function DesktopTitleBar({
 				<div />
 			)}
 			<fieldset
-				aria-label="Window controls"
+				aria-label={t("shell.windowcontrols")}
 				className="col-start-3 col-end-5 flex min-w-0 justify-end gap-1 px-2"
 			>
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					aria-label="Minimize window"
-					title="Minimize window"
+					aria-label={t("shell.minimizewindow")}
+					title={t("shell.minimizewindow")}
 					onClick={() => {
 						void handleWindowControl("minimize");
 					}}
@@ -180,8 +183,8 @@ export function DesktopTitleBar({
 					variant="ghost"
 					size="icon-sm"
 					className="hover:bg-destructive hover:text-destructive-foreground"
-					aria-label="Close window"
-					title="Close window"
+					aria-label={t("shell.closewindow")}
+					title={t("shell.closewindow")}
 					onClick={() => {
 						void handleWindowControl("close");
 					}}

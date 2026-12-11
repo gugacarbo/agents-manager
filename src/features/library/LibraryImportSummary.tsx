@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -21,6 +22,7 @@ export function LibraryImportSummary({
 	onConfirmSecretsChange,
 	result,
 }: LibraryImportSummaryProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	const failedItems =
 		result?.results.filter((item) => item.status === "failed") ?? [];
@@ -29,26 +31,25 @@ export function LibraryImportSummary({
 		<div className="space-y-3">
 			{hasDuplicates && (
 				<Alert variant="destructive">
-					<AlertTitle>Duplicate targets in selection</AlertTitle>
+					<AlertTitle>{t("library.duplicatetargetsinselection")}</AlertTitle>
 					<AlertDescription>
-						Multiple selected items resolve to the same library item. Rename or
-						deselect duplicates before importing.
+						{t("library.multipleselecteditemsresolveto")}
 					</AlertDescription>
 				</Alert>
 			)}
 
 			{invalidRename && (
 				<Alert variant="destructive">
-					<AlertTitle>Invalid item name</AlertTitle>
+					<AlertTitle>{t("library.invaliditemname")}</AlertTitle>
 					<AlertDescription>
-						Provide a valid name for every selected item set to Rename.
+						{t("library.provideavalidnamefor")}
 					</AlertDescription>
 				</Alert>
 			)}
 
 			{hasSelectedSecrets && (
 				<Alert variant="destructive">
-					<AlertTitle>Literal secrets detected</AlertTitle>
+					<AlertTitle>{t("library.literalsecretsdetected")}</AlertTitle>
 					<AlertDescription className="space-y-2">
 						<p>
 							One or more selected items contain literal secrets. Consider
@@ -66,7 +67,7 @@ export function LibraryImportSummary({
 								htmlFor={`${id}-confirm-secrets`}
 								className="cursor-pointer font-normal text-foreground"
 							>
-								I confirm storing literal secrets in the shared library.
+								{t("library.iconfirmstoringliteralsecrets")}
 							</Label>
 						</div>
 					</AlertDescription>
@@ -75,7 +76,7 @@ export function LibraryImportSummary({
 
 			{result && (
 				<Alert variant={result.failedCount > 0 ? "destructive" : "default"}>
-					<AlertTitle>Import summary</AlertTitle>
+					<AlertTitle>{t("library.importsummary")}</AlertTitle>
 					<AlertDescription>
 						<p>
 							Imported: {result.importedCount} · Overwritten:{" "}

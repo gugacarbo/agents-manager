@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,18 +15,19 @@ interface SyncPreviewListProps {
 }
 
 export function SyncPreviewList({ items, sshEnvs = [] }: SyncPreviewListProps) {
+	const { t } = useTranslation();
 	const [reveal, setReveal] = useState(false);
 	return (
-		<section aria-label="Sync preview" className="space-y-3">
+		<section aria-label={t("library.syncpreview")} className="space-y-3">
 			<div className="flex items-center justify-between">
-				<h3 className="font-medium">Preview sync</h3>
+				<h3 className="font-medium">{t("library.previewsync")}</h3>
 				<Toggle
 					variant="outline"
 					size="sm"
 					pressed={reveal}
 					onPressedChange={setReveal}
 				>
-					{reveal ? "Hide secrets" : "Reveal secrets"}
+					{reveal ? t("patterns.hidesecrets") : t("patterns.revealsecrets")}
 				</Toggle>
 			</div>
 			{items.map((item) => {
@@ -45,12 +47,16 @@ export function SyncPreviewList({ items, sshEnvs = [] }: SyncPreviewListProps) {
 									{item.agent} · {item.scope} · {item.targetPath}
 								</p>
 								<Badge variant={item.changed ? "default" : "muted"}>
-									{item.changed ? "Changes pending" : "No changes"}
+									{item.changed
+										? t("library.changespending")
+										: t("library.nochanges")}
 								</Badge>
 							</div>
 							<p className="text-xs text-muted-foreground">
-								Strategy: {item.strategy} · Expected SHA-256:{" "}
-								{item.expectedSha256 ?? "absent"}
+								{t("library.syncpreviewdetails", {
+									strategy: item.strategy,
+									sha256: item.expectedSha256 ?? t("library.absent"),
+								})}
 							</p>
 							{item.warnings.map((warning) => (
 								<Alert key={warning} variant="destructive">

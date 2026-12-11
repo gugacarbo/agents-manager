@@ -1,5 +1,6 @@
 import { RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -28,16 +29,19 @@ export function PlatonAccountCard({
 	onRemove: (id: string) => void;
 	onTestRateLimits: (id: string) => void;
 }) {
+	const { t, i18n } = useTranslation();
 	const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
 	const title =
-		account.keyAlias?.trim() || account.name?.trim() || "Platon account";
+		account.keyAlias?.trim() ||
+		account.name?.trim() ||
+		t("accounts.platon.platonaccount");
 	const usage = account.usage;
 
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isBusy,
@@ -46,8 +50,8 @@ export function PlatonAccountCard({
 		},
 		{
 			id: "remove",
-			label: "Remove",
-			ariaLabel: `Remove ${title}`,
+			label: t("accounts.common.remove"),
+			ariaLabel: t("accounts.common.removeAccountName", { account: title }),
 			icon: <Trash2 aria-hidden="true" />,
 			disabled: isBusy,
 			onClick: () => setRemoveDialogOpen(true),
@@ -61,19 +65,26 @@ export function PlatonAccountCard({
 			data={{
 				favoriteId: `platon:${account.id}`,
 				title,
-				plan: usage?.payg ? "Pay as you go" : usage ? "Plan" : null,
-				planStatus: account.status === "ready" ? "Ready" : "Unavailable",
+				plan: usage?.payg
+					? t("accounts.platon.payasyougo")
+					: usage
+						? t("accounts.platon.plan")
+						: null,
+				planStatus:
+					account.status === "ready"
+						? t("accounts.status.ready")
+						: t("accounts.status.unavailable"),
 				stale: account.stale,
 				badges: usage?.blocked && (
 					<Badge variant="muted" className="text-destructive">
-						Blocked
+						{t("accounts.platon.blocked")}
 					</Badge>
 				),
 				quotas: <PlatonUsageBudgets account={account} />,
 				error: account.error,
-				errorTitle: "Platon account needs attention",
+				errorTitle: t("accounts.platon.accountneedsattention"),
 				lastCheckedAt: usage
-					? new Date(usage.fetchedAt).toLocaleString()
+					? new Date(usage.fetchedAt).toLocaleString(i18n.language)
 					: null,
 				footer: (
 					<>
@@ -86,7 +97,7 @@ export function PlatonAccountCard({
 						<ConfirmDialog
 							open={removeDialogOpen}
 							onOpenChange={setRemoveDialogOpen}
-							title="Remove Platon account?"
+							title={t("accounts.platon.removeplatonaccount")}
 							description={`Remove ${title} from this app? This does not revoke the key at Platon.`}
 							confirmLabel="Remove account"
 							variant="destructive"

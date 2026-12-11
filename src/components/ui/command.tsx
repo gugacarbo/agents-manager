@@ -2,6 +2,7 @@ import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/utils";
 
@@ -31,9 +32,11 @@ interface CommandDialogProps {
 export function CommandDialog({
 	open,
 	onOpenChange,
-	title = "Command palette",
+	title,
 	children,
 }: CommandDialogProps) {
+	const { t } = useTranslation();
+	const resolvedTitle = title ?? t("ui.commandpalette");
 	const dialogRef = useRef<HTMLDialogElement>(null);
 
 	useEffect(() => {
@@ -50,7 +53,7 @@ export function CommandDialog({
 		<dialog
 			ref={dialogRef}
 			data-slot="command-dialog"
-			aria-label={title}
+			aria-label={resolvedTitle}
 			className="fixed inset-x-0 top-[min(12vh,6rem)] mx-auto w-[min(32rem,calc(100%-2rem))] rounded-xl border border-border bg-popover p-0 text-popover-foreground shadow-2xl backdrop:bg-black/65"
 			onClose={() => {
 				onOpenChange(false);
@@ -85,6 +88,7 @@ export function CommandInput({
 	onClose,
 	...props
 }: CommandInputProps) {
+	const { t } = useTranslation();
 	return (
 		<div
 			data-slot="command-input-wrapper"
@@ -107,7 +111,7 @@ export function CommandInput({
 					variant="ghost"
 					size="sm"
 					className="size-7 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-					aria-label="Close command palette"
+					aria-label={t("ui.closecommandpalette")}
 					onClick={onClose}
 				>
 					<X className="size-4" aria-hidden="true" />

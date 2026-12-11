@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ export function MetaAccountDialog({
 	onPollLogin: () => Promise<void>;
 	onCancelLogin: () => Promise<void>;
 }) {
+	const { t } = useTranslation();
 	const [credentialKind, setCredentialKind] = useState<
 		"oauth" | "environment" | "pasted"
 	>("oauth");
@@ -93,10 +95,9 @@ export function MetaAccountDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Add Meta account</DialogTitle>
+					<DialogTitle>{t("accounts.meta.addmetaaccount")}</DialogTitle>
 					<DialogDescription>
-						Sign in with a Muse Code subscription to track its 5-hour and weekly
-						windows, or monitor a pay-as-you-go API key.
+						{t("accounts.meta.signinwithamuse")}
 					</DialogDescription>
 				</DialogHeader>
 				<form className="space-y-4" onSubmit={(event) => void submit(event)}>
@@ -109,18 +110,20 @@ export function MetaAccountDialog({
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="oauth" id="meta-credential-oauth" />
 							<Label htmlFor="meta-credential-oauth">
-								Sign in with Meta (subscription)
+								{t("accounts.meta.signinwithmetasubscription")}
 							</Label>
 						</div>
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="environment" id="meta-credential-env" />
 							<Label htmlFor="meta-credential-env">
-								Use an environment variable
+								{t("accounts.meta.useanenvironmentvariable")}
 							</Label>
 						</div>
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="pasted" id="meta-credential-pasted" />
-							<Label htmlFor="meta-credential-pasted">Paste an API key</Label>
+							<Label htmlFor="meta-credential-pasted">
+								{t("accounts.meta.pasteanapikey")}
+							</Label>
 						</div>
 					</RadioGroup>
 
@@ -129,8 +132,7 @@ export function MetaAccountDialog({
 							{activeAttempt ? (
 								<>
 									<p className="text-sm text-muted-foreground">
-										Approve the sign-in in your browser, then this dialog
-										completes on its own. Code:{" "}
+										{t("accounts.meta.approvesignin")}{" "}
 										<span className="font-mono font-semibold text-foreground">
 											{activeAttempt.userCode}
 										</span>
@@ -151,8 +153,8 @@ export function MetaAccountDialog({
 										disabled={isLoginPending}
 										onClick={() => void onPollLogin()}
 									>
-										{isLoginPending && <Spinner aria-hidden="true" />}I approved
-										— check sign-in
+										{isLoginPending && <Spinner aria-hidden="true" />}
+										{t("accounts.meta.iapprovedchecksignin")}
 									</Button>
 								</>
 							) : (
@@ -162,7 +164,7 @@ export function MetaAccountDialog({
 									onClick={() => void onBeginLogin()}
 								>
 									{isLoginPending && <Spinner aria-hidden="true" />}
-									Sign in with Meta
+									{t("accounts.meta.signinwithmeta")}
 								</Button>
 							)}
 						</div>
@@ -170,7 +172,9 @@ export function MetaAccountDialog({
 
 					{credentialKind === "environment" && (
 						<div className="space-y-2">
-							<Label htmlFor="meta-env-name">Environment variable</Label>
+							<Label htmlFor="meta-env-name">
+								{t("accounts.meta.environmentvariable")}
+							</Label>
 							<Input
 								id="meta-env-name"
 								value={variableName}
@@ -183,7 +187,7 @@ export function MetaAccountDialog({
 
 					{credentialKind === "pasted" && (
 						<div className="space-y-2">
-							<Label htmlFor="meta-api-key">API key</Label>
+							<Label htmlFor="meta-api-key">{t("accounts.meta.apikey")}</Label>
 							<Input
 								id="meta-api-key"
 								type="password"
@@ -197,7 +201,9 @@ export function MetaAccountDialog({
 
 					{errorMessage && (
 						<Alert variant="destructive">
-							<AlertTitle>Could not add Meta account</AlertTitle>
+							<AlertTitle>
+								{t("accounts.meta.couldnotaddmetaaccount")}
+							</AlertTitle>
 							<AlertDescription>{errorMessage}</AlertDescription>
 						</Alert>
 					)}
@@ -209,7 +215,7 @@ export function MetaAccountDialog({
 							disabled={isPending}
 							onClick={close}
 						>
-							Cancel
+							{t("accounts.common.cancel")}
 						</Button>
 						{credentialKind !== "oauth" && (
 							<Button

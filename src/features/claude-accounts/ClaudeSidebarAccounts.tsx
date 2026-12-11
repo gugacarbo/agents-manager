@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import {
 	Tooltip,
@@ -20,6 +21,7 @@ function SidebarAccountRow({
 	account: SwitcherAccount_Serialize;
 	compact: boolean;
 }) {
+	const { t } = useTranslation();
 	const title = account.displayName.trim() || account.email || account.uuid;
 	const fiveHour = toUsedPercent(account.usage?.session);
 	const sevenDay = toUsedPercent(account.usage?.weekly);
@@ -28,9 +30,13 @@ function SidebarAccountRow({
 	const seven = displayQuota(sevenDay, preference, "claude");
 	const hasProblem = Boolean(account.problem);
 	const fiveHourText =
-		five.value === null ? "Unavailable" : `${five.value}% ${five.label}`;
+		five.value === null
+			? t("accounts.common.unavailable")
+			: `${five.value}% ${five.label}`;
 	const sevenDayText =
-		seven.value === null ? "Unavailable" : `${seven.value}% ${seven.label}`;
+		seven.value === null
+			? t("accounts.common.unavailable")
+			: `${seven.value}% ${seven.label}`;
 
 	return (
 		<li>
@@ -38,7 +44,7 @@ function SidebarAccountRow({
 				<TooltipTrigger asChild>
 					<Link
 						to="/accounts/claude"
-						aria-label={`${title}: 5h ${fiveHourText}, 7d ${sevenDayText}`}
+						aria-label={`${title}: ${t("accounts.claude.sidebar.fiveHourShort")} ${fiveHourText}, ${t("accounts.claude.sidebar.sevenDayShort")} ${sevenDayText}`}
 						className={cn(
 							"flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-1",
 							compact && "justify-center p-0.5",
@@ -75,10 +81,18 @@ function SidebarAccountRow({
 				<TooltipContent side="right" className="space-y-0.5">
 					<p className="font-medium">
 						{title}
-						{account.active ? " (Active)" : ""}
+						{account.active ? ` ${t("accounts.common.activeSuffix")}` : ""}
 					</p>
-					<p>5h limit: {fiveHourText}</p>
-					<p>7d limit: {sevenDayText}</p>
+					<p>
+						{t("accounts.claude.sidebar.fiveHourLimit", {
+							value: fiveHourText,
+						})}
+					</p>
+					<p>
+						{t("accounts.claude.sidebar.sevenDayLimit", {
+							value: sevenDayText,
+						})}
+					</p>
 					{account.problem ? (
 						<p className="text-destructive">{account.problem}</p>
 					) : null}
@@ -94,6 +108,7 @@ export function ClaudeSidebarAccounts({
 }: {
 	compact?: boolean;
 }) {
+	const { t } = useTranslation();
 	const stateQuery = useClaudeSwitcherState();
 	const favorites = useFavoriteAccounts();
 
@@ -106,7 +121,7 @@ export function ClaudeSidebarAccounts({
 
 	return (
 		<section
-			aria-label="Claude account limits"
+			aria-label={t("accounts.claude.sidebar.limitsLabel")}
 			className={cn(
 				"hidden shrink-0 px-2 py-1 md:block",
 				compact && "px-1 py-0",
@@ -118,7 +133,7 @@ export function ClaudeSidebarAccounts({
 					compact && "sr-only",
 				)}
 			>
-				Claude limits
+				{t("accounts.claude.sidebar.limits")}
 			</SidebarGroupLabel>
 			<div className="max-h-44 overflow-y-auto">
 				<ul className={cn(compact && "flex flex-wrap gap-0.5")}>

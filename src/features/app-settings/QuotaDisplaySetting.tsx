@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	Select,
@@ -11,8 +12,10 @@ import {
 	setQuotaDisplay,
 	useQuotaDisplay,
 } from "@/lib/hooks/quota-display";
+import { i18n } from "@/lib/i18n";
 
 export function QuotaDisplaySetting() {
+	const { t } = useTranslation();
 	const quotaDisplay = useQuotaDisplay();
 	return (
 		<section aria-labelledby="quota-heading" className="space-y-3">
@@ -20,13 +23,13 @@ export function QuotaDisplaySetting() {
 				id="quota-heading"
 				className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 			>
-				Quota display
+				{t("settings.quota.heading")}
 			</h2>
 			<div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4">
 				<div>
-					<p className="text-sm font-medium">Show quota as</p>
+					<p className="text-sm font-medium">{t("settings.showquotaas")}</p>
 					<p className="mt-1 text-sm text-muted-foreground">
-						Choose how usage is displayed across services.
+						{t("settings.choosehowusageisdisplayed")}
 					</p>
 				</div>
 				<Select
@@ -35,17 +38,22 @@ export function QuotaDisplaySetting() {
 						try {
 							setQuotaDisplay(value as QuotaDisplay);
 						} catch {
-							toast.error("Could not save quota display preference.");
+							toast.error(i18n.t("settings.couldnotsavequotadisplay"));
 						}
 					}}
 				>
-					<SelectTrigger aria-label="Show quota as" className="w-40">
+					<SelectTrigger
+						aria-label={t("settings.showquotaas")}
+						className="w-40"
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="service">Service default</SelectItem>
-						<SelectItem value="used">Used</SelectItem>
-						<SelectItem value="remaining">Remaining</SelectItem>
+						<SelectItem value="service">
+							{t("settings.servicedefault")}
+						</SelectItem>
+						<SelectItem value="used">{t("settings.used")}</SelectItem>
+						<SelectItem value="remaining">{t("settings.remaining")}</SelectItem>
 					</SelectContent>
 				</Select>
 			</div>

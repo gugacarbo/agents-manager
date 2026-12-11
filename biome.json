@@ -77,6 +77,9 @@
 			"includes": ["**/scripts/**/*.ts", "**/.lintstagedrc.js"],
 			"linter": {
 				"rules": {
+					"style": {
+						"noExcessiveLinesPerFile": "off"
+					},
 					"suspicious": {
 						"noConsole": "off"
 					}

@@ -3,11 +3,16 @@ language: en,pt_BR
 import:
   - "@cspell/dict-pt-br/cspell-ext.json"
 useGitignore: true
+# Translation keys are concatenated identifiers (t("accounts.common.refresh")),
+# not prose; the catalogs are spell-checked separately via src/locales/** above.
+ignoreRegExpList:
+  - "(?:i18n\\.)?t\\(\\s*\"[a-zA-Z0-9_.]+\""
 ignorePaths:
   - target/**
   - src-tauri/target/**
   - src-tauri/gen/**
   - src/bindings/**
+  - src/locales/**
   - docs/templates/**
   - docs/adr/README.md
   - docs/specs/README.md
@@ -25,6 +30,10 @@ ignorePaths:
   - node_modules/**
   - .artifacts/**
 words:
+  - conten
+  - expec
+  - segmen
+  - elemen
   - canonicalização
   - claude
   - clsx
@@ -118,4 +127,7 @@ words:
   - appimage
   - xattr
   - linux
+  - fallbacklng
+  - supportedlngs
+  - lingui
   - shellcheck

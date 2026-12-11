@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { i18n } from "@/lib/i18n";
 import {
 	addOpenRouterAccount,
 	cancelOpenRouterConnection,
@@ -27,6 +29,7 @@ export function OpenRouterAddDialog({
 	onOpenChange: (open: boolean) => void;
 	onAdded: (account: OpenRouterAccount) => void;
 }) {
+	const { t } = useTranslation();
 	const [name, setName] = useState("");
 	const [manual, setManual] = useState(false);
 	const [pending, setPending] = useState<"manual" | "oauth" | null>(null);
@@ -50,7 +53,7 @@ export function OpenRouterAddDialog({
 					? await connectOpenRouterAccount(label)
 					: await addOpenRouterAccount(label, key);
 			onAdded(account);
-			toast.success("OpenRouter account added.");
+			toast.success(i18n.t("accounts.openrouter.openrouteraccountadded"));
 			close();
 		} catch (cause) {
 			setError(
@@ -83,10 +86,11 @@ export function OpenRouterAddDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Add OpenRouter account</DialogTitle>
+					<DialogTitle>
+						{t("accounts.openrouter.addopenrouteraccount")}
+					</DialogTitle>
 					<DialogDescription>
-						Connecting with OpenRouter creates a new key. Add an existing API
-						key to monitor its current usage.
+						{t("accounts.openrouter.connectingwithopenroutercreatesa")}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -100,7 +104,9 @@ export function OpenRouterAddDialog({
 					}}
 				>
 					<div className="grid gap-2">
-						<Label htmlFor="openrouter-name">Name (optional)</Label>
+						<Label htmlFor="openrouter-name">
+							{t("accounts.openrouter.nameoptional")}
+						</Label>
 						<Input
 							id="openrouter-name"
 							maxLength={80}
@@ -111,7 +117,9 @@ export function OpenRouterAddDialog({
 					</div>
 					{manual ? (
 						<div className="grid gap-2">
-							<Label htmlFor="openrouter-api-key">API key</Label>
+							<Label htmlFor="openrouter-api-key">
+								{t("accounts.openrouter.apikey")}
+							</Label>
 							<Input
 								id="openrouter-api-key"
 								name="apiKey"
@@ -123,7 +131,9 @@ export function OpenRouterAddDialog({
 						</div>
 					) : null}
 					{pending === "oauth" ? (
-						<p role="status">Finish authorization in your browser.</p>
+						<p role="status">
+							{t("accounts.openrouter.finishauthorizationinyourbrowser")}
+						</p>
 					) : null}
 					{error ? (
 						<p role="alert" className="text-sm text-destructive">
@@ -138,12 +148,12 @@ export function OpenRouterAddDialog({
 								disabled={canceling}
 								onClick={() => void cancel()}
 							>
-								Cancel authorization
+								{t("accounts.openrouter.cancelauthorization")}
 							</Button>
 						) : null}
 						{manual ? (
 							<Button type="submit" disabled={pending !== null}>
-								Add API key
+								{t("accounts.openrouter.addapikey")}
 							</Button>
 						) : (
 							<>
@@ -153,14 +163,14 @@ export function OpenRouterAddDialog({
 									disabled={pending !== null}
 									onClick={() => setManual(true)}
 								>
-									Add API key
+									{t("accounts.openrouter.addapikey")}
 								</Button>
 								<Button
 									type="button"
 									disabled={pending !== null || canceling}
 									onClick={() => void add()}
 								>
-									Connect with OpenRouter
+									{t("accounts.openrouter.connectwithopenrouter")}
 								</Button>
 							</>
 						)}

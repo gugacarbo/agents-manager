@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +40,7 @@ function extractMcpServerNames(document: ConfigDocument): string[] {
 }
 
 export function PromoteButton({ document }: { document: ConfigDocument }) {
+	const { t } = useTranslation();
 	const id = useId();
 	const mcpServerNames = useMemo(
 		() => extractMcpServerNames(document),
@@ -90,22 +92,24 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 	return (
 		<Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
 			<CollapsibleTrigger asChild>
-				<Button variant="outline">Promote to library</Button>
+				<Button variant="outline">{t("configs.promotetolibrary")}</Button>
 			</CollapsibleTrigger>
-			{done && <p role="status">Added to library.</p>}
+			{done && <p role="status">{t("configs.addedtolibrary")}</p>}
 			<CollapsibleContent className="space-y-2 rounded-lg border border-border p-3">
-				<p className="text-sm">The saved file on disk will be promoted.</p>
+				<p className="text-sm">{t("configs.thesavedfileondisk")}</p>
 				{mcpServerNames.length > 0 && (
 					<Field className="gap-1.5">
 						<FieldLabel htmlFor={`${id}-mcp-server`}>
-							MCP server to promote
+							{t("configs.mcpservertopromote")}
 						</FieldLabel>
 						<Select value={selectedServer} onValueChange={handleServerChange}>
 							<SelectTrigger id={`${id}-mcp-server`} className="w-full">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={ALL_MCP_SERVERS}>All servers</SelectItem>
+								<SelectItem value={ALL_MCP_SERVERS}>
+									{t("configs.allservers")}
+								</SelectItem>
 								{mcpServerNames.map((serverName) => (
 									<SelectItem key={serverName} value={serverName}>
 										{serverName}
@@ -116,7 +120,9 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 					</Field>
 				)}
 				<Field className="gap-1.5">
-					<FieldLabel htmlFor={`${id}-name`}>Library item name</FieldLabel>
+					<FieldLabel htmlFor={`${id}-name`}>
+						{t("configs.libraryitemname")}
+					</FieldLabel>
 					<Input
 						id={`${id}-name`}
 						value={name}
@@ -134,8 +140,9 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 							onCheckedChange={(checked) => setConfirmed(checked === true)}
 						/>
 						<FieldLabel htmlFor={`${id}-confirm`} className="font-normal">
-							This file contains literal secrets. Consider using {`\${VAR};`} I
-							confirm storing them in the library.
+							{t("configs.literalsecretsconfirmpromote", {
+								example: `${"$"}VAR;`,
+							})}
 						</FieldLabel>
 					</Field>
 				)}
@@ -148,7 +155,7 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 					disabled={!name.trim() || (needsConfirmation && !confirmed)}
 					onClick={() => void promote()}
 				>
-					Confirm promotion
+					{t("configs.confirmpromotion")}
 				</Button>
 			</CollapsibleContent>
 		</Collapsible>

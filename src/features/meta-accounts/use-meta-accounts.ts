@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
 import {
 	addMetaAccount,
 	cancelMetaLogin,
@@ -76,7 +77,7 @@ export function useMetaAccounts() {
 					stale: nextAccount.stale,
 				}));
 				if (!nextAccount.error) {
-					toast.success("Meta usage refreshed.");
+					toast.success(i18n.t("accounts.meta.metausagerefreshed"));
 				}
 			} catch (error) {
 				const message = toMessage(
@@ -117,7 +118,7 @@ export function useMetaAccounts() {
 			try {
 				const account = await addMetaAccount(null, credential);
 				upsertAccount(account);
-				toast.success("Meta account added.");
+				toast.success(i18n.t("accounts.meta.metaaccountadded"));
 				return true;
 			} catch (error) {
 				setActionError(toMessage(error, "Could not add this Meta account."));
@@ -143,7 +144,7 @@ export function useMetaAccounts() {
 					(current = []) =>
 						current.filter((account) => account.id !== accountId),
 				);
-				toast.success("Meta account removed.");
+				toast.success(i18n.t("accounts.meta.metaaccountremoved"));
 			} catch (error) {
 				setActionError(toMessage(error, "Could not remove this Meta account."));
 			} finally {
@@ -186,7 +187,7 @@ export function useMetaAccounts() {
 			if (result.status === "completed") {
 				upsertAccount(result.account);
 				setActiveAttempt(null);
-				toast.success("Meta account added.");
+				toast.success(i18n.t("accounts.meta.metaaccountadded"));
 			} else if (result.status === "failed") {
 				setActiveAttempt(null);
 				setActionError(result.message);

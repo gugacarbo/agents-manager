@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ function EnvironmentItem({
 }
 
 export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
+	const { t } = useTranslation();
 	const [items, setItems] = useState<SshEnvironment[]>([]);
 	const [listLoading, setListLoading] = useState(true);
 	const [form, setForm] = useState<SshEnvironment | "new" | null>(null);
@@ -116,10 +118,10 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 					id="environments-heading"
 					className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 				>
-					Environments
+					{t("settings.environments.heading")}
 				</h2>
 				<Button variant="outline" onClick={() => setForm("new")}>
-					Add SSH environment
+					{t("environments.addsshenvironment")}
 				</Button>
 			</div>
 			{error && (
@@ -129,14 +131,17 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 			)}
 			{listLoading ? (
 				<p role="status" className="text-sm text-muted-foreground">
-					Loading environments…
+					{t("environments.loadingenvironments")}
 				</p>
 			) : items.length === 0 && !error ? (
 				<p className="text-sm text-muted-foreground">
-					No SSH environments added yet.
+					{t("environments.nosshenvironmentsaddedyet")}
 				</p>
 			) : (
-				<ul aria-label="Environments" className="space-y-4">
+				<ul
+					aria-label={t("settings.environments.heading")}
+					className="space-y-4"
+				>
 					{items.map((item) => (
 						<EnvironmentItem
 							key={item.id}
@@ -157,7 +162,7 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 					onOpenChange={(open) => {
 						if (!open) setRemoving(null);
 					}}
-					title="Remove SSH environment?"
+					title={t("environments.removesshenvironment")}
 					description={`Remove ${removing.name} from this app? The server will not be changed.`}
 					confirmLabel="Confirm removal"
 					variant="destructive"

@@ -1,3 +1,5 @@
+import { i18n } from "@/lib/i18n";
+
 function pad2(value: number): string {
 	return String(value).padStart(2, "0");
 }
@@ -13,7 +15,7 @@ export function formatResetClock(
 
 	const clock = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 	return includeDate
-		? `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)} ${clock}`
+		? `${new Intl.DateTimeFormat(i18n.language, { day: "2-digit", month: "2-digit" }).format(date)} ${clock}`
 		: clock;
 }
 
@@ -21,10 +23,12 @@ export function formatPercentText(used: number | null): string {
 	return used === null ? "N/A" : `${used}%`;
 }
 
-const resetDate = new Intl.DateTimeFormat("en-GB", {
-	day: "2-digit",
-	month: "2-digit",
-});
+function formatResetDate(resetMs: number): string {
+	return new Intl.DateTimeFormat(i18n.language, {
+		day: "2-digit",
+		month: "2-digit",
+	}).format(resetMs);
+}
 
 /** Compact tray reset text: relative remaining time, or the reset date when far away. */
 export function formatTrayReset(
@@ -35,7 +39,7 @@ export function formatTrayReset(
 	const resetMs = Date.parse(resetAt);
 	if (Number.isNaN(resetMs)) return null;
 	const remainingMs = resetMs - nowMs;
-	if (remainingMs > 36 * 60 * 60 * 1000) return resetDate.format(resetMs);
+	if (remainingMs > 36 * 60 * 60 * 1000) return formatResetDate(resetMs);
 	if (remainingMs <= 0) return "now";
 	const minutes = Math.ceil(remainingMs / 60_000);
 	const hours = Math.floor(minutes / 60);

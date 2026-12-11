@@ -8,7 +8,7 @@ export function AccountPlanBadge({
 }: {
 	plan: string | null | undefined;
 	active?: boolean;
-	status?: "Ready" | "Login required" | "Unavailable";
+	status?: string;
 }) {
 	const value = plan?.trim();
 	const label = value

@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -15,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { envVar, type Server } from "@/lib/utils/structured";
+import { McpEnvRows } from "./McpEnvRows";
 
 export function McpForm({
 	servers,
@@ -25,6 +27,7 @@ export function McpForm({
 	existingNames?: string[];
 	onChange: (servers: Server[]) => void;
 }) {
+	const { t } = useTranslation();
 	const formId = useId();
 	const [reveal, setReveal] = useState(false);
 	function update(index: number, patch: Partial<Server>) {
@@ -37,7 +40,7 @@ export function McpForm({
 	return (
 		<div className="space-y-4">
 			<div className="flex items-center justify-between">
-				<h3 className="font-medium">MCP servers</h3>
+				<h3 className="font-medium">{t("configs.mcpservers")}</h3>
 				<Button
 					variant="outline"
 					size="sm"
@@ -55,13 +58,15 @@ export function McpForm({
 						])
 					}
 				>
-					Add server
+					{t("configs.addserver")}
 				</Button>
 			</div>
 			{servers.length === 0 && (
 				<Empty className="items-start border-none p-0 text-left md:p-0">
 					<EmptyHeader className="items-start text-left">
-						<EmptyDescription>No MCP servers configured.</EmptyDescription>
+						<EmptyDescription>
+							{t("configs.nomcpserversconfigured")}
+						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
 			)}
@@ -77,7 +82,7 @@ export function McpForm({
 							Server {index + 1}
 						</FieldLegend>
 						<div className="space-y-1.5">
-							<Label htmlFor={`${prefix}-name`}>Name</Label>
+							<Label htmlFor={`${prefix}-name`}>{t("configs.name")}</Label>
 							<Input
 								id={`${prefix}-name`}
 								value={server.name}
@@ -88,7 +93,9 @@ export function McpForm({
 							/>
 						</div>
 						<div className="space-y-1.5">
-							<Label htmlFor={`${prefix}-transport`}>Transport</Label>
+							<Label htmlFor={`${prefix}-transport`}>
+								{t("configs.transport")}
+							</Label>
 							<Select
 								value={server.transport}
 								onValueChange={(transport) =>
@@ -104,15 +111,19 @@ export function McpForm({
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="stdio">Standard input/output</SelectItem>
-									<SelectItem value="http">HTTP</SelectItem>
+									<SelectItem value="stdio">
+										{t("configs.standardinputoutput")}
+									</SelectItem>
+									<SelectItem value="http">{t("configs.http")}</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
 						{server.transport === "stdio" ? (
 							<>
 								<div className="space-y-1.5">
-									<Label htmlFor={`${prefix}-command`}>Command</Label>
+									<Label htmlFor={`${prefix}-command`}>
+										{t("configs.command")}
+									</Label>
 									<Input
 										id={`${prefix}-command`}
 										value={server.command ?? ""}
@@ -123,7 +134,7 @@ export function McpForm({
 								</div>
 								<div className="space-y-1.5">
 									<Label htmlFor={`${prefix}-args`}>
-										Arguments (one per line)
+										{t("configs.argumentsoneperline")}
 									</Label>
 									<Textarea
 										id={`${prefix}-args`}
@@ -136,7 +147,7 @@ export function McpForm({
 							</>
 						) : (
 							<div className="space-y-1.5">
-								<Label htmlFor={`${prefix}-url`}>URL</Label>
+								<Label htmlFor={`${prefix}-url`}>{t("configs.url")}</Label>
 								<Input
 									id={`${prefix}-url`}
 									value={server.url ?? ""}
@@ -155,11 +166,13 @@ export function McpForm({
 								}
 							/>
 							<Label htmlFor={`${prefix}-enabled`} className="font-normal">
-								Enabled
+								{t("configs.enabled")}
 							</Label>
 						</div>
 						<div className="flex items-center justify-between">
-							<span className="text-sm font-medium">Environment</span>
+							<span className="text-sm font-medium">
+								{t("configs.environment")}
+							</span>
 							<div className="flex gap-2">
 								<Toggle
 									variant="outline"
@@ -176,59 +189,23 @@ export function McpForm({
 										update(index, { env: [...server.env, envVar("", "")] })
 									}
 								>
-									Add variable
+									{t("configs.addvariable")}
 								</Button>
 							</div>
 						</div>
-						{server.env.map((variable, envIndex) => (
-							<div
-								// biome-ignore lint/suspicious/noArrayIndexKey: Entries are append-only while editing.
-								key={envIndex}
-								className="grid gap-2 sm:grid-cols-2"
-							>
-								<div className="space-y-1.5">
-									<Label htmlFor={`${prefix}-key-${envIndex}`}>Key</Label>
-									<Input
-										id={`${prefix}-key-${envIndex}`}
-										aria-label={`Environment key ${envIndex + 1}`}
-										value={variable.key}
-										onChange={(event) =>
-											update(index, {
-												env: server.env.map((item, i) =>
-													i === envIndex
-														? envVar(event.target.value, item.value)
-														: item,
-												),
-											})
-										}
-									/>
-								</div>
-								<div className="space-y-1.5">
-									<Label htmlFor={`${prefix}-val-${envIndex}`}>Value</Label>
-									<Input
-										id={`${prefix}-val-${envIndex}`}
-										aria-label={`Environment value ${envIndex + 1}`}
-										type={reveal ? "text" : "password"}
-										value={variable.value}
-										onChange={(event) =>
-											update(index, {
-												env: server.env.map((item, i) =>
-													i === envIndex
-														? envVar(item.key, event.target.value)
-														: item,
-												),
-											})
-										}
-									/>
-								</div>
-							</div>
-						))}
+						<McpEnvRows
+							prefix={prefix}
+							server={server}
+							reveal={reveal}
+							onPatch={(patch) => update(index, patch)}
+						/>
 						{server.env.some(
 							(variable) => variable.value && !variable.isEnvRef,
 						) && (
 							<FieldDescription className="text-xs">
-								Consider an environment variable reference such as {`\${VAR}`}{" "}
-								instead of a literal value.
+								{t("configs.considerenvvarreference", {
+									example: `${"$"}VAR`,
+								})}
 							</FieldDescription>
 						)}
 					</FieldSet>

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type {
 	QuotaIconPlan,
@@ -53,16 +54,25 @@ export function NestedLimitRings({
 	className?: string;
 	label?: string;
 }) {
+	const { t } = useTranslation();
 	const clipId = useId();
 	const preference = useQuotaDisplay();
 	const five = displayQuota(fiveHour, preference, "claude");
 	const seven = displayQuota(sevenDay, preference, "claude");
 	const fiveHourLabel =
-		five.value === null ? "5h unavailable" : `5h ${five.value}% ${five.label}`;
+		five.value === null
+			? t("accounts.claude.rings.fiveHourUnavailable")
+			: t("accounts.claude.rings.fiveHourValue", {
+					percent: five.value,
+					meaning: five.label,
+				});
 	const sevenDayLabel =
 		seven.value === null
-			? "7d unavailable"
-			: `7d ${seven.value}% ${seven.label}`;
+			? t("accounts.claude.rings.sevenDayUnavailable")
+			: t("accounts.claude.rings.sevenDayValue", {
+					percent: seven.value,
+					meaning: seven.label,
+				});
 
 	const outerLevel = plan.offline ? 0 : (plan.outerPct ?? 0);
 	const innerLevel = plan.offline ? 0 : (plan.innerPct ?? 0);
@@ -82,7 +92,13 @@ export function NestedLimitRings({
 	return (
 		<span
 			role="img"
-			aria-label={label ?? `${fiveHourLabel}, ${sevenDayLabel}`}
+			aria-label={
+				label ??
+				t("accounts.claude.rings.summary", {
+					fiveHour: fiveHourLabel,
+					sevenDay: sevenDayLabel,
+				})
+			}
 			className={cn(
 				"inline-flex size-6 shrink-0 items-center justify-center",
 				className,

@@ -11,7 +11,7 @@ import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import { PlatonAccountCard } from "./PlatonAccountCard";
 
 // Mirror the component's host-locale money formatting so expectations hold anywhere.
-const usd = new Intl.NumberFormat(undefined, {
+const usd = new Intl.NumberFormat("en", {
 	style: "currency",
 	currency: "USD",
 });

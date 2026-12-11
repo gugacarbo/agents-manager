@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Monitor, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	EmptyState,
 	ErrorState,
@@ -18,6 +19,7 @@ const initialFilters: AgentFilterValues = { query: "", status: "all" };
 export const agentsQueryKey = ["agents"] as const;
 
 export function AgentsPage() {
+	const { t } = useTranslation();
 	const { data, isFetching, isError, error, refetch } = useQuery({
 		queryKey: agentsQueryKey,
 		queryFn: listAgents,
@@ -42,7 +44,7 @@ export function AgentsPage() {
 
 	return (
 		<PageShell
-			title="Local agents"
+			title={t("agents.localagents")}
 			titleId="agents-title"
 			description="Find the native configuration folders for your coding agents."
 			actions={
@@ -77,7 +79,7 @@ export function AgentsPage() {
 							onClick={refresh}
 							disabled={isFetching}
 						>
-							Try again
+							{t("agents.tryagain")}
 						</Button>
 					}
 				/>
@@ -85,11 +87,13 @@ export function AgentsPage() {
 
 			{data && matches && (
 				<SectionCard
-					title="Configuration folders"
+					title={t("agents.configurationfolders")}
 					titleId="inventory-title"
 					meta={
 						<p role="status">
-							{isFetching && <span className="sr-only">Refreshing… </span>}
+							{isFetching && (
+								<span className="sr-only">{t("agents.refreshing")}</span>
+							)}
 							<span>
 								{data.filter((agent) => agent.detected).length} of {data.length}{" "}
 								configurations detected
@@ -126,7 +130,7 @@ export function AgentsPage() {
 											searchRef.current?.focus();
 										}}
 									>
-										Clear filters
+										{t("agents.clearfilters")}
 									</Button>
 								)
 							}
@@ -137,7 +141,7 @@ export function AgentsPage() {
 			{!isTauriRuntime() && (
 				<p className="flex items-center gap-2 text-xs text-muted-foreground">
 					<Monitor className="size-4 shrink-0" aria-hidden="true" />
-					Local configuration folders are detected in the desktop app.
+					{t("agents.localconfigurationfoldersaredetected")}
 				</p>
 			)}
 		</PageShell>

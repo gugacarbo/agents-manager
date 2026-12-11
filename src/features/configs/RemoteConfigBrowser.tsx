@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RemoteConfigEditor } from "./RemoteConfigEditor";
 export function RemoteConfigBrowser({
@@ -10,6 +11,7 @@ export function RemoteConfigBrowser({
 	claude: boolean;
 	codex: boolean;
 }) {
+	const { t } = useTranslation();
 	const [agent, setAgent] = useState<"claude-code" | "codex" | null>(null);
 	return (
 		<div className="space-y-3">
@@ -23,12 +25,12 @@ export function RemoteConfigBrowser({
 			>
 				{claude && (
 					<ToggleGroupItem value="claude-code">
-						Open Claude Code configurations
+						{t("configs.openclaudecodeconfigurations")}
 					</ToggleGroupItem>
 				)}
 				{codex && (
 					<ToggleGroupItem value="codex">
-						Open Codex configurations
+						{t("configs.opencodexconfigurations")}
 					</ToggleGroupItem>
 				)}
 			</ToggleGroup>

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
@@ -38,12 +39,13 @@ export function LibraryImportFilters({
 	onClearSelection,
 	onRefresh,
 }: LibraryImportFiltersProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	return (
 		<div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 				<div className="space-y-1">
-					<Label htmlFor={`${id}-category`}>Category</Label>
+					<Label htmlFor={`${id}-category`}>{t("library.category")}</Label>
 					<Select
 						value={filters.category}
 						onValueChange={(category) =>
@@ -57,16 +59,16 @@ export function LibraryImportFilters({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All categories</SelectItem>
-							<SelectItem value="mcps">MCPs</SelectItem>
-							<SelectItem value="skills">Skills</SelectItem>
-							<SelectItem value="rules">Rules</SelectItem>
-							<SelectItem value="settings">Settings</SelectItem>
+							<SelectItem value="all">{t("library.allcategories")}</SelectItem>
+							<SelectItem value="mcps">{t("library.mcps")}</SelectItem>
+							<SelectItem value="skills">{t("library.skills")}</SelectItem>
+							<SelectItem value="rules">{t("library.rules")}</SelectItem>
+							<SelectItem value="settings">{t("settings.title")}</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 				<div className="space-y-1">
-					<Label htmlFor={`${id}-agent`}>Agent</Label>
+					<Label htmlFor={`${id}-agent`}>{t("library.agent")}</Label>
 					<Select
 						value={filters.agent}
 						onValueChange={(agent) =>
@@ -80,15 +82,19 @@ export function LibraryImportFilters({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All agents</SelectItem>
-							<SelectItem value="claude-code">Claude Code</SelectItem>
-							<SelectItem value="codex">Codex</SelectItem>
-							<SelectItem value="antigravity">Antigravity</SelectItem>
+							<SelectItem value="all">{t("library.allagents")}</SelectItem>
+							<SelectItem value="claude-code">
+								{t("library.claudecode")}
+							</SelectItem>
+							<SelectItem value="codex">{t("accounts.codex.title")}</SelectItem>
+							<SelectItem value="antigravity">
+								{t("library.antigravity")}
+							</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 				<div className="space-y-1">
-					<Label htmlFor={`${id}-source`}>Source</Label>
+					<Label htmlFor={`${id}-source`}>{t("library.source")}</Label>
 					<Select
 						value={filters.source}
 						onValueChange={(source) =>
@@ -102,18 +108,18 @@ export function LibraryImportFilters({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All sources</SelectItem>
-							<SelectItem value="global">Global</SelectItem>
-							<SelectItem value="project">Project</SelectItem>
-							<SelectItem value="ssh">SSH</SelectItem>
+							<SelectItem value="all">{t("library.allsources")}</SelectItem>
+							<SelectItem value="global">{t("library.global")}</SelectItem>
+							<SelectItem value="project">{t("library.project")}</SelectItem>
+							<SelectItem value="ssh">{t("library.ssh")}</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 				<div className="space-y-1">
-					<Label htmlFor={`${id}-search`}>Search</Label>
+					<Label htmlFor={`${id}-search`}>{t("library.search")}</Label>
 					<Input
 						id={`${id}-search`}
-						placeholder="Filter by name or source…"
+						placeholder={t("library.filterbynameorsource")}
 						value={filters.query}
 						onChange={(e) =>
 							onChange({
@@ -132,7 +138,7 @@ export function LibraryImportFilters({
 						disabled={visibleCount === 0}
 						onClick={onSelectAllVisible}
 					>
-						Select all visible
+						{t("library.selectallvisible")}
 					</Button>
 					<Button
 						size="sm"
@@ -140,7 +146,7 @@ export function LibraryImportFilters({
 						disabled={selectedCount === 0}
 						onClick={onClearSelection}
 					>
-						Clear selection
+						{t("library.clearselection")}
 					</Button>
 				</ButtonGroup>
 				<Button
@@ -149,7 +155,7 @@ export function LibraryImportFilters({
 					disabled={loading}
 					onClick={onRefresh}
 				>
-					Refresh scan
+					{t("library.refreshscan")}
 				</Button>
 			</div>
 		</div>

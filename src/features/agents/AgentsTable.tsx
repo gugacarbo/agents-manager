@@ -7,6 +7,7 @@ import {
 	Orbit,
 	SquareTerminal,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import {
 	Table,
@@ -25,19 +26,20 @@ const agentIcons = {
 };
 
 export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
+	const { t } = useTranslation();
 	return (
 		<div className="border-t border-border">
-			<Table aria-label="Agent inventory" className="table-fixed">
+			<Table aria-label={t("agents.agentinventory")} className="table-fixed">
 				<TableHeader>
 					<TableRow className="bg-muted/55 hover:bg-muted/55">
 						<TableHead className="w-40 px-4 text-xs font-medium text-muted-foreground sm:w-52 sm:px-6">
-							Agent
+							{t("agents.agent")}
 						</TableHead>
 						<TableHead className="px-4 text-xs font-medium text-muted-foreground sm:px-6">
-							Configuration folder
+							{t("agents.configurationfolder")}
 						</TableHead>
 						<TableHead className="w-32 px-4 text-xs font-medium text-muted-foreground sm:w-36 sm:px-6">
-							Detection
+							{t("agents.detection")}
 						</TableHead>
 					</TableRow>
 				</TableHeader>

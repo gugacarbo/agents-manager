@@ -26,6 +26,7 @@ never ignored in silence.
 | 0017 | Descobrir aliases OpenSSH | 2026-12-04 | in use |
 | 0018 | Armazenar credenciais da Platon para monitoramento de cotas | 2026-12-04 | in use |
 | 0019 | Armazenar coding plans em cofre SSH criptografado sem clone local | 2026-12-10 | in use |
+| 0020 | Adotar i18next com catálogos empacotados para a interface React | 2026-12-10 | in use |
 
 ## Spec Reservations
 
@@ -49,3 +50,4 @@ never ignored in silence.
 | 0016 | Centralizar contas de coding plans | 2026-12-03 | in use |
 | 0017 | Monitorar consumo e limites da Platon em Coding plans | 2026-12-04 | in use |
 | 0019 | Configurar fonte SSH para coding plans sem clone local | 2026-12-10 | in use |
+| 0020 | Internacionalizar a interface React com inglês e português brasileiro | 2026-12-10 | in use |

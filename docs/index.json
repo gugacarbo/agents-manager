@@ -256,6 +256,18 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0020",
+    "path": "docs/adr/0020-adotar-i18next-com-catalogos-empacotados-para-a-interface-react.md",
+    "layer": "adr",
+    "title": "Adotar i18next com catálogos empacotados para a interface React",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -512,6 +524,18 @@
     "builds-on": [
       "ADR-0019",
       "SPEC-0016"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0020",
+    "path": "docs/specs/0020-internacionalizar-a-interface-react-com-ingles-e-portugues-brasileiro.md",
+    "layer": "specs",
+    "title": "Internacionalizar a interface React com inglês e português brasileiro",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0020"
     ],
     "superseded-by": null,
     "implemented-by": []

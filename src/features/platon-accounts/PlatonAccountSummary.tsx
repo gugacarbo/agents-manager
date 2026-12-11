@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -26,21 +27,24 @@ export function PlatonAccountSummary({
 	isBusy: boolean;
 	onRefresh: (id: string) => void;
 }) {
+	const { t, i18n } = useTranslation();
 	const preference = useQuotaDisplay();
 	const title =
-		account.keyAlias?.trim() || account.name.trim() || "Platon account";
+		account.keyAlias?.trim() ||
+		account.name.trim() ||
+		t("accounts.platon.platonaccount");
 	const usage = account.usage;
 	const balance = usage?.payg?.restante;
 	const rows = usage?.pools
 		? [
 				...usage.pools.auto.map((window) => ({
 					window,
-					group: "Automatic models",
+					group: t("accounts.platon.automaticmodels"),
 					prefix: "Auto",
 				})),
 				...usage.pools.nomeados.map((window) => ({
 					window,
-					group: "Named models",
+					group: t("accounts.platon.namedmodels"),
 					prefix: "Named",
 				})),
 			]
@@ -53,8 +57,8 @@ export function PlatonAccountSummary({
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isBusy,
@@ -71,12 +75,19 @@ export function PlatonAccountSummary({
 			data={{
 				favoriteId: `platon:${account.id}`,
 				title,
-				plan: usage?.payg ? "Pay as you go" : usage ? "Plan" : null,
-				planStatus: account.status === "ready" ? "Ready" : "Unavailable",
+				plan: usage?.payg
+					? t("accounts.platon.payasyougo")
+					: usage
+						? t("accounts.platon.plan")
+						: null,
+				planStatus:
+					account.status === "ready"
+						? t("accounts.status.ready")
+						: t("accounts.status.unavailable"),
 				stale: account.stale,
 				badges: usage?.blocked && (
 					<Badge variant="muted" className="text-destructive">
-						Blocked
+						{t("accounts.platon.blocked")}
 					</Badge>
 				),
 				quotas: (
@@ -84,8 +95,8 @@ export function PlatonAccountSummary({
 						{rows.map(({ window, group, prefix }) => {
 							const duration =
 								window.duration === "saldo"
-									? "Balance"
-									: window.duration || "Quota";
+									? t("accounts.platon.balance")
+									: window.duration || t("accounts.platon.quota");
 							const label = group
 								? `${group}, ${duration}`
 								: `${duration} quota`;
@@ -106,24 +117,25 @@ export function PlatonAccountSummary({
 						})}
 						{balance != null && (
 							<p className="text-xs text-muted-foreground">
-								{new Intl.NumberFormat(undefined, {
-									style: "currency",
-									currency: "USD",
-								}).format(balance)}{" "}
-								remaining
+								{t("accounts.platon.remainingbalance", {
+									value: new Intl.NumberFormat(i18n.language, {
+										style: "currency",
+										currency: "USD",
+									}).format(balance),
+								})}
 							</p>
 						)}
 						{rows.length === 0 && balance == null && (
 							<p className="text-xs text-muted-foreground">
 								{usage
-									? "No quota windows are available."
-									: "Quota has not been checked yet."}
+									? t("accounts.platon.noquotawindowsavailable")
+									: t("accounts.common.quotaNotChecked")}
 							</p>
 						)}
 					</div>
 				),
 				error: account.error,
-				errorTitle: "Platon account needs attention",
+				errorTitle: t("accounts.platon.accountneedsattention"),
 			}}
 		/>
 	);

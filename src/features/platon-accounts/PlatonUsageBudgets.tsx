@@ -1,12 +1,15 @@
+import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { Badge } from "@/components/ui/badge";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import { i18n } from "@/lib/i18n";
 import type { PlatonAccount, PlatonPoolEntry } from "@/lib/ipc/platon-accounts";
 import { formatResetClock } from "@/lib/utils/quota-reset";
 
 function formatPlatonMoney(value: number | null) {
-	if (value === null || !Number.isFinite(value)) return "Unavailable";
-	return new Intl.NumberFormat(undefined, {
+	if (value === null || !Number.isFinite(value))
+		return i18n.t("accounts.common.unavailable");
+	return new Intl.NumberFormat(i18n.language, {
 		style: "currency",
 		currency: "USD",
 	}).format(value);
@@ -17,8 +20,12 @@ function formatPlatonCredits(
 	factor: number | null | undefined,
 ) {
 	if (value === null || !Number.isFinite(value) || !factor || factor <= 0)
-		return "Unavailable";
-	return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value * factor)} credits`;
+		return i18n.t("accounts.common.unavailable");
+	return i18n.t("accounts.platon.credits", {
+		value: new Intl.NumberFormat(i18n.language, {
+			maximumFractionDigits: 2,
+		}).format(value * factor),
+	});
 }
 
 function includeDateForDuration(duration: string) {
@@ -39,6 +46,7 @@ function BudgetRow({
 	shortLabel: string;
 	spentLabel: string;
 }) {
+	const { t } = useTranslation();
 	const { pct, resetAt, esgotado: exhausted } = entry;
 	const preference = useQuotaDisplay();
 	const shown = displayQuota(pct, preference, "platon");
@@ -54,7 +62,7 @@ function BudgetRow({
 					<span>{spentLabel}</span>
 					{exhausted && (
 						<Badge variant="muted" className="text-destructive">
-							Exhausted
+							{t("accounts.platon.exhausted")}
 						</Badge>
 					)}
 				</div>
@@ -65,18 +73,19 @@ function BudgetRow({
 
 /** Full Platon usage budgets (spend + pool/window rows + pay-as-you-go), Claude-style rows. */
 export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
+	const { t } = useTranslation();
 	const usage = account.usage;
 	if (!usage) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				Usage has not been checked yet.
+				{t("accounts.platon.usagehasnotbeenchecked")}
 			</p>
 		);
 	}
 	return (
 		<div className="space-y-2">
 			<div className="flex flex-wrap justify-between gap-2 text-sm">
-				<span className="font-medium">Total spend</span>
+				<span className="font-medium">{t("accounts.platon.totalspend")}</span>
 				<span>
 					{usage.payg
 						? formatPlatonMoney(usage.totalSpend)
@@ -86,8 +95,8 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 			{usage.pools ? (
 				<div className="grid gap-3 md:grid-cols-2">
 					{[
-						["Automatic models", usage.pools.auto],
-						["Named models", usage.pools.nomeados],
+						[t("accounts.platon.automaticmodels"), usage.pools.auto],
+						[t("accounts.platon.namedmodels"), usage.pools.nomeados],
 					].map(([label, entries]) => (
 						<section key={label as string} className="space-y-2">
 							<h3 className="text-sm font-medium">{label as string}</h3>
@@ -96,8 +105,8 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 									{(entries as typeof usage.pools.auto).map((entry) => {
 										const duration =
 											entry.duration === "saldo"
-												? "Balance"
-												: entry.duration || "Quota";
+												? t("accounts.platon.balance")
+												: entry.duration || t("accounts.platon.quota");
 										return (
 											<BudgetRow
 												key={`${label}-${entry.duration}-${entry.resetAt}`}
@@ -111,7 +120,7 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 								</div>
 							) : (
 								<p className="text-xs text-muted-foreground">
-									No budgets available.
+									{i18n.t("accounts.platon.nobudgetsavailable")}
 								</p>
 							)}
 						</section>
@@ -124,8 +133,8 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 						.map((entry) => {
 							const duration =
 								entry.duration === "saldo"
-									? "Balance"
-									: entry.duration || "Quota";
+									? t("accounts.platon.balance")
+									: entry.duration || t("accounts.platon.quota");
 							return (
 								<BudgetRow
 									key={`${entry.duration}-${entry.resetAt}`}
@@ -139,18 +148,25 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 				</div>
 			) : (
 				<p className="text-sm text-muted-foreground">
-					No usage budgets are available.
+					{t("accounts.platon.nousagebudgetsareavailable")}
 				</p>
 			)}
 			{usage.payg && (
 				<div className="space-y-1 text-sm">
 					<p>
-						Pay as you go budget: {formatPlatonMoney(usage.payg.spent)} /{" "}
-						{formatPlatonMoney(usage.payg.maxBudget)}
+						{t("accounts.platon.payasyougobudget", {
+							spent: formatPlatonMoney(usage.payg.spent),
+							max: formatPlatonMoney(usage.payg.maxBudget),
+						})}
 					</p>
 					<p>
-						Pay as you go balance: {formatPlatonMoney(usage.payg.restante)}
-						{usage.payg.esgotado && " · Exhausted"}
+						{usage.payg.esgotado
+							? t("accounts.platon.payasyougobalanceexhausted", {
+									value: formatPlatonMoney(usage.payg.restante),
+								})
+							: t("accounts.platon.payasyougobalance", {
+									value: formatPlatonMoney(usage.payg.restante),
+								})}
 					</p>
 				</div>
 			)}

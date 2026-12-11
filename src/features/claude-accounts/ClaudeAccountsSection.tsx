@@ -1,5 +1,6 @@
 import { AlertCircle, Download } from "lucide-react";
 import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	ActionToolbar,
 	ConfirmDialog,
@@ -15,12 +16,6 @@ import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { ClaudeAccountCard } from "./ClaudeAccountCard";
 import type { useClaudeAccounts } from "./use-claude-accounts";
 
-function formatLastSwitch(value: string | null): string {
-	if (!value) return "Never";
-	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? "Never" : date.toLocaleString();
-}
-
 /** Unified Claude Desktop account switcher and live quota view. */
 export function ClaudeAccountsSection({
 	accountState,
@@ -31,6 +26,7 @@ export function ClaudeAccountsSection({
 	favoritesOnly?: boolean;
 	accountState: ReturnType<typeof useClaudeAccounts>;
 }) {
+	const { t, i18n } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const sshImportId = useId();
 	const [removingId, setRemovingId] = useState<string | null>(null);
@@ -54,6 +50,14 @@ export function ClaudeAccountsSection({
 
 	const accounts = state?.accounts ?? [];
 	const importingChats = pendingAction?.kind === "import-chats";
+
+	const formatLastSwitch = (value: string | null): string => {
+		if (!value) return t("accounts.claude.never");
+		const date = new Date(value);
+		return Number.isNaN(date.getTime())
+			? t("accounts.claude.never")
+			: date.toLocaleString(i18n.language);
+	};
 
 	const handleSwitchRequest = (accountId: string) => {
 		if (state?.desktopRunning) {
@@ -84,12 +88,17 @@ export function ClaudeAccountsSection({
 			className="border-0 bg-transparent shadow-none"
 			headerClassName="px-0 pt-0 pb-2 sm:px-0"
 			contentClassName="px-0 pb-0 sm:px-0"
-			title="Claude"
+			title={t("accounts.claude.title")}
 			meta={
 				!overview && state ? (
 					<span role="status">
-						{state.desktopRunning ? "Desktop running" : "Desktop closed"} · Last
-						switch: {formatLastSwitch(state.lastSwitchAt)}
+						{state.desktopRunning
+							? t("accounts.claude.section.desktopRunning")
+							: t("accounts.claude.section.desktopClosed")}{" "}
+						·{" "}
+						{t("accounts.claude.section.lastSwitch", {
+							date: formatLastSwitch(state.lastSwitchAt),
+						})}
 					</span>
 				) : undefined
 			}
@@ -103,7 +112,9 @@ export function ClaudeAccountsSection({
 								onClick={importChats}
 							>
 								<Download aria-hidden="true" />
-								{importingChats ? "Importing…" : "Import chats"}
+								{importingChats
+									? t("accounts.claude.section.importing")
+									: t("accounts.claude.section.importChats")}
 							</Button>
 						}
 						end={
@@ -115,7 +126,7 @@ export function ClaudeAccountsSection({
 									onCheckedChange={setSshImport}
 								/>
 								<FieldLabel htmlFor={sshImportId}>
-									Import SSH chats on switch
+									{t("accounts.claude.section.sshImport")}
 								</FieldLabel>
 							</Field>
 						}
@@ -126,7 +137,7 @@ export function ClaudeAccountsSection({
 			{errorMessage ? (
 				<Alert variant="destructive">
 					<AlertCircle className="size-4" aria-hidden="true" />
-					<AlertTitle>Claude Desktop account error</AlertTitle>
+					<AlertTitle>{t("accounts.claude.errorTitle")}</AlertTitle>
 					<AlertDescription className="gap-2">
 						<span>{errorMessage}</span>
 						{!overview && isError && !state ? (
@@ -136,7 +147,7 @@ export function ClaudeAccountsSection({
 								disabled={isBusy}
 								onClick={retry}
 							>
-								Retry
+								{t("accounts.common.retry")}
 							</Button>
 						) : null}
 					</AlertDescription>
@@ -144,18 +155,19 @@ export function ClaudeAccountsSection({
 			) : null}
 
 			{isLoading ? (
-				<LoadingState message="Loading Claude accounts…" />
+				<LoadingState message={t("accounts.claude.loading")} />
 			) : state && accounts.length === 0 ? (
 				<EmptyState
-					title="No accounts yet"
+					title={t("accounts.common.noAccounts")}
 					description={
-						overview
-							? undefined
-							: "Sign in to Claude Desktop or click Add account to save your first account snapshot."
+						overview ? undefined : t("accounts.claude.emptyDescription")
 					}
 				/>
 			) : state ? (
-				<section aria-label="Saved accounts" className="grid gap-2">
+				<section
+					aria-label={t("accounts.claude.savedAccounts")}
+					className="grid gap-2"
+				>
 					{accounts
 						.filter(
 							(account) =>
@@ -181,9 +193,9 @@ export function ClaudeAccountsSection({
 				onOpenChange={(open) => {
 					if (!open) setRemovingId(null);
 				}}
-				title="Remove account?"
-				description="Remove this saved Claude account?"
-				confirmLabel="Remove"
+				title={t("accounts.claude.remove.title")}
+				description={t("accounts.claude.remove.description")}
+				confirmLabel={t("accounts.common.remove")}
 				pending={isBusy}
 				onConfirm={() => {
 					if (removingId) removeAccount(removingId);
@@ -195,9 +207,11 @@ export function ClaudeAccountsSection({
 				onOpenChange={(open) => {
 					if (!open) setConfirmingSwitchId(null);
 				}}
-				title="Switch Claude Desktop account?"
-				description={`Claude Desktop is open. Close it and switch to ${confirmingAccountTitle}?`}
-				confirmLabel="Close & switch"
+				title={t("accounts.claude.switch.title")}
+				description={t("accounts.claude.switch.description", {
+					account: confirmingAccountTitle,
+				})}
+				confirmLabel={t("accounts.claude.switch.confirm")}
 				pending={isBusy}
 				onConfirm={() => {
 					if (confirmingSwitchAccount) {

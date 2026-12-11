@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, FolderOpen, FolderPlus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	EmptyState,
@@ -15,9 +16,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { i18n } from "@/lib/i18n";
 import { type Project, projects } from "@/lib/ipc/projects";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
+	const { t } = useTranslation();
 	const pathInputId = useId();
 	const [items, setItems] = useState<Project[]>([]);
 	const [path, setPath] = useState("");
@@ -51,7 +54,7 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 			]);
 			setPath("");
 			setError("");
-			toast.success("Project added");
+			toast.success(i18n.t("projects.projectadded"));
 		} catch (err) {
 			setError(projects.message(err));
 		}
@@ -61,19 +64,19 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 			await projects.remove(id);
 			setItems((old) => old.filter((project) => project.id !== id));
 			setError("");
-			toast.success("Project removed");
+			toast.success(i18n.t("projects.projectremoved"));
 		} catch (err) {
 			setError(projects.message(err));
 		}
 	}
 	return (
 		<PageShell
-			title="Projects"
+			title={t("projects.projects")}
 			description="Register folders to inspect agent configuration within each project."
 		>
 			{preview ? (
 				<EmptyState
-					title="Projects are managed in the desktop app"
+					title={t("projects.projectsaremanagedinthe")}
 					description="Open Agents Manager on your desktop to register a folder and inspect its agent configuration."
 				/>
 			) : (
@@ -86,27 +89,27 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 							>
 								<Field className="w-full min-w-0 gap-2 sm:flex-1">
 									<FieldLabel htmlFor={pathInputId}>
-										Project folder path
+										{t("projects.projectfolderpath")}
 									</FieldLabel>
 									<Input
 										id={pathInputId}
 										className="font-mono text-xs"
 										value={path}
 										onChange={(event) => setPath(event.target.value)}
-										placeholder="/home/user/project"
+										placeholder={t("projects.homeuserproject")}
 										required
 									/>
 								</Field>
 								<Button type="submit">
 									<FolderPlus className="size-4" aria-hidden="true" />
-									Add project
+									{t("projects.addproject")}
 								</Button>
 							</form>
 						</CardContent>
 					</Card>
 					{error && (
 						<ErrorState
-							title="Could not complete project operation"
+							title={t("projects.couldnotcompleteprojectoperation")}
 							message={error}
 						/>
 					)}
@@ -115,19 +118,19 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 					) : items.length === 0 ? (
 						!error && (
 							<EmptyState
-								title="No projects registered yet."
+								title={t("projects.noprojectsregisteredyet")}
 								description="Add a folder to browse its agent configuration."
 								className="border-dashed bg-background"
 							/>
 						)
 					) : (
 						<SectionCard
-							title="Registered projects"
+							title={t("projects.registeredprojects")}
 							meta={`${items.length} ${items.length === 1 ? "project" : "projects"}`}
 							flush
 						>
 							<ul
-								aria-label="Registered projects"
+								aria-label={t("projects.registeredprojects")}
 								className="divide-y divide-border border-t border-border"
 							>
 								{items.map((item) => (
@@ -146,7 +149,9 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 											}
 											meta={
 												!item.available ? (
-													<Badge variant="muted">Unavailable</Badge>
+													<Badge variant="muted">
+														{i18n.t("accounts.status.unavailable")}
+													</Badge>
 												) : undefined
 											}
 											actions={
@@ -156,7 +161,7 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 													onClick={() => void remove(item.id)}
 													aria-label={`Remove from list: ${item.name}`}
 												>
-													Remove from list
+													{i18n.t("projects.removefromlist")}
 												</Button>
 											}
 										/>

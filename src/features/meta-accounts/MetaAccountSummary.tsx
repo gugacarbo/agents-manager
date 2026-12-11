@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Spinner } from "@/components/ui/spinner";
 import {
 	type ProviderAccountAction,
@@ -16,26 +17,27 @@ export function MetaAccountSummary({
 	isBusy: boolean;
 	onRefresh: (id: string) => void;
 }) {
-	const title = account.name?.trim() || "Meta account";
+	const { t } = useTranslation();
+	const title = account.name?.trim() || t("accounts.meta.metaaccount");
 	const usage = account.usage;
 	const isOAuth = account.credentialSource === "oAuth";
 	const plan = usage?.subscriptionActive
-		? (usage.plan ?? "Subscription")
+		? (usage.plan ?? t("accounts.meta.subscription"))
 		: isOAuth
 			? (usage?.plan ?? null)
-			: "Pay as you go";
+			: t("accounts.meta.payasyougo");
 	const planStatus =
 		account.status === "ready"
-			? "Ready"
+			? t("accounts.status.ready")
 			: account.status === "loginRequired"
-				? "Login required"
-				: "Unavailable";
+				? t("accounts.status.loginRequired")
+				: t("accounts.status.unavailable");
 
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isBusy,
@@ -58,7 +60,7 @@ export function MetaAccountSummary({
 				stale: account.stale,
 				quotas: <MetaQuotaWindows account={account} />,
 				error: account.error,
-				errorTitle: "Meta account needs attention",
+				errorTitle: t("accounts.meta.accountneedsattention"),
 			}}
 		/>
 	);

@@ -5,6 +5,7 @@ import {
 	type LucideIcon,
 	Pin,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { NestedLimitRings } from "@/features/claude-accounts";
 import type { QuotaIconPlan } from "@/lib/ipc/claude-accounts";
 import {
@@ -67,22 +68,23 @@ function Hint({
 }
 
 export function HelpSetting() {
+	const { t } = useTranslation();
 	return (
 		<section aria-labelledby="help-heading">
 			<h2
 				id="help-heading"
 				className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 			>
-				Help
+				{t("settings.help.heading")}
 			</h2>
 
 			<div className="mt-3 space-y-6">
 				<div>
-					<h3 className="text-sm font-semibold">Tray indicator</h3>
+					<h3 className="text-sm font-semibold">
+						{t("settings.trayindicator")}
+					</h3>
 					<p className="mt-1 text-sm text-muted-foreground">
-						The Agents Manager icon in your system tray is a double hexagon that
-						shows the quota of one account at a glance — no window needed. Hover
-						it for the exact percentages, click it to open the tray menu.
+						{t("settings.theagentsmanagericonin")}
 					</p>
 
 					<ul className="mt-3 space-y-2">
@@ -95,12 +97,12 @@ export function HelpSetting() {
 										sevenDay={30}
 										className="size-12 shrink-0"
 									/>
-									<p className="text-sm font-medium">Outer ring</p>
+									<p className="text-sm font-medium">
+										{t("settings.outerring")}
+									</p>
 								</div>
 								<p className="min-w-48 flex-1 text-sm text-muted-foreground">
-									The short window (5h on Claude). The arc grows clockwise from
-									the top as the window fills up. Green means there is plenty
-									left.
+									{t("settings.theshortwindow5hon")}
 								</p>
 							</div>
 						</li>
@@ -113,46 +115,42 @@ export function HelpSetting() {
 										sevenDay={30}
 										className="size-12 shrink-0"
 									/>
-									<p className="text-sm font-medium">Inner hexagon</p>
+									<p className="text-sm font-medium">
+										{t("settings.innerhexagon")}
+									</p>
 								</div>
 								<p className="min-w-48 flex-1 text-sm text-muted-foreground">
-									The long window (7d on Claude). It fills upward from the
-									bottom like a gauge. Gold means normal; it turns orange from
-									75% used.
+									{t("settings.thelongwindow7don")}
 								</p>
 							</div>
 						</li>
 					</ul>
 
-					<h4 className="mt-6 text-sm font-medium">Reading the states</h4>
+					<h4 className="mt-6 text-sm font-medium">
+						{t("settings.readingthestates")}
+					</h4>
 					<ul className="mt-3 space-y-2">
 						<HelpExample
 							plan={NORMAL_PLAN}
 							fiveHour={50}
 							sevenDay={30}
-							title="Normal — 5h 50%, 7d 30% used"
+							title={t("settings.normal5h507d30")}
 						>
-							<p>
-								Green ring and gold fill. Both windows still have room to work.
-							</p>
+							<p>{t("settings.greenringandgoldfill")}</p>
 						</HelpExample>
 						<HelpExample
 							plan={NEAR_LIMIT_PLAN}
 							fiveHour={85}
 							sevenDay={80}
-							title="Near the limit — 5h 85%, 7d 80% used"
+							title={t("settings.nearthelimit5h85")}
 						>
-							<p>
-								From 75% used, the 5h ring stops growing and drains backwards in
-								red over what is left. The 7d fill turns orange from 75% and red
-								from 90%.
-							</p>
+							<p>{t("settings.from75usedthe5h")}</p>
 						</HelpExample>
 						<HelpExample
 							plan={BOTTLENECK_PLAN}
 							fiveHour={35}
 							sevenDay={92}
-							title="Weekly bottleneck — 7d 92% used"
+							title={t("settings.weeklybottleneck7d92used")}
 						>
 							<p>
 								When less than 15% of the week remains but the 5h window still
@@ -166,13 +164,9 @@ export function HelpSetting() {
 							plan={OFFLINE_PLAN}
 							fiveHour={null}
 							sevenDay={null}
-							title="Offline — no usage data"
+							title={t("settings.offlinenousagedata")}
 						>
-							<p>
-								A dashed outer ring means the account could not be reached or
-								needs sign-in. It is not a quota reading — open the tray menu to
-								see what is wrong.
-							</p>
+							<p>{t("settings.adashedouterringmeans")}</p>
 						</HelpExample>
 						<li className="flex items-start gap-4 rounded-lg border border-border bg-card p-4">
 							<span className="mt-0.5 shrink-0 rounded-md bg-muted p-2 text-muted-foreground">
@@ -183,14 +177,10 @@ export function HelpSetting() {
 							</span>
 							<div className="min-w-0">
 								<p className="text-sm font-medium">
-									Busy — loading or switching account
+									{t("settings.busyloadingorswitchingaccount")}
 								</p>
 								<div className="mt-1 space-y-1 text-sm text-muted-foreground">
-									<p>
-										A gold arc circles the hexagon while data loads. Two
-										opposite arcs (green and gold) mean an account switch is in
-										progress. The hover text says what is happening.
-									</p>
+									<p>{t("settings.agoldarccirclesthe")}</p>
 								</div>
 							</div>
 						</li>
@@ -198,35 +188,29 @@ export function HelpSetting() {
 				</div>
 
 				<div>
-					<h3 className="text-sm font-semibold">Which account is shown</h3>
+					<h3 className="text-sm font-semibold">
+						{t("settings.whichaccountisshown")}
+					</h3>
 					<p className="mt-1 text-sm text-muted-foreground">
-						By default the icon follows your active account. Pin another one
-						from the tray menu and the icon keeps showing it until you unpin.
-						Tooltip text names the account behind each icon.
+						{t("settings.bydefaulttheiconfollows")}
 					</p>
 					<ul className="mt-3 space-y-2.5">
-						<Hint icon={Pin} title="Pin an account to the icon">
-							Use the pin on an account card in the tray menu to keep it in the
-							primary icon.
+						<Hint icon={Pin} title={t("settings.pinanaccounttothe")}>
+							{t("settings.usethepinonan")}
 						</Hint>
-						<Hint icon={Layers} title="Extra icons">
-							Favorite accounts can also get their own tray icon. The layers
-							button in the tray menu shows or hides them.
+						<Hint icon={Layers} title={t("settings.extraicons")}>
+							{t("settings.favoriteaccountscanalsoget")}
 						</Hint>
-						<Hint icon={ArrowRightLeft} title="Switch from the tray">
-							Click an account in the tray menu to switch to it. The icon then
-							follows the new active account, unless one is pinned.
+						<Hint icon={ArrowRightLeft} title={t("settings.switchfromthetray")}>
+							{t("settings.clickanaccountinthe")}
 						</Hint>
 					</ul>
 				</div>
 
 				<div>
-					<h3 className="text-sm font-semibold">Tray menu</h3>
+					<h3 className="text-sm font-semibold">{t("settings.traymenu")}</h3>
 					<p className="mt-1 text-sm text-muted-foreground">
-						Click the icon to open the menu: favorite accounts with their quota
-						bars and reset times (hover a row for the exact figure), refresh,
-						open the main window and quit. The same indicator also appears in
-						the sidebar next to your accounts.
+						{t("settings.clicktheicontoopen")}
 					</p>
 				</div>
 			</div>

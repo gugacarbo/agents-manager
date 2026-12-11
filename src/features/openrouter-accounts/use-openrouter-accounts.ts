@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
 import {
 	getOpenRouterAccounts,
 	type OpenRouterAccount,
@@ -61,7 +62,9 @@ export function useOpenRouterAccounts(enabled: boolean) {
 			client.setQueryData<OpenRouterAccount[]>(queryKey, (current = []) =>
 				current.filter((entry) => entry.id !== id),
 			);
-			toast.success("OpenRouter account disconnected.");
+			toast.success(
+				i18n.t("accounts.openrouter.openrouteraccountdisconnected"),
+			);
 		} catch (error) {
 			toast.error(
 				error instanceof Error

@@ -245,7 +245,14 @@ describe("TrayMenuView", () => {
 		expect(within(list).getByText("42%")).toBeInTheDocument();
 		expect(within(list).getByText("15%")).toBeInTheDocument();
 		expect(within(firstProfile).getByText("2h 15min")).toBeVisible();
-		expect(within(firstProfile).getByText("05/12")).toBeVisible();
+		expect(
+			within(firstProfile).getByText(
+				new Intl.DateTimeFormat("en", {
+					day: "2-digit",
+					month: "2-digit",
+				}).format(new Date("2026-12-05T17:00:00Z")),
+			),
+		).toBeVisible();
 		expect(within(list).getByText("30min")).toBeVisible();
 		expect(within(list).queryByText(/\bused\b/i)).not.toBeInTheDocument();
 		expect(

@@ -1,4 +1,5 @@
 import { ExternalLink, Layers, RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/utils";
@@ -23,6 +24,10 @@ export function TrayMenuHeader({
 	onToggleExtras,
 	onRefresh,
 }: TrayMenuHeaderProps) {
+	const { t } = useTranslation();
+	const extrasLabel = extrasExpanded
+		? t("accounts.claude.trayHeader.hideExtraIcons")
+		: t("accounts.claude.trayHeader.showExtraIcons");
 	return (
 		<header
 			data-tauri-drag-region=""
@@ -32,8 +37,8 @@ export function TrayMenuHeader({
 				type="button"
 				variant="ghost"
 				size="sm"
-				aria-label="Open Agents Manager"
-				title="Open Agents Manager"
+				aria-label={t("accounts.claude.trayHeader.openApp")}
+				title={t("accounts.claude.trayHeader.openApp")}
 				onClick={onOpenMainWindow}
 				className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 			>
@@ -51,12 +56,8 @@ export function TrayMenuHeader({
 						variant="ghost"
 						size="sm"
 						aria-pressed={extrasExpanded}
-						aria-label={
-							extrasExpanded ? "Hide extra tray icons" : "Show extra tray icons"
-						}
-						title={
-							extrasExpanded ? "Hide extra tray icons" : "Show extra tray icons"
-						}
+						aria-label={extrasLabel}
+						title={extrasLabel}
 						onClick={onToggleExtras}
 						className={cn(
 							"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
@@ -72,8 +73,8 @@ export function TrayMenuHeader({
 					variant="ghost"
 					size="sm"
 					disabled={isBusy}
-					aria-label="Refresh quotas"
-					title="Refresh quotas"
+					aria-label={t("accounts.claude.trayHeader.refreshQuotas")}
+					title={t("accounts.claude.trayHeader.refreshQuotas")}
 					onClick={onRefresh}
 					className="size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 				>

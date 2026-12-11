@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { CodeEditor } from "@/components/widgets/CodeEditor";
+import { i18n } from "@/lib/i18n";
 import {
 	type AgentKind,
 	type Category,
@@ -37,6 +39,7 @@ export function LibraryEditor({
 	onClose,
 	onSaved,
 }: LibraryEditorProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	const [name, setName] = useState(item?.name ?? "");
 	const [category, setCategory] = useState<Category>(item?.category ?? "mcps");
@@ -70,7 +73,7 @@ export function LibraryEditor({
 				content,
 				confirmLiteralSecrets: confirmed,
 			});
-			toast.success("Library item saved.");
+			toast.success(i18n.t("library.libraryitemsaved"));
 			await onSaved();
 		} catch (err) {
 			if (err === "SecretConfirmationRequired") {
@@ -85,21 +88,26 @@ export function LibraryEditor({
 	const missingSettingsAgent = category === "settings" && !agent;
 
 	return (
-		<Card aria-label="Library item editor" className="rounded-lg">
+		<Card aria-label={t("library.libraryitemeditor")} className="rounded-lg">
 			<CardContent className="space-y-3 p-4">
 				<div className="space-y-1">
-					<h2 className="font-semibold">{item ? "Edit item" : "New item"}</h2>
+					<h2 className="font-semibold">
+						{item ? t("library.edititem") : t("library.newitem")}
+					</h2>
 					{sourceConfig ? (
 						<p className="text-xs text-muted-foreground">
-							Stored in{" "}
-							{sourceConfig.kind === "ssh"
-								? `SSH (${sourceConfig.remotePath ?? ""})`
-								: sourceConfig.localPath || "default local library"}
+							{t("library.storedin", {
+								path:
+									sourceConfig.kind === "ssh"
+										? `SSH (${sourceConfig.remotePath ?? ""})`
+										: sourceConfig.localPath ||
+											t("library.defaultlocallibrary"),
+							})}
 						</p>
 					) : null}
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor={`${id}-name`}>Name</Label>
+					<Label htmlFor={`${id}-name`}>{t("library.name")}</Label>
 					<Input
 						id={`${id}-name`}
 						value={name}
@@ -107,7 +115,7 @@ export function LibraryEditor({
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor={`${id}-category`}>Category</Label>
+					<Label htmlFor={`${id}-category`}>{t("library.category")}</Label>
 					<Select
 						disabled={!!item}
 						value={category}
@@ -123,37 +131,43 @@ export function LibraryEditor({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="mcps">MCPs</SelectItem>
-							<SelectItem value="skills">Skills</SelectItem>
-							<SelectItem value="rules">Rules</SelectItem>
-							<SelectItem value="settings">Settings</SelectItem>
+							<SelectItem value="mcps">{t("library.mcps")}</SelectItem>
+							<SelectItem value="skills">{t("library.skills")}</SelectItem>
+							<SelectItem value="rules">{t("library.rules")}</SelectItem>
+							<SelectItem value="settings">{t("settings.title")}</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 				{category === "settings" ? (
 					<div className="space-y-1.5">
-						<Label htmlFor={`${id}-agent`}>Agent</Label>
+						<Label htmlFor={`${id}-agent`}>{t("library.agent")}</Label>
 						<Select
 							disabled={!!item}
 							value={agent}
 							onValueChange={(value) => setAgent(value as AgentKind)}
 						>
 							<SelectTrigger id={`${id}-agent`} className="w-full">
-								<SelectValue placeholder="Select an agent" />
+								<SelectValue placeholder={t("library.selectanagent")} />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="claude-code">Claude Code</SelectItem>
-								<SelectItem value="codex">Codex</SelectItem>
-								<SelectItem value="antigravity">Antigravity</SelectItem>
+								<SelectItem value="claude-code">
+									{t("library.claudecode")}
+								</SelectItem>
+								<SelectItem value="codex">
+									{t("accounts.codex.title")}
+								</SelectItem>
+								<SelectItem value="antigravity">
+									{t("library.antigravity")}
+								</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
 				) : null}
 				<Toggle variant="outline" pressed={reveal} onPressedChange={setReveal}>
-					{reveal ? "Hide secrets" : "Reveal secrets"}
+					{reveal ? t("patterns.hidesecrets") : t("patterns.revealsecrets")}
 				</Toggle>
 				<CodeEditor
-					ariaLabel="Library item content"
+					ariaLabel={t("library.libraryitemcontent")}
 					value={content}
 					onChange={(value) => {
 						setContent(value);
@@ -173,8 +187,9 @@ export function LibraryEditor({
 							onCheckedChange={(checked) => setConfirmed(checked === true)}
 						/>
 						<Label htmlFor={`${id}-confirm`} className="font-normal">
-							This item contains literal secrets. Consider using {`\${VAR}`}; I
-							confirm storing them.
+							{t("library.literalsecretsconfirmitem", {
+								example: `${"$"}VAR`,
+							})}
 						</Label>
 					</div>
 				) : null}
@@ -194,10 +209,10 @@ export function LibraryEditor({
 						}
 						onClick={() => void save()}
 					>
-						Save item
+						{t("library.saveitem")}
 					</Button>
 					<Button variant="outline" onClick={onClose}>
-						Cancel
+						{t("accounts.common.cancel")}
 					</Button>
 				</div>
 			</CardContent>

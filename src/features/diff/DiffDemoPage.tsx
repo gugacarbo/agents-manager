@@ -2,6 +2,7 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { PageShell, SplitWorkspace } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -45,6 +46,7 @@ function SampleDiff({
 	draft: string;
 	className?: string;
 }) {
+	const { t } = useTranslation();
 	const edited = Text.of(draft.split("\n"));
 	const chunks = Chunk.build(originalDoc, edited, {
 		scanLimit: 500,
@@ -52,7 +54,7 @@ function SampleDiff({
 	});
 	return (
 		<section
-			aria-label="Changes from original"
+			aria-label={t("diff.changesfromoriginal")}
 			className={cn(
 				"demo-editor-height rounded-lg border border-border bg-card",
 				className,
@@ -62,7 +64,9 @@ function SampleDiff({
 				{chunks.length === 0 ? (
 					<Empty className="items-start border-none p-0 text-left md:p-0">
 						<EmptyHeader className="items-start text-left">
-							<EmptyDescription>No changes from the original.</EmptyDescription>
+							<EmptyDescription>
+								{t("diff.nochangesfromtheoriginal")}
+							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
 				) : (
@@ -108,6 +112,7 @@ function useIsWideViewport(): boolean {
 }
 
 export function DiffDemoPage() {
+	const { t } = useTranslation();
 	const [draft, setDraft] = useState(INITIAL_DRAFT);
 	const [activeTab, setActiveTab] = useState<"editor" | "diff">("editor");
 	const isWide = useIsWideViewport();
@@ -115,7 +120,7 @@ export function DiffDemoPage() {
 
 	return (
 		<PageShell
-			title="Diff demo"
+			title={t("diff.diffdemo")}
 			description="Sample JSON only. Local files are never modified."
 			width="wide"
 			actions={
@@ -126,7 +131,7 @@ export function DiffDemoPage() {
 					onClick={() => setDraft(INITIAL_DRAFT)}
 				>
 					<RotateCcw className="size-3.5" aria-hidden="true" />
-					<span>Reset sample</span>
+					<span>{t("diff.resetsample")}</span>
 				</Button>
 			}
 		>
@@ -138,7 +143,7 @@ export function DiffDemoPage() {
 					primary={
 						<div className="flex h-full min-w-0 flex-col">
 							<h3 className="border-b border-border px-4 py-2.5 text-sm font-medium">
-								Sample editor
+								{t("diff.sampleeditor")}
 							</h3>
 							<CodeEditor
 								value={draft}
@@ -151,7 +156,7 @@ export function DiffDemoPage() {
 					secondary={
 						<div className="flex h-full min-w-0 flex-col">
 							<h3 className="border-b border-border px-4 py-2.5 text-sm font-medium">
-								Changes from original
+								{t("diff.changesfromoriginal")}
 							</h3>
 							<SampleDiff draft={draft} className="rounded-none border-0" />
 						</div>
@@ -166,12 +171,12 @@ export function DiffDemoPage() {
 						}
 					}}
 				>
-					<TabsList aria-label="Diff demo views">
+					<TabsList aria-label={t("diff.diffdemoviews")}>
 						<TabsTrigger id="demo-tab-editor" value="editor">
-							Sample editor
+							{t("diff.sampleeditor")}
 						</TabsTrigger>
 						<TabsTrigger id="demo-tab-diff" value="diff">
-							Changes from original
+							{t("diff.changesfromoriginal")}
 						</TabsTrigger>
 					</TabsList>
 					<TabsContent

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
 	ConfirmDialog,
 	EmptyState,
@@ -19,21 +20,6 @@ import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { CodexAccountCard } from "./CodexAccountCard";
 import type { useCodexAccounts } from "./use-codex-accounts";
 
-function describeCandidate(candidate: {
-	email: string | null;
-	plan: string | null;
-	workspaceId: string | null;
-}) {
-	const details = [
-		candidate.email,
-		candidate.plan,
-		candidate.workspaceId ? `Workspace ${candidate.workspaceId}` : null,
-	].filter((value): value is string => Boolean(value?.trim()));
-	return details.length
-		? details.join(" · ")
-		: "No account details were returned.";
-}
-
 /** Lists saved Codex profiles and their latest quota windows. */
 export function CodexAccountsSection({
 	accountState,
@@ -44,6 +30,7 @@ export function CodexAccountsSection({
 	favoritesOnly?: boolean;
 	accountState: ReturnType<typeof useCodexAccounts>;
 }) {
+	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const {
 		accounts,
@@ -63,9 +50,28 @@ export function CodexAccountsSection({
 	} = accountState;
 	const identityCandidate = loginConfirmation?.candidate ?? null;
 
+	const describeCandidate = (candidate: {
+		email: string | null;
+		plan: string | null;
+		workspaceId: string | null;
+	}) => {
+		const details = [
+			candidate.email,
+			candidate.plan,
+			candidate.workspaceId
+				? t("accounts.codex.candidate.workspace", {
+						workspace: candidate.workspaceId,
+					})
+				: null,
+		].filter((value): value is string => Boolean(value?.trim()));
+		return details.length
+			? details.join(" · ")
+			: t("accounts.codex.candidate.noDetails");
+	};
+
 	return (
 		<SectionCard
-			title="Codex"
+			title={t("accounts.codex.title")}
 			className="border-0 bg-transparent shadow-none"
 			headerClassName="px-0 pt-0 pb-2 sm:px-0"
 			contentClassName="px-0 pb-0 sm:px-0"
@@ -74,8 +80,8 @@ export function CodexAccountsSection({
 				<ErrorState
 					title={
 						isError && accounts.length === 0
-							? "Could not load Codex accounts"
-							: "Codex account action failed"
+							? t("accounts.codex.error.load")
+							: t("accounts.codex.error.action")
 					}
 					message={errorMessage}
 					action={
@@ -86,7 +92,7 @@ export function CodexAccountsSection({
 								disabled={isBusy}
 								onClick={retry}
 							>
-								Retry
+								{t("accounts.common.retry")}
 							</Button>
 						) : undefined
 					}
@@ -94,14 +100,12 @@ export function CodexAccountsSection({
 			) : null}
 
 			{isLoading ? (
-				<LoadingState message="Loading Codex accounts…" />
+				<LoadingState message={t("accounts.codex.loading")} />
 			) : isError && accounts.length === 0 ? null : accounts.length === 0 ? (
 				<EmptyState
-					title="No accounts yet"
+					title={t("accounts.common.noAccounts")}
 					description={
-						overview
-							? undefined
-							: "Add a ChatGPT account to track its Codex usage."
+						overview ? undefined : t("accounts.codex.emptyDescription")
 					}
 				/>
 			) : (
@@ -116,7 +120,9 @@ export function CodexAccountsSection({
 								key={account.id}
 								account={account}
 								overview={overview}
-								fallbackTitle={`Codex account ${index + 1}`}
+								fallbackTitle={t("accounts.codex.fallbackTitle", {
+									index: index + 1,
+								})}
 								isBusy={isBusy}
 								isRefreshing={
 									pendingAction?.kind === "refresh" &&
@@ -142,16 +148,15 @@ export function CodexAccountsSection({
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>
-							Finish signing in in your browser
+							{t("accounts.codex.login.title")}
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							Complete the official Codex sign-in to connect this account. The
-							page will update when sign-in finishes.
+							{t("accounts.codex.login.description")}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={!loginAttempt}>
-							Cancel login
+							{t("accounts.codex.login.cancel")}
 						</AlertDialogCancel>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -162,9 +167,13 @@ export function CodexAccountsSection({
 				onOpenChange={(open) => {
 					if (!open && !isConfirmingIdentity) void cancelLogin();
 				}}
-				title="Confirm account identity"
-				description={`Codex could not confirm this account automatically. Replace the saved session with ${identityCandidate ? describeCandidate(identityCandidate) : "this account"}?`}
-				confirmLabel="Replace session"
+				title={t("accounts.codex.confirm.title")}
+				description={t("accounts.codex.confirm.description", {
+					candidate: identityCandidate
+						? describeCandidate(identityCandidate)
+						: t("accounts.codex.confirm.thisAccount"),
+				})}
+				confirmLabel={t("accounts.codex.confirm.replace")}
 				pending={isConfirmingIdentity}
 				onConfirm={() => {
 					void confirmLoginIdentity();

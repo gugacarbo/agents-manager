@@ -1,4 +1,5 @@
 import { Download, RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -6,9 +7,11 @@ import {
 	formatDownloadPercent,
 	useAppUpdater,
 } from "@/lib/hooks/use-app-updater";
+import { i18n } from "@/lib/i18n";
 import { formatUpdateError } from "@/lib/ipc/updater";
 
 export function UpdatesSetting() {
+	const { t } = useTranslation();
 	const {
 		currentVersion,
 		update,
@@ -30,7 +33,7 @@ export function UpdatesSetting() {
 			if (next) {
 				toast.success(`Update v${next.version} is available.`);
 			} else {
-				toast.success("You are on the latest version.");
+				toast.success(i18n.t("settings.youareonthelatest"));
 			}
 		} catch (error) {
 			toast.error(formatUpdateError(error));
@@ -51,7 +54,7 @@ export function UpdatesSetting() {
 				id="updates-heading"
 				className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 			>
-				Updates
+				{t("settings.updates.heading")}
 			</h2>
 			<div className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
 				<div className="flex flex-wrap items-center justify-between gap-4 p-4">
@@ -102,7 +105,7 @@ export function UpdatesSetting() {
 				{update?.body ? (
 					<div className="p-4">
 						<p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-							Release notes
+							{t("settings.releasenotes")}
 						</p>
 						<p className="mt-1.5 whitespace-pre-line text-sm text-muted-foreground">
 							{update.body}
@@ -112,7 +115,7 @@ export function UpdatesSetting() {
 			</div>
 			{errorMessage ? (
 				<Alert variant="destructive" className="mt-3">
-					<AlertTitle>Update check failed</AlertTitle>
+					<AlertTitle>{t("settings.updatecheckfailed")}</AlertTitle>
 					<AlertDescription>{errorMessage}</AlertDescription>
 				</Alert>
 			) : null}

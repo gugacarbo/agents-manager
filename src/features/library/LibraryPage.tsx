@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	EmptyState,
 	ErrorState,
@@ -27,6 +28,7 @@ import {
 } from "./library-utils";
 
 export function LibraryPage() {
+	const { t } = useTranslation();
 	const [items, setItems] = useState<LibraryItem[]>([]);
 	const [source, setSource] = useState<LibrarySourceConfig | null>(null);
 	const [sshEnvs, setSshEnvs] = useState<SshEnvironment[]>([]);
@@ -122,7 +124,7 @@ export function LibraryPage() {
 		<div className={isDesktop ? "p-4" : undefined}>
 			<EmptyState
 				className={isDesktop ? "border-dashed bg-background" : undefined}
-				title="Select an item"
+				title={t("library.selectanitem")}
 				description="Choose a library item to inspect linked targets or sync across agents."
 			/>
 		</div>
@@ -131,7 +133,7 @@ export function LibraryPage() {
 	return (
 		<PageShell
 			width="wide"
-			title="Library"
+			title={t("library.library")}
 			description="Centralize and sync MCPs, skills, rules, and agent settings."
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
@@ -140,7 +142,7 @@ export function LibraryPage() {
 						size="sm"
 						onClick={() => setSourceOpen(true)}
 					>
-						Source
+						{t("library.source")}
 					</Button>
 					<Button
 						variant="outline"
@@ -151,7 +153,7 @@ export function LibraryPage() {
 							setImporting(true);
 						}}
 					>
-						Pull from agents
+						{t("library.pullfromagents")}
 					</Button>
 					<Button
 						size="sm"
@@ -161,7 +163,7 @@ export function LibraryPage() {
 							setEditing(true);
 						}}
 					>
-						New item
+						{t("library.newitem")}
 					</Button>
 				</div>
 			}
@@ -182,17 +184,17 @@ export function LibraryPage() {
 				<LoadingState message="Loading library…" />
 			) : error ? (
 				<ErrorState
-					title="Could not load library"
+					title={t("library.couldnotloadlibrary")}
 					message={error}
 					action={
 						<Button variant="outline" size="sm" onClick={() => void refresh()}>
-							Try again
+							{t("library.tryagain")}
 						</Button>
 					}
 				/>
 			) : items.length === 0 && !importing && !editing ? (
 				<EmptyState
-					title="No library items yet."
+					title={t("library.nolibraryitemsyet")}
 					description="Create a shared item or pull existing configurations from your agents."
 				/>
 			) : isDesktop ? (
