@@ -1,4 +1,5 @@
 import { Download, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { formatDownloadPercent } from "@/lib/hooks/use-app-updater";
 import type { UpdateDownloadProgress } from "@/lib/ipc/updater";
@@ -16,6 +17,7 @@ export function AppUpdateBanner({
 	onInstall: () => void;
 	onDismiss: () => void;
 }) {
+	const { t } = useTranslation();
 	const percent = formatDownloadPercent(downloadProgress);
 	const statusText = isInstalling
 		? percent !== null
@@ -34,7 +36,7 @@ export function AppUpdateBanner({
 					aria-hidden="true"
 				/>
 				<span className="truncate font-medium text-foreground">
-					Update available
+					{t("shell.updateavailable")}
 				</span>
 				<span className="truncate text-muted-foreground">{statusText}</span>
 			</div>
@@ -52,7 +54,7 @@ export function AppUpdateBanner({
 					type="button"
 					variant="ghost"
 					size="sm"
-					aria-label="Dismiss update notification"
+					aria-label={t("shell.dismissupdatenotification")}
 					disabled={isInstalling}
 					onClick={onDismiss}
 				>

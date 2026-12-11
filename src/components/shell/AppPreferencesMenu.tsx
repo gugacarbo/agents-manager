@@ -1,6 +1,7 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
 import { Keyboard, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { TrayShortcutDialog } from "@/components/shell/TrayShortcutDialog";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,11 @@ import {
 	DesktopSetting,
 	HelpSetting,
 	HotkeySettings,
+	LanguageSetting,
 	QuotaDisplaySetting,
 	SettingsHotkeyHint,
 	SettingsNavigation,
+	type SettingsSearchKey,
 	type SettingsSection,
 	UpdatesSetting,
 } from "@/features/app-settings";
@@ -24,6 +27,7 @@ export function AppPreferencesMenu({
 }: {
 	showTrayOption: boolean;
 }) {
+	const { t } = useTranslation();
 	const { theme, toggleTheme } = useTheme();
 	const isDark = theme === "dark";
 	const [settingsOpen, setSettingsOpen] = useState(false);
@@ -31,30 +35,40 @@ export function AppPreferencesMenu({
 	const [settingsSearch, setSettingsSearch] = useState("");
 	const [section, setSection] = useState<SettingsSection>("appearance-heading");
 	const query = settingsSearch.trim().toLowerCase();
-	const matches = (text: string) => !query || text.includes(query);
-	const appearanceMatches = matches(
-		"appearance theme dark light choose your preferred appearance",
-	);
-	const environmentsMatches = matches(
-		"environments environment ssh remote local connection",
-	);
-	const quotaMatches = matches(
-		"quota display show quota as usage services service default used remaining",
-	);
-	const shortcutsMatches = matches(
-		"keyboard shortcuts hotkeys command palette sidebar toggle open tray shortcut menu anywhere",
-	);
+	const matches = (searchKeys: readonly SettingsSearchKey[]) =>
+		!query || searchKeys.some((key) => t(key).toLowerCase().includes(query));
+	const appearanceMatches = matches([
+		"settings.search.appearance",
+		"settings.search.appearanceEn",
+	]);
+	const languageMatches = matches([
+		"settings.search.language",
+		"settings.search.languageEn",
+		"settings.language.heading",
+		"settings.language.label",
+	]);
+	const environmentsMatches = matches([
+		"settings.search.environments",
+		"settings.search.environmentsEn",
+	]);
+	const quotaMatches = matches([
+		"settings.search.quota",
+		"settings.search.quotaEn",
+	]);
+	const shortcutsMatches = matches([
+		"settings.search.shortcuts",
+		"settings.search.shortcutsEn",
+	]);
 	const desktopMatches =
 		showTrayOption &&
-		matches(
-			"desktop run in background system tray closed start automatically startup login sign in launch on startup",
-		);
+		matches(["settings.search.desktop", "settings.search.desktopEn"]);
 	const updatesMatches =
 		showTrayOption &&
-		matches("updates update version check for updates release install");
-	const helpMatches = matches(
-		"help tray indicator icon quota hexagon ring 5h 7d bottleneck offline reading guide",
-	);
+		matches(["settings.search.updates", "settings.search.updatesEn"]);
+	const helpMatches = matches([
+		"settings.search.help",
+		"settings.search.helpEn",
+	]);
 	const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
 	const { data, isPending, isError, refetch, mutation } = useTrayPreferences(
 		showTrayOption,
@@ -68,12 +82,12 @@ export function AppPreferencesMenu({
 			<Button
 				variant="ghost"
 				className="w-full justify-start gap-2 px-4 group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-0"
-				aria-label="Settings"
+				aria-label={t("settings.title")}
 				onClick={() => setSettingsOpen(true)}
 			>
 				<SlidersHorizontal className="size-4" aria-hidden="true" />
 				<span className="group-data-[state=collapsed]/sidebar:md:hidden">
-					Settings
+					{t("settings.title")}
 				</span>
 				<span className="ml-auto group-data-[state=collapsed]/sidebar:md:hidden">
 					<SettingsHotkeyHint />
@@ -86,11 +100,13 @@ export function AppPreferencesMenu({
 				>
 					<div className="flex min-h-0 flex-col sm:h-full sm:flex-row">
 						<aside className="flex shrink-0 flex-col bg-sidebar p-3 sm:h-full sm:w-56">
-							<DialogTitle className="mb-4 pr-8">Settings</DialogTitle>
+							<DialogTitle className="mb-4 pr-8">
+								{t("settings.title")}
+							</DialogTitle>
 							<Input
 								type="search"
-								aria-label="Search settings"
-								placeholder="Search settings…"
+								aria-label={t("settings.searchLabel")}
+								placeholder={t("settings.searchPlaceholder")}
 								value={settingsSearch}
 								onChange={(event) => setSettingsSearch(event.target.value)}
 							/>
@@ -107,6 +123,9 @@ export function AppPreferencesMenu({
 							{appearanceMatches &&
 							(query || section === "appearance-heading") ? (
 								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
+							) : null}
+							{languageMatches && (query || section === "language-heading") ? (
+								<LanguageSetting />
 							) : null}
 							{environmentsMatches &&
 							(query || section === "environments-heading") ? (
@@ -128,20 +147,28 @@ export function AppPreferencesMenu({
 														<Keyboard className="size-4" aria-hidden="true" />
 													</div>
 													<div>
-														<p className="text-sm font-medium">Tray shortcut</p>
+														<p className="text-sm font-medium">
+															{t("settings.shortcuts.trayShortcut")}
+														</p>
 														<p className="mt-1 text-sm text-muted-foreground">
-															Open the tray menu from anywhere.
+															{t("settings.shortcuts.trayShortcutDescription")}
 														</p>
 													</div>
 												</div>
 												<Button
 													variant="outline"
 													size="sm"
-													aria-label={`Tray shortcut: ${trayShortcut ?? "Not set"}`}
+													aria-label={t(
+														"settings.shortcuts.trayShortcutValue",
+														{
+															value:
+																trayShortcut ?? t("settings.shortcuts.notSet"),
+														},
+													)}
 													disabled={mutation.isPending}
 													onClick={() => setShortcutDialogOpen(true)}
 												>
-													{trayShortcut ?? "Not set"}
+													{trayShortcut ?? t("settings.shortcuts.notSet")}
 												</Button>
 											</div>
 										</div>
@@ -169,6 +196,7 @@ export function AppPreferencesMenu({
 								<HelpSetting />
 							) : null}
 							{!appearanceMatches &&
+							!languageMatches &&
 							!environmentsMatches &&
 							!quotaMatches &&
 							!shortcutsMatches &&
@@ -176,7 +204,7 @@ export function AppPreferencesMenu({
 							!updatesMatches &&
 							!helpMatches ? (
 								<p className="text-sm text-muted-foreground" role="status">
-									No settings found.
+									{t("settings.notFound")}
 								</p>
 							) : null}
 						</div>

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
 import {
 	addPlatonAccount,
 	getPlatonAccounts,
@@ -61,7 +62,7 @@ export function usePlatonAccounts() {
 				if (nextAccount.error) {
 					// Keep quota failures with their account so other provider cards stay independent.
 				} else {
-					toast.success("Platon usage refreshed.");
+					toast.success(i18n.t("accounts.platon.platonusagerefreshed"));
 				}
 			} catch (error) {
 				const message = toMessage(
@@ -108,7 +109,7 @@ export function usePlatonAccounts() {
 						account,
 					],
 				);
-				toast.success("Platon account added.");
+				toast.success(i18n.t("accounts.platon.platonaccountadded"));
 				return true;
 			} catch (error) {
 				setActionError(toMessage(error, "Could not add this Platon account."));
@@ -134,7 +135,7 @@ export function usePlatonAccounts() {
 					(current = []) =>
 						current.filter((account) => account.id !== accountId),
 				);
-				toast.success("Platon account removed.");
+				toast.success(i18n.t("accounts.platon.platonaccountremoved"));
 			} catch (error) {
 				setActionError(
 					toMessage(error, "Could not remove this Platon account."),
@@ -157,7 +158,7 @@ export function usePlatonAccounts() {
 			try {
 				const rateLimits = await testPlatonRateLimits(accountId);
 				updateAccount(accountId, (account) => ({ ...account, rateLimits }));
-				toast.success("Rate limits checked.");
+				toast.success(i18n.t("accounts.platon.ratelimitschecked"));
 			} catch (error) {
 				const message = toMessage(error, "Could not test rate limits.");
 				setRateTestErrors((current) => ({ ...current, [accountId]: message }));

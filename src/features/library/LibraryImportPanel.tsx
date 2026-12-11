@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { EmptyState, LoadingState } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import {
 	type LibraryImportCandidate,
 	type LibraryImportResult,
 	library,
 } from "@/lib/ipc/library";
 import { LibraryImportFilters } from "./LibraryImportFilters";
+import { LibraryImportFooter } from "./LibraryImportFooter";
 import { LibraryImportRow } from "./LibraryImportRow";
 import { LibraryImportSummary } from "./LibraryImportSummary";
 import {
@@ -33,6 +34,7 @@ export function LibraryImportPanel({
 	onClose,
 	onImported,
 }: LibraryImportPanelProps) {
+	const { t } = useTranslation();
 	const [candidates, setCandidates] = useState<LibraryImportCandidate[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, CandidateDraft>>({});
 	const [filters, setFilters] = useState<ImportFilters>(DEFAULT_IMPORT_FILTERS);
@@ -157,20 +159,20 @@ export function LibraryImportPanel({
 
 	return (
 		<section
-			aria-label="Import from agents"
+			aria-label={t("library.importfromagents")}
 			className="space-y-4 rounded-lg border border-border bg-card p-4"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h2 className="font-semibold text-foreground">Import from agents</h2>
+					<h2 className="font-semibold text-foreground">
+						{t("library.importfromagents")}
+					</h2>
 					<p className="text-xs text-muted-foreground">
-						Copy configurations from local agents, registered projects, and
-						connected SSH environments into your shared library without linking
-						source files.
+						{t("library.copyconfigurationsfromlocalagents")}
 					</p>
 				</div>
 				<Button variant="outline" size="sm" onClick={onClose}>
-					Close
+					{t("library.close")}
 				</Button>
 			</div>
 
@@ -195,12 +197,12 @@ export function LibraryImportPanel({
 				<LoadingState message="Scanning agent configurations…" />
 			) : candidates.length === 0 ? (
 				<EmptyState
-					title="No configurations discovered"
+					title={t("library.noconfigurationsdiscovered")}
 					description="No importable agent configurations were found across global scopes, registered projects, or connected SSH environments."
 				/>
 			) : visibleCandidates.length === 0 ? (
 				<EmptyState
-					title="No matching configurations"
+					title={t("library.nomatchingconfigurations")}
 					description="Try adjusting the category, agent, source, or search filters to see available items."
 				/>
 			) : (
@@ -226,25 +228,14 @@ export function LibraryImportPanel({
 				result={result}
 			/>
 
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<p className="text-xs text-muted-foreground">
-					{selectedCandidates.length} selected · {visibleCandidates.length}{" "}
-					shown
-				</p>
-				<div className="flex gap-2">
-					<Button
-						variant="outline"
-						disabled={!canSubmit}
-						onClick={() => void runImport()}
-					>
-						{importing ? <Spinner aria-hidden="true" /> : null}
-						{importing ? "Importing…" : "Import selected"}
-					</Button>
-					<Button variant="outline" onClick={onClose}>
-						Cancel
-					</Button>
-				</div>
-			</div>
+			<LibraryImportFooter
+				selectedCount={selectedCandidates.length}
+				visibleCount={visibleCandidates.length}
+				canSubmit={canSubmit}
+				importing={importing}
+				onRunImport={() => void runImport()}
+				onClose={onClose}
+			/>
 		</section>
 	);
 }

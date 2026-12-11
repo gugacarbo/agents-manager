@@ -1,5 +1,6 @@
 import { Keyboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -30,6 +31,7 @@ export function TrayShortcutDialog({
 	isPending,
 	onSave,
 }: TrayShortcutDialogProps) {
+	const { t } = useTranslation();
 	const [draftShortcut, setDraftShortcut] = useState<string | null>(
 		currentShortcut,
 	);
@@ -56,10 +58,9 @@ export function TrayShortcutDialog({
 				}}
 			>
 				<DialogHeader>
-					<DialogTitle>Tray menu shortcut</DialogTitle>
+					<DialogTitle>{t("shell.traymenushortcut")}</DialogTitle>
 					<DialogDescription>
-						Press a key combination to open or close the tray menu from
-						anywhere.
+						{t("shell.pressakeycombinationto")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -68,7 +69,7 @@ export function TrayShortcutDialog({
 						ref={recorderRef}
 						type="button"
 						variant="outline"
-						aria-label="Shortcut recorder"
+						aria-label={t("shell.shortcutrecorder")}
 						className="h-auto w-full justify-between px-3 py-3 font-normal"
 						onKeyDown={(event) => {
 							const noModifier =
@@ -107,7 +108,9 @@ export function TrayShortcutDialog({
 								))}
 							</KbdGroup>
 						) : (
-							<span className="text-xs text-muted-foreground">Not set</span>
+							<span className="text-xs text-muted-foreground">
+								{t("settings.shortcuts.notSet")}
+							</span>
 						)}
 					</Button>
 					{validationError ? (
@@ -116,7 +119,7 @@ export function TrayShortcutDialog({
 						</p>
 					) : (
 						<p className="text-xs text-muted-foreground">
-							Combine Ctrl, Alt, Shift, or Super with a key, or use F1–F12.
+							{t("shell.combinectrlaltshiftor")}
 						</p>
 					)}
 				</div>
@@ -132,7 +135,7 @@ export function TrayShortcutDialog({
 							recorderRef.current?.focus();
 						}}
 					>
-						Clear
+						{t("shell.clear")}
 					</Button>
 					<div className="flex flex-col-reverse gap-2 sm:flex-row">
 						<Button
@@ -141,7 +144,7 @@ export function TrayShortcutDialog({
 							disabled={isPending}
 							onClick={() => onOpenChange(false)}
 						>
-							Cancel
+							{t("accounts.common.cancel")}
 						</Button>
 						<Button
 							type="button"

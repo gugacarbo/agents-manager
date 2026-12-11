@@ -1,4 +1,5 @@
 import { Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,9 +27,10 @@ export function RemoteInventoryPanel({
 	onEdit,
 	onRemove,
 }: RemoteInventoryPanelProps) {
+	const { t } = useTranslation();
 	return (
 		<section
-			aria-label="Remote agent inventory"
+			aria-label={t("environments.remoteagentinventory")}
 			className="space-y-3 rounded-lg border border-border bg-card p-4"
 		>
 			<div className="flex flex-wrap justify-between gap-2">
@@ -68,8 +70,8 @@ export function RemoteInventoryPanel({
 					<Button
 						variant="outline"
 						size="icon-sm"
-						aria-label="Refresh inventory"
-						title="Refresh inventory"
+						aria-label={t("environments.refreshinventory")}
+						title={t("environments.refreshinventory")}
 						disabled={loading || formOpen}
 						onClick={onRefresh}
 					>
@@ -78,8 +80,8 @@ export function RemoteInventoryPanel({
 					<Button
 						variant="outline"
 						size="icon-sm"
-						aria-label="Edit environment"
-						title="Edit environment"
+						aria-label={t("environments.editenvironment")}
+						title={t("environments.editenvironment")}
 						onClick={onEdit}
 					>
 						<Pencil aria-hidden="true" />
@@ -87,8 +89,8 @@ export function RemoteInventoryPanel({
 					<Button
 						variant="outline"
 						size="icon-sm"
-						aria-label="Remove environment"
-						title="Remove environment"
+						aria-label={t("environments.removeenvironment")}
+						title={t("environments.removeenvironment")}
 						onClick={onRemove}
 					>
 						<Trash2 aria-hidden="true" />
@@ -99,7 +101,7 @@ export function RemoteInventoryPanel({
 			{loading && (
 				<p role="status" className="flex items-center gap-2 text-sm">
 					<Spinner aria-hidden="true" />
-					Checking remote agent inventory…
+					{t("environments.checkingremoteagentinventory")}
 				</p>
 			)}
 			{error && (

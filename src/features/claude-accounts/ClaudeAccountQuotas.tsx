@@ -1,14 +1,9 @@
+import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type { AccountUsage_Serialize } from "@/lib/ipc/claude-accounts";
 import { formatResetClock } from "@/lib/utils/quota-reset";
 import { toUsedPercent } from "./quota-usage";
-
-export function formatClaudeQuotaTimestamp(value: string | null): string {
-	if (!value) return "Unavailable";
-	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
-}
 
 function QuotaWindow({
 	label,
@@ -41,21 +36,23 @@ export function ClaudeAccountQuotas({
 }: {
 	usage: AccountUsage_Serialize;
 }) {
+	const { t } = useTranslation();
 	return (
-		<div className="grid gap-2">
+		<fieldset className="grid gap-2">
+			<legend className="sr-only">{t("accounts.claude.quota.windows")}</legend>
 			<QuotaWindow
-				label="5-hour quota"
-				shortLabel="5h"
+				label={t("accounts.claude.quota.fiveHour")}
+				shortLabel={t("accounts.quota.shortFiveHour")}
 				used={usage.session}
 				resetAt={usage.sessionReset}
 			/>
 			<QuotaWindow
-				label="7-day quota"
-				shortLabel="7d"
+				label={t("accounts.claude.quota.sevenDay")}
+				shortLabel={t("accounts.quota.shortSevenDay")}
 				used={usage.weekly}
 				resetAt={usage.weeklyReset}
 				includeDate
 			/>
-		</div>
+		</fieldset>
 	);
 }

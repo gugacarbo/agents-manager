@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CodeEditor, DiffViewer } from "@/components/widgets/CodeEditor";
 import type { ConfigDocument } from "@/lib/ipc/configs";
@@ -40,6 +41,7 @@ export function ConfigPanels({
 	setStructured,
 	setMaskedDraft,
 }: Props) {
+	const { t } = useTranslation();
 	return (
 		<>
 			<Tabs
@@ -51,12 +53,12 @@ export function ConfigPanels({
 				}}
 				className="lg:hidden"
 			>
-				<TabsList aria-label="Configuration views">
+				<TabsList aria-label={t("configs.configurationviews")}>
 					<TabsTrigger id="config-tab-editor" value="editor">
-						Editor
+						{t("configs.editor")}
 					</TabsTrigger>
 					<TabsTrigger id="config-tab-diff" value="diff">
-						Diff
+						{t("configs.diff")}
 					</TabsTrigger>
 				</TabsList>
 			</Tabs>
@@ -67,7 +69,7 @@ export function ConfigPanels({
 					aria-labelledby="config-tab-editor"
 					className={tab === "editor" ? "min-w-0" : "hidden min-w-0 lg:block"}
 				>
-					<h3 className="mb-2 text-sm font-medium">Editor</h3>
+					<h3 className="mb-2 text-sm font-medium">{t("configs.editor")}</h3>
 					{mode === "structured" &&
 					base.entry.format !== "markdown" &&
 					(base.entry.category === "mcps" ||
@@ -102,7 +104,9 @@ export function ConfigPanels({
 					aria-labelledby="config-tab-diff"
 					className={tab === "diff" ? "min-w-0" : "hidden min-w-0 lg:block"}
 				>
-					<h3 className="mb-2 text-sm font-medium">Diff against disk</h3>
+					<h3 className="mb-2 text-sm font-medium">
+						{t("configs.diffagainstdisk")}
+					</h3>
 					<DiffViewer
 						original={
 							reveal

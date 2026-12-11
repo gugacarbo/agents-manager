@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +25,7 @@ import {
 	type SshInventory,
 	validateEnvironment,
 } from "@/lib/ipc/environments";
-
+import { ManualConnectionFields } from "./ManualConnectionFields";
 import { SshAliasField } from "./SshAliasField";
 
 export function ConnectionForm({
@@ -38,6 +39,7 @@ export function ConnectionForm({
 	onSaved: (item: SshEnvironment) => void;
 	onChange: () => void;
 }) {
+	const { t } = useTranslation();
 	const formId = useId();
 	const returnFocus = useRef(
 		document.activeElement instanceof HTMLElement
@@ -133,13 +135,14 @@ export function ConnectionForm({
 						{initial ? "Edit SSH environment" : "Add SSH environment"}
 					</DialogTitle>
 					<DialogDescription>
-						Authentication and host key approval must be configured in OpenSSH
-						outside this app.
+						{t("environments.authenticationandhostkeyapproval")}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="space-y-4">
 					<div className="space-y-1.5">
-						<Label htmlFor={`${formId}-name`}>Display name</Label>
+						<Label htmlFor={`${formId}-name`}>
+							{t("environments.displayname")}
+						</Label>
 						<Input
 							id={`${formId}-name`}
 							value={name}
@@ -150,7 +153,9 @@ export function ConnectionForm({
 						/>
 					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor={`${formId}-mode`}>Connection mode</Label>
+						<Label htmlFor={`${formId}-mode`}>
+							{t("environments.connectionmode")}
+						</Label>
 						<Select
 							value={mode}
 							onValueChange={(next) => {
@@ -162,8 +167,12 @@ export function ConnectionForm({
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="alias">OpenSSH alias</SelectItem>
-								<SelectItem value="manual">Host, user and port</SelectItem>
+								<SelectItem value="alias">
+									{t("environments.opensshalias")}
+								</SelectItem>
+								<SelectItem value="manual">
+									{t("environments.hostuserandport")}
+								</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
@@ -177,44 +186,16 @@ export function ConnectionForm({
 							}}
 						/>
 					) : (
-						<div className="grid gap-2 sm:grid-cols-3">
-							<div className="space-y-1.5">
-								<Label htmlFor={`${formId}-host`}>Host</Label>
-								<Input
-									id={`${formId}-host`}
-									value={host}
-									onChange={(event) => {
-										changed();
-										setHost(event.target.value);
-									}}
-								/>
-							</div>
-							<div className="space-y-1.5">
-								<Label htmlFor={`${formId}-user`}>User</Label>
-								<Input
-									id={`${formId}-user`}
-									value={user}
-									onChange={(event) => {
-										changed();
-										setUser(event.target.value);
-									}}
-								/>
-							</div>
-							<div className="space-y-1.5">
-								<Label htmlFor={`${formId}-port`}>Port</Label>
-								<Input
-									id={`${formId}-port`}
-									type="number"
-									min="1"
-									max="65535"
-									value={port}
-									onChange={(event) => {
-										changed();
-										setPort(event.target.value);
-									}}
-								/>
-							</div>
-						</div>
+						<ManualConnectionFields
+							formId={formId}
+							host={host}
+							user={user}
+							port={port}
+							onChanged={changed}
+							onHostChange={setHost}
+							onUserChange={setUser}
+							onPortChange={setPort}
+						/>
 					)}
 					{error && (
 						<Alert variant="destructive">
@@ -223,7 +204,11 @@ export function ConnectionForm({
 					)}
 					{result && (
 						<p role="status">
-							Connected to {result.user}@{result.host}:{result.port}.
+							{t("environments.connectedto", {
+								user: result.user,
+								host: result.host,
+								port: result.port,
+							})}
 						</p>
 					)}
 					<div className="flex flex-wrap gap-2">
@@ -232,13 +217,13 @@ export function ConnectionForm({
 							disabled={busy}
 							onClick={() => void run(false)}
 						>
-							Test connection
+							{t("environments.testconnection")}
 						</Button>
 						<Button disabled={busy} onClick={() => void run(true)}>
-							Save environment
+							{t("environments.saveenvironment")}
 						</Button>
 						<Button variant="ghost" onClick={onClose}>
-							Cancel
+							{t("accounts.common.cancel")}
 						</Button>
 					</div>
 				</div>

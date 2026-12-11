@@ -1,5 +1,6 @@
 import { Power, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { useTrayWindowLifecycle } from "./use-tray-window";
 
 /** Compact React popover view rendered inside the system tray menu window. */
 export function TrayMenuView() {
+	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const { trayIconState, selectPrimaryAccount, toggleExtras } =
 		useTrayIconState(favorites);
@@ -139,11 +141,11 @@ export function TrayMenuView() {
 						{isLoading ? (
 							<div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
 								<Spinner className="size-3.5" aria-hidden="true" />
-								Loading accounts...
+								{t("accounts.claude.tray.loading")}
 							</div>
 						) : accounts.length === 0 && favorites.length === 0 ? (
 							<div className="flex items-center justify-center px-3 py-4 text-center text-xs text-muted-foreground">
-								No favorite accounts yet.
+								{t("accounts.claude.tray.noFavorites")}
 							</div>
 						) : (
 							<TrayClaudeAccounts
@@ -191,7 +193,7 @@ export function TrayMenuView() {
 								className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
 							>
 								<X className="size-3.5 shrink-0" aria-hidden="true" />
-								Cancel
+								{t("accounts.common.cancel")}
 							</Button>
 							<Button
 								type="button"
@@ -201,7 +203,7 @@ export function TrayMenuView() {
 								className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
 							>
 								<Power className="size-3.5 shrink-0" aria-hidden="true" />
-								Confirm quit
+								{t("accounts.claude.tray.confirmQuit")}
 							</Button>
 						</div>
 					) : (
@@ -213,7 +215,7 @@ export function TrayMenuView() {
 							className="text-2xs h-7 w-full justify-start gap-2 px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground group-data-[pointer-inside=true]/tray:hover:bg-destructive/10 group-data-[pointer-inside=true]/tray:hover:text-destructive focus-visible:text-destructive"
 						>
 							<Power className="size-3.5 shrink-0" aria-hidden="true" />
-							Quit
+							{t("accounts.claude.tray.quit")}
 						</Button>
 					)}
 				</footer>

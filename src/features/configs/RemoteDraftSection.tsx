@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
@@ -41,6 +42,7 @@ export function RemoteDraftSection({
 	onSave,
 	onPreview,
 }: RemoteDraftSectionProps) {
+	const { t } = useTranslation();
 	return (
 		<>
 			<p className="font-mono text-sm wrap-anywhere">
@@ -51,10 +53,10 @@ export function RemoteDraftSection({
 				pressed={reveal}
 				onPressedChange={onRevealChange}
 			>
-				{reveal ? "Hide secrets" : "Reveal secrets"}
+				{reveal ? t("patterns.hidesecrets") : t("patterns.revealsecrets")}
 			</Toggle>
 			<CodeEditor
-				ariaLabel="Remote configuration editor"
+				ariaLabel={t("configs.remoteconfigurationeditor")}
 				value={draft}
 				language={doc.entry.format}
 				secretSpans={editorSpans}
@@ -69,14 +71,17 @@ export function RemoteDraftSection({
 			{syntax && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						Invalid {doc.entry.format}: {syntax}
+						{t("configs.invalidformat", {
+							format: doc.entry.format,
+							message: syntax,
+						})}
 					</AlertDescription>
 				</Alert>
 			)}
 			{protectedChange && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						Project settings in this shared file cannot be changed remotely.
+						{t("configs.projectsettingsinthisshared")}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -99,7 +104,7 @@ export function RemoteDraftSection({
 				}
 				onClick={onPreview}
 			>
-				Review remote diff
+				{t("configs.reviewremotediff")}
 			</Button>
 		</>
 	);

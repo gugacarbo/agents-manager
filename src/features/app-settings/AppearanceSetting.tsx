@@ -1,4 +1,5 @@
 import { Moon, Sun } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 export function AppearanceSetting({
 	isDark,
@@ -7,13 +8,14 @@ export function AppearanceSetting({
 	isDark: boolean;
 	toggleTheme: () => void;
 }) {
+	const { t } = useTranslation();
 	return (
 		<section aria-labelledby="appearance-heading">
 			<h2
 				id="appearance-heading"
 				className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 			>
-				Appearance
+				{t("settings.appearance.heading")}
 			</h2>
 			<div className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4">
 				<div className="flex items-start gap-3">
@@ -25,9 +27,9 @@ export function AppearanceSetting({
 						)}
 					</div>
 					<div>
-						<p className="text-sm font-medium">Theme</p>
+						<p className="text-sm font-medium">{t("settings.theme")}</p>
 						<p className="mt-1 text-sm text-muted-foreground">
-							Choose your preferred appearance.
+							{t("settings.chooseyourpreferredappearance")}
 						</p>
 					</div>
 				</div>

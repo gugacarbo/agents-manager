@@ -1,5 +1,6 @@
 import { RefreshCw, Unplug } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	ConfirmDialog,
 	EmptyState,
@@ -12,46 +13,50 @@ import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import type { OpenRouterAccount } from "@/lib/ipc/openrouter-accounts-api";
 import type { useOpenRouterAccounts } from "./use-openrouter-accounts";
 
-const usd = new Intl.NumberFormat(undefined, {
-	style: "currency",
-	currency: "USD",
-	maximumFractionDigits: 6,
-});
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
 function Usage({ usage }: { usage: OpenRouterAccount["usage"] }) {
+	const { t, i18n } = useTranslation();
+	const usd = new Intl.NumberFormat(i18n.language, {
+		style: "currency",
+		currency: "USD",
+		maximumFractionDigits: 6,
+	});
+	const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
 	if (!usage)
 		return (
-			<p className="text-sm text-muted-foreground">Usage not available.</p>
+			<p className="text-sm text-muted-foreground">
+				{t("accounts.openrouter.usagenotavailable")}
+			</p>
 		);
 	const expiration = usage.expiresAt ? Date.parse(usage.expiresAt) : Number.NaN;
 	return (
 		<dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-			<dt>Today</dt>
+			<dt>{t("accounts.openrouter.today")}</dt>
 			<dd>{usd.format(usage.dailyUsd)}</dd>
-			<dt>This week</dt>
+			<dt>{t("accounts.openrouter.thisweek")}</dt>
 			<dd>{usd.format(usage.weeklyUsd)}</dd>
-			<dt>This month</dt>
+			<dt>{t("accounts.openrouter.thismonth")}</dt>
 			<dd>{usd.format(usage.monthlyUsd)}</dd>
-			<dt>Limit</dt>
+			<dt>{t("accounts.openrouter.limit")}</dt>
 			<dd>
-				{usage.limitUsd === null ? "No limit set" : usd.format(usage.limitUsd)}
+				{usage.limitUsd === null
+					? t("accounts.openrouter.nolimitset")
+					: usd.format(usage.limitUsd)}
 			</dd>
 			{usage.remainingUsd !== null && (
 				<>
-					<dt>Remaining</dt>
+					<dt>{t("accounts.openrouter.remaining")}</dt>
 					<dd>{usd.format(usage.remainingUsd)}</dd>
 				</>
 			)}
 			{usage.limitReset && (
 				<>
-					<dt>Limit reset</dt>
+					<dt>{t("accounts.openrouter.limitreset")}</dt>
 					<dd>{usage.limitReset}</dd>
 				</>
 			)}
 			{Number.isFinite(expiration) && (
 				<>
-					<dt>Expires</dt>
+					<dt>{t("accounts.openrouter.expires")}</dt>
 					<dd>{date.format(expiration)}</dd>
 				</>
 			)}
@@ -68,6 +73,7 @@ export function OpenRouterAccountsSection({
 	overview: boolean;
 	favoritesOnly?: boolean;
 }) {
+	const { t, i18n } = useTranslation();
 	const [disconnect, setDisconnect] = useState<OpenRouterAccount | null>(null);
 	const favorites = useFavoriteAccounts();
 	const { accounts, query, busy } = state;
@@ -77,24 +83,35 @@ export function OpenRouterAccountsSection({
 			)
 		: accounts;
 	if (query.isLoading)
-		return <LoadingState message="Loading OpenRouter accounts…" />;
+		return (
+			<LoadingState
+				message={t("accounts.openrouter.loadingopenrouteraccounts")}
+			/>
+		);
 	if (favoritesOnly && !query.isError && visibleAccounts.length === 0)
 		return null;
 	return (
-		<section aria-label="OpenRouter accounts" className="space-y-3">
-			<h2 className="text-sm font-semibold">OpenRouter</h2>
+		<section
+			aria-label={t("accounts.openrouter.openrouteraccounts")}
+			className="space-y-3"
+		>
+			<h2 className="text-sm font-semibold">
+				{t("accounts.openrouter.openrouter")}
+			</h2>
 			{query.isError && (
 				<ErrorState
-					message="Could not load OpenRouter accounts."
+					message={t("accounts.openrouter.couldnotloadopenrouteraccounts")}
 					action={
 						<Button variant="outline" onClick={() => void query.refetch()}>
-							Retry
+							{t("accounts.common.retry")}
 						</Button>
 					}
 				/>
 			)}
 			{!query.isError && visibleAccounts.length === 0 && (
-				<EmptyState title="No OpenRouter connections yet" />
+				<EmptyState
+					title={t("accounts.openrouter.noopenrouterconnectionsyet")}
+				/>
 			)}
 			{visibleAccounts.map((account) => (
 				<ProviderAccountCard
@@ -112,24 +129,31 @@ export function OpenRouterAccountsSection({
 						footer:
 							overview && account.lastCheckedAt ? (
 								<p className="text-xs text-muted-foreground">
-									Last checked:{" "}
-									{new Date(account.lastCheckedAt).toLocaleString()}
+									{t("patterns.lastchecked", {
+										value: new Date(account.lastCheckedAt).toLocaleString(
+											i18n.language,
+										),
+									})}
 								</p>
 							) : undefined,
 					}}
 					actions={[
 						{
 							id: "refresh",
-							label: "Refresh",
-							ariaLabel: `Refresh ${account.name}`,
+							label: t("accounts.common.refresh"),
+							ariaLabel: t("accounts.common.refreshaccountfor", {
+								account: account.name,
+							}),
 							icon: <RefreshCw />,
 							disabled: busy,
 							onClick: () => void state.refresh([account.id]),
 						},
 						{
 							id: "disconnect",
-							label: "Disconnect",
-							ariaLabel: `Disconnect ${account.name}`,
+							label: t("accounts.openrouter.disconnect"),
+							ariaLabel: t("accounts.openrouter.disconnectaccount", {
+								account: account.name,
+							}),
 							icon: <Unplug />,
 							disabled: busy,
 							onClick: () => setDisconnect(account),
@@ -142,9 +166,9 @@ export function OpenRouterAccountsSection({
 				onOpenChange={(open) => {
 					if (!open) setDisconnect(null);
 				}}
-				title="Disconnect OpenRouter account?"
-				description="Removes the key from this app. It does not revoke the key on OpenRouter."
-				confirmLabel="Disconnect"
+				title={t("accounts.openrouter.disconnectopenrouteraccount")}
+				description={t("accounts.openrouter.disconnectdescription")}
+				confirmLabel={t("accounts.openrouter.disconnect")}
 				variant="destructive"
 				onConfirm={() => {
 					if (disconnect) void state.disconnect(disconnect.id);

@@ -93,6 +93,7 @@ bun run validate:fast      # exit 0 — gate rápido executado no pre-push
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `docs/context/architecture.md`  | ao alterar fronteiras Rust/IPC, adapters, SSH remoto, perfis Claude ou guardrails                       |
 | `docs/context/ui-guidelines.md` | ao criar ou alterar telas, layouts, copy de interface ou componentes em src/components/ e src/features/ |
+| `docs/context/i18n.md`          | ao criar ou alterar texto visível na interface                                                          |
 
 ## Docs map
 

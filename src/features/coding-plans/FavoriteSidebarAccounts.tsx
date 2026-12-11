@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import {
 	Tooltip,
@@ -55,6 +56,7 @@ export function FavoriteSidebarAccounts({
 }: {
 	compact?: boolean;
 }) {
+	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const preference = useQuotaDisplay();
 	const codex = useQuery({
@@ -229,9 +231,9 @@ export function FavoriteSidebarAccounts({
 													{descriptions.length ? (
 														<p>{summary}</p>
 													) : (
-														<p>Quota unavailable</p>
+														<p>{t("codingPlans.quotaunavailable")}</p>
 													)}
-													{entry.stale && <p>Out of date</p>}
+													{entry.stale && <p>{t("codingPlans.outofdate")}</p>}
 												</TooltipContent>
 											</Tooltip>
 										</li>

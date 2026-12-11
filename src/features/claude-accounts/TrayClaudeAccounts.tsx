@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
 	type TrayAccountData,
 	TrayAccountItem,
@@ -7,34 +8,6 @@ import { toUsedPercent } from "./quota-usage";
 
 function accountLabel(account: SwitcherAccount_Serialize): string {
 	return account.displayName.trim() || account.email.trim() || account.uuid;
-}
-
-/** Maps a Claude switcher account onto the shared tray card model. */
-function toClaudeTrayAccountData(
-	account: SwitcherAccount_Serialize,
-): TrayAccountData {
-	return {
-		id: account.uuid,
-		label: accountLabel(account),
-		email: account.email,
-		plan: account.plan,
-		active: account.active,
-		hasProblem: Boolean(account.problem),
-		windows: [
-			{
-				label: "5h",
-				used: toUsedPercent(account.usage?.session),
-				resetAt: account.usage?.sessionReset ?? null,
-			},
-			{
-				label: "7d",
-				hoverLabel: "week",
-				used: toUsedPercent(account.usage?.weekly),
-				resetAt: account.usage?.weeklyReset ?? null,
-				includeDateInHover: true,
-			},
-		],
-	};
 }
 
 interface TrayClaudeAccountsProps {
@@ -69,8 +42,41 @@ export function TrayClaudeAccounts({
 	onConfirmSwitch,
 	onCancelSwitch,
 }: TrayClaudeAccountsProps) {
+	const { t } = useTranslation();
+
+	/** Maps a Claude switcher account onto the shared tray card model. */
+	const toClaudeTrayAccountData = (
+		account: SwitcherAccount_Serialize,
+	): TrayAccountData => {
+		return {
+			id: account.uuid,
+			label: accountLabel(account),
+			email: account.email,
+			plan: account.plan,
+			active: account.active,
+			hasProblem: Boolean(account.problem),
+			windows: [
+				{
+					label: t("accounts.quota.shortFiveHour"),
+					used: toUsedPercent(account.usage?.session),
+					resetAt: account.usage?.sessionReset ?? null,
+				},
+				{
+					label: t("accounts.quota.shortSevenDay"),
+					hoverLabel: t("accounts.quota.week"),
+					used: toUsedPercent(account.usage?.weekly),
+					resetAt: account.usage?.weeklyReset ?? null,
+					includeDateInHover: true,
+				},
+			],
+		};
+	};
+
 	return (
-		<ul aria-label="Claude accounts" className="space-y-1.5">
+		<ul
+			aria-label={t("accounts.claude.tray.accountsLabel")}
+			className="space-y-1.5"
+		>
 			{accounts.map((account) => {
 				const data = toClaudeTrayAccountData(account);
 				const accountKey = `claude:${account.uuid}`;
@@ -98,8 +104,10 @@ export function TrayClaudeAccounts({
 							switchProps={{
 								isSwitching: isSwitchingAccount(account.uuid),
 								isConfirmingSwitch: confirmingSwitchId === account.uuid,
-								confirmPrompt: `Close Claude Desktop and switch to ${data.label}?`,
-								confirmActionLabel: "Close & switch",
+								confirmPrompt: t("accounts.claude.tray.confirmPrompt", {
+									account: data.label,
+								}),
+								confirmActionLabel: t("accounts.claude.switch.confirm"),
 								onSwitch,
 								onConfirmSwitch,
 								onCancelSwitch,

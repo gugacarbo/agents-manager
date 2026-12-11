@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -15,6 +16,7 @@ import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
 import type { StructuredPatch } from "./StructuredEditor";
 export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
+	const { t } = useTranslation();
 	const [mode, setMode] = useState<"raw" | "structured">("raw");
 	const [source, setSource] = useState(initial.content);
 	const [structured, setStructured] = useState<{
@@ -156,7 +158,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 		draft !== base.content && !syntax && !conflict && !busy && !structuredDirty;
 	return (
 		<section
-			aria-label="Configuration editing"
+			aria-label={t("configs.configurationediting")}
 			className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
 		>
 			<div className="flex flex-wrap items-start justify-between gap-3">
@@ -197,12 +199,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 					onReload={(review) => void reload(review)}
 				/>
 			)}
-			{reviewing && (
-				<p role="status">
-					Review the diff against the latest disk version, then confirm
-					overwrite. Further disk changes will require another review.
-				</p>
-			)}
+			{reviewing && <p role="status">{t("configs.reviewthediffagainstthe")}</p>}
 			{(base.entry.category === "mcps" || base.entry.category === "settings") &&
 				base.entry.format !== "markdown" &&
 				mode === "raw" && (
@@ -216,7 +213,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 							setMode("structured");
 						}}
 					>
-						Structured
+						{t("configs.structured")}
 					</Button>
 				)}
 			{syntax && (

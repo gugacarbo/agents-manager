@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns";
 import type { LibraryItem } from "@/lib/ipc/library";
 
@@ -19,6 +20,7 @@ export function DeleteConfirmation({
 	onOpenChange: (open: boolean) => void;
 	onConfirm: () => void;
 }) {
+	const { t } = useTranslation();
 	const targetsSummary =
 		item.targets.length > 0
 			? ` Linked targets: ${item.targets
@@ -30,7 +32,7 @@ export function DeleteConfirmation({
 		<ConfirmDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Confirm deletion"
+			title={t("library.confirmdeletion")}
 			description={`Deleting this item affects these linked targets. Native copies are preserved.${targetsSummary}`}
 			confirmLabel="Confirm delete"
 			cancelLabel="Cancel"

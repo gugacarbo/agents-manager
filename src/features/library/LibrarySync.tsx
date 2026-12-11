@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,10 +29,11 @@ export function LibrarySync({
 	onRefresh,
 	onClose,
 }: LibrarySyncProps) {
+	const { t } = useTranslation();
 	const sync = useLibrarySync({ item, sshEnvs, onRefresh, onClose });
 
 	return (
-		<section aria-label="Library item" className="space-y-4">
+		<section aria-label={t("library.libraryitem")} className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0 space-y-1">
 					<div className="flex flex-wrap items-center gap-2">
@@ -47,14 +49,14 @@ export function LibrarySync({
 				</div>
 				<ButtonGroup>
 					<Button variant="outline" size="sm" onClick={onEdit}>
-						Edit item
+						{t("library.edititem")}
 					</Button>
 					<Button
 						variant="outline"
 						size="sm"
 						onClick={() => sync.setDeleting(!sync.deleting)}
 					>
-						Delete item
+						{t("library.deleteitem")}
 					</Button>
 				</ButtonGroup>
 			</div>
@@ -95,7 +97,7 @@ export function LibrarySync({
 					disabled={sync.busy || sync.targets.length === 0}
 					onClick={() => void sync.inspect()}
 				>
-					Preview sync
+					{t("library.previewsync")}
 				</Button>
 				{sync.preview ? (
 					<Button
@@ -103,7 +105,7 @@ export function LibrarySync({
 						disabled={sync.busy || !sync.preview.some((value) => value.changed)}
 						onClick={() => void sync.apply()}
 					>
-						Apply sync
+						{t("library.applysync")}
 					</Button>
 				) : null}
 			</div>

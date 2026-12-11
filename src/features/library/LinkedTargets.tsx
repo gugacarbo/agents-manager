@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -25,13 +26,16 @@ export function LinkedTargets({
 	onInspect,
 	onUnlink,
 }: LinkedTargetsProps) {
+	const { t } = useTranslation();
 	return (
 		<div className="space-y-2">
-			<h3 className="font-medium">Linked targets</h3>
+			<h3 className="font-medium">{t("library.linkedtargets")}</h3>
 			{item.targets.length === 0 ? (
 				<Empty className="items-start border-none p-0 text-left md:p-0">
 					<EmptyHeader className="items-start text-left">
-						<EmptyDescription>Not linked to any targets.</EmptyDescription>
+						<EmptyDescription>
+							{t("library.notlinkedtoanytargets")}
+						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
 			) : (
@@ -75,7 +79,7 @@ export function LinkedTargets({
 												]);
 											}}
 										>
-											Inspect / repair
+											{t("library.inspectrepair")}
 										</Button>
 									)}
 									<Button
@@ -83,7 +87,7 @@ export function LinkedTargets({
 										size="sm"
 										onClick={() => onUnlink(target.path)}
 									>
-										Unlink
+										{t("library.unlink")}
 									</Button>
 								</ButtonGroup>
 							</li>

@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -40,6 +41,7 @@ export function LibraryImportRow({
 	isDuplicate,
 	onChange,
 }: LibraryImportRowProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	const [showPreview, setShowPreview] = useState(false);
 	const showConflictControls =
@@ -75,18 +77,20 @@ export function LibraryImportRow({
 									{formatCategoryLabel(candidate.category)}
 								</Badge>
 								{candidate.conflictStatus === "new" ? (
-									<Badge variant="success">New</Badge>
+									<Badge variant="success">{t("library.new")}</Badge>
 								) : (
-									<Badge variant="default">Exists in library</Badge>
+									<Badge variant="default">
+										{t("library.existsinlibrary")}
+									</Badge>
 								)}
 								{isDuplicate && (
 									<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
-										Duplicate in selection
+										{t("library.duplicateinselection")}
 									</Badge>
 								)}
 								{candidate.hasLiteralSecrets && (
 									<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
-										Contains secrets
+										{t("library.containssecrets")}
 									</Badge>
 								)}
 							</div>
@@ -110,7 +114,7 @@ export function LibraryImportRow({
 					<div className="flex flex-wrap items-end gap-3 pl-7">
 						<div className="space-y-1">
 							<Label htmlFor={`${id}-action`} className="text-xs">
-								Conflict action
+								{t("library.conflictaction")}
 							</Label>
 							<Select
 								value={draft.conflictAction}
@@ -129,16 +133,18 @@ export function LibraryImportRow({
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="skip">Skip</SelectItem>
-									<SelectItem value="overwrite">Overwrite</SelectItem>
-									<SelectItem value="rename">Rename</SelectItem>
+									<SelectItem value="skip">{t("library.skip")}</SelectItem>
+									<SelectItem value="overwrite">
+										{t("library.overwrite")}
+									</SelectItem>
+									<SelectItem value="rename">{t("library.rename")}</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
 						{draft.conflictAction === "rename" && (
 							<div className="min-w-48 flex-1 space-y-1">
 								<Label htmlFor={`${id}-rename`} className="text-xs">
-									New name
+									{t("library.newname")}
 								</Label>
 								<Input
 									id={`${id}-rename`}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { i18n } from "@/lib/i18n";
 import type { SshEnvironment } from "@/lib/ipc/environments";
 import {
 	type LibrarySourceConfig,
@@ -42,6 +44,7 @@ export function LibrarySourceDialog({
 	sshEnvs,
 	onSaved,
 }: LibrarySourceDialogProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	const [kind, setKind] = useState<LibrarySourceKind>("local");
 	const [localPath, setLocalPath] = useState("");
@@ -87,7 +90,7 @@ export function LibrarySourceDialog({
 						},
 			);
 			await onSaved();
-			toast.success("Library source updated.");
+			toast.success(i18n.t("library.librarysourceupdated"));
 			onOpenChange(false);
 		} catch (err) {
 			setError(library.message(err));
@@ -100,9 +103,9 @@ export function LibrarySourceDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Library source</DialogTitle>
+					<DialogTitle>{t("library.librarysource")}</DialogTitle>
 					<DialogDescription>
-						Choose a local folder or SSH directory for shared library items.
+						{t("library.choosealocalfolderor")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -114,42 +117,48 @@ export function LibrarySourceDialog({
 					}}
 				>
 					<TabsList className="w-full">
-						<TabsTrigger value="local">Local directory</TabsTrigger>
-						<TabsTrigger value="ssh">SSH directory</TabsTrigger>
+						<TabsTrigger value="local">
+							{t("library.localdirectory")}
+						</TabsTrigger>
+						<TabsTrigger value="ssh">{t("library.sshdirectory")}</TabsTrigger>
 					</TabsList>
 
 					<TabsContent value="local" className="space-y-3 pt-2">
 						<div className="space-y-1.5">
-							<Label htmlFor={`${id}-local-path`}>Local directory path</Label>
+							<Label htmlFor={`${id}-local-path`}>
+								{t("library.localdirectorypath")}
+							</Label>
 							<Input
 								id={`${id}-local-path`}
-								placeholder="/home/user/agent-configs"
+								placeholder={t("library.homeuseragentconfigs")}
 								value={localPath}
 								onChange={(e) => setLocalPath(e.target.value)}
 							/>
 						</div>
 						<p className="text-xs text-muted-foreground">
-							Leave blank to use the default directory. Machine-local sync state
-							and backups stay in app storage (Git-friendly).
+							{t("library.leaveblanktousethe")}
 						</p>
 					</TabsContent>
 
 					<TabsContent value="ssh" className="space-y-3 pt-2">
 						{sshEnvs.length === 0 ? (
 							<p className="text-xs text-muted-foreground">
-								No SSH environments registered yet. Add one in Environments to
-								connect a remote library folder.
+								{t("library.nosshenvironmentsregisteredyet")}
 							</p>
 						) : null}
 						<div className="space-y-1.5">
-							<Label htmlFor={`${id}-ssh-env`}>SSH environment</Label>
+							<Label htmlFor={`${id}-ssh-env`}>
+								{t("library.sshenvironment")}
+							</Label>
 							<Select
 								disabled={sshEnvs.length === 0}
 								value={sshEnvId}
 								onValueChange={setSshEnvId}
 							>
 								<SelectTrigger id={`${id}-ssh-env`} className="w-full">
-									<SelectValue placeholder="Select an SSH environment" />
+									<SelectValue
+										placeholder={t("library.selectansshenvironment")}
+									/>
 								</SelectTrigger>
 								<SelectContent>
 									{sshEnvs.map((env) => (
@@ -161,10 +170,12 @@ export function LibrarySourceDialog({
 							</Select>
 						</div>
 						<div className="space-y-1.5">
-							<Label htmlFor={`${id}-remote-path`}>Remote directory path</Label>
+							<Label htmlFor={`${id}-remote-path`}>
+								{t("library.remotedirectorypath")}
+							</Label>
 							<Input
 								id={`${id}-remote-path`}
-								placeholder="~/agent-configs"
+								placeholder={t("library.agentconfigs")}
 								value={remotePath}
 								onChange={(e) => setRemotePath(e.target.value)}
 							/>
@@ -184,7 +195,7 @@ export function LibrarySourceDialog({
 						disabled={saving}
 						onClick={() => onOpenChange(false)}
 					>
-						Cancel
+						{t("accounts.common.cancel")}
 					</Button>
 					<Button disabled={saving} onClick={() => void handleSave()}>
 						{saving ? "Saving…" : "Save source"}

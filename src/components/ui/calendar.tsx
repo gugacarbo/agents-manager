@@ -11,6 +11,7 @@ import {
 	DayPicker,
 	getDefaultClassNames,
 } from "react-day-picker";
+import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils/utils";
 
@@ -73,6 +74,7 @@ function Calendar({
 	buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
 	const defaultClassNames = getDefaultClassNames();
+	const { i18n } = useTranslation();
 
 	return (
 		<DayPicker
@@ -86,7 +88,7 @@ function Calendar({
 			captionLayout={captionLayout}
 			formatters={{
 				formatMonthDropdown: (date) =>
-					date.toLocaleString("default", { month: "short" }),
+					date.toLocaleString(i18n.language, { month: "short" }),
 				...formatters,
 			}}
 			classNames={{
@@ -195,6 +197,7 @@ function CalendarDayButton({
 	...props
 }: React.ComponentProps<typeof DayButton>) {
 	const defaultClassNames = getDefaultClassNames();
+	const { i18n } = useTranslation();
 
 	const ref = React.useRef<HTMLButtonElement>(null);
 	React.useEffect(() => {
@@ -206,7 +209,7 @@ function CalendarDayButton({
 			ref={ref}
 			variant="ghost"
 			size="icon"
-			data-day={day.date.toLocaleDateString()}
+			data-day={day.date.toLocaleDateString(i18n.language)}
 			data-selected-single={
 				modifiers.selected &&
 				!modifiers.range_start &&

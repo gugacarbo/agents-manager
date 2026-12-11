@@ -1,4 +1,5 @@
 import { RefreshCw, RotateCcw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -12,12 +13,21 @@ import type {
 	CodexQuotaWindow,
 } from "@/lib/ipc/codex-accounts";
 import { formatResetClock } from "@/lib/utils/quota-reset";
+import { formatCodexTimestamp } from "./codex-format";
 
-function formatDuration(minutes: number | null | undefined, fallback: string) {
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+function formatDuration(
+	minutes: number | null | undefined,
+	fallback: string,
+	t: Translate,
+) {
 	if (minutes == null || minutes < 1) return fallback;
-	if (minutes % 1440 === 0) return `${minutes / 1440}d`;
-	if (minutes % 60 === 0) return `${minutes / 60}h`;
-	return `${minutes}m`;
+	if (minutes % 1440 === 0)
+		return t("accounts.codex.duration.days", { count: minutes / 1440 });
+	if (minutes % 60 === 0)
+		return t("accounts.codex.duration.hours", { count: minutes / 60 });
+	return t("accounts.codex.duration.minutes", { count: minutes });
 }
 
 function QuotaGroup({
@@ -27,15 +37,16 @@ function QuotaGroup({
 	group: CodexQuotaGroup;
 	showTitle: boolean;
 }) {
+	const { t } = useTranslation();
 	const preference = useQuotaDisplay();
 	const title = group.name?.trim() || group.id;
 	const windows: Array<{
-		kind: "Primary quota" | "Secondary quota";
+		kind: "primary" | "secondary";
 		window: CodexQuotaWindow;
 	}> = (
 		[
-			{ kind: "Primary quota" as const, window: group.primary },
-			{ kind: "Secondary quota" as const, window: group.secondary },
+			{ kind: "primary" as const, window: group.primary },
+			{ kind: "secondary" as const, window: group.secondary },
 		] as const
 	).filter(
 		(
@@ -49,13 +60,20 @@ function QuotaGroup({
 			<div className="grid gap-2">
 				{windows.map(({ kind, window }) => {
 					const shown = displayQuota(window.usedPercent, preference, "codex");
+					const label =
+						kind === "primary"
+							? t("accounts.codex.quota.primary")
+							: t("accounts.codex.quota.secondary");
 					return (
 						<AccountQuotaRow
 							key={kind}
-							label={kind}
+							label={label}
 							shortLabel={formatDuration(
 								window.windowDurationMins,
-								kind === "Primary quota" ? "1st" : "2nd",
+								kind === "primary"
+									? t("accounts.codex.quota.first")
+									: t("accounts.codex.quota.second"),
+								t,
 							)}
 							percent={shown.value}
 							meaning={shown.label}
@@ -95,13 +113,14 @@ export function CodexAccountCard({
 	onRefresh,
 	onReconnect,
 }: CodexAccountCardProps) {
+	const { t, i18n } = useTranslation();
 	const title = account.email?.trim() || fallbackTitle;
 	const statusLabel =
 		account.status === "ready"
-			? "Ready"
+			? t("accounts.status.ready")
 			: account.status === "loginRequired"
-				? "Login required"
-				: "Unavailable";
+				? t("accounts.status.loginRequired")
+				: t("accounts.status.unavailable");
 	const groups = account.quota?.groups ?? [];
 	const quotas =
 		account.quota && groups.length > 0 ? (
@@ -116,19 +135,19 @@ export function CodexAccountCard({
 			</div>
 		) : account.quota ? (
 			<p className="text-xs text-muted-foreground">
-				No quota windows are available.
+				{t("accounts.codex.quota.noWindows")}
 			</p>
 		) : (
 			<p className="text-xs text-muted-foreground">
-				Quota has not been checked yet.
+				{t("accounts.common.quotaNotChecked")}
 			</p>
 		);
 
 	const actions: ProviderAccountAction[] = [
 		{
 			id: "refresh",
-			label: "Refresh",
-			ariaLabel: `Refresh quota for ${title}`,
+			label: t("accounts.common.refresh"),
+			ariaLabel: t("accounts.common.refreshQuotaFor", { account: title }),
 			icon: <RefreshCw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isRefreshing,
@@ -139,8 +158,8 @@ export function CodexAccountCard({
 	if (!overview && account.status === "loginRequired") {
 		actions.push({
 			id: "reconnect",
-			label: "Reconnect",
-			ariaLabel: `Reconnect ${title}`,
+			label: t("accounts.codex.actions.reconnect"),
+			ariaLabel: t("accounts.codex.actions.reconnectTo", { account: title }),
 			icon: <RotateCcw aria-hidden="true" />,
 			pendingIcon: <Spinner aria-hidden="true" />,
 			isPending: isReconnecting,
@@ -162,10 +181,10 @@ export function CodexAccountCard({
 				stale: account.stale,
 				quotas,
 				error: account.error,
-				errorTitle: "Account needs attention",
+				errorTitle: t("accounts.codex.errorTitle"),
 				lastCheckedAt:
 					!overview && account.quota && groups.length > 0
-						? new Date(account.quota.fetchedAt).toLocaleString()
+						? formatCodexTimestamp(account.quota.fetchedAt, i18n.language)
 						: null,
 			}}
 		/>

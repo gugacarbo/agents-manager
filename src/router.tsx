@@ -19,6 +19,7 @@ import {
 	Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AppPreferencesMenu } from "@/components/shell/AppPreferencesMenu";
 import { AppUpdateBanner } from "@/components/shell/AppUpdateBanner";
@@ -90,6 +91,7 @@ const navigation = [
 ] as const;
 
 function RootLayout() {
+	const { t } = useTranslation();
 	const [compactFavorites, setCompactFavorites] = useState(() => {
 		try {
 			return localStorage.getItem("favorite-limits-compact") === "true";
@@ -173,7 +175,7 @@ function RootLayout() {
 	const breadcrumb = (
 		<Breadcrumb>
 			<BreadcrumbList className="text-xs sm:gap-1.5">
-				<BreadcrumbItem>Workspace</BreadcrumbItem>
+				<BreadcrumbItem>{t("routes.workspace")}</BreadcrumbItem>
 				{currentSection && (
 					<>
 						<BreadcrumbSeparator />
@@ -193,7 +195,7 @@ function RootLayout() {
 						<BreadcrumbSeparator />
 						<BreadcrumbItem>
 							<BreadcrumbPage className="font-medium">
-								Configuration
+								{t("routes.configuration")}
 							</BreadcrumbPage>
 						</BreadcrumbItem>
 					</>
@@ -216,18 +218,18 @@ function RootLayout() {
 							document.getElementById("main-content")?.focus();
 						}}
 					>
-						Skip to content
+						{t("routes.skiptocontent")}
 					</Button>
 					<Sidebar>
 						<SidebarHeader data-tauri-drag-region={desktop ? "" : undefined}>
 							<BrandMark className="pointer-events-none size-8 shrink-0" />
 							<SidebarMenuLabel className="pointer-events-none text-sm font-semibold tracking-tight">
-								Agents Manager
+								{t("app.name")}
 							</SidebarMenuLabel>
 						</SidebarHeader>
-						<SidebarContent aria-label="Primary navigation">
+						<SidebarContent aria-label={t("routes.primarynavigation")}>
 							<SidebarGroup>
-								<SidebarGroupLabel>Workspace</SidebarGroupLabel>
+								<SidebarGroupLabel>{t("routes.workspace")}</SidebarGroupLabel>
 								<SidebarMenu>
 									{links.map(({ to, label, icon: Icon }) => (
 										<SidebarMenuItem key={to}>

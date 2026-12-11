@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	type CodexAccountView,
@@ -46,6 +47,7 @@ function cancelSilently(attemptId: string): void {
 
 /** Loads saved Codex accounts and coordinates login, refresh, and reconnect actions. */
 export function useCodexAccounts() {
+	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const query = { queryKey: CODEX_ACCOUNTS_QUERY_KEY };
 	const accountsQuery = useQuery({
@@ -101,7 +103,7 @@ export function useCodexAccounts() {
 		onSuccess: writeAccounts,
 		onError: (error) =>
 			setActionError(
-				errorMessage(error, "Could not refresh Codex account quotas."),
+				errorMessage(error, t("accounts.codex.errors.refreshAll")),
 			),
 		onSettled: () => setPendingAction(null),
 	});
@@ -126,7 +128,7 @@ export function useCodexAccounts() {
 		},
 		onError: (error) =>
 			setActionError(
-				errorMessage(error, "Could not refresh this Codex account."),
+				errorMessage(error, t("accounts.codex.errors.refreshOne")),
 			),
 		onSettled: () => setPendingAction(null),
 	});
@@ -167,11 +169,11 @@ export function useCodexAccounts() {
 			activeLoginAttemptId.current = null;
 			toast.success(
 				reconnectAccountId
-					? "Codex account reconnected."
-					: "Codex account added.",
+					? t("accounts.codex.toasts.reconnected")
+					: t("accounts.codex.toasts.added"),
 			);
 		},
-		[queryClient, writeAccounts],
+		[queryClient, t, writeAccounts],
 	);
 
 	const beginLogin = useCallback(
@@ -195,10 +197,12 @@ export function useCodexAccounts() {
 				setLoginAttempt({ attemptId: attempt.attemptId, reconnectAccountId });
 			} catch (error) {
 				setPendingAction(null);
-				setActionError(errorMessage(error, "Could not start Codex sign-in."));
+				setActionError(
+					errorMessage(error, t("accounts.codex.errors.startSignIn")),
+				);
 			}
 		},
-		[busy],
+		[busy, t],
 	);
 
 	const handleCompletion = useCallback(
@@ -236,7 +240,9 @@ export function useCodexAccounts() {
 					// Keep the normalized polling error visible if cleanup also fails.
 				}
 				activeLoginAttemptId.current = null;
-				setActionError(errorMessage(error, "Could not finish Codex sign-in."));
+				setActionError(
+					errorMessage(error, t("accounts.codex.errors.finishSignIn")),
+				);
 				setLoginAttempt(null);
 				setPendingAction(null);
 			} finally {
@@ -245,7 +251,7 @@ export function useCodexAccounts() {
 		};
 		const interval = window.setInterval(() => void poll(), 1000);
 		return () => window.clearInterval(interval);
-	}, [handleCompletion, loginAttempt, loginConfirmation]);
+	}, [handleCompletion, loginAttempt, loginConfirmation, t]);
 
 	const confirmLoginIdentity = useCallback(async () => {
 		if (!loginConfirmation) return;
@@ -264,7 +270,7 @@ export function useCodexAccounts() {
 			}
 			activeLoginAttemptId.current = null;
 			setActionError(
-				errorMessage(error, "Could not confirm this Codex account."),
+				errorMessage(error, t("accounts.codex.errors.confirmAccount")),
 			);
 			setLoginConfirmation(null);
 			setLoginAttempt(null);
@@ -272,20 +278,22 @@ export function useCodexAccounts() {
 		} finally {
 			setIsConfirmingIdentity(false);
 		}
-	}, [handleCompletion, loginConfirmation]);
+	}, [handleCompletion, loginConfirmation, t]);
 
 	const cancelLogin = useCallback(async () => {
 		if (!loginAttempt) return;
 		try {
 			await cancelCodexLogin(loginAttempt.attemptId);
 		} catch (error) {
-			setActionError(errorMessage(error, "Could not cancel Codex sign-in."));
+			setActionError(
+				errorMessage(error, t("accounts.codex.errors.cancelSignIn")),
+			);
 		}
 		activeLoginAttemptId.current = null;
 		setLoginAttempt(null);
 		setLoginConfirmation(null);
 		setPendingAction(null);
-	}, [loginAttempt]);
+	}, [loginAttempt, t]);
 
 	const retry = useCallback(() => {
 		setActionError(null);
@@ -299,7 +307,7 @@ export function useCodexAccounts() {
 		errorMessage:
 			actionError ??
 			(accountsQuery.isError
-				? errorMessage(accountsQuery.error, "Could not load Codex accounts.")
+				? errorMessage(accountsQuery.error, t("accounts.codex.errors.load"))
 				: null),
 		pendingAction,
 		isBusy: busy,

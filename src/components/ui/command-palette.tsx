@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-hotkeys";
 import { FileCode2, LayoutGrid, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
 	CommandDialog,
@@ -29,6 +30,7 @@ export function CommandPalette({
 	onNavigate,
 	onRefreshAgents,
 }: CommandPaletteProps) {
+	const { t } = useTranslation();
 	const trigger = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);
@@ -61,7 +63,7 @@ export function CommandPalette({
 			>
 				<span className="flex items-center gap-2">
 					<Search className="size-3.5" aria-hidden="true" />
-					<span>Search…</span>
+					<span>{t("ui.search")}</span>
 				</span>
 				{hotkey?.hotkey ? (
 					<KbdGroup>
@@ -69,15 +71,19 @@ export function CommandPalette({
 					</KbdGroup>
 				) : null}
 			</Button>
-			<CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
+			<CommandDialog
+				open={open}
+				onOpenChange={setOpen}
+				title={t("ui.commandpalette")}
+			>
 				<CommandInput
 					ref={input}
-					aria-label="Search commands"
-					placeholder="Search commands…"
+					aria-label={t("ui.searchcommands")}
+					placeholder={t("ui.searchcommands2")}
 					onClose={() => setOpen(false)}
 				/>
 				<CommandList>
-					<CommandEmpty>No commands found.</CommandEmpty>
+					<CommandEmpty>{t("ui.nocommandsfound")}</CommandEmpty>
 					<CommandGroup heading="Navigation">
 						<CommandItem
 							onSelect={() => {
@@ -86,7 +92,7 @@ export function CommandPalette({
 							}}
 						>
 							<LayoutGrid className="size-4" aria-hidden="true" />
-							Go to Agents
+							{t("ui.gotoagents")}
 						</CommandItem>
 						{showDemo && (
 							<CommandItem
@@ -96,7 +102,7 @@ export function CommandPalette({
 								}}
 							>
 								<FileCode2 className="size-4" aria-hidden="true" />
-								Open Diff demo
+								{t("ui.opendiffdemo")}
 							</CommandItem>
 						)}
 					</CommandGroup>
@@ -109,7 +115,7 @@ export function CommandPalette({
 							}}
 						>
 							<RefreshCw className="size-4" aria-hidden="true" />
-							Refresh agents
+							{t("ui.refreshagents")}
 						</CommandItem>
 					</CommandGroup>
 				</CommandList>

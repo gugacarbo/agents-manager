@@ -1,5 +1,6 @@
 import { RefreshCw, UserPlus } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ActionToolbar, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,6 +48,7 @@ export function CodingPlansPage({
 }: {
 	initialProvider?: Provider;
 }) {
+	const { t } = useTranslation();
 	const [provider, setProvider] = useState<Provider>(initialProvider);
 	const overview = provider === "all" || provider === "favorites";
 	const favorites = useFavoriteAccounts();
@@ -112,7 +114,7 @@ export function CodingPlansPage({
 		unavailable[provider as ProviderId];
 	return (
 		<PageShell
-			title="Coding plans"
+			title={t("codingPlans.codingplans")}
 			width="wide"
 			className="space-y-4"
 			headerClassName="border-0 pb-0 [&_h1]:text-2xl"
@@ -144,11 +146,11 @@ export function CodingPlansPage({
 								onClick={refresh}
 							>
 								<RefreshCw aria-hidden="true" />
-								Refresh quotas
+								{t("accounts.claude.trayHeader.refreshQuotas")}
 							</Button>
 							<Button size="sm" disabled={addDisabled} onClick={addAccount}>
 								<UserPlus aria-hidden="true" />
-								Add account
+								{t("codingPlans.addaccount")}
 							</Button>
 						</>
 					}
@@ -157,7 +159,7 @@ export function CodingPlansPage({
 		>
 			{provider === "favorites" && favorites.length === 0 && (
 				<p className="text-sm text-muted-foreground">
-					No favorite accounts yet.
+					{t("accounts.claude.tray.noFavorites")}
 				</p>
 			)}
 			<div hidden={!visible("claude")}>
@@ -207,8 +209,10 @@ export function CodingPlansPage({
 			<Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Choose provider</DialogTitle>
-						<DialogDescription>Select which account to add.</DialogDescription>
+						<DialogTitle>{t("codingPlans.chooseprovider")}</DialogTitle>
+						<DialogDescription>
+							{t("codingPlans.selectwhichaccounttoadd")}
+						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-2">
 						{providers
@@ -235,7 +239,7 @@ export function CodingPlansPage({
 							variant="outline"
 							onClick={() => setProviderDialogOpen(false)}
 						>
-							Cancel
+							{t("accounts.common.cancel")}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

@@ -11,6 +11,7 @@ import {
 } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	redactSecrets,
 	type SecretSpan,
@@ -167,6 +168,7 @@ export function DiffViewer({
 	language = "json",
 	className,
 }: DiffViewerProps) {
+	const { t } = useTranslation();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
@@ -207,7 +209,7 @@ export function DiffViewer({
 	return (
 		<section
 			ref={containerRef}
-			aria-label="Configuration diff viewer"
+			aria-label={t("widgets.configurationdiffviewer")}
 			className={cn(
 				"min-h-64 overflow-hidden rounded-lg border border-border bg-card",
 				className,

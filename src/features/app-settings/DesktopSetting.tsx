@@ -1,4 +1,5 @@
 import { PanelBottomClose, Rocket } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { AppPreferences } from "@/lib/ipc/preferences";
@@ -24,6 +25,7 @@ export function DesktopSetting({
 	preferences: AppPreferences;
 	mutation: DesktopPreferenceMutation;
 }) {
+	const { t } = useTranslation();
 	const { minimizeToTray, trayShortcut, launchOnStartup } = preferences;
 	return (
 		<section aria-labelledby="desktop-heading">
@@ -31,26 +33,26 @@ export function DesktopSetting({
 				id="desktop-heading"
 				className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
 			>
-				Desktop
+				{t("settings.desktop.heading")}
 			</h2>
 			{isError ? (
 				<div
 					role="alert"
 					className="mt-3 rounded-lg border border-border p-4 text-sm"
 				>
-					<p>Could not load desktop preferences.</p>
+					<p>{t("settings.couldnotloaddesktoppreferences")}</p>
 					<Button
 						variant="outline"
 						size="sm"
 						className="mt-3"
 						onClick={() => void refetch()}
 					>
-						Retry
+						{t("accounts.common.retry")}
 					</Button>
 				</div>
 			) : isPending ? (
 				<p className="mt-3 text-sm text-muted-foreground">
-					Loading preferences…
+					{t("settings.loadingpreferences")}
 				</p>
 			) : (
 				<div className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
@@ -60,14 +62,16 @@ export function DesktopSetting({
 								<PanelBottomClose className="size-4" aria-hidden="true" />
 							</div>
 							<div>
-								<p className="text-sm font-medium">Run in background</p>
+								<p className="text-sm font-medium">
+									{t("settings.runinbackground")}
+								</p>
 								<p className="mt-1 text-sm text-muted-foreground">
-									Keep the app in the system tray when closed.
+									{t("settings.keeptheappinthe")}
 								</p>
 							</div>
 						</div>
 						<Switch
-							aria-label="Run in background"
+							aria-label={t("settings.runinbackground")}
 							checked={minimizeToTray}
 							disabled={mutation.isPending}
 							onCheckedChange={(checked) =>
@@ -88,14 +92,16 @@ export function DesktopSetting({
 								<Rocket className="size-4" aria-hidden="true" />
 							</div>
 							<div>
-								<p className="text-sm font-medium">Start when you sign in</p>
+								<p className="text-sm font-medium">
+									{t("settings.startwhenyousignin")}
+								</p>
 								<p className="mt-1 text-sm text-muted-foreground">
-									Open the app automatically when the system starts.
+									{t("settings.opentheappautomaticallywhen")}
 								</p>
 							</div>
 						</div>
 						<Switch
-							aria-label="Start when you sign in"
+							aria-label={t("settings.startwhenyousignin")}
 							checked={launchOnStartup}
 							disabled={mutation.isPending}
 							onCheckedChange={(checked) =>

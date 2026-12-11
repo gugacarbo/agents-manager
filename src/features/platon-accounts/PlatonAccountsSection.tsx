@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
 	EmptyState,
 	ErrorState,
@@ -24,6 +25,7 @@ export function PlatonAccountsSection({
 	overview?: boolean;
 	favoritesOnly?: boolean;
 }) {
+	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const {
 		accounts,
@@ -42,7 +44,7 @@ export function PlatonAccountsSection({
 	const loadingFailure = isError && accounts.length === 0;
 	return (
 		<SectionCard
-			title="Platon"
+			title={t("accounts.platon.platon")}
 			className="border-0 bg-transparent shadow-none"
 			headerClassName="px-0 pb-2 pt-0 sm:px-0"
 			contentClassName="px-0 pb-0 sm:px-0"
@@ -58,20 +60,23 @@ export function PlatonAccountsSection({
 					action={
 						loadingFailure ? (
 							<Button variant="outline" size="sm" onClick={() => void retry()}>
-								Retry
+								{t("accounts.common.retry")}
 							</Button>
 						) : undefined
 					}
 				/>
 			)}
 			{actionError && !addDialogOpen && (
-				<ErrorState title="Platon action failed" message={actionError} />
+				<ErrorState
+					title={t("accounts.platon.platonactionfailed")}
+					message={actionError}
+				/>
 			)}
 			{isLoading ? (
 				<LoadingState message="Loading Platon accounts…" />
 			) : loadingFailure ? null : accounts.length === 0 ? (
 				<EmptyState
-					title="No accounts yet"
+					title={t("accounts.common.noAccounts")}
 					description={
 						overview
 							? undefined

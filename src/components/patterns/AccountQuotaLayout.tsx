@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils/utils";
@@ -66,6 +67,7 @@ export function AccountQuotaRow({
 	/** Extra line below the bar (e.g. credit counters); no progress bar when null. */
 	detail?: ReactNode;
 }) {
+	const { t } = useTranslation();
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: non-form quota summary group.
 		<div
@@ -88,9 +90,9 @@ export function AccountQuotaRow({
 			</span>
 			<span
 				className="col-start-3 text-right text-muted-foreground"
-				title="Reset"
+				title={t("patterns.reset")}
 			>
-				<span className="sr-only">Reset: </span>
+				<span className="sr-only">{t("patterns.reset2")}</span>
 				{reset ?? "—"}
 			</span>
 			{detail == null ? (

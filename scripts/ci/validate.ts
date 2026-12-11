@@ -11,6 +11,7 @@ const UI_GUARD_SCRIPTS = [
 	"scripts/guards/check-story-coverage.ts",
 	"scripts/guards/check-naming-conventions.ts",
 	"scripts/guards/check-design-system.ts",
+	"scripts/guards/check-i18n-conventions.ts",
 ];
 
 const GUARD_SCRIPTS = [

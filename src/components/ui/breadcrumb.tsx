@@ -1,9 +1,13 @@
 import { ChevronRight } from "lucide-react";
 import type * as React from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils/utils";
 
 function Breadcrumb({ ...props }: React.ComponentProps<"nav">) {
-	return <nav aria-label="breadcrumb" data-slot="breadcrumb" {...props} />;
+	const { t } = useTranslation();
+	return (
+		<nav aria-label={t("ui.breadcrumb")} data-slot="breadcrumb" {...props} />
+	);
 }
 
 function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {

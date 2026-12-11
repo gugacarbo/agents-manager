@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +29,7 @@ export function PlatonAccountDialog({
 	isPending: boolean;
 	errorMessage: string | null;
 }) {
+	const { t } = useTranslation();
 	const [credentialKind, setCredentialKind] = useState<
 		"environment" | "pasted"
 	>("environment");
@@ -60,10 +62,9 @@ export function PlatonAccountDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Add Platon account</DialogTitle>
+					<DialogTitle>{t("accounts.platon.addplatonaccount")}</DialogTitle>
 					<DialogDescription>
-						Verify usage with an environment variable or a key stored in the
-						system keyring.
+						{t("accounts.platon.verifyusagewithanenvironment")}
 					</DialogDescription>
 				</DialogHeader>
 				<form className="space-y-4" onSubmit={(event) => void submit(event)}>
@@ -76,17 +77,21 @@ export function PlatonAccountDialog({
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="environment" id="platon-credential-env" />
 							<Label htmlFor="platon-credential-env">
-								Use an environment variable
+								{t("accounts.platon.useanenvironmentvariable")}
 							</Label>
 						</div>
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="pasted" id="platon-credential-pasted" />
-							<Label htmlFor="platon-credential-pasted">Paste an API key</Label>
+							<Label htmlFor="platon-credential-pasted">
+								{t("accounts.platon.pasteanapikey")}
+							</Label>
 						</div>
 					</RadioGroup>
 					{credentialKind === "environment" ? (
 						<div className="space-y-2">
-							<Label htmlFor="platon-env-name">Environment variable</Label>
+							<Label htmlFor="platon-env-name">
+								{t("accounts.platon.environmentvariable")}
+							</Label>
 							<Input
 								id="platon-env-name"
 								value={variableName}
@@ -97,7 +102,9 @@ export function PlatonAccountDialog({
 						</div>
 					) : (
 						<div className="space-y-2">
-							<Label htmlFor="platon-api-key">API key</Label>
+							<Label htmlFor="platon-api-key">
+								{t("accounts.platon.apikey")}
+							</Label>
 							<Input
 								id="platon-api-key"
 								type="password"
@@ -110,7 +117,9 @@ export function PlatonAccountDialog({
 					)}
 					{errorMessage && (
 						<Alert variant="destructive">
-							<AlertTitle>Could not add Platon account</AlertTitle>
+							<AlertTitle>
+								{t("accounts.platon.couldnotaddplatonaccount")}
+							</AlertTitle>
 							<AlertDescription>{errorMessage}</AlertDescription>
 						</Alert>
 					)}
@@ -121,7 +130,7 @@ export function PlatonAccountDialog({
 							disabled={isPending}
 							onClick={() => onOpenChange(false)}
 						>
-							Cancel
+							{t("accounts.common.cancel")}
 						</Button>
 						<Button
 							type="submit"

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,11 +12,16 @@ function LimitValue({
 	limit: number | null;
 	remaining: number | null;
 }) {
+	const { t } = useTranslation();
 	return (
 		<span className="text-muted-foreground">
-			{remaining === null ? "Unavailable" : `${remaining} remaining`}
+			{remaining === null
+				? t("accounts.common.unavailable")
+				: t("accounts.platon.remainingbalance", { value: remaining })}
 			{" · "}
-			{limit === null ? "Unavailable" : `${limit} limit`}
+			{limit === null
+				? t("accounts.common.unavailable")
+				: t("accounts.platon.limitvalue", { value: limit })}
 		</span>
 	);
 }
@@ -48,31 +54,36 @@ export function PlatonRateLimitsPanel({
 	error: string | null;
 	onTest: (id: string) => void;
 }) {
+	const { t, i18n } = useTranslation();
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const limits = account.rateLimits?.limits;
 	return (
 		<section
-			aria-label="Rate limits"
+			aria-label={t("accounts.platon.ratelimits")}
 			className="space-y-2 border-t border-border pt-3"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h3 className="text-sm font-medium">Rate limits</h3>
+					<h3 className="text-sm font-medium">
+						{t("accounts.platon.ratelimits")}
+					</h3>
 					{!account.rateLimits && (
 						<p className="text-xs text-muted-foreground">
-							Unavailable until you run a rate test.
+							{t("accounts.platon.unavailableuntilyouruna")}
 						</p>
 					)}
 				</div>
 				<Button
 					size="sm"
 					variant="outline"
-					aria-label={`Test rate limits for ${account.keyAlias?.trim() || account.name}`}
+					aria-label={t("accounts.platon.testratelimitsfor", {
+						account: account.keyAlias?.trim() || account.name,
+					})}
 					disabled={isBusy}
 					onClick={() => setDialogOpen(true)}
 				>
 					{isBusy && <Spinner aria-hidden="true" />}
-					Test rate limits
+					{t("accounts.platon.testratelimits")}
 				</Button>
 			</div>
 			{limits && (
@@ -88,7 +99,7 @@ export function PlatonRateLimitsPanel({
 						remaining={limits.tokensRemaining}
 					/>
 					<RateLimitRow
-						label="Concurrency"
+						label={t("accounts.platon.concurrency")}
 						limit={limits.maxParallelRequestsLimit}
 						remaining={limits.maxParallelRequestsRemaining}
 					/>
@@ -97,15 +108,19 @@ export function PlatonRateLimitsPanel({
 			{error && <p className="text-sm text-destructive">{error}</p>}
 			{account.rateLimits && (
 				<p className="text-xs text-muted-foreground">
-					Sampled: {new Date(account.rateLimits.sampledAt).toLocaleString()}
+					{t("accounts.platon.sampled", {
+						value: new Date(account.rateLimits.sampledAt).toLocaleString(
+							i18n.language,
+						),
+					})}
 				</p>
 			)}
 			<ConfirmDialog
 				open={dialogOpen}
 				onOpenChange={setDialogOpen}
-				title="Test rate limits"
-				description="The app checks that auto-free is available at no cost, then sends one minimal inference to read the rate limits."
-				confirmLabel="Test rate limits"
+				title={t("accounts.platon.testratelimits")}
+				description={t("accounts.platon.testratelimitsdescription")}
+				confirmLabel={t("accounts.platon.testratelimits")}
 				pending={isBusy}
 				onConfirm={() => {
 					setDialogOpen(false);

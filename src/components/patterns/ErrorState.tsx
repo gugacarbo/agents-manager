@@ -1,5 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils/utils";
 
@@ -11,11 +12,13 @@ interface ErrorStateProps {
 }
 
 export function ErrorState({
-	title = "Something went wrong",
+	title,
 	message,
 	action,
 	className,
 }: ErrorStateProps) {
+	const { t } = useTranslation();
+	const resolvedTitle = title ?? t("patterns.somethingwentwrong");
 	return (
 		<Alert
 			variant="destructive"
@@ -23,7 +26,7 @@ export function ErrorState({
 		>
 			<AlertCircle aria-hidden="true" />
 			<AlertTitle className="line-clamp-none text-destructive">
-				{title}
+				{resolvedTitle}
 			</AlertTitle>
 			<AlertDescription className="text-muted-foreground [overflow-wrap:anywhere]">
 				<p>{message}</p>

@@ -31,8 +31,8 @@ Padrões estruturais obrigatórios:
 
 ## Orçamento de Texto (Copy Budget)
 
-- **Idioma**: textos da interface do aplicativo ficam em inglês (consistente com o app atual);
-  documentação interna segue em português.
+- **Idioma**: `en` é o catálogo de referência em `src/lib/i18n` e o idioma dos textos da interface;
+  `pt-BR` é empacotado como tradução. Documentação interna segue em português.
 - **Título da página (`PageShell.title`)**: 1–3 palavras.
 - **Subtítulo (`PageShell.description`)**: opcional; quando presente, limite a 1 frase curta (máximo
   de 90–110 caracteres). **Proibido** explicar detalhes de implementação, caminhos internos
