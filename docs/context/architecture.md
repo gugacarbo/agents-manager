@@ -131,6 +131,13 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   no topo do módulo) e `check-design-system.ts` (máximo de 160 linhas, tokens obrigatórios, paridade
   `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
   `src/index.css`).
+- `check-rust-file-size.ts` limita arquivos `.rs` de `crates/` e `src-tauri/src/` (exceto `tests/`)
+  a 600 linhas; arquivos legados ficam em `RUST_SIZE_BASELINE` como teto que só pode diminuir (nunca
+  adicione entradas). Os guards compartilham `scripts/guards/lib.ts` (`ROOT`, `walkFiles`,
+  `countLines`, `stripCommentsPreservingLines`); reutilize-o em vez de reimplementar.
+  `bun run validate` também roda ShellCheck, `cargo deny` e `cargo machete` (paridade com o CI;
+  ignorados com aviso se a ferramenta não estiver instalada) e o `tsconfig.json` usa
+  `noUncheckedIndexedAccess`.
 - `scripts/` se divide em `guards/` (guardrails), `ci/` (`validate.ts` e os hooks `pre-commit` e
   `pre-push` invocados pelo Husky), `release/` (`compute-release.ts`) e `tools/`
   (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA (`docs-check`, `docs-reserve`,

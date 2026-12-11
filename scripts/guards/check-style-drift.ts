@@ -1,16 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-
-const ROOT = process.cwd();
+import { ROOT, toPosix, walkFiles } from "./lib";
 
 const INLINE_STYLE_RE = /\bstyle=\{\{/;
 const ARBITRARY_TAILWIND_RE =
 	/\b(?:bg|text|border|w|h|min-w|min-h|max-w|max-h|p|px|py|pt|pb|pl|pr|m|mx|my|gap|rounded|size|space-x|space-y|shadow|ring|leading|tracking|z|fill|stroke)-\[[^\]]+\]/;
 const RAW_BUTTON_RE = /<button\b/;
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function isTestOrStory(relPath: string): boolean {
 	return /\.(?:test|stories)\.[^.]+$/.test(relPath);
@@ -42,7 +37,7 @@ export function findStyleDriftViolations(
 	const lines = content.split(/\r?\n/);
 
 	for (let idx = 0; idx < lines.length; idx++) {
-		const line = lines[idx];
+		const line = lines[idx] ?? "";
 		const lineNumber = idx + 1;
 
 		if (INLINE_STYLE_RE.test(line)) {
@@ -69,22 +64,7 @@ export function findStyleDriftViolations(
 }
 
 function collectCheckedFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...collectCheckedFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isStyleDriftCheckedFile(relPath)) {
-				results.push(fullPath);
-			}
-		}
-	}
-	return results.sort();
+	return walkFiles(dir, isStyleDriftCheckedFile);
 }
 
 function main(): void {

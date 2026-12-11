@@ -573,7 +573,8 @@ describe("ClaudeAccountsPage", () => {
 
 		const parsed = await getClaudeSwitcherState();
 		expect("extraField" in parsed).toBe(false);
-		expect("secretToken" in parsed.accounts[0]).toBe(false);
+		expect(parsed.accounts[0]).toBeDefined();
+		expect("secretToken" in (parsed.accounts[0] ?? {})).toBe(false);
 
 		const variants: SwitcherError[] = [
 			"storageUnavailable",

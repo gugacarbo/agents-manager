@@ -105,7 +105,7 @@ function resolveCanonicalKey(event: KeyLikeEvent): string | null {
 		return code;
 	}
 	if (Object.hasOwn(CODE_KEY_MAP, code)) {
-		return CODE_KEY_MAP[code];
+		return CODE_KEY_MAP[code] ?? null;
 	}
 
 	const key = event.key;
@@ -121,7 +121,7 @@ function resolveCanonicalKey(event: KeyLikeEvent): string | null {
 	}
 	const lowerKey = key.toLowerCase();
 	if (Object.hasOwn(KEY_NAME_MAP, lowerKey)) {
-		return KEY_NAME_MAP[lowerKey];
+		return KEY_NAME_MAP[lowerKey] ?? null;
 	}
 
 	return null;

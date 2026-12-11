@@ -1,17 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-
-const ROOT = process.cwd();
+import { ROOT, toPosix, walkFiles } from "./lib";
 
 const ALLOWED_FILES = new Set(["src/components/shell/DesktopTitleBar.tsx"]);
 
 const DIRECT_CSS_VAR_RE = /\bvar\(--[a-zA-Z0-9_-]+\)/;
 const TAILWIND_VAR_SHORTHAND_RE = /\b[a-z-]+-\(--[a-zA-Z0-9_-]+\)/;
 const INLINE_CSS_PROP_RE = /(?:"--[a-zA-Z0-9_-]+"|'--[a-zA-Z0-9_-]+')\s*:/;
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function isTestOrStory(relPath: string): boolean {
 	return /\.(?:test|stories)\.[^.]+$/.test(relPath);
@@ -50,7 +45,7 @@ export function findCssVarUsageViolations(
 	const lines = content.split(/\r?\n/);
 
 	for (let idx = 0; idx < lines.length; idx++) {
-		const line = lines[idx];
+		const line = lines[idx] ?? "";
 		if (line.trimStart().startsWith("//")) {
 			continue;
 		}
@@ -83,22 +78,7 @@ export function findCssVarUsageViolations(
 }
 
 function collectCheckedFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...collectCheckedFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isCssVarUsageCheckedFile(relPath)) {
-				results.push(fullPath);
-			}
-		}
-	}
-	return results.sort();
+	return walkFiles(dir, isCssVarUsageCheckedFile);
 }
 
 function main(): void {

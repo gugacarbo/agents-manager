@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { countLines, ROOT } from "./lib";
 
-const ROOT = process.cwd();
 const CSS_PATH = path.join(ROOT, "src", "index.css");
 const MAX_CSS_LINES = 160;
 const REQUIRED_TOKENS = [
@@ -23,13 +23,6 @@ interface CssBlock {
 	body: string;
 	start: number;
 	end: number;
-}
-
-function countLines(content: string): number {
-	if (content.length === 0) {
-		return 0;
-	}
-	return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
 }
 
 function stripCommentsPreservingNewlines(content: string): string {
@@ -108,7 +101,7 @@ function extractCustomProperties(
 		}
 		for (const decl of block.body.split(";")) {
 			const match = /^\s*(--[\w-]+)\s*:\s*([^{}]+?)\s*$/.exec(decl);
-			if (match) {
+			if (match?.[1] !== undefined && match[2] !== undefined) {
 				props.set(match[1], match[2]);
 			}
 		}
@@ -189,7 +182,7 @@ export function findDesignSystemViolations(content: string): string[] {
 			continue;
 		}
 		const varMatch = VAR_REFERENCE_RE.exec(value);
-		if (varMatch && !rootTokens.has(varMatch[1])) {
+		if (varMatch?.[1] !== undefined && !rootTokens.has(varMatch[1])) {
 			violations.push(
 				`src/index.css: @theme inline token "${name}" references "${varMatch[1]}", which is not declared in :root.`,
 			);
@@ -203,7 +196,7 @@ export function findDesignSystemViolations(content: string): string[] {
 
 	const outsideLines = outsideThemeCss.split(/\r?\n/);
 	for (let i = 0; i < outsideLines.length; i++) {
-		for (const match of outsideLines[i].matchAll(HARDCODED_COLOR_RE)) {
+		for (const match of (outsideLines[i] ?? "").matchAll(HARDCODED_COLOR_RE)) {
 			violations.push(
 				`src/index.css:${i + 1}: hardcoded color literal "${match[0]}" outside :root and .dark.`,
 			);

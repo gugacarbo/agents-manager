@@ -1,13 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { countLines, ROOT, toPosix, walkFiles } from "./lib";
 
 export const MAX_COMPONENT_LINES = 250;
-
-const ROOT = process.cwd();
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function isTestOrStory(relPath: string): boolean {
 	return /\.(?:test|stories)\.[^.]+$/.test(relPath);
@@ -25,13 +20,6 @@ export function isSizeCheckedFile(relPath: string): boolean {
 	);
 }
 
-export function countLines(content: string): number {
-	if (content.length === 0) {
-		return 0;
-	}
-	return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
-}
-
 export function checkComponentFileSize(
 	relPath: string,
 	content: string,
@@ -47,22 +35,7 @@ export function checkComponentFileSize(
 }
 
 function collectCheckedFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...collectCheckedFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isSizeCheckedFile(relPath)) {
-				results.push(fullPath);
-			}
-		}
-	}
-	return results.sort();
+	return walkFiles(dir, isSizeCheckedFile);
 }
 
 function main(): void {

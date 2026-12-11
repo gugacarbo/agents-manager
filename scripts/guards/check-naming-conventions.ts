@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ROOT = process.cwd();
+import { ROOT } from "./lib";
+
 const SCOPES = ["src/components", "src/features", "src/lib"];
 const SHADCN_DIR = "src/components/ui";
 // Closed, flat set: the path-scoped guards (style drift, raw colors, CSS vars, story

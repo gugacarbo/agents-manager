@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { toPosix } from "../guards/lib";
 
 const ROOT = process.cwd();
 const COMPONENTS_DIR = path.join(ROOT, "src", "components");
@@ -18,10 +19,6 @@ interface CatalogEntry {
 	exports: string[];
 }
 
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
-
 function isIgnoredFile(fileName: string): boolean {
 	return (
 		fileName === "index.ts" ||
@@ -35,18 +32,18 @@ function extractExports(source: string): string[] {
 	const declRe =
 		/\bexport\s+(?:async\s+)?(?:function|const|let|class|type|interface|enum)\s+([A-Za-z0-9_]+)/g;
 	for (const match of source.matchAll(declRe)) {
-		names.add(match[1]);
+		names.add(match[1] ?? "");
 	}
 
 	const listRe = /\bexport\s+(?:type\s+)?\{([^}]+)\}/g;
 	for (const match of source.matchAll(listRe)) {
-		for (const rawItem of match[1].split(",")) {
+		for (const rawItem of (match[1] ?? "").split(",")) {
 			const cleaned = rawItem.replace(/^\s*type\s+/, "").trim();
 			if (!cleaned) {
 				continue;
 			}
 			const aliasSplit = cleaned.split(/\s+as\s+/);
-			const exportedName = (aliasSplit[1] ?? aliasSplit[0]).trim();
+			const exportedName = (aliasSplit[1] ?? aliasSplit[0] ?? "").trim();
 			if (exportedName) {
 				names.add(exportedName);
 			}

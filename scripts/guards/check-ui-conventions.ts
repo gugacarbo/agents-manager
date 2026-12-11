@@ -1,9 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT, toPosix, walkFiles } from "./lib";
 
 export const MAX_PAGE_SHELL_DESCRIPTION_LENGTH = 110;
-
-const ROOT = process.cwd();
 
 const PAGE_SHELL_MAX_WIDTH_RE = /\bmax-w-[^\s"'`}]+/;
 const BUTTON_HEIGHT_OVERRIDE_RE = /\bh-(?:10|11|12)\b/;
@@ -20,10 +19,6 @@ interface JsxOpeningTag {
 	start: number;
 	end: number;
 	attributes: JsxAttribute[];
-}
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
 }
 
 function isTestOrStory(relPath: string): boolean {
@@ -196,7 +191,7 @@ function parseJsxOpeningTag(
 			i = exprEnd;
 			attributes.push({ name, kind: "expression", value, offset: attrStart });
 		} else {
-			while (i < source.length && !/[\s/>]/.test(source[i])) {
+			while (i < source.length && !/[\s/>]/.test(source[i] ?? "")) {
 				i++;
 			}
 		}
@@ -225,7 +220,7 @@ function findJsxOpeningTags(source: string, tagName: string): JsxOpeningTag[] {
 		if (
 			source[i] === "/" &&
 			source[i + 1] === "/" &&
-			(i === 0 || /[\s;(]/.test(source[i - 1]))
+			(i === 0 || /[\s;(]/.test(source[i - 1] ?? ""))
 		) {
 			i += 2;
 			while (i < source.length && source[i] !== "\n") {
@@ -344,22 +339,7 @@ export function findUiConventionViolations(
 }
 
 function collectCheckedFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...collectCheckedFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isUiConventionsCheckedFile(relPath)) {
-				results.push(fullPath);
-			}
-		}
-	}
-	return results.sort();
+	return walkFiles(dir, isUiConventionsCheckedFile);
 }
 
 function main(): void {

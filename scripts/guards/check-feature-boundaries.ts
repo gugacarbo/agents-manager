@@ -1,36 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT, stripCommentsPreservingLines, toPosix, walkFiles } from "./lib";
 
-const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, "src");
 
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
-
 function collectTsFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			if (entry.name === "bindings" && dir === SRC_DIR) {
-				continue;
-			}
-			results.push(...collectTsFiles(fullPath));
-		} else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
-			results.push(fullPath);
-		}
-	}
-	return results.sort();
-}
-
-function stripCommentsPreservingLines(source: string): string {
-	return source
-		.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "))
-		.replace(/\/\/[^\n]*/g, "");
+	return walkFiles(
+		dir,
+		(rel) => /\.(?:ts|tsx)$/.test(rel),
+		(abs) => abs === path.join(SRC_DIR, "bindings"),
+	);
 }
 
 type ImportReference = {
@@ -65,7 +44,7 @@ function extractImportSpecifiers(source: string): ImportReference[] {
 		/\b(?:import|export)\s+((?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\}|\w+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+\w+))?))\s*\bfrom\s*["']([^"']+)["']/g;
 	for (const match of cleaned.matchAll(fromPattern)) {
 		const clause = match[1] ?? "";
-		const specifier = match[2];
+		const specifier = match[2] ?? "";
 		const index = match.index ?? 0;
 		const line = cleaned.slice(0, index).split("\n").length;
 		results.push({ specifier, line, isTypeOnly: isTypeOnlyClause(clause) });
@@ -78,7 +57,7 @@ function extractImportSpecifiers(source: string): ImportReference[] {
 
 	for (const pattern of valuePatterns) {
 		for (const match of cleaned.matchAll(pattern)) {
-			const specifier = match[1];
+			const specifier = match[1] ?? "";
 			const index = match.index ?? 0;
 			const line = cleaned.slice(0, index).split("\n").length;
 			results.push({ specifier, line, isTypeOnly: false });
@@ -89,7 +68,7 @@ function extractImportSpecifiers(source: string): ImportReference[] {
 
 function getFeatureName(relPath: string): string | null {
 	const match = /^src\/features\/([^/]+)\//.exec(relPath);
-	return match ? match[1] : null;
+	return match?.[1] ?? null;
 }
 
 function isIpcRestricted(relPath: string): boolean {

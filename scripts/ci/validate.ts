@@ -18,6 +18,7 @@ const GUARD_SCRIPTS = [
 	"scripts/guards/check-feature-boundaries.ts",
 	...UI_GUARD_SCRIPTS,
 	"scripts/guards/check-tanstack-conventions.ts",
+	"scripts/guards/check-rust-file-size.ts",
 ];
 
 function runStep(label: string, command: string, args: string[]): boolean {
@@ -32,6 +33,24 @@ function runStep(label: string, command: string, args: string[]): boolean {
 		return false;
 	}
 	return result.status === 0;
+}
+
+function hasCommand(command: string): boolean {
+	return spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
+}
+
+/** Runs a step that CI enforces, but only when its tool is installed locally. */
+function runCiParityStep(
+	label: string,
+	tool: string,
+	command: string,
+	args: string[],
+): boolean {
+	if (!hasCommand(tool)) {
+		console.warn(`\n==> ${label}: skipped (${tool} not installed; CI runs it)`);
+		return true;
+	}
+	return runStep(label, command, args);
 }
 
 function runGuardSet(scripts: readonly string[]): boolean {
@@ -115,7 +134,20 @@ function runLocal(): boolean {
 		}
 	}
 
-	return true;
+	// Checks that CI enforces and the local gate would otherwise miss.
+	const parityOk =
+		runCiParityStep("shellcheck", "shellcheck", "shellcheck", [
+			"install.sh",
+			"scripts/install-smoke.sh",
+			"extras/gnome-extension/install.sh",
+		]) &&
+		runCiParityStep("cargo deny check", "cargo-deny", "cargo", [
+			"deny",
+			"check",
+		]) &&
+		runCiParityStep("cargo machete", "cargo-machete", "cargo", ["machete"]);
+
+	return parityOk;
 }
 
 function main(): void {

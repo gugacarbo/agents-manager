@@ -18,6 +18,8 @@
 		"format:check": "prettier --check \"**/*.{md,yml,yaml,sh}\"",
 		"check": "biome check . && tsc --noEmit && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
 		"check:boundaries": "bun scripts/guards/check-feature-boundaries.ts",
+		"check:rust-size": "bun scripts/guards/check-rust-file-size.ts",
+		"check:naming": "bun scripts/guards/check-naming-conventions.ts",
 		"check:component-size": "bun scripts/guards/check-component-size.ts",
 		"check:style-drift": "bun scripts/guards/check-style-drift.ts",
 		"check:raw-colors": "bun scripts/guards/check-raw-colors.ts",

@@ -1,10 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-	countLines,
-	MAX_COMPONENT_LINES,
-} from "../guards/check-component-size";
+import { MAX_COMPONENT_LINES } from "../guards/check-component-size";
 import { findStyleDriftViolations } from "../guards/check-style-drift";
+import { countLines, toPosix } from "../guards/lib";
 
 interface HookPayload {
 	tool_input?: {
@@ -13,10 +11,6 @@ interface HookPayload {
 }
 
 const ROOT = process.cwd();
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function readHookPayload(): HookPayload | null {
 	try {

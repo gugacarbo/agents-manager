@@ -1,15 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT, toPosix } from "./lib";
 
-const ROOT = process.cwd();
 const COMPONENTS_DIR = path.join(ROOT, "src", "components");
 const PATTERNS_DIR = path.join(COMPONENTS_DIR, "patterns");
 
 const EXCLUDED_FILES = new Set(["index.ts", "index.tsx", "ThemeProvider.tsx"]);
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function isExcludedFileName(fileName: string): boolean {
 	return (

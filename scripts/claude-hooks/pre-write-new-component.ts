@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { toPosix } from "../guards/lib";
 
 interface HookPayload {
 	session_id?: unknown;
@@ -12,10 +13,6 @@ interface HookPayload {
 
 const ROOT = process.cwd();
 const MARKER_DIR = path.join(os.tmpdir(), "agents-manager-pre-write-ui");
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function readHookPayload(): HookPayload | null {
 	try {

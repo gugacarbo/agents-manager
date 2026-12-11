@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT, toPosix, walkFiles } from "./lib";
 
 /**
  * i18n guard (SPEC-0020/ADR-0020). Fails when the React layer keeps visible copy outside the
@@ -12,7 +13,6 @@ import { fileURLToPath } from "node:url";
  * warning channel and `check:guards` only inspects the exit code, so the locale rule fails the
  * build too — a warning here would never be seen.
  */
-const ROOT = process.cwd();
 const SRC_DIR = "src";
 const EN_CATALOG = "src/locales/en/translation.json";
 const PT_BR_CATALOG = "src/locales/pt-BR/translation.json";
@@ -150,7 +150,7 @@ export function maskNonCode(source: string): string {
 function skipTrivia(source: string, index: number): number {
 	let i = index;
 	while (i < source.length) {
-		if (/\s/.test(source[i])) {
+		if (/\s/.test(source[i] ?? "")) {
 			i++;
 			continue;
 		}
@@ -297,7 +297,7 @@ function isTCallAt(masked: string, index: number): boolean {
 
 function isTCallEndingBefore(masked: string, index: number): boolean {
 	let i = index - 1;
-	while (i >= 0 && /\s/.test(masked[i])) {
+	while (i >= 0 && /\s/.test(masked[i] ?? "")) {
 		i--;
 	}
 	if (masked[i] !== ")") {
@@ -324,7 +324,7 @@ export function findI18nViolations(
 	) => violations.push({ offset, rule, value, message });
 
 	for (const match of masked.matchAll(JSX_TEXT_RE)) {
-		const text = visibleText(match[1]);
+		const text = visibleText(match[1] ?? "");
 		if (text) {
 			push(
 				match.index,
@@ -456,8 +456,12 @@ export function findAllowlistViolations(source: string): string[] {
 		return ["check-i18n-conventions: ALLOWLIST declaration not found."];
 	}
 	const violations: string[] = [];
-	for (let i = start + 1; i < lines.length && !lines[i].startsWith("];"); i++) {
-		if (!lines[i].trim().startsWith("{")) {
+	for (
+		let i = start + 1;
+		i < lines.length && !lines[i]?.startsWith("];");
+		i++
+	) {
+		if (!lines[i]?.trim().startsWith("{")) {
 			continue;
 		}
 		const previous = lines[i - 1]?.trim() ?? "";
@@ -535,7 +539,7 @@ export function readCatalog(relPath: string): CatalogResult {
 }
 
 function placeholders(text: string): Set<string> {
-	return new Set(Array.from(text.matchAll(PLACEHOLDER_RE), (m) => m[1]));
+	return new Set(Array.from(text.matchAll(PLACEHOLDER_RE), (m) => m[1] ?? ""));
 }
 
 export function compareCatalogs(
@@ -577,10 +581,6 @@ export function compareCatalogs(
 	return issues.sort();
 }
 
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
-
 export function isCheckedSourceFile(relPath: string): boolean {
 	if (
 		!/\.(?:ts|tsx)$/.test(relPath) ||
@@ -594,22 +594,7 @@ export function isCheckedSourceFile(relPath: string): boolean {
 }
 
 function collectSourceFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const files: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			files.push(...collectSourceFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isCheckedSourceFile(relPath)) {
-				files.push(fullPath);
-			}
-		}
-	}
-	return files.sort();
+	return walkFiles(dir, isCheckedSourceFile);
 }
 
 export function checkRepo(): string[] {

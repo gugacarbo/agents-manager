@@ -205,8 +205,8 @@ describe("LibraryImportPanel", () => {
 		await screen.findByText("deploy");
 
 		const githubCheckboxes = screen.getAllByLabelText("Select github");
-		fireEvent.click(githubCheckboxes[0]);
-		fireEvent.click(githubCheckboxes[1]);
+		fireEvent.click(githubCheckboxes[0] as HTMLElement);
+		fireEvent.click(githubCheckboxes[1] as HTMLElement);
 
 		expect(screen.getAllByText("Duplicate in selection")).toHaveLength(2);
 		expect(
@@ -219,7 +219,7 @@ describe("LibraryImportPanel", () => {
 		const actionSelects = screen.getAllByLabelText(
 			"Conflict action for github",
 		);
-		await chooseSelectOption(actionSelects[1], "Rename");
+		await chooseSelectOption(actionSelects[1] as HTMLElement, "Rename");
 		const renameInput = screen.getByLabelText("New name for github");
 		fireEvent.change(renameInput, { target: { value: "github-codex" } });
 
@@ -297,7 +297,7 @@ describe("LibraryImportPanel", () => {
 
 		await screen.findByText("deploy");
 		const githubCheckboxes = screen.getAllByLabelText("Select github");
-		fireEvent.click(githubCheckboxes[0]);
+		fireEvent.click(githubCheckboxes[0] as HTMLElement);
 		fireEvent.click(screen.getByRole("button", { name: /import selected/i }));
 
 		await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));

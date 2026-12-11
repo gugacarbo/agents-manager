@@ -233,6 +233,9 @@ describe("TrayMenuView", () => {
 		// Account cards show 5h/7d labels, percentages, reset times, emails, and hover reset clock details.
 		const list = screen.getByRole("list", { name: "Claude accounts" });
 		const [firstProfile] = within(list).getAllByRole("listitem");
+		if (!firstProfile) {
+			throw new Error("expected at least one profile item");
+		}
 		expect(firstProfile).toContainElement(activeButton);
 		expect(
 			within(list).queryByText("Active", { exact: true }),

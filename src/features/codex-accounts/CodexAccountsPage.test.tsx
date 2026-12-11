@@ -192,7 +192,7 @@ describe("CodexAccountsPage", () => {
 				groups: [
 					{
 						...saved.quota.groups[0],
-						primary: { ...saved.quota.groups[0].primary, usedPercent: 44 },
+						primary: { ...saved.quota.groups[0]?.primary, usedPercent: 44 },
 					},
 				],
 			},

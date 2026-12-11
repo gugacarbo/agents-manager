@@ -67,7 +67,7 @@ export function analyzeCommits(
 		const type = match[1];
 		const scope = match[2];
 		const hasBang = Boolean(match[3]);
-		const description = match[4].trim();
+		const description = (match[4] ?? "").trim();
 
 		if (type === "chore" && scope === "release") {
 			continue;

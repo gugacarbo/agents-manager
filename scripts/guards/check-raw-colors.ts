@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-
-const ROOT = process.cwd();
+import { ROOT, toPosix, walkFiles } from "./lib";
 
 const ALLOWLIST = new Set(["src/components/shell/BrandMark.tsx"]);
 
@@ -14,10 +13,6 @@ const CSS_COLOR_FN_RE = /\b(?:rgb|rgba|hsl|hsla|oklch|oklab|color-mix)\(/g;
 
 const TOKEN_HINT =
 	"use semantic design tokens from src/index.css (e.g., bg-card, text-muted-foreground, border-border, text-destructive).";
-
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
 
 function isTestOrStory(relPath: string): boolean {
 	return /\.(?:test|stories)\.[^.]+$/.test(relPath);
@@ -50,9 +45,9 @@ function consumeTemplateBody(
 ): number {
 	let i = start;
 	while (i < source.length) {
-		const c = source[i];
+		const c = source[i] ?? "";
 		if (c === "\\" && i + 1 < source.length) {
-			out.push(c, source[i + 1]);
+			out.push(c, source[i + 1] ?? "");
 			i += 2;
 			continue;
 		}
@@ -76,18 +71,18 @@ function stripCommentsPreservingLines(source: string): string {
 	let i = 0;
 
 	while (i < source.length) {
-		const ch = source[i];
+		const ch = source[i] ?? "";
 		const next = source[i + 1];
 
 		if (ch === '"' || ch === "'") {
 			out.push(ch);
 			i++;
 			while (i < source.length) {
-				const c = source[i];
+				const c = source[i] ?? "";
 				out.push(c);
 				if (c === "\\" && i + 1 < source.length) {
 					i++;
-					out.push(source[i]);
+					out.push(source[i] ?? "");
 					i++;
 					continue;
 				}
@@ -107,7 +102,7 @@ function stripCommentsPreservingLines(source: string): string {
 		}
 
 		if (ch === "}" && templateBraceDepths.length > 0) {
-			const top = templateBraceDepths[templateBraceDepths.length - 1];
+			const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
 			if (top === 1) {
 				templateBraceDepths.pop();
 				out.push(ch);
@@ -122,7 +117,8 @@ function stripCommentsPreservingLines(source: string): string {
 		}
 
 		if (ch === "{" && templateBraceDepths.length > 0) {
-			templateBraceDepths[templateBraceDepths.length - 1]++;
+			templateBraceDepths[templateBraceDepths.length - 1] =
+				(templateBraceDepths[templateBraceDepths.length - 1] ?? 0) + 1;
 			out.push(ch);
 			i++;
 			continue;
@@ -170,7 +166,7 @@ function isUrlFragment(line: string, hashIndex: number): boolean {
 	if (/(?:href|to)\s*=\s*["']$/.test(before)) {
 		return true;
 	}
-	if (hashIndex > 0 && /[A-Za-z0-9_/.?&-]/.test(line[hashIndex - 1])) {
+	if (hashIndex > 0 && /[A-Za-z0-9_/.?&-]/.test(line[hashIndex - 1] ?? "")) {
 		return true;
 	}
 	return false;
@@ -185,7 +181,7 @@ export function findRawColorViolations(
 	const lines = stripped.split(/\r?\n/);
 
 	for (let idx = 0; idx < lines.length; idx++) {
-		const line = lines[idx];
+		const line = lines[idx] ?? "";
 		const lineNumber = idx + 1;
 
 		for (const match of line.matchAll(TAILWIND_PALETTE_CLASS_RE)) {
@@ -220,22 +216,7 @@ export function findRawColorViolations(
 }
 
 function collectCheckedFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...collectCheckedFiles(fullPath));
-		} else if (entry.isFile()) {
-			const relPath = toPosix(path.relative(ROOT, fullPath));
-			if (isRawColorsCheckedFile(relPath)) {
-				results.push(fullPath);
-			}
-		}
-	}
-	return results.sort();
+	return walkFiles(dir, isRawColorsCheckedFile);
 }
 
 function main(): void {

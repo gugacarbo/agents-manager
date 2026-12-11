@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT, stripCommentsPreservingLines, toPosix, walkFiles } from "./lib";
 
-const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, "src");
 
 const DEPRECATED_QUERY_APIS = [
@@ -19,33 +19,12 @@ const TABLE_FEATURES_CALL_RE = /\btableFeatures\s*\(/;
 const TOP_LEVEL_TABLE_FEATURES_RE =
 	/^(?:export\s+)?const\s+\w+\s*=\s*tableFeatures\s*\(/;
 
-function toPosix(filePath: string): string {
-	return filePath.split(path.sep).join("/");
-}
-
-function stripCommentsPreservingLines(source: string): string {
-	return source
-		.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "))
-		.replace(/\/\/[^\n]*/g, "");
-}
-
 function collectTsFiles(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-	const results: string[] = [];
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		if (entry.isDirectory()) {
-			if (entry.name === "bindings" && dir === SRC_DIR) {
-				continue;
-			}
-			results.push(...collectTsFiles(fullPath));
-		} else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
-			results.push(fullPath);
-		}
-	}
-	return results.sort();
+	return walkFiles(
+		dir,
+		(rel) => /\.(?:ts|tsx)$/.test(rel),
+		(abs) => abs === path.join(SRC_DIR, "bindings"),
+	);
 }
 
 function checkFile(absPath: string): string[] {
@@ -55,7 +34,7 @@ function checkFile(absPath: string): string[] {
 	const violations: string[] = [];
 
 	for (let idx = 0; idx < lines.length; idx++) {
-		const line = lines[idx];
+		const line = lines[idx] ?? "";
 		const lineNumber = idx + 1;
 
 		const queryMatch = DEPRECATED_QUERY_RE.exec(line);
