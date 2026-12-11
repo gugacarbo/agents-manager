@@ -464,7 +464,7 @@ describe("ClaudeAccountsPage", () => {
 			[...calls]
 				.reverse()
 				.find((call) => call.command === "refresh_claude_desktop_quotas")?.args,
-		).toEqual({ accountId: null });
+		).toEqual({ accountId: null, force: true });
 
 		// Remove inactive account
 		fireEvent.click(

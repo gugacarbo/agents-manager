@@ -113,7 +113,7 @@ describe("App", () => {
 			window.location.hash = hash;
 			mockWindows(label);
 			mockIPC(
-				(command) => {
+				(command, args) => {
 					if (
 						command !== "get_claude_switcher_state" &&
 						command !== "refresh_claude_desktop_quotas"
@@ -154,6 +154,11 @@ describe("App", () => {
 						desktopRunning: false,
 					};
 					if (command === "get_claude_switcher_state") return state;
+					// The canonical query also fetches via refresh-all (force
+					// falsy): resolve those immediately and only defer the
+					// manual refresh (force: true) the test drives.
+					if ((args as { force?: unknown } | undefined)?.force !== true)
+						return state;
 					return new Promise<typeof state>((resolve) => {
 						startedRefresh = true;
 						finishRefresh = () => resolve(state);
@@ -402,6 +407,7 @@ describe("App", () => {
 			{
 				preferences: {
 					minimizeToTray: false,
+					quotaRefreshIntervalMins: 3,
 					trayShortcut: null,
 					launchOnStartup: true,
 				},
