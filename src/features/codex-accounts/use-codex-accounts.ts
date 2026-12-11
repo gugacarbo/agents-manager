@@ -3,18 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
+import {
 	type CodexAccountView,
 	type CodexIdentity,
 	cancelCodexLogin,
+	codexAccountsQueryKey,
 	completeCodexLogin,
-	getCodexAccounts,
 	refreshAllCodexAccountQuotas,
 	refreshCodexAccountQuotas,
 	startCodexLogin,
 } from "@/lib/ipc/codex-accounts";
 
-const CODEX_ACCOUNTS_QUERY_KEY = ["codex-accounts"] as const;
-const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const CODEX_ACCOUNTS_QUERY_KEY = codexAccountsQueryKey;
 
 export type CodexPendingAction =
 	| { kind: "add" }
@@ -49,10 +52,12 @@ function cancelSilently(attemptId: string): void {
 export function useCodexAccounts() {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
+	const refreshInterval = useQuotaRefreshInterval();
 	const query = { queryKey: CODEX_ACCOUNTS_QUERY_KEY };
 	const accountsQuery = useQuery({
 		...query,
-		queryFn: getCodexAccounts,
+		queryFn: refreshAllCodexAccountQuotas,
+		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		retry: false,
 	});
@@ -66,13 +71,10 @@ export function useCodexAccounts() {
 	const [loginConfirmation, setLoginConfirmation] =
 		useState<LoginConfirmationState | null>(null);
 	const [isConfirmingIdentity, setIsConfirmingIdentity] = useState(false);
-	const initialRefreshStarted = useRef(false);
 	const polling = useRef(false);
 	const activeLoginAttemptId = useRef<string | null>(null);
 	const mounted = useRef(false);
 	const busy = pendingAction !== null;
-	const busyRef = useRef(false);
-	busyRef.current = busy;
 
 	useEffect(() => {
 		mounted.current = true;
@@ -137,18 +139,6 @@ export function useCodexAccounts() {
 		if (busy) return;
 		refreshAll();
 	}, [busy, refreshAll]);
-
-	useEffect(() => {
-		if (!accountsQuery.isSuccess) return;
-		if (!initialRefreshStarted.current) {
-			initialRefreshStarted.current = true;
-			refreshAll();
-		}
-		const interval = window.setInterval(() => {
-			if (!busyRef.current) refreshAll();
-		}, REFRESH_INTERVAL_MS);
-		return () => window.clearInterval(interval);
-	}, [accountsQuery.isSuccess, refreshAll]);
 
 	const finishLogin = useCallback(
 		(account: CodexAccountView, reconnectAccountId: string | null) => {

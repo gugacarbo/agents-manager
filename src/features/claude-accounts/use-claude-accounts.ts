@@ -12,7 +12,12 @@ import {
 	useState,
 } from "react";
 import {
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
+import {
 	addClaudeDesktopAccount,
+	claudeSwitcherQueryKey,
 	getClaudeSwitcherState,
 	importClaudeDesktopChats,
 	listenClaudeSwitcherStateChanged,
@@ -24,12 +29,22 @@ import {
 	switcherErrorMessage,
 } from "@/lib/ipc/claude-accounts";
 
-const CLAUDE_SWITCHER_QUERY_KEY = ["claude-switcher-state"] as const;
+const CLAUDE_SWITCHER_QUERY_KEY = claudeSwitcherQueryKey;
 
-export function useClaudeSwitcherState() {
+/**
+ * Reads the switcher state without fetching quotas. Pass `polling: true`
+ * (only from the Coding Plans page, via `useClaudeAccounts`) to also re-read
+ * quotas on the configured interval; the tray and sidebar stay manual/event
+ * driven so automatic refreshes never race switcher mutations.
+ */
+export function useClaudeSwitcherState(options?: { polling?: boolean }) {
+	const refreshInterval = useQuotaRefreshInterval();
 	return useQuery({
 		queryKey: CLAUDE_SWITCHER_QUERY_KEY,
 		queryFn: getClaudeSwitcherState,
+		refetchInterval: options?.polling
+			? quotaRefetchInterval(refreshInterval)
+			: false,
 		refetchOnWindowFocus: true,
 		refetchOnReconnect: false,
 	});
@@ -139,8 +154,12 @@ function useSwitcherAction<TArg>(
 	);
 }
 
-/** Manages Claude Desktop switcher state and serialized account mutations. */
-export function useClaudeAccounts() {
+/**
+ * Manages Claude Desktop switcher state and serialized account mutations.
+ * `polling: true` (Coding Plans page only) re-reads quotas on the configured
+ * interval; the tray keeps manual refresh to avoid racing mutations.
+ */
+export function useClaudeAccounts(options?: { polling?: boolean }) {
 	const queryClient = useQueryClient();
 	const busyRef = useRef(false);
 	const [pendingAction, setPendingAction] = useState<PendingAction | null>(
@@ -148,7 +167,7 @@ export function useClaudeAccounts() {
 	);
 	const [actionError, setActionError] = useState<string | null>(null);
 
-	const stateQuery = useClaudeSwitcherState();
+	const stateQuery = useClaudeSwitcherState({ polling: options?.polling });
 
 	const runAdd = useSwitcherAction<void>(
 		queryClient,

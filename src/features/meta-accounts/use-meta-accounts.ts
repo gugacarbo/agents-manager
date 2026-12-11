@@ -1,21 +1,26 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
 import { i18n } from "@/lib/i18n";
 import {
 	addMetaAccount,
 	cancelMetaLogin,
 	completeMetaLogin,
-	getMetaAccounts,
 	type MetaAccount,
 	type MetaCredentialInput,
 	type MetaLoginAttempt,
+	metaAccountsQueryKey,
+	refreshAllMetaAccounts,
 	refreshMetaAccount,
 	removeMetaAccount,
 	startMetaLogin,
 } from "@/lib/ipc/meta-accounts";
 
-const META_ACCOUNTS_QUERY_KEY = ["meta-accounts"] as const;
+const META_ACCOUNTS_QUERY_KEY = metaAccountsQueryKey;
 
 function toMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message) return error.message;
@@ -26,9 +31,11 @@ function toMessage(error: unknown, fallback: string) {
 /** Loads local Meta accounts and keeps successful readings during failed refreshes. */
 export function useMetaAccounts() {
 	const queryClient = useQueryClient();
+	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
 		queryKey: META_ACCOUNTS_QUERY_KEY,
-		queryFn: getMetaAccounts,
+		queryFn: refreshAllMetaAccounts,
+		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});
 	const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -100,16 +107,11 @@ export function useMetaAccounts() {
 		[updateAccount],
 	);
 
+	// Manual entry point: re-runs the canonical query (refresh-all).
 	const refreshAll = useCallback(async () => {
 		setActionError(null);
-		await Promise.all(accounts.map((account) => refreshOne(account.id)));
-	}, [accounts, refreshOne]);
-	const initialRefreshStarted = useRef(false);
-	useEffect(() => {
-		if (!accountsQuery.isSuccess || initialRefreshStarted.current) return;
-		initialRefreshStarted.current = true;
-		void refreshAll();
-	}, [accountsQuery.isSuccess, refreshAll]);
+		await accountsQuery.refetch();
+	}, [accountsQuery.refetch]);
 
 	const addAccount = useCallback(
 		async (credential: MetaCredentialInput) => {

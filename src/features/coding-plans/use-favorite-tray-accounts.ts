@@ -1,17 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import {
-	getCodexAccounts,
-	refreshCodexAccountQuotas,
-} from "@/lib/ipc/codex-accounts";
-import { getMetaAccounts, refreshMetaAccount } from "@/lib/ipc/meta-accounts";
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
 import {
-	getOpenRouterAccounts,
-	refreshOpenRouterAccount,
+	codexAccountsQueryKey,
+	refreshAllCodexAccountQuotas,
+} from "@/lib/ipc/codex-accounts";
+import {
+	metaAccountsQueryKey,
+	refreshAllMetaAccounts,
+} from "@/lib/ipc/meta-accounts";
+import {
+	openRouterAccountsQueryKey,
+	refreshAllOpenRouterAccounts,
 } from "@/lib/ipc/openrouter-accounts-api";
 import {
-	getPlatonAccounts,
-	refreshPlatonAccount,
+	platonAccountsQueryKey,
+	refreshAllPlatonAccounts,
 } from "@/lib/ipc/platon-accounts";
 import {
 	favoriteCodexEntries,
@@ -20,11 +27,21 @@ import {
 	favoritePlatonEntries,
 } from "./favorite-tray-accounts-utils";
 
-/** Fetches and refreshes favorite Codex, Platon, Meta, and OpenRouter accounts for the tray popover. */
+/**
+ * Reads favorite Codex, Platon, Meta, and OpenRouter accounts from the
+ * canonical per-provider queries (shared with the Coding Plans page and the
+ * sidebar in the main window; the tray window has its own cache seeded by the
+ * same refresh functions). Changing `refreshKey` manually re-runs the
+ * canonical queries instead of maintaining separate tray-only queries.
+ */
 export function useFavoriteTrayAccounts(
 	favorites: string[],
 	refreshKey: number,
 ) {
+	const queryClient = useQueryClient();
+	const refreshInterval = useQuotaRefreshInterval();
+	const refetchInterval = quotaRefetchInterval(refreshInterval);
+
 	const codexFavorites = favorites.filter((id) => id.startsWith("codex:"));
 	const platonFavorites = favorites.filter((id) => id.startsWith("platon:"));
 	const metaFavorites = favorites.filter((id) => id.startsWith("meta:"));
@@ -33,86 +50,34 @@ export function useFavoriteTrayAccounts(
 	);
 
 	const codex = useQuery({
-		queryKey: ["sidebar-codex-favorites", codexFavorites],
+		queryKey: codexAccountsQueryKey,
+		queryFn: refreshAllCodexAccountQuotas,
 		enabled: codexFavorites.length > 0,
-		queryFn: async () => {
-			const accounts = (await getCodexAccounts()).filter((account) =>
-				codexFavorites.includes(`codex:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshCodexAccountQuotas(account.id);
-					} catch {
-						return { ...account, stale: true };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
 
 	const platon = useQuery({
-		queryKey: ["sidebar-platon-favorites", platonFavorites],
+		queryKey: platonAccountsQueryKey,
+		queryFn: refreshAllPlatonAccounts,
 		enabled: platonFavorites.length > 0,
-		queryFn: async () => {
-			const accounts = (await getPlatonAccounts()).filter((account) =>
-				platonFavorites.includes(`platon:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshPlatonAccount(account.id);
-					} catch {
-						return { ...account, stale: true };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
 
 	const meta = useQuery({
-		queryKey: ["sidebar-meta-favorites", metaFavorites],
+		queryKey: metaAccountsQueryKey,
+		queryFn: refreshAllMetaAccounts,
 		enabled: metaFavorites.length > 0,
-		queryFn: async () => {
-			const accounts = (await getMetaAccounts()).filter((account) =>
-				metaFavorites.includes(`meta:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshMetaAccount(account.id);
-					} catch {
-						return { ...account, stale: true };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
 
 	const openRouter = useQuery({
-		queryKey: ["sidebar-openrouter-favorites", openRouterFavorites],
+		queryKey: openRouterAccountsQueryKey,
+		queryFn: refreshAllOpenRouterAccounts,
 		enabled: openRouterFavorites.length > 0,
-		queryFn: async () => {
-			const accounts = (await getOpenRouterAccounts()).filter((account) =>
-				openRouterFavorites.includes(`openrouter:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshOpenRouterAccount(account.id);
-					} catch {
-						return { ...account, error: account.error ?? "Refresh failed" };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
 
@@ -120,24 +85,14 @@ export function useFavoriteTrayAccounts(
 	useEffect(() => {
 		if (previousRefreshKey.current === refreshKey) return;
 		previousRefreshKey.current = refreshKey;
-		const refreshes = [
-			...(codexFavorites.length > 0 ? [codex.refetch()] : []),
-			...(platonFavorites.length > 0 ? [platon.refetch()] : []),
-			...(metaFavorites.length > 0 ? [meta.refetch()] : []),
-			...(openRouterFavorites.length > 0 ? [openRouter.refetch()] : []),
-		];
-		void Promise.all(refreshes);
-	}, [
-		codex.refetch,
-		codexFavorites.length,
-		meta.refetch,
-		metaFavorites.length,
-		openRouter.refetch,
-		openRouterFavorites.length,
-		platon.refetch,
-		platonFavorites.length,
-		refreshKey,
-	]);
+		void queryClient.invalidateQueries({
+			predicate: (query) =>
+				query.queryKey[0] === codexAccountsQueryKey[0] ||
+				query.queryKey[0] === platonAccountsQueryKey[0] ||
+				query.queryKey[0] === metaAccountsQueryKey[0] ||
+				query.queryKey[0] === openRouterAccountsQueryKey[0],
+		});
+	}, [queryClient, refreshKey]);
 
 	return [
 		{

@@ -21,6 +21,9 @@ const accountSchema = z.object({
 });
 export type OpenRouterAccount = z.infer<typeof accountSchema>;
 
+/** Canonical query key for the OpenRouter accounts + usage query. */
+export const openRouterAccountsQueryKey = ["openrouter-accounts"] as const;
+
 async function call<T>(run: () => Promise<T>): Promise<T> {
 	try {
 		return await run();
@@ -55,6 +58,28 @@ export async function refreshOpenRouterAccount(id: string) {
 	return call(async () =>
 		accountSchema.parse(await commands.refreshOpenrouterAccount(id)),
 	);
+}
+
+/**
+ * Refreshes every OpenRouter account (canonical quota query function).
+ * Per-account failures keep the account with its error attached instead of
+ * discarding the whole batch (same behavior as the manual refresh).
+ */
+export async function refreshAllOpenRouterAccounts() {
+	const current = await getOpenRouterAccounts();
+	const accounts: OpenRouterAccount[] = [];
+	for (const account of current) {
+		try {
+			accounts.push(await refreshOpenRouterAccount(account.id));
+		} catch (error) {
+			accounts.push({
+				...account,
+				error:
+					error instanceof Error ? error.message : "Could not refresh usage.",
+			});
+		}
+	}
+	return accounts;
 }
 
 export async function removeOpenRouterAccount(id: string) {

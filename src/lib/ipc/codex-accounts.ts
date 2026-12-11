@@ -60,6 +60,9 @@ export type CodexIdentity = z.infer<typeof identitySchema>;
 export type CodexLoginAttempt = z.infer<typeof loginAttemptSchema>;
 export type CodexLoginCompletion = z.infer<typeof loginCompletionSchema>;
 
+/** Canonical query key for the Codex accounts + quotas query. */
+export const codexAccountsQueryKey = ["codex-accounts"] as const;
+
 function normalizeIpcError(error: unknown): Error {
 	return formatCoreError(error);
 }

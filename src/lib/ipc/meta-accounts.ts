@@ -49,6 +49,9 @@ export type MetaCredentialInput =
 	| { kind: "environment"; variableName: string }
 	| { kind: "pasted"; credential: string };
 
+/** Canonical query key for the Meta accounts + usage query. */
+export const metaAccountsQueryKey = ["meta-accounts"] as const;
+
 function normalizeIpcError(error: unknown): Error {
 	return formatCoreError(error);
 }
@@ -80,6 +83,36 @@ export async function refreshMetaAccount(
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}
+}
+
+/**
+ * Refreshes every Meta account (canonical quota query function).
+ * Per-account failures keep the last known usage marked stale instead of
+ * discarding the whole batch (same merge as the single-account refresh).
+ */
+export async function refreshAllMetaAccounts(): Promise<MetaAccount[]> {
+	const current = await getMetaAccounts();
+	return Promise.all(
+		current.map(async (account) => {
+			try {
+				const next = await refreshMetaAccount(account.id);
+				return {
+					...next,
+					usage: next.usage ?? account.usage,
+					stale: next.stale,
+				};
+			} catch (error) {
+				return {
+					...account,
+					stale: account.usage !== null,
+					error:
+						error instanceof Error
+							? error.message
+							: "Could not refresh this Meta account.",
+				};
+			}
+		}),
+	);
 }
 
 export async function removeMetaAccount(accountId: string): Promise<void> {

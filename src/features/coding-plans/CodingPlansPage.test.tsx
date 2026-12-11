@@ -72,11 +72,13 @@ vi.mock("@/features/platon-accounts", () => ({
 }));
 
 const openRouter = vi.hoisted(() => ({
+	openRouterAccountsQueryKey: ["openrouter-accounts"] as const,
 	getOpenRouterAccounts: vi.fn(async () => [] as unknown[]),
 	addOpenRouterAccount: vi.fn(),
 	connectOpenRouterAccount: vi.fn(),
 	cancelOpenRouterConnection: vi.fn(),
 	refreshOpenRouterAccount: vi.fn(),
+	refreshAllOpenRouterAccounts: vi.fn(async () => [] as unknown[]),
 	removeOpenRouterAccount: vi.fn(),
 }));
 vi.mock("@/lib/ipc/openrouter-accounts-api", () => openRouter);
@@ -200,7 +202,7 @@ describe("CodingPlansPage", () => {
 
 	it("adds an existing key and displays spending without a configured limit", async () => {
 		openRouter.addOpenRouterAccount.mockResolvedValueOnce(openRouterFixture);
-		openRouter.getOpenRouterAccounts
+		openRouter.refreshAllOpenRouterAccounts
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([openRouterFixture]);
 		render(<CodingPlansPage initialProvider="openrouter" />);
@@ -217,7 +219,9 @@ describe("CodingPlansPage", () => {
 	});
 
 	it("preserves cached usage after a failed refresh and confirms disconnect", async () => {
-		openRouter.getOpenRouterAccounts.mockResolvedValueOnce([openRouterFixture]);
+		openRouter.refreshAllOpenRouterAccounts.mockResolvedValueOnce([
+			openRouterFixture,
+		]);
 		openRouter.refreshOpenRouterAccount.mockRejectedValueOnce(
 			new Error("Network unavailable"),
 		);

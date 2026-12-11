@@ -23,6 +23,7 @@ import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "@/router";
 
 const codexApi = vi.hoisted(() => ({
+	codexAccountsQueryKey: ["codex-accounts"] as const,
 	getCodexAccounts: vi.fn(),
 	startCodexLogin: vi.fn(),
 	completeCodexLogin: vi.fn(),

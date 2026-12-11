@@ -6,13 +6,18 @@ import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import * as api from "@/lib/ipc/platon-accounts";
 import { usePlatonAccounts } from "./use-platon-accounts";
 
-vi.mock("@/lib/ipc/platon-accounts", () => ({
-	addPlatonAccount: vi.fn(),
-	getPlatonAccounts: vi.fn(),
-	refreshPlatonAccount: vi.fn(),
-	removePlatonAccount: vi.fn(),
-	testPlatonRateLimits: vi.fn(),
-}));
+vi.mock("@/lib/ipc/platon-accounts", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/lib/ipc/platon-accounts")>();
+	return {
+		...actual,
+		addPlatonAccount: vi.fn(),
+		refreshAllPlatonAccounts: vi.fn(),
+		refreshPlatonAccount: vi.fn(),
+		removePlatonAccount: vi.fn(),
+		testPlatonRateLimits: vi.fn(),
+	};
+});
 
 function makeAccount(id: string): PlatonAccount {
 	return {
@@ -66,10 +71,9 @@ afterEach(() => {
 describe("usePlatonAccounts", () => {
 	it("keeps a successful usage snapshot and marks it stale when refresh fails", async () => {
 		const saved = makeAccount("key-one");
-		vi.mocked(api.getPlatonAccounts).mockResolvedValue([saved]);
-		vi.mocked(api.refreshPlatonAccount).mockRejectedValue(
-			new Error("Network unavailable"),
-		);
+		vi.mocked(api.refreshAllPlatonAccounts).mockResolvedValue([
+			{ ...saved, stale: true, error: "Network unavailable" },
+		]);
 		const { result } = renderHook(() => usePlatonAccounts(), { wrapper });
 
 		await waitFor(() => {
@@ -85,16 +89,14 @@ describe("usePlatonAccounts", () => {
 		const second = makeAccount("key-two");
 		const firstUsage = first.usage;
 		if (!firstUsage) throw new Error("Expected account usage for fixture.");
-		vi.mocked(api.getPlatonAccounts).mockResolvedValue([first, second]);
-		vi.mocked(api.refreshPlatonAccount)
-			.mockResolvedValueOnce({
-				...first,
-				usage: { ...firstUsage, totalSpend: 15 },
-			})
-			.mockRejectedValueOnce(new Error("Second key failed"));
+		vi.mocked(api.refreshAllPlatonAccounts).mockResolvedValue([
+			{ ...first, usage: { ...firstUsage, totalSpend: 15 } },
+			{ ...second, stale: true, error: "Second key failed" },
+		]);
 		const { result } = renderHook(() => usePlatonAccounts(), { wrapper });
 
 		await waitFor(() => {
+			expect(api.refreshAllPlatonAccounts).toHaveBeenCalledTimes(1);
 			expect(
 				result.current.accounts.find((account) => account.id === "key-one")
 					?.usage?.totalSpend,

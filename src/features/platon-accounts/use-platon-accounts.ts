@@ -1,18 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import {
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
 import { i18n } from "@/lib/i18n";
 import {
 	addPlatonAccount,
-	getPlatonAccounts,
 	type PlatonAccount,
 	type PlatonCredentialInput,
+	platonAccountsQueryKey,
+	refreshAllPlatonAccounts,
 	refreshPlatonAccount,
 	removePlatonAccount,
 	testPlatonRateLimits,
 } from "@/lib/ipc/platon-accounts";
 
-const PLATON_ACCOUNTS_QUERY_KEY = ["platon-accounts"] as const;
+const PLATON_ACCOUNTS_QUERY_KEY = platonAccountsQueryKey;
 
 function toMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message) return error.message;
@@ -23,9 +28,11 @@ function toMessage(error: unknown, fallback: string) {
 /** Loads local Platon accounts and keeps successful readings during failed refreshes. */
 export function usePlatonAccounts() {
 	const queryClient = useQueryClient();
+	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
 		queryKey: PLATON_ACCOUNTS_QUERY_KEY,
-		queryFn: getPlatonAccounts,
+		queryFn: refreshAllPlatonAccounts,
+		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});
 	const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -85,16 +92,11 @@ export function usePlatonAccounts() {
 		[updateAccount],
 	);
 
+	// Manual entry point: re-runs the canonical query (refresh-all).
 	const refreshAll = useCallback(async () => {
 		setActionError(null);
-		await Promise.all(accounts.map((account) => refreshOne(account.id)));
-	}, [accounts, refreshOne]);
-	const initialRefreshStarted = useRef(false);
-	useEffect(() => {
-		if (!accountsQuery.isSuccess || initialRefreshStarted.current) return;
-		initialRefreshStarted.current = true;
-		void refreshAll();
-	}, [accountsQuery.isSuccess, refreshAll]);
+		await accountsQuery.refetch();
+	}, [accountsQuery.refetch]);
 
 	const addAccount = useCallback(
 		async (credential: PlatonCredentialInput) => {

@@ -6,9 +6,10 @@ import type { MetaAccount } from "@/lib/ipc/meta-accounts";
 import { useMetaAccounts } from "./use-meta-accounts";
 
 const ipc = vi.hoisted(() => ({
-	getMetaAccounts: vi.fn(),
+	metaAccountsQueryKey: ["meta-accounts"] as const,
 	addMetaAccount: vi.fn(),
 	refreshMetaAccount: vi.fn(),
+	refreshAllMetaAccounts: vi.fn(),
 	removeMetaAccount: vi.fn(),
 	startMetaLogin: vi.fn(),
 	completeMetaLogin: vi.fn(),
@@ -49,7 +50,7 @@ function wrapper({ children }: { children: ReactNode }) {
 describe("useMetaAccounts", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		ipc.getMetaAccounts.mockResolvedValue([paygAccount]);
+		ipc.refreshAllMetaAccounts.mockResolvedValue([paygAccount]);
 		ipc.refreshMetaAccount.mockResolvedValue(paygAccount);
 	});
 
@@ -57,14 +58,12 @@ describe("useMetaAccounts", () => {
 		cleanup();
 	});
 
-	it("loads accounts and runs the initial refresh", async () => {
+	it("loads accounts through the canonical refresh-all query", async () => {
 		const { result } = renderHook(() => useMetaAccounts(), { wrapper });
 		await waitFor(() => {
 			expect(result.current.accounts).toHaveLength(1);
 		});
-		await waitFor(() => {
-			expect(ipc.refreshMetaAccount).toHaveBeenCalledWith("meta-1");
-		});
+		expect(ipc.refreshAllMetaAccounts).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps the previous usage when a refresh fails", async () => {

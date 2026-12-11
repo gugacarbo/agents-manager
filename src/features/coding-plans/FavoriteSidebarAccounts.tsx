@@ -11,14 +11,19 @@ import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
-	getCodexAccounts,
-	refreshCodexAccountQuotas,
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
+import {
+	codexAccountsQueryKey,
+	refreshAllCodexAccountQuotas,
 } from "@/lib/ipc/codex-accounts";
 import {
-	getPlatonAccounts,
-	refreshPlatonAccount,
+	platonAccountsQueryKey,
+	refreshAllPlatonAccounts,
 } from "@/lib/ipc/platon-accounts";
 import { cn } from "@/lib/utils/utils";
+import { favoriteSidebarEntries } from "./favorite-tray-accounts-utils";
 
 export function FavoriteSidebarAccounts({
 	compact = false,
@@ -28,97 +33,29 @@ export function FavoriteSidebarAccounts({
 	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const preference = useQuotaDisplay();
+	const refreshInterval = useQuotaRefreshInterval();
+	const refetchInterval = quotaRefetchInterval(refreshInterval);
+	// Canonical queries shared with the Coding Plans page: mounting the
+	// sidebar keeps Codex/Platon quotas fresh even outside the page.
 	const codex = useQuery({
-		queryKey: [
-			"sidebar-codex-favorites",
-			favorites.filter((id) => id.startsWith("codex:")),
-		],
+		queryKey: codexAccountsQueryKey,
+		queryFn: refreshAllCodexAccountQuotas,
 		enabled: favorites.some((id) => id.startsWith("codex:")),
-		queryFn: async () => {
-			const accounts = (await getCodexAccounts()).filter((account) =>
-				favorites.includes(`codex:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshCodexAccountQuotas(account.id);
-					} catch {
-						return { ...account, stale: true };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
 	const platon = useQuery({
-		queryKey: [
-			"sidebar-platon-favorites",
-			favorites.filter((id) => id.startsWith("platon:")),
-		],
+		queryKey: platonAccountsQueryKey,
+		queryFn: refreshAllPlatonAccounts,
 		enabled: favorites.some((id) => id.startsWith("platon:")),
-		queryFn: async () => {
-			const accounts = (await getPlatonAccounts()).filter((account) =>
-				favorites.includes(`platon:${account.id}`),
-			);
-			return Promise.all(
-				accounts.map(async (account) => {
-					try {
-						return await refreshPlatonAccount(account.id);
-					} catch {
-						return { ...account, stale: true };
-					}
-				}),
-			);
-		},
-		refetchInterval: 300000,
+		refetchInterval,
 		retry: false,
 	});
-	const entries = [
-		...(codex.data ?? [])
-			.filter((a) => favorites.includes(`codex:${a.id}`))
-			.map((account) => ({
-				id: account.id,
-				name: account.email || "Codex",
-				provider: "codex" as const,
-				stale: account.stale,
-				quotaIcon: account.quotaIcon,
-				windows: (account.quota?.groups ?? []).flatMap((group) =>
-					[group.primary, group.secondary]
-						.filter((w) => w !== null)
-						.map((w) => ({
-							label: w.windowDurationMins
-								? `${w.windowDurationMins}m`
-								: group.name || "Quota",
-							value: w.usedPercent,
-						})),
-				),
-			})),
-		...(platon.data ?? [])
-			.filter((a) => favorites.includes(`platon:${a.id}`))
-			.map((account) => ({
-				id: account.id,
-				name: account.keyAlias || account.name,
-				provider: "platon" as const,
-				stale: account.stale,
-				quotaIcon: account.quotaIcon,
-				windows: account.usage?.pools
-					? [
-							...account.usage.pools.auto.map((w) => ({
-								label: `Auto ${w.duration || ""}`,
-								value: w.pct,
-							})),
-							...account.usage.pools.nomeados.map((w) => ({
-								label: `Named ${w.duration || ""}`,
-								value: w.pct,
-							})),
-						]
-					: (account.usage?.windows ?? []).map((w) => ({
-							label: w.duration || "Quota",
-							value: w.pct,
-						})),
-			})),
-	];
+	const entries = favoriteSidebarEntries(
+		codex.data ?? [],
+		platon.data ?? [],
+		favorites,
+	);
 	if (!entries.length) return null;
 	return (
 		<>

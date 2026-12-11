@@ -53,6 +53,71 @@ export function favoriteCodexEntries(
 		}));
 }
 
+export interface FavoriteSidebarEntry {
+	id: string;
+	name: string;
+	provider: "codex" | "platon";
+	stale: boolean;
+	quotaIcon: CodexAccountView["quotaIcon"] | PlatonAccount["quotaIcon"];
+	windows: { label: string; value: number | null }[];
+}
+
+/**
+ * Compact sidebar entries for favorite Codex/Platon accounts, derived from
+ * the canonical accounts query (same source as the Coding Plans page).
+ */
+export function favoriteSidebarEntries(
+	codexAccounts: CodexAccountView[],
+	platonAccounts: PlatonAccount[],
+	favorites: string[],
+): FavoriteSidebarEntry[] {
+	return [
+		...codexAccounts
+			.filter((account) => favorites.includes(`codex:${account.id}`))
+			.map((account) => ({
+				id: account.id,
+				name: account.email || "Codex",
+				provider: "codex" as const,
+				stale: account.stale,
+				quotaIcon: account.quotaIcon,
+				windows: (account.quota?.groups ?? []).flatMap((group) =>
+					[group.primary, group.secondary]
+						.filter((w) => w !== null)
+						.map((w) => ({
+							label: w.windowDurationMins
+								? `${w.windowDurationMins}m`
+								: (group.name ?? "Quota"),
+							value: w.usedPercent,
+						})),
+				),
+			})),
+		...platonAccounts
+			.filter((account) => favorites.includes(`platon:${account.id}`))
+			.map((account) => ({
+				id: account.id,
+				name: account.keyAlias || account.name,
+				provider: "platon" as const,
+				stale: account.stale,
+				quotaIcon: account.quotaIcon,
+				windows: account.usage?.pools
+					? [
+							...account.usage.pools.auto.map((w) => ({
+								label: `Auto ${w.duration || ""}`,
+								value: w.pct,
+							})),
+							...account.usage.pools.nomeados.map((w) => ({
+								label: `Named ${w.duration || ""}`,
+								value: w.pct,
+							})),
+						]
+					: (account.usage?.windows ?? []).map((w) => ({
+							label: w.duration || "Quota",
+							value: w.pct,
+						})),
+			})),
+	];
+}
+
 export function favoritePlatonEntries(
 	accounts: PlatonAccount[],
 	favorites: string[],

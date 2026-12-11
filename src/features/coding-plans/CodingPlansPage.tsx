@@ -60,7 +60,7 @@ export function CodingPlansPage({
 				favorites.some((key) => key.startsWith(`${id}:`)))
 		);
 	}
-	const claude = useClaudeAccounts();
+	const claude = useClaudeAccounts({ polling: true });
 	const codex = useCodexAccounts();
 	const platon = usePlatonAccounts();
 	const meta = useMetaAccounts();

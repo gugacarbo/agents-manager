@@ -16,23 +16,23 @@ import * as platonApi from "@/lib/ipc/platon-accounts";
 import { FavoriteTrayAccounts } from "./FavoriteTrayAccounts";
 
 vi.mock("@/lib/ipc/codex-accounts", () => ({
-	getCodexAccounts: vi.fn(),
-	refreshCodexAccountQuotas: vi.fn(),
+	codexAccountsQueryKey: ["codex-accounts"] as const,
+	refreshAllCodexAccountQuotas: vi.fn(),
 }));
 
 vi.mock("@/lib/ipc/platon-accounts", () => ({
-	getPlatonAccounts: vi.fn(),
-	refreshPlatonAccount: vi.fn(),
+	platonAccountsQueryKey: ["platon-accounts"] as const,
+	refreshAllPlatonAccounts: vi.fn(),
 }));
 
 vi.mock("@/lib/ipc/meta-accounts", () => ({
-	getMetaAccounts: vi.fn(),
-	refreshMetaAccount: vi.fn(),
+	metaAccountsQueryKey: ["meta-accounts"] as const,
+	refreshAllMetaAccounts: vi.fn(),
 }));
 
 vi.mock("@/lib/ipc/openrouter-accounts-api", () => ({
-	getOpenRouterAccounts: vi.fn(),
-	refreshOpenRouterAccount: vi.fn(),
+	openRouterAccountsQueryKey: ["openrouter-accounts"] as const,
+	refreshAllOpenRouterAccounts: vi.fn(),
 }));
 
 function renderWidget(refreshKey = 0) {
@@ -142,18 +142,14 @@ describe("FavoriteTrayAccounts", () => {
 			"coding-plans-favorite-accounts",
 			JSON.stringify(["codex:codex-favorite", "platon:platon-favorite"]),
 		);
-		vi.mocked(codexApi.getCodexAccounts).mockResolvedValue([
+		vi.mocked(codexApi.refreshAllCodexAccountQuotas).mockResolvedValue([
 			codexFavorite,
 			codexOther,
 		]);
-		vi.mocked(codexApi.refreshCodexAccountQuotas).mockResolvedValue(
-			codexFavorite,
-		);
-		vi.mocked(platonApi.getPlatonAccounts).mockResolvedValue([
+		vi.mocked(platonApi.refreshAllPlatonAccounts).mockResolvedValue([
 			platonFavorite,
 			platonOther,
 		]);
-		vi.mocked(platonApi.refreshPlatonAccount).mockResolvedValue(platonFavorite);
 
 		renderWidget();
 
@@ -174,12 +170,8 @@ describe("FavoriteTrayAccounts", () => {
 		// Same card as Claude: percent only in the compact view, no "used"/"remaining" suffix.
 		expect(screen.queryByText(/% (used|remaining)/)).not.toBeInTheDocument();
 		expect(screen.getAllByRole("progressbar")).toHaveLength(3);
-		expect(codexApi.refreshCodexAccountQuotas).toHaveBeenCalledWith(
-			"codex-favorite",
-		);
-		expect(platonApi.refreshPlatonAccount).toHaveBeenCalledWith(
-			"platon-favorite",
-		);
+		expect(codexApi.refreshAllCodexAccountQuotas).toHaveBeenCalledTimes(1);
+		expect(platonApi.refreshAllPlatonAccounts).toHaveBeenCalledTimes(1);
 	});
 
 	it("refreshes both providers when refreshKey changes", async () => {
@@ -187,12 +179,12 @@ describe("FavoriteTrayAccounts", () => {
 			"coding-plans-favorite-accounts",
 			JSON.stringify(["codex:codex-favorite", "platon:platon-favorite"]),
 		);
-		vi.mocked(codexApi.getCodexAccounts).mockResolvedValue([codexFavorite]);
-		vi.mocked(codexApi.refreshCodexAccountQuotas).mockResolvedValue(
+		vi.mocked(codexApi.refreshAllCodexAccountQuotas).mockResolvedValue([
 			codexFavorite,
-		);
-		vi.mocked(platonApi.getPlatonAccounts).mockResolvedValue([platonFavorite]);
-		vi.mocked(platonApi.refreshPlatonAccount).mockResolvedValue(platonFavorite);
+		]);
+		vi.mocked(platonApi.refreshAllPlatonAccounts).mockResolvedValue([
+			platonFavorite,
+		]);
 
 		const queryClient = new QueryClient({
 			defaultOptions: { queries: { retry: false } },
@@ -201,16 +193,16 @@ describe("FavoriteTrayAccounts", () => {
 			wrapper(<FavoriteTrayAccounts refreshKey={0} />, queryClient),
 		);
 		await waitFor(() => {
-			expect(codexApi.refreshCodexAccountQuotas).toHaveBeenCalledTimes(1);
-			expect(platonApi.refreshPlatonAccount).toHaveBeenCalledTimes(1);
+			expect(codexApi.refreshAllCodexAccountQuotas).toHaveBeenCalledTimes(1);
+			expect(platonApi.refreshAllPlatonAccounts).toHaveBeenCalledTimes(1);
 		});
 
 		rendered.rerender(
 			wrapper(<FavoriteTrayAccounts refreshKey={1} />, queryClient),
 		);
 		await waitFor(() => {
-			expect(codexApi.refreshCodexAccountQuotas).toHaveBeenCalledTimes(2);
-			expect(platonApi.refreshPlatonAccount).toHaveBeenCalledTimes(2);
+			expect(codexApi.refreshAllCodexAccountQuotas).toHaveBeenCalledTimes(2);
+			expect(platonApi.refreshAllPlatonAccounts).toHaveBeenCalledTimes(2);
 		});
 	});
 
@@ -262,14 +254,10 @@ describe("FavoriteTrayAccounts", () => {
 			lastCheckedAt: "2026-12-07T10:00:00Z",
 			error: null,
 		};
-		vi.mocked(metaApi.getMetaAccounts).mockResolvedValue([metaAccount]);
-		vi.mocked(metaApi.refreshMetaAccount).mockResolvedValue(metaAccount);
-		vi.mocked(openRouterApi.getOpenRouterAccounts).mockResolvedValue([
+		vi.mocked(metaApi.refreshAllMetaAccounts).mockResolvedValue([metaAccount]);
+		vi.mocked(openRouterApi.refreshAllOpenRouterAccounts).mockResolvedValue([
 			openRouterAccount,
 		]);
-		vi.mocked(openRouterApi.refreshOpenRouterAccount).mockResolvedValue(
-			openRouterAccount,
-		);
 
 		const queryClient = new QueryClient({
 			defaultOptions: { queries: { retry: false } },

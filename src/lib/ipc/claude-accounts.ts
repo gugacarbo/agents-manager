@@ -19,6 +19,9 @@ export type {
 	SwitcherStateView_Serialize,
 };
 
+/** Canonical query key for the Claude switcher state query. */
+export const claudeSwitcherQueryKey = ["claude-switcher-state"] as const;
+
 const accountUsageSchema = z.object({
 	session: z.number().nullable(),
 	sessionReset: z.string().nullable(),

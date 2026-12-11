@@ -1,21 +1,28 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import {
+	quotaRefetchInterval,
+	useQuotaRefreshInterval,
+} from "@/lib/hooks/quota-refresh";
 import { i18n } from "@/lib/i18n";
 import {
-	getOpenRouterAccounts,
 	type OpenRouterAccount,
+	openRouterAccountsQueryKey,
+	refreshAllOpenRouterAccounts,
 	refreshOpenRouterAccount,
 	removeOpenRouterAccount,
 } from "@/lib/ipc/openrouter-accounts-api";
 
-const queryKey = ["openrouter-accounts"] as const;
+const queryKey = openRouterAccountsQueryKey;
 
 export function useOpenRouterAccounts(enabled: boolean) {
 	const client = useQueryClient();
+	const refreshInterval = useQuotaRefreshInterval();
 	const query = useQuery({
 		queryKey,
-		queryFn: getOpenRouterAccounts,
+		queryFn: refreshAllOpenRouterAccounts,
+		refetchInterval: quotaRefetchInterval(refreshInterval),
 		enabled,
 		retry: false,
 	});

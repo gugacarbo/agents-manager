@@ -82,6 +82,9 @@ export type PlatonCredentialInput =
 	| { kind: "environment"; variableName: string }
 	| { kind: "pasted"; credential: string };
 
+/** Canonical query key for the Platon accounts + usage query. */
+export const platonAccountsQueryKey = ["platon-accounts"] as const;
+
 function normalizeIpcError(error: unknown): Error {
 	return formatCoreError(error);
 }
@@ -115,6 +118,36 @@ export async function refreshPlatonAccount(
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}
+}
+
+/**
+ * Refreshes every Platon account (canonical quota query function).
+ * Per-account failures keep the last known usage marked stale instead of
+ * discarding the whole batch (same merge as the single-account refresh).
+ */
+export async function refreshAllPlatonAccounts(): Promise<PlatonAccount[]> {
+	const current = await getPlatonAccounts();
+	return Promise.all(
+		current.map(async (account) => {
+			try {
+				const next = await refreshPlatonAccount(account.id);
+				return {
+					...next,
+					usage: next.usage ?? account.usage,
+					stale: next.stale,
+				};
+			} catch (error) {
+				return {
+					...account,
+					stale: account.usage !== null,
+					error:
+						error instanceof Error
+							? error.message
+							: "Could not refresh this Platon account.",
+				};
+			}
+		}),
+	);
 }
 
 export async function testPlatonRateLimits(
