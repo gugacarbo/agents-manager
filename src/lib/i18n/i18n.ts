@@ -84,7 +84,6 @@ void i18next.use(initReactI18next).init({
 	lng: resolveLanguage(getStoredLanguagePreference()),
 	fallbackLng: "en",
 	supportedLngs: [...supportedLanguages],
-	nonExplicitSupportedLngs: true,
 	defaultNS,
 	ns: [defaultNS],
 	initAsync: false,
