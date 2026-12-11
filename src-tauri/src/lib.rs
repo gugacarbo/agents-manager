@@ -221,9 +221,31 @@ fn configure_app<R: tauri::Runtime>(
                 tray::setup_tray(app)?;
                 commands::sync_autostart_with_preferences(app.handle())?;
             }
+            #[cfg(target_os = "linux")]
+            nudge_main_window_input_region(app.handle());
             Ok(())
         })
         .invoke_handler(specta.invoke_handler())
+}
+
+/// Works around a WebKitGTK/GTK bug where a transparent, undecorated window starts with a stale
+/// input region, so clicks fall through to the window behind until it is resized or reopened.
+/// A 1px size nudge after the first map forces GTK to recompute the input shape.
+#[cfg(target_os = "linux")]
+fn nudge_main_window_input_region<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager as _;
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for delay_ms in [300_u64, 1200] {
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            if let (Ok(size), Ok(true)) = (window.inner_size(), window.is_maximized().map(|m| !m)) {
+                let _ = window.set_size(tauri::PhysicalSize::new(size.width + 1, size.height));
+                let _ = window.set_size(size);
+            }
+        }
+    });
 }
 
 #[cfg(all(test, unix))]
