@@ -118,4 +118,7 @@ words:
   - appimage
   - xattr
   - linux
+  - fallbacklng
+  - supportedlngs
+  - lingui
   - shellcheck
