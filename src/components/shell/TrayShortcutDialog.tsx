@@ -45,6 +45,31 @@ export function TrayShortcutDialog({
 		}
 	}, [open, currentShortcut]);
 
+	// Capture at window level: WebKit (macOS) does not focus buttons on click and
+	// Radix may hand focus back to the trigger, so element-level handlers miss keys.
+	useEffect(() => {
+		if (!open) return;
+		const handler = (event: KeyboardEvent) => {
+			const noModifier =
+				!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+			if (noModifier && (event.key === "Escape" || event.key === "Tab")) {
+				return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			const result = captureShortcutFromKeyEvent(event);
+			if (!result) return;
+			if ("error" in result) {
+				setValidationError(result.error);
+				return;
+			}
+			setDraftShortcut(result.shortcut);
+			setValidationError(null);
+		};
+		window.addEventListener("keydown", handler, true);
+		return () => window.removeEventListener("keydown", handler, true);
+	}, [open]);
+
 	const parts = draftShortcut ? formatShortcutParts(draftShortcut) : [];
 
 	return (
@@ -71,29 +96,6 @@ export function TrayShortcutDialog({
 						variant="outline"
 						aria-label={t("shell.shortcutrecorder")}
 						className="h-auto w-full justify-between px-3 py-3 font-normal"
-						onKeyDown={(event) => {
-							const noModifier =
-								!event.ctrlKey &&
-								!event.altKey &&
-								!event.shiftKey &&
-								!event.metaKey;
-							if (
-								noModifier &&
-								(event.key === "Escape" || event.key === "Tab")
-							) {
-								return;
-							}
-							event.preventDefault();
-							event.stopPropagation();
-							const result = captureShortcutFromKeyEvent(event);
-							if (!result) return;
-							if ("error" in result) {
-								setValidationError(result.error);
-								return;
-							}
-							setDraftShortcut(result.shortcut);
-							setValidationError(null);
-						}}
 					>
 						<span className="flex items-center gap-2 text-sm text-muted-foreground">
 							<Keyboard className="size-4 shrink-0" aria-hidden="true" />
