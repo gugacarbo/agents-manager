@@ -13,14 +13,14 @@ import {
 	type MetaAccount,
 	type MetaCredentialInput,
 	type MetaLoginAttempt,
+	mergeMetaRefresh,
 	metaAccountsQueryKey,
+	metaRefreshError,
 	refreshAllMetaAccounts,
 	refreshMetaAccount,
 	removeMetaAccount,
 	startMetaLogin,
 } from "@/lib/ipc/meta-accounts";
-
-const META_ACCOUNTS_QUERY_KEY = metaAccountsQueryKey;
 
 function toMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message) return error.message;
@@ -33,8 +33,8 @@ export function useMetaAccounts() {
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
-		queryKey: META_ACCOUNTS_QUERY_KEY,
-		queryFn: refreshAllMetaAccounts,
+		queryKey: metaAccountsQueryKey,
+		queryFn: () => refreshAllMetaAccounts(),
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});
@@ -49,7 +49,7 @@ export function useMetaAccounts() {
 	const updateAccount = useCallback(
 		(id: string, update: (account: MetaAccount) => MetaAccount) => {
 			queryClient.setQueryData<MetaAccount[]>(
-				META_ACCOUNTS_QUERY_KEY,
+				metaAccountsQueryKey,
 				(current = []) =>
 					current.map((account) =>
 						account.id === id ? update(account) : account,
@@ -62,7 +62,7 @@ export function useMetaAccounts() {
 	const upsertAccount = useCallback(
 		(account: MetaAccount) => {
 			queryClient.setQueryData<MetaAccount[]>(
-				META_ACCOUNTS_QUERY_KEY,
+				metaAccountsQueryKey,
 				(current = []) => [
 					...current.filter((item) => item.id !== account.id),
 					account,
@@ -77,25 +77,21 @@ export function useMetaAccounts() {
 			setBusyIds((current) => new Set(current).add(accountId));
 			setActionError(null);
 			try {
-				const nextAccount = await refreshMetaAccount(accountId);
-				updateAccount(accountId, (previous) => ({
-					...nextAccount,
-					usage: nextAccount.usage ?? previous.usage,
-					stale: nextAccount.stale,
-				}));
+				const nextAccount = await refreshMetaAccount(accountId, true);
+				updateAccount(accountId, (previous) =>
+					mergeMetaRefresh(previous, nextAccount),
+				);
 				if (!nextAccount.error) {
 					toast.success(i18n.t("accounts.meta.metausagerefreshed"));
 				}
 			} catch (error) {
-				const message = toMessage(
-					error,
-					"Could not refresh this Meta account.",
+				updateAccount(accountId, (account) =>
+					metaRefreshError(
+						account,
+						"Could not refresh this Meta account.",
+						error,
+					),
 				);
-				updateAccount(accountId, (account) => ({
-					...account,
-					stale: account.usage !== null,
-					error: message,
-				}));
 			} finally {
 				setBusyIds((current) => {
 					const next = new Set(current);
@@ -142,7 +138,7 @@ export function useMetaAccounts() {
 			try {
 				await removeMetaAccount(accountId);
 				queryClient.setQueryData<MetaAccount[]>(
-					META_ACCOUNTS_QUERY_KEY,
+					metaAccountsQueryKey,
 					(current = []) =>
 						current.filter((account) => account.id !== accountId),
 				);

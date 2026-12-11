@@ -56,10 +56,15 @@ pub async fn refresh_codex_account_quotas<R: Runtime>(
     app: AppHandle<R>,
     _state: State<'_, CodexAccountsState>,
     account_id: String,
+    force: Option<bool>,
 ) -> Result<CodexAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<CodexAccountsState>();
-        let account = state.refresh_one(&account_id)?;
+        let account = if force.unwrap_or(false) {
+            state.refresh_one_forced(&account_id)?
+        } else {
+            state.refresh_one(&account_id)?
+        };
         if let Ok(accounts) = state.list() {
             crate::tray::notify_codex_accounts(&accounts);
         }
@@ -74,9 +79,14 @@ pub async fn refresh_codex_account_quotas<R: Runtime>(
 pub async fn refresh_all_codex_account_quotas<R: Runtime>(
     app: AppHandle<R>,
     _state: State<'_, CodexAccountsState>,
+    force: Option<bool>,
 ) -> Result<Vec<CodexAccount>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let accounts = app.state::<CodexAccountsState>().refresh_all()?;
+        let accounts = if force.unwrap_or(false) {
+            app.state::<CodexAccountsState>().refresh_all_forced()?
+        } else {
+            app.state::<CodexAccountsState>().refresh_all()?
+        };
         crate::tray::notify_codex_accounts(&accounts);
         Ok(accounts)
     })
@@ -97,7 +107,16 @@ mod tests {
         state: State<'_, CodexAccountsState>,
     ) {
         fn requires_future(_: impl Future) {}
-        requires_future(refresh_all_codex_account_quotas(app.clone(), state.clone()));
-        requires_future(refresh_codex_account_quotas(app, state, String::new()));
+        requires_future(refresh_all_codex_account_quotas(
+            app.clone(),
+            state.clone(),
+            None,
+        ));
+        requires_future(refresh_codex_account_quotas(
+            app,
+            state,
+            String::new(),
+            None,
+        ));
     }
 }

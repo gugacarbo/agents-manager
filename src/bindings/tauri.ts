@@ -61,6 +61,11 @@ export const commands = {
 	setPrimaryTrayAccount: (accountKey: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("set_primary_tray_account", { accountKey }, options),
 	/**  Syncs the list of favorite account keys (`"<provider>:<id>"`) used for extra tray icons. */
 	syncTrayFavorites: (favorites: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("sync_tray_favorites", { favorites }, options),
+	/**
+	 *  Syncs custom per-provider gauge palettes (`provider -> {normal,warning,critical,offline}`)
+	 *  so the native tray icons match the in-app gauge colors.
+	 */
+	syncTrayGaugePalettes: (palettes: { [key in string]: ProviderGaugePalette }, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_gauge_palettes", { palettes }, options),
 	/**  Toggles visibility of extra system tray icons for the other favorite accounts. */
 	toggleExtraTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_extra_tray_icons", undefined, options),
 	/**  Exits the desktop application. */
@@ -72,7 +77,7 @@ export const commands = {
 	/**  Switches Claude Desktop to the saved account identified by `account_id`. */
 	switchClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("switch_claude_desktop_account", { accountId }, options),
 	/**  Refreshes usage quotas for `account_id`, or all saved accounts when `None`. */
-	refreshClaudeDesktopQuotas: (accountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("refresh_claude_desktop_quotas", { accountId }, options),
+	refreshClaudeDesktopQuotas: (accountId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("refresh_claude_desktop_quotas", { accountId, force }, options),
 	/**  Syncs local sessions, spaces, and optional SSH chats into the active account. */
 	importClaudeDesktopChats: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("import_claude_desktop_chats", undefined, options),
 	/**  Enables or disables automatic SSH chat discovery during switches and imports. */
@@ -83,16 +88,16 @@ export const commands = {
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
 	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
-	refreshCodexAccountQuotas: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId }, options),
-	refreshAllCodexAccountQuotas: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", undefined, options),
+	refreshCodexAccountQuotas: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId, force }, options),
+	refreshAllCodexAccountQuotas: (force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", { force }, options),
 	getPlatonAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize[]>("get_platon_accounts", undefined, options),
 	addPlatonAccount: (name: string | null, credential: PlatonCredentialInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("add_platon_account", { name, credential }, options),
-	refreshPlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("refresh_platon_account", { accountId }, options),
+	refreshPlatonAccount: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize>("refresh_platon_account", { accountId, force }, options),
 	testPlatonRateLimits: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlatonRateLimitSnapshot_Serialize>("test_platon_rate_limits", { accountId }, options),
 	removePlatonAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_platon_account", { accountId }, options),
 	getMetaAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize[]>("get_meta_accounts", undefined, options),
 	addMetaAccount: (name: string | null, credential: MetaCredentialInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize>("add_meta_account", { name, credential }, options),
-	refreshMetaAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize>("refresh_meta_account", { accountId }, options),
+	refreshMetaAccount: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<MetaAccount_Serialize>("refresh_meta_account", { accountId, force }, options),
 	removeMetaAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_meta_account", { accountId }, options),
 	startMetaLogin: (options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginAttempt>("start_meta_login", undefined, options),
 	completeMetaLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<MetaLoginCompletion_Serialize>("complete_meta_login", { attemptId }, options),
@@ -101,7 +106,7 @@ export const commands = {
 	addOpenrouterAccount: (name: string | null, key: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("add_openrouter_account", { name, key }, options),
 	connectOpenrouterAccount: (name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("connect_openrouter_account", { name }, options),
 	cancelOpenrouterConnection: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_openrouter_connection", undefined, options),
-	refreshOpenrouterAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("refresh_openrouter_account", { accountId }, options),
+	refreshOpenrouterAccount: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<OpenRouterAccount_Serialize>("refresh_openrouter_account", { accountId, force }, options),
 	removeOpenrouterAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_openrouter_account", { accountId }, options),
 };
 
@@ -154,6 +159,11 @@ export type AppPreferences_Deserialize = {
 	minimizeToTray?: boolean,
 	trayShortcut?: string | null,
 	launchOnStartup?: boolean,
+	/**
+	 *  Minutes between automatic quota refreshes; `None` disables polling.
+	 *  Absent in legacy files deserializes to the default interval.
+	 */
+	quotaRefreshIntervalMins?: number | null,
 };
 
 /**  User preferences for desktop window and tray behavior. */
@@ -161,6 +171,11 @@ export type AppPreferences_Serialize = {
 	minimizeToTray: boolean,
 	trayShortcut: string | null,
 	launchOnStartup: boolean,
+	/**
+	 *  Minutes between automatic quota refreshes; `None` disables polling.
+	 *  Absent in legacy files deserializes to the default interval.
+	 */
+	quotaRefreshIntervalMins?: number,
 };
 
 export type CodexAccount = CodexAccount_Serialize | CodexAccount_Deserialize;
@@ -834,6 +849,17 @@ export type PromoteLibraryRequest_Serialize = {
 	name: string,
 	confirmLiteralSecrets: boolean | null,
 	mcpServerName: string | null,
+};
+
+/**
+ *  Per-provider gauge palette (`#RRGGBB` per tone), mirroring the frontend
+ *  `ProviderGaugeColors` in `src/lib/hooks/quota-gauge-colors.ts`.
+ */
+export type ProviderGaugePalette = {
+	normal: string,
+	warning: string,
+	critical: string,
+	offline: string,
 };
 
 /**  Pure, renderer-agnostic visual plan for the concentric double-hexagon quota icon. */

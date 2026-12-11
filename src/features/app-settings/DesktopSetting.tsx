@@ -26,7 +26,12 @@ export function DesktopSetting({
 	mutation: DesktopPreferenceMutation;
 }) {
 	const { t } = useTranslation();
-	const { minimizeToTray, trayShortcut, launchOnStartup } = preferences;
+	const {
+		minimizeToTray,
+		trayShortcut,
+		launchOnStartup,
+		quotaRefreshIntervalMins,
+	} = preferences;
 	return (
 		<section aria-labelledby="desktop-heading">
 			<h2
@@ -80,6 +85,7 @@ export function DesktopSetting({
 										minimizeToTray: checked,
 										trayShortcut,
 										launchOnStartup,
+										quotaRefreshIntervalMins,
 									},
 									reason: "tray-behavior",
 								})
@@ -110,6 +116,7 @@ export function DesktopSetting({
 										minimizeToTray,
 										trayShortcut,
 										launchOnStartup: checked,
+										quotaRefreshIntervalMins,
 									},
 									reason: "launch-on-startup",
 								})

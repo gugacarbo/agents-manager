@@ -32,7 +32,7 @@ async function call<T>(run: () => Promise<T>): Promise<T> {
 	}
 }
 
-export async function getOpenRouterAccounts() {
+async function getOpenRouterAccounts() {
 	return call(async () =>
 		z.array(accountSchema).parse(await commands.getOpenrouterAccounts()),
 	);
@@ -54,10 +54,27 @@ export async function cancelOpenRouterConnection() {
 	await call(() => commands.cancelOpenrouterConnection());
 }
 
-export async function refreshOpenRouterAccount(id: string) {
+export async function refreshOpenRouterAccount(
+	id: string,
+	force: boolean | null = null,
+) {
 	return call(async () =>
-		accountSchema.parse(await commands.refreshOpenrouterAccount(id)),
+		accountSchema.parse(await commands.refreshOpenrouterAccount(id, force)),
 	);
+}
+
+/** Attaches the refresh error to the account, keeping its last usage. */
+export function openRouterRefreshError(
+	account: OpenRouterAccount,
+	error: unknown,
+): OpenRouterAccount {
+	return {
+		...account,
+		error:
+			error instanceof Error && error.message
+				? error.message
+				: "Could not refresh usage.",
+	};
 }
 
 /**
@@ -65,18 +82,16 @@ export async function refreshOpenRouterAccount(id: string) {
  * Per-account failures keep the account with its error attached instead of
  * discarding the whole batch (same behavior as the manual refresh).
  */
-export async function refreshAllOpenRouterAccounts() {
+export async function refreshAllOpenRouterAccounts(
+	force: boolean | null = null,
+) {
 	const current = await getOpenRouterAccounts();
 	const accounts: OpenRouterAccount[] = [];
 	for (const account of current) {
 		try {
-			accounts.push(await refreshOpenRouterAccount(account.id));
+			accounts.push(await refreshOpenRouterAccount(account.id, force));
 		} catch (error) {
-			accounts.push({
-				...account,
-				error:
-					error instanceof Error ? error.message : "Could not refresh usage.",
-			});
+			accounts.push(openRouterRefreshError(account, error));
 		}
 	}
 	return accounts;

@@ -46,10 +46,15 @@ pub async fn refresh_meta_account<R: Runtime>(
     _app: AppHandle<R>,
     state: State<'_, Arc<crate::meta_accounts::MetaAccountsState>>,
     account_id: String,
+    force: Option<bool>,
 ) -> Result<MetaAccount, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let account = crate::meta_accounts::refresh_account(&state, &account_id)?;
+        let account = if force.unwrap_or(false) {
+            crate::meta_accounts::refresh_account_forced(&state, &account_id)?
+        } else {
+            crate::meta_accounts::refresh_account(&state, &account_id)?
+        };
         publish_meta_tray();
         Ok(account)
     })

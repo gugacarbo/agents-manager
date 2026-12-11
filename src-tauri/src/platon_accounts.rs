@@ -710,6 +710,22 @@ pub(crate) fn add_account(
 }
 
 pub(crate) fn refresh_account(account_id: &str) -> Result<PlatonAccount, String> {
+    refresh_account_inner(account_id, false)
+}
+
+/// Refreshes one account; `force` bypasses the automatic freshness window.
+pub(crate) fn refresh_account_forced(account_id: &str) -> Result<PlatonAccount, String> {
+    refresh_account_inner(account_id, true)
+}
+
+fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount, String> {
+    let freshness_key = format!("platon:{account_id}");
+    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
+        return list_accounts()?
+            .into_iter()
+            .find(|item| item.id == account_id)
+            .ok_or_else(|| "Platon account was not found.".to_owned());
+    }
     let _guard = lock_registry()?;
     let mut registry = read_registry()?;
     let mut account = get_account(&registry, account_id)?;
@@ -747,6 +763,7 @@ pub(crate) fn refresh_account(account_id: &str) -> Result<PlatonAccount, String>
                     error: None,
                 },
             )?;
+            crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
             account.status = PlatonAccountStatus::Unavailable;
@@ -815,6 +832,7 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
         .lock()
         .map_err(|_| "Platon account data is unavailable.".to_owned())?
         .remove(account_id);
+    crate::quota_freshness::invalidate(&format!("platon:{account_id}"));
     Ok(())
 }
 

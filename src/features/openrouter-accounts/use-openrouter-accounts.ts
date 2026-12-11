@@ -9,19 +9,18 @@ import { i18n } from "@/lib/i18n";
 import {
 	type OpenRouterAccount,
 	openRouterAccountsQueryKey,
+	openRouterRefreshError,
 	refreshAllOpenRouterAccounts,
 	refreshOpenRouterAccount,
 	removeOpenRouterAccount,
 } from "@/lib/ipc/openrouter-accounts-api";
 
-const queryKey = openRouterAccountsQueryKey;
-
 export function useOpenRouterAccounts(enabled: boolean) {
 	const client = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const query = useQuery({
-		queryKey,
-		queryFn: refreshAllOpenRouterAccounts,
+		queryKey: openRouterAccountsQueryKey,
+		queryFn: () => refreshAllOpenRouterAccounts(),
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		enabled,
 		retry: false,
@@ -29,31 +28,36 @@ export function useOpenRouterAccounts(enabled: boolean) {
 	const [busy, setBusy] = useState(false);
 	const accounts = query.data ?? [];
 	function save(account: OpenRouterAccount) {
-		client.setQueryData<OpenRouterAccount[]>(queryKey, (current = []) => {
-			if (!current.some((entry) => entry.id === account.id))
-				return [...current, account];
-			return current.map((entry) =>
-				entry.id === account.id ? account : entry,
-			);
-		});
-		void client.invalidateQueries({ queryKey });
+		client.setQueryData<OpenRouterAccount[]>(
+			openRouterAccountsQueryKey,
+			(current = []) => {
+				if (!current.some((entry) => entry.id === account.id))
+					return [...current, account];
+				return current.map((entry) =>
+					entry.id === account.id ? account : entry,
+				);
+			},
+		);
+		void client.invalidateQueries({ queryKey: openRouterAccountsQueryKey });
 	}
 	async function refresh(ids: string[]) {
 		setBusy(true);
 		try {
 			for (const id of ids) {
 				try {
-					const next = await refreshOpenRouterAccount(id);
-					client.setQueryData<OpenRouterAccount[]>(queryKey, (current = []) =>
-						current.map((entry) => (entry.id === id ? next : entry)),
+					const next = await refreshOpenRouterAccount(id, true);
+					client.setQueryData<OpenRouterAccount[]>(
+						openRouterAccountsQueryKey,
+						(current = []) =>
+							current.map((entry) => (entry.id === id ? next : entry)),
 					);
 				} catch (error) {
-					const message =
-						error instanceof Error ? error.message : "Could not refresh usage.";
-					client.setQueryData<OpenRouterAccount[]>(queryKey, (current = []) =>
-						current.map((entry) =>
-							entry.id === id ? { ...entry, error: message } : entry,
-						),
+					client.setQueryData<OpenRouterAccount[]>(
+						openRouterAccountsQueryKey,
+						(current = []) =>
+							current.map((entry) =>
+								entry.id === id ? openRouterRefreshError(entry, error) : entry,
+							),
 					);
 				}
 			}
@@ -65,9 +69,10 @@ export function useOpenRouterAccounts(enabled: boolean) {
 		setBusy(true);
 		try {
 			await removeOpenRouterAccount(id);
-			await client.cancelQueries({ queryKey });
-			client.setQueryData<OpenRouterAccount[]>(queryKey, (current = []) =>
-				current.filter((entry) => entry.id !== id),
+			await client.cancelQueries({ queryKey: openRouterAccountsQueryKey });
+			client.setQueryData<OpenRouterAccount[]>(
+				openRouterAccountsQueryKey,
+				(current = []) => current.filter((entry) => entry.id !== id),
 			);
 			toast.success(
 				i18n.t("accounts.openrouter.openrouteraccountdisconnected"),

@@ -97,6 +97,25 @@ export async function syncTrayFavorites(
 	}
 }
 
+export interface TrayGaugePalette {
+	normal: string;
+	warning: string;
+	critical: string;
+	offline: string;
+}
+
+/** Syncs custom per-provider gauge palettes so native tray icons match in-app colors. */
+export async function syncTrayGaugePalettes(
+	palettes: Record<string, TrayGaugePalette>,
+): Promise<void> {
+	if (!isTauriRuntime()) return;
+	try {
+		await commands.syncTrayGaugePalettes(palettes);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 export async function toggleExtraTrayIcons(): Promise<TrayIconState> {
 	if (!isTauriRuntime()) return defaultTrayIconState;
 	try {

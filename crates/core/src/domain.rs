@@ -487,6 +487,17 @@ fn default_launch_on_startup() -> bool {
     true
 }
 
+/// Default minutes between automatic quota refreshes.
+pub const DEFAULT_QUOTA_REFRESH_INTERVAL_MINS: u32 = 3;
+/// Minimum minutes between automatic quota refreshes.
+pub const MIN_QUOTA_REFRESH_INTERVAL_MINS: u32 = 1;
+/// Maximum minutes between automatic quota refreshes.
+pub const MAX_QUOTA_REFRESH_INTERVAL_MINS: u32 = 120;
+
+fn default_quota_refresh_interval_mins() -> Option<u32> {
+    Some(DEFAULT_QUOTA_REFRESH_INTERVAL_MINS)
+}
+
 /// User preferences for desktop window and tray behavior.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -497,6 +508,13 @@ pub struct AppPreferences {
     pub tray_shortcut: Option<String>,
     #[serde(default = "default_launch_on_startup")]
     pub launch_on_startup: bool,
+    /// Minutes between automatic quota refreshes; `None` disables polling.
+    /// Absent in legacy files deserializes to the default interval.
+    #[serde(
+        default = "default_quota_refresh_interval_mins",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quota_refresh_interval_mins: Option<u32>,
 }
 
 impl Default for AppPreferences {
@@ -505,6 +523,19 @@ impl Default for AppPreferences {
             minimize_to_tray: default_minimize_to_tray(),
             tray_shortcut: None,
             launch_on_startup: default_launch_on_startup(),
+            quota_refresh_interval_mins: Some(DEFAULT_QUOTA_REFRESH_INTERVAL_MINS),
+        }
+    }
+}
+
+impl AppPreferences {
+    /// Clamps the quota refresh interval into the supported 1–120 range.
+    pub fn normalize_quota_refresh_interval(&mut self) {
+        if let Some(mins) = self.quota_refresh_interval_mins {
+            self.quota_refresh_interval_mins = Some(mins.clamp(
+                MIN_QUOTA_REFRESH_INTERVAL_MINS,
+                MAX_QUOTA_REFRESH_INTERVAL_MINS,
+            ));
         }
     }
 }

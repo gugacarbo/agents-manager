@@ -77,6 +77,7 @@ export function AppPreferencesMenu({
 	const minimizeToTray = data?.minimizeToTray ?? true;
 	const trayShortcut = data?.trayShortcut ?? null;
 	const launchOnStartup = data?.launchOnStartup ?? true;
+	const quotaRefreshIntervalMins = data?.quotaRefreshIntervalMins ?? 3;
 	return (
 		<>
 			<Button
@@ -185,6 +186,7 @@ export function AppPreferencesMenu({
 										minimizeToTray,
 										trayShortcut,
 										launchOnStartup,
+										quotaRefreshIntervalMins,
 									}}
 									mutation={mutation}
 								/>
@@ -223,6 +225,7 @@ export function AppPreferencesMenu({
 								minimizeToTray,
 								trayShortcut: nextShortcut,
 								launchOnStartup,
+								quotaRefreshIntervalMins,
 							},
 							reason: "tray-shortcut",
 						})

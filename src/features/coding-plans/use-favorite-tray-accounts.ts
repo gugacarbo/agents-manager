@@ -51,7 +51,7 @@ export function useFavoriteTrayAccounts(
 
 	const codex = useQuery({
 		queryKey: codexAccountsQueryKey,
-		queryFn: refreshAllCodexAccountQuotas,
+		queryFn: () => refreshAllCodexAccountQuotas(),
 		enabled: codexFavorites.length > 0,
 		refetchInterval,
 		retry: false,
@@ -59,7 +59,7 @@ export function useFavoriteTrayAccounts(
 
 	const platon = useQuery({
 		queryKey: platonAccountsQueryKey,
-		queryFn: refreshAllPlatonAccounts,
+		queryFn: () => refreshAllPlatonAccounts(),
 		enabled: platonFavorites.length > 0,
 		refetchInterval,
 		retry: false,
@@ -67,7 +67,7 @@ export function useFavoriteTrayAccounts(
 
 	const meta = useQuery({
 		queryKey: metaAccountsQueryKey,
-		queryFn: refreshAllMetaAccounts,
+		queryFn: () => refreshAllMetaAccounts(),
 		enabled: metaFavorites.length > 0,
 		refetchInterval,
 		retry: false,
@@ -75,7 +75,7 @@ export function useFavoriteTrayAccounts(
 
 	const openRouter = useQuery({
 		queryKey: openRouterAccountsQueryKey,
-		queryFn: refreshAllOpenRouterAccounts,
+		queryFn: () => refreshAllOpenRouterAccounts(),
 		enabled: openRouterFavorites.length > 0,
 		refetchInterval,
 		retry: false,

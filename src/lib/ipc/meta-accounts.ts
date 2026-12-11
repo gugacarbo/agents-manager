@@ -56,7 +56,7 @@ function normalizeIpcError(error: unknown): Error {
 	return formatCoreError(error);
 }
 
-export async function getMetaAccounts(): Promise<MetaAccount[]> {
+async function getMetaAccounts(): Promise<MetaAccount[]> {
 	try {
 		return z.array(accountSchema).parse(await commands.getMetaAccounts());
 	} catch (error) {
@@ -77,12 +77,40 @@ export async function addMetaAccount(
 
 export async function refreshMetaAccount(
 	accountId: string,
+	force: boolean | null = null,
 ): Promise<MetaAccount> {
 	try {
-		return accountSchema.parse(await commands.refreshMetaAccount(accountId));
+		return accountSchema.parse(
+			await commands.refreshMetaAccount(accountId, force),
+		);
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}
+}
+
+/** Merges a refresh result over the previous account, keeping its usage on partial failures. */
+export function mergeMetaRefresh(
+	previous: MetaAccount,
+	next: MetaAccount,
+): MetaAccount {
+	return {
+		...next,
+		usage: next.usage ?? previous.usage,
+		stale: next.stale,
+	};
+}
+
+/** Marks an account stale with the refresh error attached, keeping its last usage. */
+export function metaRefreshError(
+	account: MetaAccount,
+	fallback: string,
+	error: unknown,
+): MetaAccount {
+	return {
+		...account,
+		stale: account.usage !== null,
+		error: error instanceof Error && error.message ? error.message : fallback,
+	};
 }
 
 /**
@@ -90,26 +118,23 @@ export async function refreshMetaAccount(
  * Per-account failures keep the last known usage marked stale instead of
  * discarding the whole batch (same merge as the single-account refresh).
  */
-export async function refreshAllMetaAccounts(): Promise<MetaAccount[]> {
+export async function refreshAllMetaAccounts(
+	force: boolean | null = null,
+): Promise<MetaAccount[]> {
 	const current = await getMetaAccounts();
 	return Promise.all(
 		current.map(async (account) => {
 			try {
-				const next = await refreshMetaAccount(account.id);
-				return {
-					...next,
-					usage: next.usage ?? account.usage,
-					stale: next.stale,
-				};
+				return mergeMetaRefresh(
+					account,
+					await refreshMetaAccount(account.id, force),
+				);
 			} catch (error) {
-				return {
-					...account,
-					stale: account.usage !== null,
-					error:
-						error instanceof Error
-							? error.message
-							: "Could not refresh this Meta account.",
-				};
+				return metaRefreshError(
+					account,
+					"Could not refresh this Meta account.",
+					error,
+				);
 			}
 		}),
 	);

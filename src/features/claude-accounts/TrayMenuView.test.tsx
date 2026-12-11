@@ -14,7 +14,7 @@ import type {
 	SwitcherStateView_Serialize,
 } from "@/lib/ipc/claude-accounts";
 import {
-	getClaudeSwitcherState,
+	refreshAllClaudeSwitcherQuotas,
 	refreshClaudeDesktopQuotas,
 	switchClaudeDesktopAccount,
 } from "@/lib/ipc/claude-accounts";
@@ -38,7 +38,7 @@ vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
 		await importOriginal<typeof import("@/lib/ipc/claude-accounts")>();
 	return {
 		...actual,
-		getClaudeSwitcherState: vi.fn(),
+		refreshAllClaudeSwitcherQuotas: vi.fn(),
 		refreshClaudeDesktopQuotas: vi.fn(),
 		switchClaudeDesktopAccount: vi.fn(),
 	};
@@ -153,7 +153,7 @@ describe("TrayMenuView", () => {
 			"coding-plans-favorite-accounts",
 			JSON.stringify(["claude:acct-personal"]),
 		);
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
 			makeState([
 				makeAccount(),
 				makeAccount({ uuid: "acct-work", displayName: "Work", active: false }),
@@ -203,7 +203,7 @@ describe("TrayMenuView", () => {
 			"acct-work",
 		);
 
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(initialState);
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(initialState);
 		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(switchedState);
 		vi.mocked(refreshClaudeDesktopQuotas).mockResolvedValue(initialState);
 
@@ -305,7 +305,7 @@ describe("TrayMenuView", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
 		await waitFor(() => {
-			expect(refreshClaudeDesktopQuotas).toHaveBeenCalledWith(null);
+			expect(refreshClaudeDesktopQuotas).toHaveBeenCalledWith(null, true);
 		});
 
 		fireEvent.click(
@@ -358,7 +358,7 @@ describe("TrayMenuView", () => {
 			"acct-personal",
 		);
 		closedState.desktopRunning = false;
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(closedState);
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(closedState);
 		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(closedState);
 
 		renderTrayMenu();
@@ -378,7 +378,7 @@ describe("TrayMenuView", () => {
 	});
 
 	it("resizes the tray window to content height capped at 400px", async () => {
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
 			makeState([makeAccount()]),
 		);
 		const offsetSpy = vi
@@ -401,7 +401,7 @@ describe("TrayMenuView", () => {
 			triggerNativeLeave = onLeave;
 			return () => {};
 		});
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
 			makeState([
 				makeAccount(),
 				makeAccount({
@@ -474,7 +474,7 @@ describe("TrayMenuView", () => {
 			email: "work@example.com",
 			active: false,
 		});
-		vi.mocked(getClaudeSwitcherState).mockResolvedValue(
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
 			makeState([personal, work], "acct-personal"),
 		);
 

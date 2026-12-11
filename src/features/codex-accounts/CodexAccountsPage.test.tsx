@@ -213,9 +213,10 @@ describe("CodexAccountsPage", () => {
 		fireEvent.click(refresh);
 
 		expect(await within(card).findByText("56%")).toBeVisible();
-		expect(vi.mocked(refreshCodexAccountQuotas).mock.calls[0]?.[0]).toBe(
+		expect(vi.mocked(refreshCodexAccountQuotas).mock.calls[0]).toEqual([
 			"account-personal",
-		);
+			true,
+		]);
 	});
 
 	it("starts login and polls until the new account is available", async () => {

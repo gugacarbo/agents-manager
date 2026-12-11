@@ -18,9 +18,9 @@ import {
 import {
 	addClaudeDesktopAccount,
 	claudeSwitcherQueryKey,
-	getClaudeSwitcherState,
 	importClaudeDesktopChats,
 	listenClaudeSwitcherStateChanged,
+	refreshAllClaudeSwitcherQuotas,
 	refreshClaudeDesktopQuotas,
 	removeClaudeDesktopAccount,
 	type SwitcherStateView_Serialize,
@@ -29,22 +29,19 @@ import {
 	switcherErrorMessage,
 } from "@/lib/ipc/claude-accounts";
 
-const CLAUDE_SWITCHER_QUERY_KEY = claudeSwitcherQueryKey;
-
 /**
- * Reads the switcher state without fetching quotas. Pass `polling: true`
- * (only from the Coding Plans page, via `useClaudeAccounts`) to also re-read
- * quotas on the configured interval; the tray and sidebar stay manual/event
- * driven so automatic refreshes never race switcher mutations.
+ * Canonical switcher-state query: every fetch re-reads quotas for all saved
+ * accounts (falling back to the persisted snapshot while another switcher
+ * operation holds the lock) and polls on the shared quota-refresh interval,
+ * like the other providers. Mutations reconcile via their own results, the
+ * `dataUpdateCount` guard in `useSwitcherAction`, and backend state events.
  */
-export function useClaudeSwitcherState(options?: { polling?: boolean }) {
+export function useClaudeSwitcherState() {
 	const refreshInterval = useQuotaRefreshInterval();
 	return useQuery({
-		queryKey: CLAUDE_SWITCHER_QUERY_KEY,
-		queryFn: getClaudeSwitcherState,
-		refetchInterval: options?.polling
-			? quotaRefetchInterval(refreshInterval)
-			: false,
+		queryKey: claudeSwitcherQueryKey,
+		queryFn: () => refreshAllClaudeSwitcherQuotas(),
+		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		refetchOnReconnect: false,
 	});
@@ -55,7 +52,7 @@ export function useClaudeSwitcherSync() {
 	const queryClient = useQueryClient();
 
 	useEffect(() => {
-		const query = { queryKey: CLAUDE_SWITCHER_QUERY_KEY };
+		const query = { queryKey: claudeSwitcherQueryKey };
 		let disposed = false;
 		let unlisten: (() => void) | undefined;
 		const refresh = async () => {
@@ -66,7 +63,7 @@ export function useClaudeSwitcherSync() {
 		void listenClaudeSwitcherStateChanged((state) => {
 			if (!disposed) {
 				void queryClient.cancelQueries(query);
-				queryClient.setQueryData(CLAUDE_SWITCHER_QUERY_KEY, state);
+				queryClient.setQueryData(claudeSwitcherQueryKey, state);
 			}
 		})
 			.then((stopListening) => {
@@ -76,8 +73,7 @@ export function useClaudeSwitcherSync() {
 				} else {
 					unlisten = stopListening;
 					// Catch updates that landed before the asynchronous subscription was ready.
-					if (queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY))
-						void refresh();
+					if (queryClient.getQueryState(claudeSwitcherQueryKey)) void refresh();
 				}
 			})
 			.catch(() => {
@@ -113,25 +109,24 @@ function useSwitcherAction<TArg>(
 	setActionError: (message: string | null) => void,
 	config: SwitcherActionConfig<TArg>,
 ) {
-	const query = { queryKey: CLAUDE_SWITCHER_QUERY_KEY };
+	const query = { queryKey: claudeSwitcherQueryKey };
 	const { mutate } = useMutation({
 		mutationFn: config.mutationFn,
 		onMutate: async (arg) => {
 			setActionError(null);
 			setPendingAction(config.describe(arg));
 			await queryClient.cancelQueries(query);
-			return queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY)
-				?.dataUpdateCount;
+			return queryClient.getQueryState(claudeSwitcherQueryKey)?.dataUpdateCount;
 		},
 		onSuccess: (nextState, _arg, dataUpdateCount) => {
 			setActionError(null);
-			const current = queryClient.getQueryState(CLAUDE_SWITCHER_QUERY_KEY);
+			const current = queryClient.getQueryState(claudeSwitcherQueryKey);
 			if (current?.dataUpdateCount !== dataUpdateCount) {
 				// A read completed while this action was pending. Reconcile with the shared state.
 				return queryClient.invalidateQueries(query);
 			}
 			queryClient.setQueryData<SwitcherStateView_Serialize>(
-				CLAUDE_SWITCHER_QUERY_KEY,
+				claudeSwitcherQueryKey,
 				nextState,
 			);
 		},
@@ -156,10 +151,10 @@ function useSwitcherAction<TArg>(
 
 /**
  * Manages Claude Desktop switcher state and serialized account mutations.
- * `polling: true` (Coding Plans page only) re-reads quotas on the configured
- * interval; the tray keeps manual refresh to avoid racing mutations.
+ * Quotas poll on the shared interval via `useClaudeSwitcherState`; manual
+ * refresh remains available for an on-demand re-read.
  */
-export function useClaudeAccounts(options?: { polling?: boolean }) {
+export function useClaudeAccounts() {
 	const queryClient = useQueryClient();
 	const busyRef = useRef(false);
 	const [pendingAction, setPendingAction] = useState<PendingAction | null>(
@@ -167,7 +162,7 @@ export function useClaudeAccounts(options?: { polling?: boolean }) {
 	);
 	const [actionError, setActionError] = useState<string | null>(null);
 
-	const stateQuery = useClaudeSwitcherState({ polling: options?.polling });
+	const stateQuery = useClaudeSwitcherState();
 
 	const runAdd = useSwitcherAction<void>(
 		queryClient,
@@ -199,7 +194,7 @@ export function useClaudeAccounts(options?: { polling?: boolean }) {
 		setPendingAction,
 		setActionError,
 		{
-			mutationFn: (accountId) => refreshClaudeDesktopQuotas(accountId),
+			mutationFn: (accountId) => refreshClaudeDesktopQuotas(accountId, true),
 			describe: (accountId) =>
 				accountId === null
 					? { kind: "refresh-all" }

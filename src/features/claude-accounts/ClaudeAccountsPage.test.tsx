@@ -128,6 +128,7 @@ describe("ClaudeAccountsPage", () => {
 				case "list_ssh_environments":
 					return [];
 				case "get_claude_switcher_state":
+				case "refresh_claude_desktop_quotas":
 					return pendingState.promise;
 				default:
 					throw new Error(`Unexpected IPC: ${command}`);
@@ -199,7 +200,10 @@ describe("ClaudeAccountsPage", () => {
 		});
 
 		mockIPC((command) => {
-			if (command === "get_claude_switcher_state") {
+			if (
+				command === "get_claude_switcher_state" ||
+				command === "refresh_claude_desktop_quotas"
+			) {
 				return makeState({
 					accounts: [personal, work],
 					desktopRunning: true,
@@ -482,7 +486,10 @@ describe("ClaudeAccountsPage", () => {
 		let failSwitch = true;
 
 		mockIPC((command) => {
-			if (command === "get_claude_switcher_state") {
+			if (
+				command === "get_claude_switcher_state" ||
+				command === "refresh_claude_desktop_quotas"
+			) {
 				if (failLoad) {
 					throw "storageUnavailable";
 				}
@@ -642,6 +649,7 @@ describe("ClaudeAccountsPage", () => {
 		mockIPC((command) => {
 			switch (command) {
 				case "get_claude_switcher_state":
+				case "refresh_claude_desktop_quotas":
 					if (initialAttempt) {
 						initialAttempt = false;
 						throw "storageUnavailable";
@@ -722,9 +730,11 @@ describe("ClaudeAccountsPage", () => {
 	});
 
 	it("keeps account cards visible and omits Retry on loaded-state mutation errors", async () => {
+		let loaded = false;
 		mockIPC((command) => {
 			switch (command) {
 				case "get_claude_switcher_state":
+					loaded = true;
 					return makeState({
 						accounts: [
 							makeAccount({ uuid: "acct-1", displayName: "One", active: true }),
@@ -738,6 +748,25 @@ describe("ClaudeAccountsPage", () => {
 				case "remove_claude_desktop_account":
 					throw "cannotRemoveActiveAccount";
 				case "refresh_claude_desktop_quotas":
+					// The canonical query now loads through refresh; only the
+					// manual Refresh button should surface the rate-limit error.
+					if (!loaded) {
+						loaded = true;
+						return makeState({
+							accounts: [
+								makeAccount({
+									uuid: "acct-1",
+									displayName: "One",
+									active: true,
+								}),
+								makeAccount({
+									uuid: "acct-2",
+									displayName: "Two",
+									active: false,
+								}),
+							],
+						});
+					}
 					throw "rateLimited";
 				case "import_claude_desktop_chats":
 					throw "sshImportFailed";
@@ -815,7 +844,10 @@ describe("ClaudeAccountsPage", () => {
 		});
 
 		mockIPC((command) => {
-			if (command === "get_claude_switcher_state") {
+			if (
+				command === "get_claude_switcher_state" ||
+				command === "refresh_claude_desktop_quotas"
+			) {
 				return makeState({ accounts: [uuidOnly, sameEmail] });
 			}
 			throw new Error(`Unexpected IPC: ${command}`);
@@ -856,6 +888,9 @@ describe("ClaudeAccountsPage", () => {
 			switch (command) {
 				case "get_claude_switcher_state":
 					calls.push(command);
+					return currentState;
+				case "refresh_claude_desktop_quotas":
+					calls.push("get_claude_switcher_state");
 					return currentState;
 				case "add_claude_desktop_account":
 					calls.push(command);

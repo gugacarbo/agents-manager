@@ -8,16 +8,16 @@ import {
 import { i18n } from "@/lib/i18n";
 import {
 	addPlatonAccount,
+	mergePlatonRefresh,
 	type PlatonAccount,
 	type PlatonCredentialInput,
 	platonAccountsQueryKey,
+	platonRefreshError,
 	refreshAllPlatonAccounts,
 	refreshPlatonAccount,
 	removePlatonAccount,
 	testPlatonRateLimits,
 } from "@/lib/ipc/platon-accounts";
-
-const PLATON_ACCOUNTS_QUERY_KEY = platonAccountsQueryKey;
 
 function toMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message) return error.message;
@@ -30,8 +30,8 @@ export function usePlatonAccounts() {
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
-		queryKey: PLATON_ACCOUNTS_QUERY_KEY,
-		queryFn: refreshAllPlatonAccounts,
+		queryKey: platonAccountsQueryKey,
+		queryFn: () => refreshAllPlatonAccounts(),
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});
@@ -45,7 +45,7 @@ export function usePlatonAccounts() {
 	const updateAccount = useCallback(
 		(id: string, update: (account: PlatonAccount) => PlatonAccount) => {
 			queryClient.setQueryData<PlatonAccount[]>(
-				PLATON_ACCOUNTS_QUERY_KEY,
+				platonAccountsQueryKey,
 				(current = []) =>
 					current.map((account) =>
 						account.id === id ? update(account) : account,
@@ -60,27 +60,23 @@ export function usePlatonAccounts() {
 			setBusyIds((current) => new Set(current).add(accountId));
 			setActionError(null);
 			try {
-				const nextAccount = await refreshPlatonAccount(accountId);
-				updateAccount(accountId, (previous) => ({
-					...nextAccount,
-					usage: nextAccount.usage ?? previous.usage,
-					stale: nextAccount.stale,
-				}));
+				const nextAccount = await refreshPlatonAccount(accountId, true);
+				updateAccount(accountId, (previous) =>
+					mergePlatonRefresh(previous, nextAccount),
+				);
 				if (nextAccount.error) {
 					// Keep quota failures with their account so other provider cards stay independent.
 				} else {
 					toast.success(i18n.t("accounts.platon.platonusagerefreshed"));
 				}
 			} catch (error) {
-				const message = toMessage(
-					error,
-					"Could not refresh this Platon account.",
+				updateAccount(accountId, (account) =>
+					platonRefreshError(
+						account,
+						"Could not refresh this Platon account.",
+						error,
+					),
 				);
-				updateAccount(accountId, (account) => ({
-					...account,
-					stale: account.usage !== null,
-					error: message,
-				}));
 			} finally {
 				setBusyIds((current) => {
 					const next = new Set(current);
@@ -105,7 +101,7 @@ export function usePlatonAccounts() {
 			try {
 				const account = await addPlatonAccount(null, credential);
 				queryClient.setQueryData<PlatonAccount[]>(
-					PLATON_ACCOUNTS_QUERY_KEY,
+					platonAccountsQueryKey,
 					(current = []) => [
 						...current.filter((item) => item.id !== account.id),
 						account,
@@ -133,7 +129,7 @@ export function usePlatonAccounts() {
 			try {
 				await removePlatonAccount(accountId);
 				queryClient.setQueryData<PlatonAccount[]>(
-					PLATON_ACCOUNTS_QUERY_KEY,
+					platonAccountsQueryKey,
 					(current = []) =>
 						current.filter((account) => account.id !== accountId),
 				);

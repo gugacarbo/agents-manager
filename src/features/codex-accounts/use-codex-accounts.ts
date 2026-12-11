@@ -17,8 +17,6 @@ import {
 	startCodexLogin,
 } from "@/lib/ipc/codex-accounts";
 
-const CODEX_ACCOUNTS_QUERY_KEY = codexAccountsQueryKey;
-
 export type CodexPendingAction =
 	| { kind: "add" }
 	| { kind: "reconnect"; accountId: string }
@@ -53,10 +51,10 @@ export function useCodexAccounts() {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
-	const query = { queryKey: CODEX_ACCOUNTS_QUERY_KEY };
+	const query = { queryKey: codexAccountsQueryKey };
 	const accountsQuery = useQuery({
 		...query,
-		queryFn: refreshAllCodexAccountQuotas,
+		queryFn: () => refreshAllCodexAccountQuotas(),
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		retry: false,
@@ -88,16 +86,13 @@ export function useCodexAccounts() {
 
 	const writeAccounts = useCallback(
 		(next: CodexAccountView[]) => {
-			queryClient.setQueryData<CodexAccountView[]>(
-				CODEX_ACCOUNTS_QUERY_KEY,
-				next,
-			);
+			queryClient.setQueryData<CodexAccountView[]>(codexAccountsQueryKey, next);
 		},
 		[queryClient],
 	);
 
 	const refreshAllMutation = useMutation({
-		mutationFn: refreshAllCodexAccountQuotas,
+		mutationFn: () => refreshAllCodexAccountQuotas(true),
 		onMutate: () => {
 			setActionError(null);
 			setPendingAction({ kind: "refresh-all" });
@@ -112,16 +107,16 @@ export function useCodexAccounts() {
 	const refreshAll = refreshAllMutation.mutate;
 
 	const refreshOneMutation = useMutation({
-		mutationFn: refreshCodexAccountQuotas,
+		mutationFn: (accountId: string) =>
+			refreshCodexAccountQuotas(accountId, true),
 		onMutate: (accountId) => {
 			setActionError(null);
 			setPendingAction({ kind: "refresh", accountId });
 		},
 		onSuccess: (nextAccount) => {
 			const current =
-				queryClient.getQueryData<CodexAccountView[]>(
-					CODEX_ACCOUNTS_QUERY_KEY,
-				) ?? [];
+				queryClient.getQueryData<CodexAccountView[]>(codexAccountsQueryKey) ??
+				[];
 			writeAccounts(
 				current.map((account) =>
 					account.id === nextAccount.id ? nextAccount : account,
@@ -143,9 +138,8 @@ export function useCodexAccounts() {
 	const finishLogin = useCallback(
 		(account: CodexAccountView, reconnectAccountId: string | null) => {
 			const current =
-				queryClient.getQueryData<CodexAccountView[]>(
-					CODEX_ACCOUNTS_QUERY_KEY,
-				) ?? [];
+				queryClient.getQueryData<CodexAccountView[]>(codexAccountsQueryKey) ??
+				[];
 			writeAccounts(
 				reconnectAccountId
 					? current.map((saved) =>

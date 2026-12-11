@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { ProviderGaugeColors } from "@/lib/hooks/quota-gauge-colors";
 import type {
 	QuotaIconPlan,
 	QuotaTone,
@@ -36,34 +37,82 @@ const INNER_TRACK_CLASS: Record<QuotaTrackTone, string> = {
 	offline: "fill-muted-foreground/20",
 };
 
+function toneColor(colors: ProviderGaugeColors, tone: QuotaTone): string {
+	return colors[tone];
+}
+
+function trackColor(
+	colors: ProviderGaugeColors,
+	track: QuotaTrackTone,
+	kind: "outer" | "inner",
+): string {
+	switch (track) {
+		case "warning":
+			return colors.warning;
+		case "critical":
+		case "bottleneck":
+			return colors.critical;
+		case "offline":
+			return kind === "outer" ? colors.offline : colors.normal;
+		default:
+			return colors.normal;
+	}
+}
+
 /** Provider-neutral hexagonal quota gauge driven by Rust's QuotaIconPlan. */
 export function QuotaHexGauge({
 	plan,
 	label,
 	hasProblem = false,
 	className,
+	colors,
 }: {
 	plan: QuotaIconPlan;
 	label: string;
 	hasProblem?: boolean;
 	className?: string;
+	colors?: ProviderGaugeColors;
 }) {
 	const clipId = useId();
 
 	const outerLevel = plan.offline ? 0 : (plan.outerPct ?? 0);
 	const innerLevel = plan.offline ? 0 : (plan.innerPct ?? 0);
-	const outerColor = hasProblem
-		? "text-destructive"
-		: OUTER_TONE_CLASS[plan.outerTone];
+	const outerTone: QuotaTone = hasProblem ? "critical" : plan.outerTone;
+	const innerTone: QuotaTone = hasProblem ? "critical" : plan.innerTone;
+
+	const useCustom = colors !== undefined;
+	const outerColorClass = OUTER_TONE_CLASS[outerTone];
+	const innerColorClass = INNER_TONE_CLASS[innerTone];
 	const outerTrackClass = hasProblem
 		? "stroke-destructive/30"
 		: OUTER_TRACK_CLASS[plan.outerTrackTone];
-	const innerColor = hasProblem
-		? "text-destructive"
-		: INNER_TONE_CLASS[plan.innerTone];
 	const innerTrackClass = hasProblem
 		? "fill-destructive/25"
 		: INNER_TRACK_CLASS[plan.innerTrackTone];
+
+	const outerStroke = useCustom ? toneColor(colors, outerTone) : undefined;
+	const innerFill = useCustom ? toneColor(colors, innerTone) : undefined;
+	const outerTrackStroke = useCustom
+		? trackColor(colors, plan.outerTrackTone, "outer")
+		: undefined;
+	const innerTrackFill = useCustom
+		? trackColor(colors, plan.innerTrackTone, "inner")
+		: undefined;
+
+	const outerTrackOpacity = useCustom
+		? plan.outerTrackTone === "neutral"
+			? 0.22
+			: plan.outerTrackTone === "offline"
+				? 0.4
+				: 0.3
+		: undefined;
+	const innerTrackOpacity = useCustom
+		? plan.innerTrackTone === "neutral" || plan.innerTrackTone === "offline"
+			? 0.2
+			: plan.innerTrackTone === "bottleneck"
+				? 0.35
+				: 0.25
+		: undefined;
 
 	return (
 		<span
@@ -87,23 +136,28 @@ export function QuotaHexGauge({
 					strokeWidth="13"
 					strokeLinejoin="round"
 					strokeDasharray={plan.offline ? "10 8" : undefined}
-					className={outerTrackClass}
+					stroke={outerTrackStroke}
+					strokeOpacity={outerTrackOpacity}
+					className={useCustom ? undefined : outerTrackClass}
 				/>
 				<path
 					data-quota="5h"
 					d="M50 9 85.5 29.5 85.5 70.5 50 91 14.5 70.5 14.5 29.5Z"
 					fill="none"
-					stroke="currentColor"
 					strokeWidth="13"
 					strokeLinejoin="round"
 					pathLength="100"
 					strokeDasharray={`${outerLevel} 100`}
-					className={outerColor}
+					stroke={outerStroke}
+					className={useCustom ? undefined : outerColorClass}
 				/>
 				<path
 					data-quota="7d-track"
 					d="M50 19 76.85 34.5 76.85 65.5 50 81 23.15 65.5 23.15 34.5Z"
-					className={innerTrackClass}
+					stroke="none"
+					fill={innerTrackFill}
+					fillOpacity={innerTrackOpacity}
+					className={useCustom ? undefined : innerTrackClass}
 				/>
 				<rect
 					data-quota="7d"
@@ -112,8 +166,8 @@ export function QuotaHexGauge({
 					width="100"
 					height={innerLevel * 0.62}
 					clipPath={`url(#${clipId})`}
-					fill="currentColor"
-					className={innerColor}
+					fill={innerFill}
+					className={useCustom ? undefined : innerColorClass}
 				/>
 				{plan.showExclamation && (
 					<text

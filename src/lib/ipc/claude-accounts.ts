@@ -85,8 +85,26 @@ async function invokeSwitcherState(
 	try {
 		return switcherStateSchema.parse(await call());
 	} catch (err) {
-		throw formatCoreError(err);
+		const formatted = formatCoreError(err);
+		// Keep the machine-readable SwitcherError unit when available so
+		// callers can branch on it (e.g. operation lock contention).
+		if (
+			typeof err === "string" &&
+			Object.hasOwn(SWITCHER_ERROR_MESSAGES, err)
+		) {
+			Object.assign(formatted, { code: err });
+		}
+		throw formatted;
 	}
+}
+
+function hasSwitcherCode(error: unknown, code: SwitcherError): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error as { code: unknown }).code === code
+	);
 }
 
 export async function listenClaudeSwitcherStateChanged(
@@ -117,10 +135,30 @@ export function switchClaudeDesktopAccount(
 
 export function refreshClaudeDesktopQuotas(
 	accountId: string | null,
+	force: boolean | null = null,
 ): Promise<SwitcherStateView_Serialize> {
 	return invokeSwitcherState(() =>
-		commands.refreshClaudeDesktopQuotas(accountId),
+		commands.refreshClaudeDesktopQuotas(accountId, force),
 	);
+}
+
+/**
+ * Canonical quota query function for the switcher state: refreshes every
+ * saved account. When another switcher operation holds the operation lock
+ * (switch, add, import…), falls back to the persisted snapshot read instead
+ * of failing the query — the next poll/event reconciles.
+ */
+export async function refreshAllClaudeSwitcherQuotas(
+	force: boolean | null = null,
+): Promise<SwitcherStateView_Serialize> {
+	try {
+		return await refreshClaudeDesktopQuotas(null, force);
+	} catch (error) {
+		if (hasSwitcherCode(error, "operationInProgress")) {
+			return getClaudeSwitcherState();
+		}
+		throw error;
+	}
 }
 
 export function importClaudeDesktopChats(): Promise<SwitcherStateView_Serialize> {

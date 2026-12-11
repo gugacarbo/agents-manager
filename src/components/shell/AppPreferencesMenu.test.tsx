@@ -39,6 +39,7 @@ function setup(desktop: boolean) {
 		minimizeToTray: true,
 		trayShortcut: "Ctrl+Shift+A",
 		launchOnStartup: true,
+		quotaRefreshIntervalMins: 3,
 	});
 	vi.mocked(setAppPreferences).mockImplementation(async (value) => value);
 	render(
@@ -80,6 +81,7 @@ describe("app preferences dialog", () => {
 				minimizeToTray: false,
 				trayShortcut: "Ctrl+Shift+A",
 				launchOnStartup: true,
+				quotaRefreshIntervalMins: 3,
 			}),
 		);
 	});
@@ -95,6 +97,7 @@ describe("app preferences dialog", () => {
 				minimizeToTray: true,
 				trayShortcut: "Ctrl+Shift+A",
 				launchOnStartup: false,
+				quotaRefreshIntervalMins: 3,
 			}),
 		);
 	});
@@ -125,6 +128,7 @@ describe("app preferences dialog", () => {
 			minimizeToTray: true,
 			trayShortcut: "Ctrl+Shift+A",
 			launchOnStartup: true,
+			quotaRefreshIntervalMins: 3,
 		});
 		report.mockRestore();
 	});

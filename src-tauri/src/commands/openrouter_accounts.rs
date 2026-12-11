@@ -66,9 +66,14 @@ pub async fn cancel_openrouter_connection<R: Runtime>(_app: AppHandle<R>) -> Res
 pub async fn refresh_openrouter_account<R: Runtime>(
     _app: AppHandle<R>,
     account_id: String,
+    force: Option<bool>,
 ) -> Result<OpenRouterAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let account = crate::openrouter_accounts::refresh_account(&account_id)?;
+        let account = if force.unwrap_or(false) {
+            crate::openrouter_accounts::refresh_account_forced(&account_id)?
+        } else {
+            crate::openrouter_accounts::refresh_account(&account_id)?
+        };
         publish_openrouter_tray();
         Ok(account)
     })

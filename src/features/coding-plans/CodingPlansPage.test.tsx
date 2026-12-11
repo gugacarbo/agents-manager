@@ -73,6 +73,16 @@ vi.mock("@/features/platon-accounts", () => ({
 
 const openRouter = vi.hoisted(() => ({
 	openRouterAccountsQueryKey: ["openrouter-accounts"] as const,
+	openRouterRefreshError: (
+		account: { error: string | null },
+		error: unknown,
+	) => ({
+		...account,
+		error:
+			error instanceof Error && error.message
+				? error.message
+				: "Could not refresh usage.",
+	}),
 	getOpenRouterAccounts: vi.fn(async () => [] as unknown[]),
 	addOpenRouterAccount: vi.fn(),
 	connectOpenRouterAccount: vi.fn(),

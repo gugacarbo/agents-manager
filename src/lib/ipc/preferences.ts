@@ -7,6 +7,7 @@ const appPreferencesSchema = z.object({
 	minimizeToTray: z.boolean().default(true),
 	trayShortcut: z.string().nullable().default(null),
 	launchOnStartup: z.boolean().default(true),
+	quotaRefreshIntervalMins: z.number().int().nullable().default(3),
 });
 
 export type AppPreferences = z.infer<typeof appPreferencesSchema>;
@@ -15,7 +16,12 @@ export const appPreferencesQueryKey = ["app-preferences"] as const;
 
 export async function getAppPreferences(): Promise<AppPreferences> {
 	if (!isTauriRuntime()) {
-		return { minimizeToTray: true, trayShortcut: null, launchOnStartup: true };
+		return {
+			minimizeToTray: true,
+			trayShortcut: null,
+			launchOnStartup: true,
+			quotaRefreshIntervalMins: 3,
+		};
 	}
 
 	try {

@@ -42,13 +42,9 @@ pub(crate) fn read_current_state() -> Result<SwitcherStateView, SwitcherError> {
     service()?.get_state()
 }
 
-pub(crate) fn refresh_active_account_quota() -> Result<SwitcherStateView, SwitcherError> {
-    let switcher = service()?;
-    let state = switcher.get_state()?;
-    match state.active_account_id.as_deref() {
-        Some(id) => switcher.refresh_quotas(Some(id)),
-        None => Ok(state),
-    }
+/// Refreshes every saved Claude account (automatic freshness window applied).
+pub(crate) fn refresh_all_accounts_quota() -> Result<SwitcherStateView, SwitcherError> {
+    service()?.refresh_quotas_automatic(None)
 }
 
 async fn run_switcher<R, F>(app: AppHandle<R>, op: F) -> Result<SwitcherStateView, SwitcherError>
@@ -110,10 +106,15 @@ pub async fn switch_claude_desktop_account<R: Runtime>(
 pub async fn refresh_claude_desktop_quotas<R: Runtime>(
     app: AppHandle<R>,
     account_id: Option<String>,
+    force: Option<bool>,
 ) -> Result<SwitcherStateView, SwitcherError> {
     let _loading = crate::tray::begin_loading();
     run_switcher(app, move |switcher| {
-        switcher.refresh_quotas(account_id.as_deref())
+        if force.unwrap_or(false) {
+            switcher.refresh_quotas(account_id.as_deref())
+        } else {
+            switcher.refresh_quotas_automatic(account_id.as_deref())
+        }
     })
     .await
 }

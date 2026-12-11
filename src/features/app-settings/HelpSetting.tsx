@@ -9,6 +9,10 @@ import { useTranslation } from "react-i18next";
 
 import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useQuotaDisplay } from "@/lib/hooks/quota-display";
+import {
+	getCustomGaugeColors,
+	useQuotaGaugeColors,
+} from "@/lib/hooks/quota-gauge-colors";
 import { claudeRingsLabel } from "@/lib/hooks/quota-rings-label";
 import type { QuotaIconPlan } from "@/lib/ipc/claude-accounts";
 import {
@@ -33,12 +37,14 @@ function HelpExample({
 }) {
 	const { t } = useTranslation();
 	const preference = useQuotaDisplay();
+	const gaugeColors = useQuotaGaugeColors();
 	return (
 		<li className="flex items-start gap-4 rounded-lg border border-border bg-card p-4">
 			<QuotaHexGauge
 				plan={plan}
 				label={claudeRingsLabel(t, fiveHour, sevenDay, preference)}
 				className="mt-0.5 size-12 shrink-0"
+				colors={getCustomGaugeColors("claude", gaugeColors)}
 			/>
 			<div className="min-w-0">
 				<p className="text-sm font-medium">{title}</p>
@@ -74,6 +80,7 @@ function Hint({
 export function HelpSetting() {
 	const { t } = useTranslation();
 	const preference = useQuotaDisplay();
+	const gaugeColors = useQuotaGaugeColors();
 	return (
 		<section aria-labelledby="help-heading">
 			<h2
@@ -99,6 +106,7 @@ export function HelpSetting() {
 									<QuotaHexGauge
 										plan={NORMAL_PLAN}
 										label={claudeRingsLabel(t, 50, 30, preference)}
+										colors={getCustomGaugeColors("claude", gaugeColors)}
 										className="size-12 shrink-0"
 									/>
 									<p className="text-sm font-medium">
@@ -116,6 +124,7 @@ export function HelpSetting() {
 									<QuotaHexGauge
 										plan={NORMAL_PLAN}
 										label={claudeRingsLabel(t, 50, 30, preference)}
+										colors={getCustomGaugeColors("claude", gaugeColors)}
 										className="size-12 shrink-0"
 									/>
 									<p className="text-sm font-medium">

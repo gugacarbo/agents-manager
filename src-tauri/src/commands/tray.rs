@@ -66,6 +66,18 @@ pub fn sync_tray_favorites<R: tauri::Runtime>(
     Ok(crate::tray::sync_tray_favorites(&app, favorites))
 }
 
+/// Syncs custom per-provider gauge palettes (`provider -> {normal,warning,critical,offline}`)
+/// so the native tray icons match the in-app gauge colors.
+#[tauri::command]
+#[specta::specta]
+pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+) -> Result<(), String> {
+    crate::tray::sync_tray_gauge_palettes(&app, palettes);
+    Ok(())
+}
+
 /// Toggles visibility of extra system tray icons for the other favorite accounts.
 #[tauri::command]
 #[specta::specta]

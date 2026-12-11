@@ -790,6 +790,29 @@ pub(crate) fn refresh_account(
     state: &MetaAccountsState,
     account_id: &str,
 ) -> Result<MetaAccount, String> {
+    refresh_account_inner(state, account_id, false)
+}
+
+/// Refreshes one account; `force` bypasses the automatic freshness window.
+pub(crate) fn refresh_account_forced(
+    state: &MetaAccountsState,
+    account_id: &str,
+) -> Result<MetaAccount, String> {
+    refresh_account_inner(state, account_id, true)
+}
+
+fn refresh_account_inner(
+    state: &MetaAccountsState,
+    account_id: &str,
+    force: bool,
+) -> Result<MetaAccount, String> {
+    let freshness_key = format!("meta:{account_id}");
+    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
+        return list_accounts()?
+            .into_iter()
+            .find(|item| item.id == account_id)
+            .ok_or_else(|| "Meta account was not found.".to_owned());
+    }
     let (account, previous) = {
         let _guard = lock_registry()?;
         let registry = read_registry()?;
@@ -866,6 +889,7 @@ pub(crate) fn refresh_account(
                             ..SessionAccount::default()
                         },
                     );
+                    crate::quota_freshness::record_success(&freshness_key);
                     let _guard = lock_registry()?;
                     let mut registry = read_registry()?;
                     if let Some(stored) = registry
@@ -912,6 +936,7 @@ pub(crate) fn refresh_account(
                             ..SessionAccount::default()
                         },
                     );
+                    crate::quota_freshness::record_success(&freshness_key);
                     list_accounts()?
                         .into_iter()
                         .find(|item| item.id == account_id)
@@ -942,6 +967,7 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     if let Ok(mut cache) = session_cache().lock() {
         cache.remove(account_id);
     }
+    crate::quota_freshness::invalidate(&format!("meta:{account_id}"));
     Ok(())
 }
 

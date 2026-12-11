@@ -9,6 +9,10 @@ import {
 import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import {
+	getCustomGaugeColors,
+	useQuotaGaugeColors,
+} from "@/lib/hooks/quota-gauge-colors";
 import { claudeRingsLabel } from "@/lib/hooks/quota-rings-label";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
 import { cn } from "@/lib/utils/utils";
@@ -38,6 +42,7 @@ function SidebarAccountRow({
 		seven.value === null
 			? t("accounts.common.unavailable")
 			: `${seven.value}% ${seven.label}`;
+	const gaugeColors = useQuotaGaugeColors();
 	const ringsLabel = claudeRingsLabel(t, fiveHour, sevenDay, preference);
 
 	return (
@@ -76,6 +81,7 @@ function SidebarAccountRow({
 							plan={account.quotaIcon}
 							label={ringsLabel}
 							hasProblem={hasProblem}
+							colors={getCustomGaugeColors("claude", gaugeColors)}
 						/>
 					</Link>
 				</TooltipTrigger>

@@ -36,6 +36,7 @@ export const Desktop: Story = {
 					minimizeToTray: true,
 					trayShortcut: "Ctrl+Shift+A",
 					launchOnStartup: true,
+					quotaRefreshIntervalMins: 3,
 				})}
 			>
 				<div className="flex justify-end p-8">
@@ -54,6 +55,7 @@ export const BrowserPreview: Story = {
 					minimizeToTray: false,
 					trayShortcut: null,
 					launchOnStartup: true,
+					quotaRefreshIntervalMins: 3,
 				})}
 			>
 				<div className="flex justify-end p-8">

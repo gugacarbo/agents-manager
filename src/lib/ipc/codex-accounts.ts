@@ -110,23 +110,24 @@ export async function cancelCodexLogin(attemptId: string): Promise<void> {
 
 export async function refreshCodexAccountQuotas(
 	accountId: string,
+	force: boolean | null = null,
 ): Promise<CodexAccountView> {
 	try {
 		return accountViewSchema.parse(
-			await commands.refreshCodexAccountQuotas(accountId),
+			await commands.refreshCodexAccountQuotas(accountId, force),
 		);
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}
 }
 
-export async function refreshAllCodexAccountQuotas(): Promise<
-	CodexAccountView[]
-> {
+export async function refreshAllCodexAccountQuotas(
+	force: boolean | null = null,
+): Promise<CodexAccountView[]> {
 	try {
 		return z
 			.array(accountViewSchema)
-			.parse(await commands.refreshAllCodexAccountQuotas());
+			.parse(await commands.refreshAllCodexAccountQuotas(force));
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}

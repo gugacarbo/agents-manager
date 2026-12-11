@@ -22,7 +22,40 @@
 			}
 		},
 		"quota": {
-			"heading": "Quota display"
+			"heading": "Quota display",
+			"preview": {
+				"heading": "Gauge preview by consumption",
+				"description": "How the hexagonal indicator changes as each provider's quota fills up. Percentages follow your display preference above.",
+				"stages": {
+					"empty": "Empty",
+					"normal": "Normal",
+					"warning": "Near the limit",
+					"critical": "Critical",
+					"bottleneck": "Weekly bottleneck",
+					"offline": "Offline"
+				},
+				"roles": {
+					"ring": "outer ring",
+					"fill": "inner fill"
+				},
+				"colors": {
+					"heading": "Gauge colors per provider",
+					"description": "Pick the ring/fill tones for each provider. The sidebar gauge, this preview and the system tray icon update together. Reset restores the defaults.",
+					"tones": {
+						"normal": "Normal",
+						"warning": "Warning",
+						"critical": "Critical",
+						"offline": "Offline"
+					},
+					"reset": "Reset colors"
+				},
+				"thresholds": {
+					"heading": "Limit tiers",
+					"normal": "Below 75% used",
+					"warning": "75–89% used — warning (fill) / draining (ring)",
+					"critical": "90%+ used — critical"
+				}
+			}
 		},
 		"environments": {
 			"heading": "Environments"
@@ -104,11 +137,12 @@
 		"quotarefreshinterval": "Automatic quota refresh",
 		"quotarefreshintervaldescription": "How often usage is re-read from each service.",
 		"quotarefreshintervalminutes": "Minutes between automatic refreshes",
-		"quotarefreshintervalrangehelp": "From 1 to 120 minutes.",
 		"quotarefreshintervalinvalid": "Enter a whole number of minutes between 1 and 120.",
 		"couldnotsavequotarefreshinterval": "Could not save quota refresh interval preference.",
 		"automaticquotaupdates": "Automatic quota updates",
 		"minutes": "minutes",
+		"decreasequotarefreshinterval": "Decrease refresh interval",
+		"increasequotarefreshinterval": "Increase refresh interval",
 		"youareonthelatest": "You are on the latest version.",
 		"releasenotes": "Release notes",
 		"updatecheckfailed": "Update check failed"

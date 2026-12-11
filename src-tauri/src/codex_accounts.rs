@@ -894,6 +894,38 @@ impl CodexAccountsState {
     }
 
     pub fn refresh_one(&self, account_id: &str) -> Result<CodexAccount, String> {
+        self.refresh_one_inner(account_id, false)
+    }
+
+    /// Refreshes one account; `force` bypasses the automatic freshness window.
+    /// The `refreshing` set already coalesces concurrent refreshes; this only
+    /// reuses a snapshot fetched within the TTL by an automatic caller.
+    pub fn refresh_one_forced(&self, account_id: &str) -> Result<CodexAccount, String> {
+        self.refresh_one_inner(account_id, true)
+    }
+
+    fn refresh_one_inner(&self, account_id: &str, force: bool) -> Result<CodexAccount, String> {
+        if !force {
+            return self.refresh_one_inner_fresh(account_id);
+        }
+        self.refresh_one_fetch(account_id)
+    }
+
+    fn refresh_one_inner_fresh(&self, account_id: &str) -> Result<CodexAccount, String> {
+        let key = format!("codex:{account_id}");
+        if !crate::quota_freshness::claim_automatic(&key) {
+            return self
+                .list()?
+                .into_iter()
+                .find(|item| item.id == account_id)
+                .ok_or_else(|| "The selected Codex account no longer exists.".to_owned());
+        }
+        let account = self.refresh_one_fetch(account_id)?;
+        crate::quota_freshness::record_success(&key);
+        Ok(account)
+    }
+
+    fn refresh_one_fetch(&self, account_id: &str) -> Result<CodexAccount, String> {
         let root = self.root()?;
         let mut inner = self
             .inner
@@ -980,12 +1012,29 @@ impl CodexAccountsState {
     }
 
     pub fn refresh_all(&self) -> Result<Vec<CodexAccount>, String> {
+        self.refresh_all_inner(false)
+    }
+
+    /// Refreshes every account; `force` bypasses the automatic freshness window.
+    pub fn refresh_all_forced(&self) -> Result<Vec<CodexAccount>, String> {
+        self.refresh_all_inner(true)
+    }
+
+    fn refresh_all_inner(&self, force: bool) -> Result<Vec<CodexAccount>, String> {
         let ids = self
             .list()?
             .into_iter()
             .map(|account| account.id)
             .collect::<Vec<_>>();
-        ids.iter().map(|id| self.refresh_one(id)).collect()
+        ids.iter()
+            .map(|id| {
+                if force {
+                    self.refresh_one_forced(id)
+                } else {
+                    self.refresh_one(id)
+                }
+            })
+            .collect()
     }
 }
 
@@ -1274,7 +1323,7 @@ for line in sys.stdin:
         assert!(refreshed.iter().all(|account| !account.stale));
 
         fs::write(first_profile.join("fail-rate"), "1").unwrap();
-        let stale = service.refresh_one("account-one").unwrap();
+        let stale = service.refresh_one_forced("account-one").unwrap();
         assert!(stale.stale);
         assert!(stale.quota.is_some());
         assert_eq!(
@@ -1338,7 +1387,7 @@ for line in sys.stdin:
         );
         assert!(!first_profile.exists());
         fs::write(replacement.join("logged-out"), "").unwrap();
-        let disconnected = service.refresh_one("account-one").unwrap();
+        let disconnected = service.refresh_one_forced("account-one").unwrap();
         assert!(matches!(
             disconnected.status,
             CodexAccountStatus::LoginRequired

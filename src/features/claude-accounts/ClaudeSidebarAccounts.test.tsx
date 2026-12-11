@@ -103,7 +103,11 @@ describe("ClaudeSidebarAccounts", () => {
 		};
 
 		mockIPC((command) => {
-			if (command === "get_claude_switcher_state") return state;
+			if (
+				command === "get_claude_switcher_state" ||
+				command === "refresh_claude_desktop_quotas"
+			)
+				return state;
 			if (command === "list_agents" || command === "list_ssh_environments") {
 				return [];
 			}

@@ -12,6 +12,8 @@ mod openrouter_accounts;
 #[cfg(unix)]
 mod platon_accounts;
 mod preferences_state;
+#[cfg(unix)]
+mod quota_freshness;
 mod remote_state;
 #[cfg(unix)]
 mod secret_store;
@@ -78,6 +80,7 @@ macro_rules! build_specta {
             commands::get_tray_icon_state::<$runtime>,
             commands::set_primary_tray_account::<$runtime>,
             commands::sync_tray_favorites::<$runtime>,
+            commands::sync_tray_gauge_palettes::<$runtime>,
             commands::toggle_extra_tray_icons::<$runtime>,
             commands::quit_app::<$runtime>
             $(,$extra::$module::$command::<$runtime>)*

@@ -2,6 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use crate::tray_accounts::ProviderGaugePalette;
+
 use agents_manager_claude_accounts::quota_icon::{
     QuotaIconPlan, QuotaTone, QuotaTrackTone,
     resolve_weekly_bottleneck as resolve_quota_bottleneck, sanitize_pct,
@@ -320,8 +322,20 @@ pub fn render_tray_icon(snapshot: &TrayUsageSnapshot) -> Vec<u8> {
 /// Renders the `64x64` RGBA8 system tray icon for the given usage snapshot and bottleneck state.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn render_tray_icon_rgba(snapshot: &TrayUsageSnapshot, weekly_bottleneck: bool) -> Vec<u8> {
+    render_tray_icon_rgba_with_palette(snapshot, weekly_bottleneck, None)
+}
+
+/// Renders the `64x64` RGBA8 tray icon with an optional custom provider palette.
+/// `None` keeps the legacy green/gold rendering (frontend shows theme tokens then).
+#[cfg(any(test, not(target_os = "linux")))]
+pub fn render_tray_icon_rgba_with_palette(
+    snapshot: &TrayUsageSnapshot,
+    weekly_bottleneck: bool,
+    palette: Option<&ProviderGaugePalette>,
+) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
-    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, weekly_bottleneck);
+    let plan =
+        RenderPlan::from_snapshot_with_palette(snapshot, &outer_ring, weekly_bottleneck, palette);
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
@@ -331,8 +345,19 @@ pub fn render_tray_icon_set(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
 ) -> Vec<(u32, Vec<u8>)> {
+    render_tray_icon_set_with_palette(snapshot, weekly_bottleneck, None)
+}
+
+/// Renders the multi-resolution icon set with an optional custom provider palette.
+#[cfg(any(test, target_os = "linux"))]
+pub fn render_tray_icon_set_with_palette(
+    snapshot: &TrayUsageSnapshot,
+    weekly_bottleneck: bool,
+    palette: Option<&ProviderGaugePalette>,
+) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
-    let plan = RenderPlan::from_snapshot(snapshot, &outer_ring, weekly_bottleneck);
+    let plan =
+        RenderPlan::from_snapshot_with_palette(snapshot, &outer_ring, weekly_bottleneck, palette);
     TRAY_ICON_SIZES
         .iter()
         .map(|&size| (size, rasterize_plan(&plan, &outer_ring, size)))
@@ -464,10 +489,20 @@ impl RenderPlan {
         }
     }
 
+    #[cfg(test)]
     fn from_snapshot(
         snapshot: &TrayUsageSnapshot,
         outer_ring: &[Segment],
         weekly_bottleneck: bool,
+    ) -> Self {
+        Self::from_snapshot_with_palette(snapshot, outer_ring, weekly_bottleneck, None)
+    }
+
+    fn from_snapshot_with_palette(
+        snapshot: &TrayUsageSnapshot,
+        outer_ring: &[Segment],
+        weekly_bottleneck: bool,
+        palette: Option<&ProviderGaugePalette>,
     ) -> Self {
         match snapshot {
             TrayUsageSnapshot::Offline => Self {
@@ -477,10 +512,13 @@ impl RenderPlan {
                         OFFLINE_DASH_LEN,
                         OFFLINE_GAP_LEN,
                     ),
-                    dash_color: RgbaColor::from_rgb_alpha(COLOR_GOLD, OFFLINE_ACCENT_ALPHA),
+                    dash_color: RgbaColor::from_rgb_alpha(
+                        palette.map_or(COLOR_GOLD, |p| p.offline_rgb()),
+                        OFFLINE_ACCENT_ALPHA,
+                    ),
                 },
                 inner_track_color: RgbaColor::from_rgb_alpha(
-                    COLOR_WHITE,
+                    palette.map_or(COLOR_WHITE, |p| p.normal_rgb()),
                     OFFLINE_INNER_TRACK_ALPHA,
                 ),
                 inner_fill_top_y: None,
@@ -495,16 +533,27 @@ impl RenderPlan {
                 let quota_plan =
                     QuotaIconPlan::from_usage(*five_hour, *seven_day, weekly_bottleneck);
                 if quota_plan.offline {
-                    return Self::from_snapshot(&TrayUsageSnapshot::Offline, outer_ring, false);
+                    return Self::from_snapshot_with_palette(
+                        &TrayUsageSnapshot::Offline,
+                        outer_ring,
+                        false,
+                        palette,
+                    );
                 }
 
-                let outer_rgb = tone_rgb(quota_plan.outer_tone, COLOR_GREEN);
+                let outer_rgb = match palette {
+                    Some(p) => tone_rgb_custom(quota_plan.outer_tone, p),
+                    None => tone_rgb(quota_plan.outer_tone, COLOR_GREEN),
+                };
                 let outer_arc_segments = if quota_plan.outer_pct > 0.0 {
                     slice_polyline_by_pct(outer_ring, quota_plan.outer_pct)
                 } else {
                     Vec::new()
                 };
-                let track_color = outer_track_rgba(quota_plan.outer_track_tone);
+                let track_color = match palette {
+                    Some(p) => outer_track_custom(quota_plan.outer_track_tone, p),
+                    None => outer_track_rgba(quota_plan.outer_track_tone),
+                };
                 let outer_arc_color = RgbaColor::from_rgb_alpha(outer_rgb, 1.0);
 
                 let y_bottom = CENTER + INNER_FILL_RADIUS;
@@ -514,11 +563,18 @@ impl RenderPlan {
                     y_bottom - level * (y_bottom - y_top)
                 });
                 let inner_fill_color = if quota_plan.inner_pct > 0.0 {
-                    RgbaColor::from_rgb_alpha(tone_rgb(quota_plan.inner_tone, COLOR_GOLD), 1.0)
+                    let rgb = match palette {
+                        Some(p) => tone_rgb_custom(quota_plan.inner_tone, p),
+                        None => tone_rgb(quota_plan.inner_tone, COLOR_GOLD),
+                    };
+                    RgbaColor::from_rgb_alpha(rgb, 1.0)
                 } else {
                     RgbaColor::from_rgb_alpha(COLOR_GOLD, 0.0)
                 };
-                let inner_track_color = inner_track_rgba(quota_plan.inner_track_tone);
+                let inner_track_color = match palette {
+                    Some(p) => inner_track_custom(quota_plan.inner_track_tone, p),
+                    None => inner_track_rgba(quota_plan.inner_track_tone),
+                };
 
                 Self {
                     outer: OuterMode::Active {
@@ -652,6 +708,36 @@ pub fn resolve_weekly_bottleneck(snapshot: &TrayUsageSnapshot, was_active: bool)
         return false;
     }
     resolve_quota_bottleneck(*five_hour, *seven_day, was_active)
+}
+
+fn tone_rgb_custom(tone: QuotaTone, palette: &ProviderGaugePalette) -> (u8, u8, u8) {
+    match tone {
+        QuotaTone::Normal => palette.normal_rgb(),
+        QuotaTone::Warning => palette.warning_rgb(),
+        QuotaTone::Critical => palette.critical_rgb(),
+        QuotaTone::Offline => palette.offline_rgb(),
+    }
+}
+
+/// Mirrors the frontend custom track colors (`QuotaHexGauge.trackColor` + opacities).
+fn outer_track_custom(track: QuotaTrackTone, palette: &ProviderGaugePalette) -> RgbaColor {
+    match track {
+        QuotaTrackTone::Neutral => RgbaColor::from_rgb_alpha(palette.normal_rgb(), 0.22),
+        QuotaTrackTone::Warning => RgbaColor::from_rgb_alpha(palette.warning_rgb(), 0.30),
+        QuotaTrackTone::Critical => RgbaColor::from_rgb_alpha(palette.critical_rgb(), 0.30),
+        QuotaTrackTone::Bottleneck => RgbaColor::from_rgb_alpha(palette.critical_rgb(), 0.30),
+        QuotaTrackTone::Offline => RgbaColor::from_rgb_alpha(palette.offline_rgb(), 0.40),
+    }
+}
+
+fn inner_track_custom(track: QuotaTrackTone, palette: &ProviderGaugePalette) -> RgbaColor {
+    match track {
+        QuotaTrackTone::Neutral => RgbaColor::from_rgb_alpha(palette.normal_rgb(), 0.20),
+        QuotaTrackTone::Warning => RgbaColor::from_rgb_alpha(palette.warning_rgb(), 0.25),
+        QuotaTrackTone::Critical => RgbaColor::from_rgb_alpha(palette.critical_rgb(), 0.25),
+        QuotaTrackTone::Bottleneck => RgbaColor::from_rgb_alpha(palette.critical_rgb(), 0.35),
+        QuotaTrackTone::Offline => RgbaColor::from_rgb_alpha(palette.normal_rgb(), 0.20),
+    }
 }
 
 fn tone_rgb(tone: QuotaTone, normal_color: (u8, u8, u8)) -> (u8, u8, u8) {

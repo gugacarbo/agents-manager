@@ -763,20 +763,50 @@ pub(crate) fn list_accounts() -> Result<Vec<OpenRouterAccount>, String> {
 }
 
 pub(crate) fn refresh_account(account_id: &str) -> Result<OpenRouterAccount, String> {
-    refresh_with(
+    refresh_with_forced(account_id, false)
+}
+
+/// Refreshes one account; `force` bypasses the automatic freshness window.
+pub(crate) fn refresh_account_forced(account_id: &str) -> Result<OpenRouterAccount, String> {
+    refresh_with_forced(account_id, true)
+}
+
+fn refresh_with_forced(account_id: &str, force: bool) -> Result<OpenRouterAccount, String> {
+    refresh_with_inner(
         &private_store()?,
         &SecretServiceStore,
         &HttpOpenRouterApi::new()?,
         account_id,
+        force,
     )
 }
 
+#[cfg(test)]
 fn refresh_with(
     store: &Path,
     secrets: &dyn SecretIo,
     api: &dyn OpenRouterApi,
     account_id: &str,
 ) -> Result<OpenRouterAccount, String> {
+    refresh_with_inner(store, secrets, api, account_id, true)
+}
+
+fn refresh_with_inner(
+    store: &Path,
+    secrets: &dyn SecretIo,
+    api: &dyn OpenRouterApi,
+    account_id: &str,
+    force: bool,
+) -> Result<OpenRouterAccount, String> {
+    let freshness_key = format!("openrouter:{account_id}:{store:?}");
+    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
+        let registry = read_registry_at(store)?;
+        let account = get_account(&registry, account_id)?;
+        let cache = session_cache()
+            .lock()
+            .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
+        return Ok(view_account(&account, cache.get(account_id)));
+    }
     let _guard = lock_registry()?;
     let mut registry = read_registry_at(store)?;
     let mut account = get_account(&registry, account_id)?;
@@ -804,6 +834,7 @@ fn refresh_with(
                     error: None,
                 },
             )?;
+            crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
             // The last successful snapshot stays cached next to the new error.
@@ -847,6 +878,7 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?
         .remove(account_id);
+    crate::quota_freshness::invalidate(&format!("openrouter:{account_id}:{store:?}"));
     Ok(())
 }
 

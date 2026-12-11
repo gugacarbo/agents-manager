@@ -221,6 +221,7 @@ pub fn load_preferences(path: &Path) -> Result<AppPreferences, CoreError> {
             } else {
                 prefs.tray_shortcut = None;
             }
+            prefs.normalize_quota_refresh_interval();
             Ok(prefs)
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(AppPreferences::default()),
@@ -234,6 +235,7 @@ pub fn save_preferences(
     mut preferences: AppPreferences,
 ) -> Result<AppPreferences, CoreError> {
     preferences.tray_shortcut = normalize_tray_shortcut(preferences.tray_shortcut.as_deref())?;
+    preferences.normalize_quota_refresh_interval();
     let parent = path.parent().ok_or_else(|| CoreError::InvalidPath {
         path: path.display().to_string(),
     })?;
@@ -264,6 +266,7 @@ mod tests {
                 minimize_to_tray: true,
                 tray_shortcut: None,
                 launch_on_startup: true,
+                quota_refresh_interval_mins: Some(3),
             }
         );
     }
@@ -281,6 +284,7 @@ mod tests {
                 minimize_to_tray: true,
                 tray_shortcut: None,
                 launch_on_startup: true,
+                quota_refresh_interval_mins: Some(3),
             }
         );
     }
@@ -298,6 +302,7 @@ mod tests {
                 minimize_to_tray: false,
                 tray_shortcut: None,
                 launch_on_startup: true,
+                quota_refresh_interval_mins: Some(3),
             }
         );
     }
@@ -313,6 +318,7 @@ mod tests {
                 minimize_to_tray: false,
                 tray_shortcut: Some("shift+ctrl+a".to_owned()),
                 launch_on_startup: false,
+                quota_refresh_interval_mins: Some(5),
             },
         )
         .unwrap();
@@ -322,6 +328,7 @@ mod tests {
                 minimize_to_tray: false,
                 tray_shortcut: Some("Ctrl+Shift+A".to_owned()),
                 launch_on_startup: false,
+                quota_refresh_interval_mins: Some(5),
             }
         );
         assert_eq!(
@@ -330,6 +337,7 @@ mod tests {
                 minimize_to_tray: false,
                 tray_shortcut: Some("Ctrl+Shift+A".to_owned()),
                 launch_on_startup: false,
+                quota_refresh_interval_mins: Some(5),
             }
         );
 
@@ -339,15 +347,19 @@ mod tests {
                 minimize_to_tray: true,
                 tray_shortcut: Some("   ".to_owned()),
                 launch_on_startup: true,
+                quota_refresh_interval_mins: None,
             },
         )
         .unwrap();
+        // `None` (disabled) is skipped on write, so a legacy-shaped file
+        // without the key reads back as the default interval.
         assert_eq!(
             saved_true,
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
                 launch_on_startup: true,
+                quota_refresh_interval_mins: None,
             }
         );
         assert_eq!(
@@ -356,8 +368,36 @@ mod tests {
                 minimize_to_tray: true,
                 tray_shortcut: None,
                 launch_on_startup: true,
+                quota_refresh_interval_mins: Some(3),
             }
         );
+    }
+
+    #[test]
+    fn quota_refresh_interval_is_clamped_into_range() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("preferences.json");
+        fs::write(&path, r#"{"quotaRefreshIntervalMins":999}"#).unwrap();
+        assert_eq!(
+            load_preferences(&path).unwrap().quota_refresh_interval_mins,
+            Some(120)
+        );
+
+        fs::write(&path, r#"{"quotaRefreshIntervalMins":0}"#).unwrap();
+        assert_eq!(
+            load_preferences(&path).unwrap().quota_refresh_interval_mins,
+            Some(1)
+        );
+
+        let saved = save_preferences(
+            &path,
+            AppPreferences {
+                quota_refresh_interval_mins: Some(999),
+                ..AppPreferences::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.quota_refresh_interval_mins, Some(120));
     }
 
     #[test]

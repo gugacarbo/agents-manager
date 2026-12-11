@@ -22,7 +22,40 @@
 			}
 		},
 		"quota": {
-			"heading": "Exibição de cotas"
+			"heading": "Exibição de cotas",
+			"preview": {
+				"heading": "Prévia do mostrador por consumo",
+				"description": "Como o indicador hexagonal muda conforme a cota de cada serviço enche. Os percentuais seguem sua preferência de exibição acima.",
+				"stages": {
+					"empty": "Vazio",
+					"normal": "Normal",
+					"warning": "Perto do limite",
+					"critical": "Crítico",
+					"bottleneck": "Gargalo semanal",
+					"offline": "Offline"
+				},
+				"roles": {
+					"ring": "anel externo",
+					"fill": "preenchimento interno"
+				},
+				"colors": {
+					"heading": "Cores do mostrador por serviço",
+					"description": "Escolha os tons do anel/preenchimento de cada serviço. O mostrador da lateral, esta prévia e o ícone da bandeja atualizam juntos. Restaurar volta aos padrões.",
+					"tones": {
+						"normal": "Normal",
+						"warning": "Atenção",
+						"critical": "Crítico",
+						"offline": "Offline"
+					},
+					"reset": "Restaurar cores"
+				},
+				"thresholds": {
+					"heading": "Faixas de limite",
+					"normal": "Abaixo de 75% usado",
+					"warning": "75–89% usado — atenção (preenchimento) / drenando (anel)",
+					"critical": "90%+ usado — crítico"
+				}
+			}
 		},
 		"environments": {
 			"heading": "Ambientes"
@@ -104,11 +137,12 @@
 		"quotarefreshinterval": "Atualização automática de cotas",
 		"quotarefreshintervaldescription": "De quanto em quanto tempo o uso é relido de cada serviço.",
 		"quotarefreshintervalminutes": "Minutos entre atualizações automáticas",
-		"quotarefreshintervalrangehelp": "De 1 a 120 minutos.",
 		"quotarefreshintervalinvalid": "Digite um número inteiro de minutos entre 1 e 120.",
 		"couldnotsavequotarefreshinterval": "Não foi possível salvar a preferência de intervalo de atualização de cotas.",
 		"automaticquotaupdates": "Atualizações automáticas de cotas",
 		"minutes": "minutos",
+		"decreasequotarefreshinterval": "Diminuir intervalo de atualização",
+		"increasequotarefreshinterval": "Aumentar intervalo de atualização",
 		"youareonthelatest": "Você está na versão mais recente.",
 		"releasenotes": "Notas de versão",
 		"updatecheckfailed": "A verificação de atualização falhou"

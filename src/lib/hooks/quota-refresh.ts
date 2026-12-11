@@ -34,11 +34,36 @@ function readQuotaRefreshInterval(): QuotaRefreshIntervalMinutes {
 	}
 }
 
-/** Persists the polling interval (minutes, or null for off) and notifies this window. */
+/**
+ * Persists the polling interval (minutes, or null for off) and notifies this window.
+ *
+ * On Tauri this also writes through to `AppPreferences.quotaRefreshIntervalMins`
+ * so the Rust tray sync loop sleeps on the same configured interval. The
+ * `localStorage` mirror stays the immediate shared source between windows;
+ * the IPC write is best-effort (a failed write surfaces via the settings UI
+ * error path, and the next change re-syncs).
+ */
 export function setQuotaRefreshInterval(value: QuotaRefreshIntervalMinutes) {
 	const normalized = value === null ? null : clampMinutes(value);
 	localStorage.setItem(key, normalized === null ? "off" : String(normalized));
 	window.dispatchEvent(new Event(eventName));
+	void persistQuotaRefreshIntervalToPreferences(normalized).catch(() => {
+		/* Mirror write is best-effort; localStorage remains the shared source. */
+	});
+}
+
+/** Writes the interval into `AppPreferences`, preserving the other fields. */
+async function persistQuotaRefreshIntervalToPreferences(
+	normalized: QuotaRefreshIntervalMinutes,
+) {
+	const { getAppPreferences, setAppPreferences } = await import(
+		"@/lib/ipc/preferences"
+	);
+	const current = await getAppPreferences();
+	await setAppPreferences({
+		...current,
+		quotaRefreshIntervalMins: normalized,
+	});
 }
 
 function subscribe(callback: () => void) {

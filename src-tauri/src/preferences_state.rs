@@ -11,6 +11,7 @@ pub struct PreferencesState {
     minimize_to_tray: AtomicBool,
     tray_shortcut: Mutex<Option<String>>,
     os_shortcut_sync_enabled: AtomicBool,
+    quota_refresh_interval_mins: Mutex<Option<u32>>,
 }
 
 impl PreferencesState {
@@ -20,7 +21,16 @@ impl PreferencesState {
             minimize_to_tray: AtomicBool::new(preferences.minimize_to_tray),
             tray_shortcut: Mutex::new(preferences.tray_shortcut),
             os_shortcut_sync_enabled: AtomicBool::new(os_shortcut_sync_enabled),
+            quota_refresh_interval_mins: Mutex::new(preferences.quota_refresh_interval_mins),
         }
+    }
+
+    /// Returns the configured quota refresh interval in minutes (`None` = disabled).
+    pub fn quota_refresh_interval_mins(&self) -> Option<u32> {
+        self.quota_refresh_interval_mins
+            .lock()
+            .ok()
+            .and_then(|guard| *guard)
     }
 
     /// Returns whether closing the main window should hide to the system tray.
@@ -47,6 +57,9 @@ impl PreferencesState {
             .store(preferences.minimize_to_tray, Ordering::Relaxed);
         if let Ok(mut guard) = self.tray_shortcut.lock() {
             *guard = preferences.tray_shortcut.clone();
+        }
+        if let Ok(mut guard) = self.quota_refresh_interval_mins.lock() {
+            *guard = preferences.quota_refresh_interval_mins;
         }
     }
 }

@@ -30,6 +30,10 @@ const BASE_BACKOFF: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(1800);
 const SSH_SWITCH_WAIT: Duration = Duration::from_secs(20);
 const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
+/// Automatic refreshes reuse a usage snapshot checked within this window.
+/// The tray loop and the automatic quota queries share one fetch per account
+/// instead of duplicating upstream calls when both fire in the same minute.
+const AUTO_REFRESH_FRESH_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -713,7 +717,7 @@ impl ClaudeDesktopSwitcher {
         self.save_state(&state)?;
 
         self.restart_desktop(&launch, state.app_exe.as_deref())?;
-        let _ = self.refresh_account_in_state(&mut state, account_id, Some(account_id));
+        let _ = self.refresh_account_in_state(&mut state, account_id, Some(account_id), false);
         self.save_state(&state)?;
 
         let active = self.read_active_account()?;
@@ -750,10 +754,14 @@ impl ClaudeDesktopSwitcher {
         state: &mut PersistedState,
         uuid: &str,
         active: Option<&str>,
+        force: bool,
     ) -> Result<Option<SwitcherError>, SwitcherError> {
         let now_ms = self.now_ms()?;
         if self.is_rate_limited(state, uuid, now_ms) {
             return Ok(Some(SwitcherError::RateLimited));
+        }
+        if !force && usage_is_fresh(state, uuid, self.now()) {
+            return Ok(None);
         }
         let token = match self.token_for(uuid, active) {
             Ok(token) => token,
@@ -764,6 +772,7 @@ impl ClaudeDesktopSwitcher {
             Ok(windows) => {
                 self.clear_rate_limit(state, uuid);
                 let usage = AccountUsage::from_windows(windows, self.now());
+                // Keep the switch's trailing refresh from refetching a just-fetched snapshot.
                 if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
                     acct.usage = Some(usage);
                     acct.problem = None;
@@ -775,10 +784,29 @@ impl ClaudeDesktopSwitcher {
     }
 
     /// Refreshes usage quotas for `account_id` (or all saved accounts when `None`) without
-    /// requiring Claude Desktop to be closed.
+    /// requiring Claude Desktop to be closed. Automatic callers should use
+    /// [`Self::refresh_quotas_automatic`]; `force` bypasses the freshness window.
     pub fn refresh_quotas(
         &self,
         account_id: Option<&str>,
+    ) -> Result<SwitcherStateView, SwitcherError> {
+        self.refresh_quotas_inner(account_id, false)
+    }
+
+    /// Refreshes quotas honoring the automatic freshness window: accounts
+    /// checked within [`AUTO_REFRESH_FRESH_TTL`] keep their cached snapshot
+    /// instead of fetching upstream again.
+    pub fn refresh_quotas_automatic(
+        &self,
+        account_id: Option<&str>,
+    ) -> Result<SwitcherStateView, SwitcherError> {
+        self.refresh_quotas_inner(account_id, true)
+    }
+
+    fn refresh_quotas_inner(
+        &self,
+        account_id: Option<&str>,
+        automatic: bool,
     ) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
         let active = self.read_active_account()?;
@@ -811,7 +839,7 @@ impl ClaudeDesktopSwitcher {
 
         let mut single_error: Option<SwitcherError> = None;
         for uuid in target_ids {
-            match self.refresh_account_in_state(&mut state, &uuid, active.as_deref()) {
+            match self.refresh_account_in_state(&mut state, &uuid, active.as_deref(), !automatic) {
                 Ok(None) => {}
                 Ok(Some(err)) => {
                     if account_id.is_some() && single_error.is_none() {
@@ -951,6 +979,25 @@ fn is_valid_account_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Whether the account's cached usage was checked within the automatic TTL.
+fn usage_is_fresh(state: &PersistedState, uuid: &str, now: SystemTime) -> bool {
+    let Some(account) = state.accounts.iter().find(|a| a.uuid == uuid) else {
+        return false;
+    };
+    let Some(usage) = account.usage.as_ref() else {
+        return false;
+    };
+    let Ok(checked_at) = DateTime::parse_from_rfc3339(&usage.checked_at) else {
+        return false;
+    };
+    let now_dt: DateTime<Utc> = now.into();
+    let checked_dt = checked_at.with_timezone(&Utc);
+    now_dt
+        .signed_duration_since(checked_dt)
+        .to_std()
+        .is_ok_and(|age| age < AUTO_REFRESH_FRESH_TTL)
 }
 
 fn format_rfc3339(time: SystemTime) -> String {

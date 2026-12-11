@@ -89,7 +89,7 @@ function normalizeIpcError(error: unknown): Error {
 	return formatCoreError(error);
 }
 
-export async function getPlatonAccounts(): Promise<PlatonAccount[]> {
+async function getPlatonAccounts(): Promise<PlatonAccount[]> {
 	try {
 		return z.array(accountSchema).parse(await commands.getPlatonAccounts());
 	} catch (error) {
@@ -112,12 +112,40 @@ export async function addPlatonAccount(
 
 export async function refreshPlatonAccount(
 	accountId: string,
+	force: boolean | null = null,
 ): Promise<PlatonAccount> {
 	try {
-		return accountSchema.parse(await commands.refreshPlatonAccount(accountId));
+		return accountSchema.parse(
+			await commands.refreshPlatonAccount(accountId, force),
+		);
 	} catch (error) {
 		throw normalizeIpcError(error);
 	}
+}
+
+/** Merges a refresh result over the previous account, keeping its usage on partial failures. */
+export function mergePlatonRefresh(
+	previous: PlatonAccount,
+	next: PlatonAccount,
+): PlatonAccount {
+	return {
+		...next,
+		usage: next.usage ?? previous.usage,
+		stale: next.stale,
+	};
+}
+
+/** Marks an account stale with the refresh error attached, keeping its last usage. */
+export function platonRefreshError(
+	account: PlatonAccount,
+	fallback: string,
+	error: unknown,
+): PlatonAccount {
+	return {
+		...account,
+		stale: account.usage !== null,
+		error: error instanceof Error && error.message ? error.message : fallback,
+	};
 }
 
 /**
@@ -125,26 +153,23 @@ export async function refreshPlatonAccount(
  * Per-account failures keep the last known usage marked stale instead of
  * discarding the whole batch (same merge as the single-account refresh).
  */
-export async function refreshAllPlatonAccounts(): Promise<PlatonAccount[]> {
+export async function refreshAllPlatonAccounts(
+	force: boolean | null = null,
+): Promise<PlatonAccount[]> {
 	const current = await getPlatonAccounts();
 	return Promise.all(
 		current.map(async (account) => {
 			try {
-				const next = await refreshPlatonAccount(account.id);
-				return {
-					...next,
-					usage: next.usage ?? account.usage,
-					stale: next.stale,
-				};
+				return mergePlatonRefresh(
+					account,
+					await refreshPlatonAccount(account.id, force),
+				);
 			} catch (error) {
-				return {
-					...account,
-					stale: account.usage !== null,
-					error:
-						error instanceof Error
-							? error.message
-							: "Could not refresh this Platon account.",
-				};
+				return platonRefreshError(
+					account,
+					"Could not refresh this Platon account.",
+					error,
+				);
 			}
 		}),
 	);

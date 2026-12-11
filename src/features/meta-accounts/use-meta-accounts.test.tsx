@@ -8,6 +8,23 @@ import { useMetaAccounts } from "./use-meta-accounts";
 const ipc = vi.hoisted(() => ({
 	metaAccountsQueryKey: ["meta-accounts"] as const,
 	addMetaAccount: vi.fn(),
+	mergeMetaRefresh: (
+		previous: import("@/lib/ipc/meta-accounts").MetaAccount,
+		next: import("@/lib/ipc/meta-accounts").MetaAccount,
+	) => ({
+		...next,
+		usage: next.usage ?? previous.usage,
+		stale: next.stale,
+	}),
+	metaRefreshError: (
+		account: import("@/lib/ipc/meta-accounts").MetaAccount,
+		fallback: string,
+		error: unknown,
+	) => ({
+		...account,
+		stale: account.usage !== null,
+		error: error instanceof Error && error.message ? error.message : fallback,
+	}),
 	refreshMetaAccount: vi.fn(),
 	refreshAllMetaAccounts: vi.fn(),
 	removeMetaAccount: vi.fn(),

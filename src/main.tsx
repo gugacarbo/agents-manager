@@ -3,7 +3,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { App } from "./App";
+import {
+	getQuotaGaugeColors,
+	registerTrayGaugeColorSync,
+} from "./lib/hooks/quota-gauge-colors";
 import { i18n } from "./lib/i18n";
+import { syncTrayGaugePalettes } from "./lib/ipc/tray";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -12,6 +17,11 @@ const queryClient = new QueryClient({
 			retry: false,
 		},
 	},
+});
+
+registerTrayGaugeColorSync((colors) => syncTrayGaugePalettes(colors));
+void syncTrayGaugePalettes(getQuotaGaugeColors()).catch(() => {
+	/* Tray sync is best-effort (non-desktop/test environments). */
 });
 
 const rootElement = document.getElementById("root");

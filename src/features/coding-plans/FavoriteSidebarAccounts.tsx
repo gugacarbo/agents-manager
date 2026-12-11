@@ -11,6 +11,10 @@ import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
+	getCustomGaugeColors,
+	useQuotaGaugeColors,
+} from "@/lib/hooks/quota-gauge-colors";
+import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
@@ -33,20 +37,21 @@ export function FavoriteSidebarAccounts({
 	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
 	const preference = useQuotaDisplay();
+	const gaugeColors = useQuotaGaugeColors();
 	const refreshInterval = useQuotaRefreshInterval();
 	const refetchInterval = quotaRefetchInterval(refreshInterval);
 	// Canonical queries shared with the Coding Plans page: mounting the
 	// sidebar keeps Codex/Platon quotas fresh even outside the page.
 	const codex = useQuery({
 		queryKey: codexAccountsQueryKey,
-		queryFn: refreshAllCodexAccountQuotas,
+		queryFn: () => refreshAllCodexAccountQuotas(),
 		enabled: favorites.some((id) => id.startsWith("codex:")),
 		refetchInterval,
 		retry: false,
 	});
 	const platon = useQuery({
 		queryKey: platonAccountsQueryKey,
-		queryFn: refreshAllPlatonAccounts,
+		queryFn: () => refreshAllPlatonAccounts(),
 		enabled: favorites.some((id) => id.startsWith("platon:")),
 		refetchInterval,
 		retry: false,
@@ -127,6 +132,10 @@ export function FavoriteSidebarAccounts({
 															plan={entry.quotaIcon}
 															label={summary}
 															hasProblem={entry.stale}
+															colors={getCustomGaugeColors(
+																entry.provider,
+																gaugeColors,
+															)}
 														/>
 													</Link>
 												</TooltipTrigger>

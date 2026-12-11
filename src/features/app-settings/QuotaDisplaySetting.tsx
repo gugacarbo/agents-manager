@@ -1,7 +1,14 @@
+import { Minus, Plus, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+	InputGroupText,
+} from "@/components/ui/input-group";
 import {
 	Select,
 	SelectContent,
@@ -22,6 +29,7 @@ import {
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
 import { i18n } from "@/lib/i18n";
+import { QuotaGaugePreview } from "./QuotaGaugePreview";
 
 function isValidIntervalInput(value: string): boolean {
 	const minutes = Number(value);
@@ -57,6 +65,24 @@ export function QuotaDisplaySetting() {
 		setIntervalError(null);
 		try {
 			setQuotaRefreshInterval(Number(raw));
+		} catch {
+			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
+		}
+	}
+
+	function stepInterval(delta: number) {
+		const current = isValidIntervalInput(minutesInput)
+			? Number(minutesInput)
+			: 3;
+		const next = Math.min(
+			QUOTA_REFRESH_MAX_MINUTES,
+			Math.max(QUOTA_REFRESH_MIN_MINUTES, current + delta),
+		);
+		setIntervalTouched(true);
+		setMinutesInput(String(next));
+		setIntervalError(null);
+		try {
+			setQuotaRefreshInterval(next);
 		} catch {
 			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
 		}
@@ -101,87 +127,115 @@ export function QuotaDisplaySetting() {
 					</SelectContent>
 				</Select>
 			</div>
-			<div className="space-y-3 rounded-lg border border-border bg-card p-4">
-				<div className="flex items-center justify-between gap-4">
-					<div>
-						<p className="text-sm font-medium">
-							{t("settings.automaticquotaupdates")}
-						</p>
-						<p className="mt-1 text-sm text-muted-foreground">
-							{t("settings.quotarefreshintervaldescription")}
-						</p>
-					</div>
-					<Switch
-						aria-label={t("settings.automaticquotaupdates")}
-						checked={pollingEnabled}
-						onCheckedChange={(checked) => {
-							try {
-								setQuotaRefreshInterval(
-									checked
-										? isValidIntervalInput(minutesInput)
-											? Number(minutesInput)
-											: 3
-										: null,
-								);
-							} catch {
-								toast.error(
-									i18n.t("settings.couldnotsavequotarefreshinterval"),
-								);
-							}
-						}}
-					/>
-				</div>
-				{pollingEnabled ? (
-					<div>
-						<div className="flex items-center gap-2">
-							<Input
-								type="number"
-								inputMode="numeric"
-								min={QUOTA_REFRESH_MIN_MINUTES}
-								max={QUOTA_REFRESH_MAX_MINUTES}
-								step={1}
-								aria-label={t("settings.quotarefreshintervalminutes")}
-								aria-invalid={intervalError !== null}
-								aria-describedby={
-									intervalError
-										? "quota-refresh-interval-error"
-										: "quota-refresh-interval-help"
-								}
-								className="w-24"
-								value={minutesInput}
-								disabled={!pollingEnabled}
-								onChange={(event) => {
-									setIntervalTouched(true);
-									setMinutesInput(event.target.value);
-									setIntervalError(null);
-								}}
-								onBlur={(event) => {
-									if (intervalTouched) saveInterval(event.target.value);
-								}}
-							/>
-							<span className="text-sm text-muted-foreground">
-								{t("settings.minutes")}
-							</span>
+			<div className="rounded-lg border border-border bg-card px-4 py-3">
+				<div className="flex items-center justify-between gap-3">
+					<div className="flex min-w-0 items-center gap-2.5">
+						<Timer
+							className="size-4 shrink-0 text-muted-foreground"
+							aria-hidden="true"
+						/>
+						<div className="min-w-0">
+							<p className="text-sm font-medium">
+								{t("settings.automaticquotaupdates")}
+							</p>
+							<p className="truncate text-sm text-muted-foreground">
+								{t("settings.quotarefreshintervaldescription")}
+							</p>
 						</div>
-						{intervalError ? (
-							<p
-								id="quota-refresh-interval-error"
-								role="alert"
-								className="mt-2 text-sm text-destructive"
-							>
-								{intervalError}
-							</p>
-						) : (
-							<p
-								id="quota-refresh-interval-help"
-								className="mt-2 text-sm text-muted-foreground"
-							>
-								{t("settings.quotarefreshintervalrangehelp")}
-							</p>
-						)}
 					</div>
+					<div className="flex shrink-0 items-center gap-2.5">
+						{pollingEnabled ? (
+							<InputGroup className="w-44">
+								<InputGroupAddon>
+									<InputGroupButton
+										size="icon-xs"
+										aria-label={t("settings.decreasequotarefreshinterval")}
+										disabled={
+											!isValidIntervalInput(minutesInput) ||
+											Number(minutesInput) <= QUOTA_REFRESH_MIN_MINUTES
+										}
+										onClick={() => stepInterval(-1)}
+									>
+										<Minus aria-hidden="true" />
+									</InputGroupButton>
+								</InputGroupAddon>
+								<InputGroupInput
+									type="text"
+									inputMode="numeric"
+									pattern="[0-9]*"
+									aria-label={t("settings.quotarefreshintervalminutes")}
+									aria-invalid={intervalError !== null}
+									aria-describedby={
+										intervalError ? "quota-refresh-interval-error" : undefined
+									}
+									className="text-center tabular-nums"
+									value={minutesInput}
+									onChange={(event) => {
+										setIntervalTouched(true);
+										setMinutesInput(event.target.value);
+										setIntervalError(null);
+									}}
+									onBlur={(event) => {
+										if (intervalTouched) saveInterval(event.target.value);
+									}}
+									onKeyDown={(event) => {
+										if (event.key === "ArrowUp") {
+											event.preventDefault();
+											stepInterval(1);
+										} else if (event.key === "ArrowDown") {
+											event.preventDefault();
+											stepInterval(-1);
+										}
+									}}
+								/>
+								<InputGroupAddon align="inline-end">
+									<InputGroupButton
+										size="icon-xs"
+										aria-label={t("settings.increasequotarefreshinterval")}
+										disabled={
+											!isValidIntervalInput(minutesInput) ||
+											Number(minutesInput) >= QUOTA_REFRESH_MAX_MINUTES
+										}
+										onClick={() => stepInterval(1)}
+									>
+										<Plus aria-hidden="true" />
+									</InputGroupButton>
+									<InputGroupText>{t("settings.minutes")}</InputGroupText>
+								</InputGroupAddon>
+							</InputGroup>
+						) : null}
+						<Switch
+							aria-label={t("settings.automaticquotaupdates")}
+							checked={pollingEnabled}
+							onCheckedChange={(checked) => {
+								try {
+									setQuotaRefreshInterval(
+										checked
+											? isValidIntervalInput(minutesInput)
+												? Number(minutesInput)
+												: 3
+											: null,
+									);
+								} catch {
+									toast.error(
+										i18n.t("settings.couldnotsavequotarefreshinterval"),
+									);
+								}
+							}}
+						/>
+					</div>
+				</div>
+				{intervalError ? (
+					<p
+						id="quota-refresh-interval-error"
+						role="alert"
+						className="mt-2 text-right text-sm text-destructive"
+					>
+						{intervalError}
+					</p>
 				) : null}
 			</div>
+			<QuotaGaugePreview className="rounded-lg border border-border bg-card p-4" />
 		</section>
 	);
 }
