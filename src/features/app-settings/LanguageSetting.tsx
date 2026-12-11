@@ -14,7 +14,7 @@ const LANGUAGE_OPTIONS: readonly LanguagePreference[] = [
 ];
 
 export function LanguageSetting() {
-	const { t, i18n } = useTranslation();
+	const { t } = useTranslation();
 	const selected = getStoredLanguagePreference();
 
 	return (
@@ -50,11 +50,6 @@ export function LanguageSetting() {
 							aria-pressed={selected === option}
 							onClick={() => {
 								setLanguagePreference(option);
-								// i18n.languageChanged re-render comes via useTranslation; force a tick
-								// so the pressed state follows the stored preference.
-								void i18n.changeLanguage(
-									i18n.resolvedLanguage ?? i18n.language,
-								);
 							}}
 						>
 							{t(`settings.language.options.${option}`)}
