@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -130,6 +131,8 @@ pub struct PlatonAccount {
     pub key_alias: Option<String>,
     pub status: PlatonAccountStatus,
     pub usage: Option<PlatonUsageSnapshot>,
+    #[serde(default)]
+    pub quota_icon: QuotaIconPlan,
     pub rate_limits: Option<PlatonRateLimitSnapshot>,
     pub stale: bool,
     pub error: Option<String>,
@@ -155,6 +158,7 @@ impl From<StoredAccount> for PlatonAccount {
             key_alias: account.key_alias,
             status: account.status,
             usage: None,
+            quota_icon: QuotaIconPlan::offline(),
             rate_limits: None,
             stale: true,
             error: None,
@@ -192,47 +196,6 @@ fn validate_environment_name(name: &str) -> Result<(), String> {
         return Err("Use a Platon environment variable name such as PLATON_LLM_KEY.".into());
     }
     Ok(())
-}
-
-fn parse_number(value: Option<&Value>) -> Option<f64> {
-    value.and_then(|value| {
-        value
-            .as_f64()
-            .or_else(|| value.as_str().and_then(|string| string.parse().ok()))
-            .filter(|number: &f64| number.is_finite())
-    })
-}
-
-fn parse_text(value: Option<&Value>) -> Option<String> {
-    value
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
-
-fn parse_bool(value: Option<&Value>) -> Option<bool> {
-    value.and_then(Value::as_bool)
-}
-
-fn parse_window(value: &Value) -> PlatonBudgetWindow {
-    PlatonBudgetWindow {
-        duration: parse_text(value.get("duration")),
-        max_budget: parse_number(value.get("max_budget")),
-        spent: parse_number(value.get("spent")),
-        pct: parse_number(value.get("pct")),
-        reset_at: parse_text(value.get("reset_at")),
-    }
-}
-
-fn parse_pool_entry(value: &Value) -> PlatonPoolEntry {
-    PlatonPoolEntry {
-        duration: parse_text(value.get("duration")),
-        max_budget: parse_number(value.get("max_budget")),
-        spent: parse_number(value.get("spent")),
-        pct: parse_number(value.get("pct")),
-        reset_at: parse_text(value.get("reset_at")),
-        esgotado: parse_bool(value.get("esgotado")),
-    }
 }
 
 fn parse_usage_snapshot(value: Value) -> Result<PlatonUsageSnapshot, String> {
@@ -640,10 +603,15 @@ fn get_account(registry: &Registry, account_id: &str) -> Result<StoredAccount, S
         .ok_or_else(|| "Platon account was not found.".to_owned())
 }
 
+mod quota_icon;
+mod usage_parse;
+use usage_parse::{parse_bool, parse_number, parse_pool_entry, parse_text, parse_window};
+
 fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> PlatonAccount {
     let mut result = PlatonAccount::from(account);
     if let Some(session) = session {
         result.usage = session.usage.clone();
+        result.quota_icon = quota_icon::from_usage(result.usage.as_ref());
         result.rate_limits = session.rate_limits.clone();
         result.stale = session.stale;
         result.error = session.error.clone();

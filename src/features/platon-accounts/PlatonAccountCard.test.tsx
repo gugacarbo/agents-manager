@@ -81,6 +81,16 @@ const account: PlatonAccount = {
 			maxParallelRequestsRemaining: null,
 		},
 	},
+	quotaIcon: {
+		outerPct: 40,
+		outerTone: "normal",
+		outerTrackTone: "neutral",
+		innerPct: 22.22222222222222,
+		innerTone: "normal",
+		innerTrackTone: "neutral",
+		showExclamation: false,
+		offline: false,
+	},
 	stale: true,
 	error: "The last refresh failed.",
 };

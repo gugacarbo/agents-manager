@@ -3,51 +3,21 @@ import { z } from "zod";
 import {
 	type AccountUsage_Serialize,
 	commands,
-	type QuotaIconPlan,
-	type QuotaTone,
-	type QuotaTrackTone,
 	type SwitcherAccount_Serialize,
 	type SwitcherError,
 	type SwitcherStateView_Serialize,
 } from "@/bindings/tauri";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
+export type { QuotaIconPlan } from "@/lib/ipc/quota-icon-plan";
 export type {
 	AccountUsage_Serialize,
-	QuotaIconPlan,
-	QuotaTone,
-	QuotaTrackTone,
 	SwitcherAccount_Serialize,
 	SwitcherError,
 	SwitcherStateView_Serialize,
 };
-
-const quotaToneSchema = z.enum([
-	"normal",
-	"warning",
-	"critical",
-	"offline",
-]) satisfies z.ZodType<QuotaTone>;
-
-const quotaTrackToneSchema = z.enum([
-	"neutral",
-	"warning",
-	"critical",
-	"bottleneck",
-	"offline",
-]) satisfies z.ZodType<QuotaTrackTone>;
-
-const quotaIconPlanSchema = z.object({
-	outerPct: z.number().nullable(),
-	outerTone: quotaToneSchema,
-	outerTrackTone: quotaTrackToneSchema,
-	innerPct: z.number().nullable(),
-	innerTone: quotaToneSchema,
-	innerTrackTone: quotaTrackToneSchema,
-	showExclamation: z.boolean(),
-	offline: z.boolean(),
-}) satisfies z.ZodType<QuotaIconPlan>;
 
 const accountUsageSchema = z.object({
 	session: z.number().nullable(),

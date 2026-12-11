@@ -6,7 +6,10 @@ import {
 	Pin,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { NestedLimitRings } from "@/features/claude-accounts";
+
+import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
+import { useQuotaDisplay } from "@/lib/hooks/quota-display";
+import { claudeRingsLabel } from "@/lib/hooks/quota-rings-label";
 import type { QuotaIconPlan } from "@/lib/ipc/claude-accounts";
 import {
 	BOTTLENECK_PLAN,
@@ -28,12 +31,13 @@ function HelpExample({
 	title: string;
 	children: React.ReactNode;
 }) {
+	const { t } = useTranslation();
+	const preference = useQuotaDisplay();
 	return (
 		<li className="flex items-start gap-4 rounded-lg border border-border bg-card p-4">
-			<NestedLimitRings
+			<QuotaHexGauge
 				plan={plan}
-				fiveHour={fiveHour}
-				sevenDay={sevenDay}
+				label={claudeRingsLabel(t, fiveHour, sevenDay, preference)}
 				className="mt-0.5 size-12 shrink-0"
 			/>
 			<div className="min-w-0">
@@ -69,6 +73,7 @@ function Hint({
 
 export function HelpSetting() {
 	const { t } = useTranslation();
+	const preference = useQuotaDisplay();
 	return (
 		<section aria-labelledby="help-heading">
 			<h2
@@ -91,10 +96,9 @@ export function HelpSetting() {
 						<li className="rounded-lg border border-border bg-card p-4">
 							<div className="flex flex-wrap items-start gap-x-6 gap-y-3">
 								<div className="flex items-center gap-3">
-									<NestedLimitRings
+									<QuotaHexGauge
 										plan={NORMAL_PLAN}
-										fiveHour={50}
-										sevenDay={30}
+										label={claudeRingsLabel(t, 50, 30, preference)}
 										className="size-12 shrink-0"
 									/>
 									<p className="text-sm font-medium">
@@ -109,10 +113,9 @@ export function HelpSetting() {
 						<li className="rounded-lg border border-border bg-card p-4">
 							<div className="flex flex-wrap items-start gap-x-6 gap-y-3">
 								<div className="flex items-center gap-3">
-									<NestedLimitRings
+									<QuotaHexGauge
 										plan={NORMAL_PLAN}
-										fiveHour={50}
-										sevenDay={30}
+										label={claudeRingsLabel(t, 50, 30, preference)}
 										className="size-12 shrink-0"
 									/>
 									<p className="text-sm font-medium">

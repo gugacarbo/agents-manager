@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { commands } from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
 const poolEntrySchema = z.object({
 	duration: z.string().nullable(),
@@ -69,6 +70,7 @@ const accountSchema = z.object({
 	keyAlias: z.string().nullable(),
 	usage: usageSchema.nullable(),
 	rateLimits: rateLimitsSchema.nullable(),
+	quotaIcon: quotaIconPlanSchema,
 	stale: z.boolean(),
 	error: z.string().nullable(),
 });

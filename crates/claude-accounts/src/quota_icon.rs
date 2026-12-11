@@ -44,6 +44,58 @@ pub enum QuotaTrackTone {
     Offline,
 }
 
+/// Role a quota window plays in the concentric double-hexagon plan.
+///
+/// Only the first window of each of `Primary`/`Secondary` is consumed by
+/// [`QuotaIconPlan::from_windows`]; `Unassigned` windows are ignored by the plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuotaWindowRole {
+    Primary,
+    Secondary,
+    Unassigned,
+}
+
+/// A single provider quota window (0..N per provider) fed into
+/// [`QuotaIconPlan::from_windows`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuotaWindow {
+    pub used_pct: Option<f64>,
+    pub role: QuotaWindowRole,
+}
+
+impl QuotaWindow {
+    #[must_use]
+    pub const fn primary(used_pct: Option<f64>) -> Self {
+        Self {
+            used_pct,
+            role: QuotaWindowRole::Primary,
+        }
+    }
+
+    #[must_use]
+    pub const fn secondary(used_pct: Option<f64>) -> Self {
+        Self {
+            used_pct,
+            role: QuotaWindowRole::Secondary,
+        }
+    }
+
+    #[must_use]
+    pub const fn unassigned(used_pct: Option<f64>) -> Self {
+        Self {
+            used_pct,
+            role: QuotaWindowRole::Unassigned,
+        }
+    }
+}
+
+/// Ceiling mode that can override the plan when a secondary window is present.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum QuotaBottleneck {
+    None,
+    SecondaryCeiling { remaining_pct: f64 },
+}
+
 /// Pure, renderer-agnostic visual plan for the concentric double-hexagon quota icon.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Type, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -81,16 +133,48 @@ impl QuotaIconPlan {
         seven_day: Option<f64>,
         weekly_bottleneck: bool,
     ) -> Self {
-        let p5 = sanitize_pct(five_hour);
-        let p7 = sanitize_pct(seven_day);
+        let bottleneck = if weekly_bottleneck {
+            QuotaBottleneck::SecondaryCeiling {
+                remaining_pct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+            }
+        } else {
+            QuotaBottleneck::None
+        };
+        Self::from_windows(
+            &[
+                QuotaWindow::primary(five_hour),
+                QuotaWindow::secondary(seven_day),
+            ],
+            bottleneck,
+        )
+    }
+
+    /// Computes the quota icon plan from 0..N quota windows.
+    ///
+    /// The first `Primary` window drives the outer ring and the first
+    /// `Secondary` window drives the inner fill; `Unassigned` windows are
+    /// ignored. `QuotaBottleneck::SecondaryCeiling` is only active when the
+    /// secondary window has data.
+    #[must_use]
+    pub fn from_windows(windows: &[QuotaWindow], bottleneck: QuotaBottleneck) -> Self {
+        let first_with_role = |role: QuotaWindowRole| {
+            windows
+                .iter()
+                .find(|w| w.role == role)
+                .and_then(|w| sanitize_pct(w.used_pct))
+        };
+        let p5 = first_with_role(QuotaWindowRole::Primary);
+        let p7 = first_with_role(QuotaWindowRole::Secondary);
 
         if p5.is_none() && p7.is_none() {
             return Self::offline();
         }
 
-        if weekly_bottleneck {
-            let rem7 = (100.0 - p7.unwrap_or(100.0)).clamp(0.0, WEEKLY_BOTTLENECK_REMAINING_PCT);
-            let outer_pct = (rem7 / WEEKLY_BOTTLENECK_REMAINING_PCT) * 100.0;
+        if let QuotaBottleneck::SecondaryCeiling { remaining_pct } = bottleneck
+            && let Some(p7_pct) = p7
+        {
+            let rem = (100.0 - p7_pct).clamp(0.0, remaining_pct);
+            let outer_pct = (rem / remaining_pct) * 100.0;
             return Self {
                 outer_pct,
                 outer_tone: QuotaTone::Critical,
@@ -147,6 +231,12 @@ impl QuotaIconPlan {
             show_exclamation: false,
             offline: false,
         }
+    }
+}
+
+impl Default for QuotaIconPlan {
+    fn default() -> Self {
+        Self::offline()
     }
 }
 
@@ -254,5 +344,99 @@ mod tests {
         assert_eq!(plan.outer_track_tone, QuotaTrackTone::Bottleneck);
         assert_eq!(plan.inner_track_tone, QuotaTrackTone::Bottleneck);
         assert!((plan.outer_pct - (8.0 / 15.0 * 100.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn from_windows_empty_is_offline() {
+        let plan = QuotaIconPlan::from_windows(&[], QuotaBottleneck::None);
+        assert!(plan.offline);
+        assert_eq!(plan.outer_tone, QuotaTone::Offline);
+    }
+
+    #[test]
+    fn from_windows_only_primary_shows_outer_only() {
+        let plan =
+            QuotaIconPlan::from_windows(&[QuotaWindow::primary(Some(50.0))], QuotaBottleneck::None);
+        assert!(!plan.offline);
+        assert!((plan.outer_pct - 50.0).abs() < 1e-6);
+        assert_eq!(plan.outer_tone, QuotaTone::Normal);
+        assert_eq!(plan.inner_pct, 0.0);
+        assert_eq!(plan.inner_tone, QuotaTone::Normal);
+        assert_eq!(plan.inner_track_tone, QuotaTrackTone::Neutral);
+    }
+
+    #[test]
+    fn from_windows_only_secondary_shows_inner_only() {
+        let plan = QuotaIconPlan::from_windows(
+            &[QuotaWindow::secondary(Some(45.0))],
+            QuotaBottleneck::None,
+        );
+        assert!(!plan.offline);
+        assert_eq!(plan.outer_pct, 0.0);
+        assert_eq!(plan.outer_tone, QuotaTone::Normal);
+        assert_eq!(plan.outer_track_tone, QuotaTrackTone::Neutral);
+        assert!((plan.inner_pct - 50.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn from_windows_ignores_unassigned() {
+        let plan = QuotaIconPlan::from_windows(
+            &[
+                QuotaWindow::unassigned(Some(90.0)),
+                QuotaWindow::primary(Some(50.0)),
+            ],
+            QuotaBottleneck::None,
+        );
+        assert!(!plan.offline);
+        assert!((plan.outer_pct - 50.0).abs() < 1e-6);
+        assert_eq!(plan.outer_tone, QuotaTone::Normal);
+        assert_eq!(plan.outer_track_tone, QuotaTrackTone::Neutral);
+    }
+
+    #[test]
+    fn from_windows_duplicate_secondary_uses_first() {
+        let plan = QuotaIconPlan::from_windows(
+            &[
+                QuotaWindow::secondary(Some(45.0)),
+                QuotaWindow::secondary(Some(90.0)),
+            ],
+            QuotaBottleneck::None,
+        );
+        // First secondary (45%) drives inner fill: 45/90*100 = 50, not the drained 90% window.
+        assert!((plan.inner_pct - 50.0).abs() < 1e-6);
+        assert_eq!(plan.inner_tone, QuotaTone::Normal);
+    }
+
+    #[test]
+    fn from_windows_secondary_ceiling_without_secondary_is_ignored() {
+        let plan = QuotaIconPlan::from_windows(
+            &[QuotaWindow::primary(Some(50.0))],
+            QuotaBottleneck::SecondaryCeiling {
+                remaining_pct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+            },
+        );
+        assert!(!plan.show_exclamation);
+        assert!((plan.outer_pct - 50.0).abs() < 1e-6);
+        assert_eq!(plan.outer_track_tone, QuotaTrackTone::Neutral);
+    }
+
+    #[test]
+    fn from_windows_secondary_ceiling_reproduces_bottleneck_plan() {
+        let plan = QuotaIconPlan::from_windows(
+            &[
+                QuotaWindow::primary(Some(35.0)),
+                QuotaWindow::secondary(Some(92.0)),
+            ],
+            QuotaBottleneck::SecondaryCeiling {
+                remaining_pct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+            },
+        );
+        assert!(plan.show_exclamation);
+        assert!((plan.outer_pct - (8.0 / 15.0 * 100.0)).abs() < 1e-6);
+        assert_eq!(plan.outer_tone, QuotaTone::Critical);
+        assert_eq!(plan.outer_track_tone, QuotaTrackTone::Bottleneck);
+        assert_eq!(plan.inner_pct, 0.0);
+        assert_eq!(plan.inner_tone, QuotaTone::Critical);
+        assert_eq!(plan.inner_track_tone, QuotaTrackTone::Bottleneck);
     }
 }

@@ -15,6 +15,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use agents_manager_core::host_command::HostCommandExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +23,8 @@ use specta::Type;
 
 pub(crate) const PRIVATE_STORE_NAME: &str = "codex-accounts";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
+
+mod quota_icon;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -31,32 +34,8 @@ pub struct CodexIdentity {
     pub workspace_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum IdentityMatch {
-    Match,
-    Mismatch,
-    Unknown,
-}
-
-fn compare_identity(saved: &CodexIdentity, candidate: &CodexIdentity) -> IdentityMatch {
-    let email_is_comparable = saved.email.is_some() && candidate.email.is_some();
-    let workspace_is_comparable = saved.workspace_id.is_some() && candidate.workspace_id.is_some();
-    let email_mismatch = email_is_comparable
-        && !saved
-            .email
-            .as_deref()
-            .zip(candidate.email.as_deref())
-            .is_some_and(|(saved, candidate)| saved.eq_ignore_ascii_case(candidate));
-    let workspace_mismatch =
-        workspace_is_comparable && saved.workspace_id != candidate.workspace_id;
-    if email_mismatch || workspace_mismatch {
-        IdentityMatch::Mismatch
-    } else if email_is_comparable && workspace_is_comparable {
-        IdentityMatch::Match
-    } else {
-        IdentityMatch::Unknown
-    }
-}
+mod identity;
+use identity::{IdentityMatch, compare_identity};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +79,8 @@ pub struct CodexAccount {
     pub plan: Option<String>,
     pub status: CodexAccountStatus,
     pub quota: Option<CodexQuotaSnapshot>,
+    #[serde(default)]
+    pub quota_icon: QuotaIconPlan,
     pub stale: bool,
     pub error: Option<String>,
 }
@@ -548,6 +529,7 @@ fn account_view(account: &StoredAccount) -> CodexAccount {
         email: account.identity.email.clone(),
         plan: account.identity.plan.clone(),
         status: account.status.clone(),
+        quota_icon: quota_icon::from_snapshot(account.quota.as_ref()),
         quota: account.quota.clone(),
         stale: account.stale,
         error: account.error.clone(),

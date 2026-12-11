@@ -7,10 +7,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { NestedLimitRings } from "@/features/claude-accounts";
+import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
-import type { QuotaIconPlan } from "@/lib/ipc/claude-accounts";
 import {
 	getCodexAccounts,
 	refreshCodexAccountQuotas,
@@ -20,36 +19,6 @@ import {
 	refreshPlatonAccount,
 } from "@/lib/ipc/platon-accounts";
 import { cn } from "@/lib/utils/utils";
-
-function iconPlan(values: (number | null)[]): QuotaIconPlan {
-	const outer = values[0];
-	const inner = values[1];
-	const level = (value: number | null | undefined) =>
-		value == null || !Number.isFinite(value)
-			? 0
-			: Math.max(0, Math.min(100, value));
-	const max = Math.max(level(outer), level(inner));
-	return {
-		outerPct: level(outer),
-		innerPct: level(inner),
-		outerTone:
-			level(outer) >= 90
-				? "critical"
-				: level(outer) >= 75
-					? "warning"
-					: "normal",
-		innerTone:
-			level(inner) >= 90
-				? "critical"
-				: level(inner) >= 75
-					? "warning"
-					: "normal",
-		outerTrackTone: level(outer) >= 90 ? "critical" : "neutral",
-		innerTrackTone: level(inner) >= 90 ? "critical" : "neutral",
-		showExclamation: max >= 90,
-		offline: outer == null && inner == null,
-	};
-}
 
 export function FavoriteSidebarAccounts({
 	compact = false,
@@ -113,6 +82,7 @@ export function FavoriteSidebarAccounts({
 				name: account.email || "Codex",
 				provider: "codex" as const,
 				stale: account.stale,
+				quotaIcon: account.quotaIcon,
 				windows: (account.quota?.groups ?? []).flatMap((group) =>
 					[group.primary, group.secondary]
 						.filter((w) => w !== null)
@@ -131,6 +101,7 @@ export function FavoriteSidebarAccounts({
 				name: account.keyAlias || account.name,
 				provider: "platon" as const,
 				stale: account.stale,
+				quotaIcon: account.quotaIcon,
 				windows: account.usage?.pools
 					? [
 							...account.usage.pools.auto.map((w) => ({
@@ -214,13 +185,9 @@ export function FavoriteSidebarAccounts({
 																{entry.name}
 															</span>
 														</div>
-														<NestedLimitRings
+														<QuotaHexGauge
 															className={compact ? "size-4.5" : undefined}
-															plan={iconPlan(
-																entry.windows.map((window) => window.value),
-															)}
-															fiveHour={null}
-															sevenDay={null}
+															plan={entry.quotaIcon}
 															label={summary}
 															hasProblem={entry.stale}
 														/>

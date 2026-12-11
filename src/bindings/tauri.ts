@@ -173,6 +173,7 @@ export type CodexAccount_Deserialize = {
 	plan?: string | null,
 	status: CodexAccountStatus,
 	quota?: CodexQuotaSnapshot_Deserialize | null,
+	quotaIcon?: QuotaIconPlan,
 	stale: boolean,
 	error?: string | null,
 };
@@ -183,6 +184,7 @@ export type CodexAccount_Serialize = {
 	plan: string | null,
 	status: CodexAccountStatus,
 	quota: CodexQuotaSnapshot_Serialize | null,
+	quotaIcon: QuotaIconPlan,
 	stale: boolean,
 	error: string | null,
 };
@@ -643,6 +645,7 @@ export type PlatonAccount_Deserialize = {
 	keyAlias?: string | null,
 	status: PlatonAccountStatus,
 	usage?: PlatonUsageSnapshot_Deserialize | null,
+	quotaIcon?: QuotaIconPlan,
 	rateLimits?: PlatonRateLimitSnapshot_Deserialize | null,
 	stale: boolean,
 	error?: string | null,
@@ -655,6 +658,7 @@ export type PlatonAccount_Serialize = {
 	keyAlias: string | null,
 	status: PlatonAccountStatus,
 	usage: PlatonUsageSnapshot_Serialize | null,
+	quotaIcon: QuotaIconPlan,
 	rateLimits: PlatonRateLimitSnapshot_Serialize | null,
 	stale: boolean,
 	error: string | null,

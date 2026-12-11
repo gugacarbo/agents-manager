@@ -6,11 +6,12 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import { claudeRingsLabel } from "@/lib/hooks/quota-rings-label";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
 import { cn } from "@/lib/utils/utils";
-import { NestedLimitRings } from "./QuotaLimitRings";
 import { toUsedPercent } from "./quota-usage";
 import { useClaudeSwitcherState } from "./use-claude-accounts";
 
@@ -37,6 +38,7 @@ function SidebarAccountRow({
 		seven.value === null
 			? t("accounts.common.unavailable")
 			: `${seven.value}% ${seven.label}`;
+	const ringsLabel = claudeRingsLabel(t, fiveHour, sevenDay, preference);
 
 	return (
 		<li>
@@ -69,11 +71,10 @@ function SidebarAccountRow({
 							/>
 							<span className="min-w-0 truncate font-medium">{title}</span>
 						</div>
-						<NestedLimitRings
+						<QuotaHexGauge
 							className={compact ? "size-4.5" : undefined}
 							plan={account.quotaIcon}
-							fiveHour={fiveHour}
-							sevenDay={sevenDay}
+							label={ringsLabel}
 							hasProblem={hasProblem}
 						/>
 					</Link>

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { commands } from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
 const quotaWindowSchema = z.object({
 	usedPercent: z.number(),
@@ -26,6 +27,7 @@ const accountViewSchema = z.object({
 	plan: z.string().nullable(),
 	status: z.enum(["ready", "loginRequired", "unavailable"]),
 	quota: quotaSnapshotSchema.nullable(),
+	quotaIcon: quotaIconPlanSchema,
 	stale: z.boolean(),
 	error: z.string().nullable(),
 });

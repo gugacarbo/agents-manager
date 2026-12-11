@@ -175,7 +175,6 @@ impl MultiProviderTrayStore {
                 })
                 .collect();
         }
-
         let by_key: HashMap<&str, &TrayAccountEntry> = entries
             .iter()
             .map(|entry| (entry.key.as_str(), entry))
@@ -640,11 +639,11 @@ mod tests {
                     }),
                 }],
             }),
+            quota_icon: Default::default(),
             stale: false,
             error: None,
         }
     }
-
     fn sample_platon(id: &str, alias: &str) -> PlatonAccount {
         PlatonAccount {
             id: id.to_owned(),
@@ -682,6 +681,7 @@ mod tests {
                 }),
                 payg: None,
             }),
+            quota_icon: Default::default(),
             rate_limits: None,
             stale: false,
             error: None,

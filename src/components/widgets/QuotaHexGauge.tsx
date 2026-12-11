@@ -1,11 +1,9 @@
 import { useId } from "react";
-import { useTranslation } from "react-i18next";
-import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import type {
 	QuotaIconPlan,
 	QuotaTone,
 	QuotaTrackTone,
-} from "@/lib/ipc/claude-accounts";
+} from "@/lib/ipc/quota-icon-plan";
 import { cn } from "@/lib/utils/utils";
 
 const OUTER_TONE_CLASS: Record<QuotaTone, string> = {
@@ -38,41 +36,19 @@ const INNER_TRACK_CLASS: Record<QuotaTrackTone, string> = {
 	offline: "fill-muted-foreground/20",
 };
 
-/** Tray-style quota indicator: outer 5h ring and vertically filled 7d center driven by Rust's QuotaIconPlan. */
-export function NestedLimitRings({
+/** Provider-neutral hexagonal quota gauge driven by Rust's QuotaIconPlan. */
+export function QuotaHexGauge({
 	plan,
-	fiveHour,
-	sevenDay,
+	label,
 	hasProblem = false,
 	className,
-	label,
 }: {
 	plan: QuotaIconPlan;
-	fiveHour: number | null;
-	sevenDay: number | null;
+	label: string;
 	hasProblem?: boolean;
 	className?: string;
-	label?: string;
 }) {
-	const { t } = useTranslation();
 	const clipId = useId();
-	const preference = useQuotaDisplay();
-	const five = displayQuota(fiveHour, preference, "claude");
-	const seven = displayQuota(sevenDay, preference, "claude");
-	const fiveHourLabel =
-		five.value === null
-			? t("accounts.claude.rings.fiveHourUnavailable")
-			: t("accounts.claude.rings.fiveHourValue", {
-					percent: five.value,
-					meaning: five.label,
-				});
-	const sevenDayLabel =
-		seven.value === null
-			? t("accounts.claude.rings.sevenDayUnavailable")
-			: t("accounts.claude.rings.sevenDayValue", {
-					percent: seven.value,
-					meaning: seven.label,
-				});
 
 	const outerLevel = plan.offline ? 0 : (plan.outerPct ?? 0);
 	const innerLevel = plan.offline ? 0 : (plan.innerPct ?? 0);
@@ -92,13 +68,7 @@ export function NestedLimitRings({
 	return (
 		<span
 			role="img"
-			aria-label={
-				label ??
-				t("accounts.claude.rings.summary", {
-					fiveHour: fiveHourLabel,
-					sevenDay: sevenDayLabel,
-				})
-			}
+			aria-label={label}
 			className={cn(
 				"inline-flex size-6 shrink-0 items-center justify-center",
 				className,
