@@ -489,15 +489,6 @@ impl RenderPlan {
         }
     }
 
-    #[cfg(test)]
-    fn from_snapshot(
-        snapshot: &TrayUsageSnapshot,
-        outer_ring: &[Segment],
-        weekly_bottleneck: bool,
-    ) -> Self {
-        Self::from_snapshot_with_palette(snapshot, outer_ring, weekly_bottleneck, None)
-    }
-
     fn from_snapshot_with_palette(
         snapshot: &TrayUsageSnapshot,
         outer_ring: &[Segment],

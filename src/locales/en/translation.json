@@ -39,7 +39,6 @@
 					"fill": "inner fill"
 				},
 				"colors": {
-					"heading": "Gauge colors per provider",
 					"description": "Pick the ring/fill tones for each provider. The sidebar gauge, this preview and the system tray icon update together. Reset restores the defaults.",
 					"tones": {
 						"normal": "Normal",

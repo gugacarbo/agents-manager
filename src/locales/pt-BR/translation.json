@@ -39,7 +39,6 @@
 					"fill": "preenchimento interno"
 				},
 				"colors": {
-					"heading": "Cores do mostrador por serviço",
 					"description": "Escolha os tons do anel/preenchimento de cada serviço. O mostrador da lateral, esta prévia e o ícone da bandeja atualizam juntos. Restaurar volta aos padrões.",
 					"tones": {
 						"normal": "Normal",
