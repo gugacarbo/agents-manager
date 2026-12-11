@@ -176,6 +176,25 @@ it("shows the tray shortcut above app shortcuts and outside Desktop", async () =
 	).toBeTruthy();
 });
 
+it("opens tray indicator help from the Help link at the bottom of the settings sidebar", async () => {
+	setup(false);
+	const dialog = screen.getByRole("dialog", { name: "Settings" });
+	const helpLink = within(dialog).getByRole("button", { name: "Help" });
+	expect(helpLink.dataset.slot).toBe("button");
+	fireEvent.click(helpLink);
+	expect(
+		await within(dialog).findByRole("heading", { name: "Tray indicator" }),
+	).toBeInTheDocument();
+	expect(within(dialog).getAllByText(/outer ring/i).length).toBeGreaterThan(0);
+	expect(within(dialog).getAllByText(/inner hexagon/i).length).toBeGreaterThan(
+		0,
+	);
+	expect(
+		within(dialog).getAllByText(/weekly bottleneck/i).length,
+	).toBeGreaterThan(0);
+	expect(helpLink).toHaveAttribute("aria-current", "page");
+});
+
 it("opens environment configuration from settings", async () => {
 	setup(false);
 	fireEvent.click(screen.getByRole("button", { name: "Environments" }));

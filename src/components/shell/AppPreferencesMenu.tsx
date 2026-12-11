@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import {
 	AppearanceSetting,
 	DesktopSetting,
+	HelpSetting,
 	HotkeySettings,
 	QuotaDisplaySetting,
 	SettingsHotkeyHint,
@@ -51,6 +52,9 @@ export function AppPreferencesMenu({
 	const updatesMatches =
 		showTrayOption &&
 		matches("updates update version check for updates release install");
+	const helpMatches = matches(
+		"help tray indicator icon quota hexagon ring 5h 7d bottleneck offline reading guide",
+	);
 	const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
 	const { data, isPending, isError, refetch, mutation } = useTrayPreferences(
 		showTrayOption,
@@ -80,8 +84,8 @@ export function AppPreferencesMenu({
 					aria-describedby={undefined}
 					className="settings-dialog h-200 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-4xl motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]"
 				>
-					<div className="flex min-h-0 flex-col sm:flex-row">
-						<aside className="shrink-0 bg-sidebar p-3 sm:w-56">
+					<div className="flex min-h-0 flex-col sm:h-full sm:flex-row">
+						<aside className="flex shrink-0 flex-col bg-sidebar p-3 sm:h-full sm:w-56">
 							<DialogTitle className="mb-4 pr-8">Settings</DialogTitle>
 							<Input
 								type="search"
@@ -161,12 +165,16 @@ export function AppPreferencesMenu({
 							{updatesMatches && (query || section === "updates-heading") ? (
 								<UpdatesSetting />
 							) : null}
+							{helpMatches && (query || section === "help-heading") ? (
+								<HelpSetting />
+							) : null}
 							{!appearanceMatches &&
 							!environmentsMatches &&
 							!quotaMatches &&
 							!shortcutsMatches &&
 							!desktopMatches &&
-							!updatesMatches ? (
+							!updatesMatches &&
+							!helpMatches ? (
 								<p className="text-sm text-muted-foreground" role="status">
 									No settings found.
 								</p>

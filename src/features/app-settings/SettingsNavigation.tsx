@@ -1,5 +1,6 @@
 import {
 	ChartPie,
+	CircleHelp,
 	Download,
 	Keyboard,
 	Monitor,
@@ -14,7 +15,8 @@ export type SettingsSection =
 	| "shortcuts-heading"
 	| "desktop-heading"
 	| "updates-heading"
-	| "environments-heading";
+	| "environments-heading"
+	| "help-heading";
 
 export function SettingsNavigation({
 	showTrayOption,
@@ -28,7 +30,7 @@ export function SettingsNavigation({
 	return (
 		<nav
 			aria-label="Settings sections"
-			className="mt-4 flex gap-1 overflow-x-auto sm:flex-col sm:overflow-visible"
+			className="mt-4 flex flex-1 gap-1 overflow-x-auto sm:flex-col sm:overflow-visible"
 		>
 			{(
 				[
@@ -63,6 +65,17 @@ export function SettingsNavigation({
 					{label}
 				</Button>
 			))}
+			<Button
+				type="button"
+				variant="link"
+				size="sm"
+				aria-current={selected === "help-heading" ? "page" : undefined}
+				className="mt-4 shrink-0 justify-start gap-1.5 p-0 text-xs text-muted-foreground hover:text-foreground sm:mt-auto sm:w-full"
+				onClick={() => onNavigate("help-heading")}
+			>
+				<CircleHelp className="size-3.5" aria-hidden="true" />
+				Help
+			</Button>
 		</nav>
 	);
 }
