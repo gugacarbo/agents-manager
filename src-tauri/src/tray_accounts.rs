@@ -106,6 +106,47 @@ impl ProviderGaugePalette {
 
 const GAUGE_PROVIDER_IDS: &[&str] = &["claude", "codex", "platon", "meta", "openrouter"];
 
+/// Providers with a short+long (`5h` + `7d`) window pair that can opt into the
+/// weekly-bottleneck gauge mode.
+pub const WEEKLY_BOTTLENECK_PROVIDER_IDS: &[&str] = &["claude", "codex", "meta"];
+
+/// Providers whose weekly-bottleneck mode is enabled when the user has not
+/// customized the preference (matches the pre-toggle tray behavior).
+pub fn default_weekly_bottleneck_providers() -> Vec<String> {
+    WEEKLY_BOTTLENECK_PROVIDER_IDS
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Normalizes a synced weekly-bottleneck provider list: keeps known 5h+7d
+/// providers only, preserving order without duplicates.
+pub fn normalize_weekly_bottleneck_providers(providers: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for provider in providers {
+        let trimmed = provider.trim();
+        if WEEKLY_BOTTLENECK_PROVIDER_IDS.contains(&trimmed) && seen.insert(trimmed.to_owned()) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
+}
+
+/// Resolves whether weekly-bottleneck mode is enabled for `provider` under a
+/// persisted config (absent field = defaults, mirroring the legacy behavior).
+pub fn weekly_bottleneck_enabled(
+    config: Option<&PersistedTrayIconsConfig>,
+    provider: &str,
+) -> bool {
+    match config.map(|c| c.weekly_bottleneck_providers.as_deref()) {
+        Some(Some(list)) => list.iter().any(|p| p == provider),
+        _ => default_weekly_bottleneck_providers()
+            .iter()
+            .any(|p| p == provider),
+    }
+}
+
 /// Normalizes synced gauge palettes: keeps known providers only, validates hex
 /// fields, and drops entries equal to the defaults (legacy rendering applies).
 pub fn normalize_gauge_palettes(
@@ -146,6 +187,10 @@ pub struct PersistedTrayIconsConfig {
     /// Custom per-provider gauge palettes synced from the frontend (`provider -> palette`).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub gauge_palettes: HashMap<String, ProviderGaugePalette>,
+    /// Providers with weekly-bottleneck mode enabled, synced from the frontend.
+    /// `None` (field absent) means the legacy default set applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_bottleneck_providers: Option<Vec<String>>,
 }
 
 /// Returns the on-disk path for persisted tray icon preferences.
@@ -231,25 +276,32 @@ pub struct MultiProviderTrayStore {
 #[cfg(unix)]
 impl MultiProviderTrayStore {
     /// Builds all current tray entries across every provider plus the active Claude account key.
-    pub fn all_entries(&self) -> (Option<String>, Vec<TrayAccountEntry>) {
+    pub fn all_entries(
+        &self,
+        config: Option<&PersistedTrayIconsConfig>,
+    ) -> (Option<String>, Vec<TrayAccountEntry>) {
         let mut entries = Vec::new();
         let active_claude_key = if let Some(state) = self.claude.as_ref() {
-            let (active, claude_entries) = claude_entries_from_state(state);
+            let (active, claude_entries) = claude_entries_from_state(state, config);
             entries.extend(claude_entries);
             active
         } else {
             None
         };
-        entries.extend(codex_entries_from_accounts(&self.codex));
+        entries.extend(codex_entries_from_accounts(&self.codex, config));
         entries.extend(platon_entries_from_accounts(&self.platon));
-        entries.extend(meta_entries_from_accounts(&self.meta));
+        entries.extend(meta_entries_from_accounts(&self.meta, config));
         entries.extend(openrouter_entries_from_accounts(&self.openrouter));
         (active_claude_key, entries)
     }
 
     /// Resolves the entry rendered in the primary tray icon.
-    pub fn resolve_primary(&self, pinned_key: Option<&str>) -> Option<TrayAccountEntry> {
-        let (active_claude_key, entries) = self.all_entries();
+    pub fn resolve_primary(
+        &self,
+        pinned_key: Option<&str>,
+        config: Option<&PersistedTrayIconsConfig>,
+    ) -> Option<TrayAccountEntry> {
+        let (active_claude_key, entries) = self.all_entries(config);
         if let Some(pinned) = pinned_key
             && let Some(found) = entries.iter().find(|entry| entry.key == pinned)
         {
@@ -264,8 +316,9 @@ impl MultiProviderTrayStore {
         &self,
         effective_primary_key: Option<&str>,
         favorite_keys: &[String],
+        config: Option<&PersistedTrayIconsConfig>,
     ) -> Vec<TrayAccountEntry> {
-        let (_, entries) = self.all_entries();
+        let (_, entries) = self.all_entries(config);
         if favorite_keys.is_empty() {
             return entries
                 .into_iter()
@@ -347,6 +400,7 @@ fn tooltip_for_entry(
 #[cfg(unix)]
 pub(crate) fn claude_entries_from_state(
     state: &SwitcherStateView,
+    config: Option<&PersistedTrayIconsConfig>,
 ) -> (Option<String>, Vec<TrayAccountEntry>) {
     let active_key = find_active_claude(state).map(|account| format!("claude:{}", account.uuid));
     let mut counts = HashMap::new();
@@ -360,7 +414,12 @@ pub(crate) fn claude_entries_from_state(
             let label = claude_disambiguated_label(account, &counts);
             let snapshot = match account.usage.as_ref() {
                 Some(usage) if usage.session.is_some() || usage.weekly.is_some() => {
-                    TrayUsageSnapshot::claude(label.clone(), usage.session, usage.weekly)
+                    TrayUsageSnapshot::claude_with_bottleneck(
+                        label.clone(),
+                        usage.session,
+                        usage.weekly,
+                        weekly_bottleneck_enabled(config, "claude"),
+                    )
                 }
                 _ => TrayUsageSnapshot::Offline,
             };
@@ -387,7 +446,10 @@ fn format_duration_mins(minutes: Option<u64>, fallback: &str) -> String {
 }
 
 #[cfg(unix)]
-pub(crate) fn codex_entries_from_accounts(accounts: &[CodexAccount]) -> Vec<TrayAccountEntry> {
+pub(crate) fn codex_entries_from_accounts(
+    accounts: &[CodexAccount],
+    config: Option<&PersistedTrayIconsConfig>,
+) -> Vec<TrayAccountEntry> {
     accounts
         .iter()
         .map(|account| {
@@ -425,7 +487,11 @@ pub(crate) fn codex_entries_from_accounts(accounts: &[CodexAccount]) -> Vec<Tray
                             (Some(short), Some(long)) => short < long,
                             _ => false,
                         };
-                        (Some(sec_label), Some(sec_pct), is_short_and_long)
+                        (
+                            Some(sec_label),
+                            Some(sec_pct),
+                            is_short_and_long && weekly_bottleneck_enabled(config, "codex"),
+                        )
                     } else {
                         (None, None, false)
                     };
@@ -551,7 +617,10 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
 }
 
 #[cfg(unix)]
-pub(crate) fn meta_entries_from_accounts(accounts: &[MetaAccount]) -> Vec<TrayAccountEntry> {
+pub(crate) fn meta_entries_from_accounts(
+    accounts: &[MetaAccount],
+    config: Option<&PersistedTrayIconsConfig>,
+) -> Vec<TrayAccountEntry> {
     accounts
         .iter()
         .map(|account| {
@@ -588,7 +657,7 @@ pub(crate) fn meta_entries_from_accounts(accounts: &[MetaAccount]) -> Vec<TrayAc
                     five_hour,
                     Some("7d".to_owned()),
                     weekly,
-                    true,
+                    weekly_bottleneck_enabled(config, "meta"),
                 )
             } else {
                 TrayUsageSnapshot::Offline
@@ -856,7 +925,7 @@ mod tests {
         };
 
         // Default (no pin) resolves to active Claude.
-        let default_primary = store.resolve_primary(None).unwrap();
+        let default_primary = store.resolve_primary(None, None).unwrap();
         assert_eq!(default_primary.key, "claude:c1");
         assert_eq!(
             default_primary.tooltip,
@@ -864,7 +933,7 @@ mod tests {
         );
 
         // Pinning Platon selects Platon with independent pool tooltip.
-        let platon_primary = store.resolve_primary(Some("platon:p1")).unwrap();
+        let platon_primary = store.resolve_primary(Some("platon:p1"), None).unwrap();
         assert_eq!(platon_primary.key, "platon:p1");
         assert_eq!(
             platon_primary.tooltip,
@@ -872,33 +941,58 @@ mod tests {
         );
 
         // Pinning Codex formats 5h + 7d durations.
-        let codex_primary = store.resolve_primary(Some("codex:x1")).unwrap();
+        let codex_primary = store.resolve_primary(Some("codex:x1"), None).unwrap();
         assert_eq!(
             codex_primary.tooltip,
             "Agents Manager — Codex · dev@openai.com (5h: 25% · 7d: 60%)"
         );
 
         // Pinning Meta formats 5h + 7d.
-        let meta_primary = store.resolve_primary(Some("meta:m1")).unwrap();
+        let meta_primary = store.resolve_primary(Some("meta:m1"), None).unwrap();
         assert_eq!(
             meta_primary.tooltip,
             "Agents Manager — Meta · Muse (5h: 40% · 7d: 70%)"
         );
 
         // Pinning OpenRouter with limit calculates 60% used.
-        let or_primary = store.resolve_primary(Some("openrouter:o1")).unwrap();
+        let or_primary = store.resolve_primary(Some("openrouter:o1"), None).unwrap();
         assert_eq!(
             or_primary.tooltip,
             "Agents Manager — OpenRouter · Router (Limit (monthly): 60%)"
         );
 
         // OpenRouter without limit renders Offline.
-        let or_unlimited = store.resolve_primary(Some("openrouter:o2")).unwrap();
+        let or_unlimited = store.resolve_primary(Some("openrouter:o2"), None).unwrap();
         assert_eq!(or_unlimited.snapshot, TrayUsageSnapshot::Offline);
 
         // Missing pinned account falls back to active Claude.
-        let fallback = store.resolve_primary(Some("platon:removed")).unwrap();
+        let fallback = store.resolve_primary(Some("platon:removed"), None).unwrap();
         assert_eq!(fallback.key, "claude:c1");
+    }
+
+    #[test]
+    fn weekly_bottleneck_preference_gates_snapshots_and_normalizes() {
+        // Absent config = legacy defaults (all 5h+7d providers enabled).
+        assert!(weekly_bottleneck_enabled(None, "claude"));
+        assert!(weekly_bottleneck_enabled(None, "codex"));
+        assert!(weekly_bottleneck_enabled(None, "meta"));
+        assert!(!weekly_bottleneck_enabled(None, "platon"));
+
+        // Explicit empty list disables every provider.
+        let disabled = PersistedTrayIconsConfig {
+            weekly_bottleneck_providers: Some(Vec::new()),
+            ..PersistedTrayIconsConfig::default()
+        };
+        assert!(!weekly_bottleneck_enabled(Some(&disabled), "claude"));
+
+        // Normalization keeps known 5h+7d providers only, deduplicated.
+        let normalized = normalize_weekly_bottleneck_providers(vec![
+            "codex".to_owned(),
+            "platon".to_owned(),
+            " codex ".to_owned(),
+            "meta".to_owned(),
+        ]);
+        assert_eq!(normalized, vec!["codex".to_owned(), "meta".to_owned()]);
     }
 
     #[test]
@@ -925,12 +1019,12 @@ mod tests {
             "platon:p1".to_owned(),
             "codex:x1".to_owned(),
         ];
-        let extras = store.resolve_extras(Some("platon:p1"), &favorites);
+        let extras = store.resolve_extras(Some("platon:p1"), &favorites, None);
         let keys: Vec<&str> = extras.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, vec!["claude:c1", "codex:x1"]);
 
         // Empty favorites falls back to other Claude accounts.
-        let legacy_extras = store.resolve_extras(Some("claude:c1"), &[]);
+        let legacy_extras = store.resolve_extras(Some("claude:c1"), &[], None);
         let legacy_keys: Vec<&str> = legacy_extras.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(legacy_keys, vec!["claude:c2"]);
     }
@@ -949,6 +1043,7 @@ mod tests {
             primary_account_key: Some("platon:p1".to_owned()),
             favorite_account_keys: vec!["claude:c1".to_owned(), "platon:p1".to_owned()],
             extras_expanded: true,
+            weekly_bottleneck_providers: None,
         };
         save_tray_icons_config_to(&path, &config).unwrap();
         assert_eq!(load_tray_icons_config_from(&path), config);

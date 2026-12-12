@@ -66,6 +66,11 @@ export const commands = {
 	 *  so the native tray icons match the in-app gauge colors.
 	 */
 	syncTrayGaugePalettes: (palettes: { [key in string]: ProviderGaugePalette }, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_gauge_palettes", { palettes }, options),
+	/**
+	 *  Syncs the providers with weekly-bottleneck mode enabled so the native tray
+	 *  icons match the in-app gauge preference.
+	 */
+	syncTrayWeeklyBottleneckProviders: (providers: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_weekly_bottleneck_providers", { providers }, options),
 	/**  Toggles visibility of extra system tray icons for the other favorite accounts. */
 	toggleExtraTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_extra_tray_icons", undefined, options),
 	/**  Exits the desktop application. */

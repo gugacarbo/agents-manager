@@ -195,6 +195,7 @@ pub struct ClaudeDesktopSwitcher {
     ssh: Arc<dyn SshRunner>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     tracking: Mutex<RuntimeTracking>,
+    weekly_bottleneck_enabled: std::sync::atomic::AtomicBool,
 }
 
 impl ClaudeDesktopSwitcher {
@@ -213,7 +214,14 @@ impl ClaudeDesktopSwitcher {
             ssh,
             clock: Arc::new(SystemTime::now),
             tracking: Mutex::new(RuntimeTracking::default()),
+            weekly_bottleneck_enabled: std::sync::atomic::AtomicBool::new(true),
         }
+    }
+
+    /// Sets whether the weekly-bottleneck gauge mode applies to Claude plans.
+    pub fn set_weekly_bottleneck_enabled(&self, enabled: bool) {
+        self.weekly_bottleneck_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Fn() -> SystemTime + Send + Sync>) -> Self {
@@ -382,7 +390,10 @@ impl ClaudeDesktopSwitcher {
                 let usage = acct.usage.as_ref().map(|u| u.current(now));
                 let five_hour = usage.as_ref().and_then(|u| u.session);
                 let seven_day = usage.as_ref().and_then(|u| u.weekly);
-                let bottleneck = resolve_weekly_bottleneck(five_hour, seven_day, false);
+                let bottleneck = self
+                    .weekly_bottleneck_enabled
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    && resolve_weekly_bottleneck(five_hour, seven_day, false);
                 let quota_icon = QuotaIconPlan::from_usage(five_hour, seven_day, bottleneck);
                 SwitcherAccount {
                     uuid: acct.uuid.clone(),

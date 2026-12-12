@@ -1,11 +1,17 @@
 //! Hexagonal quota gauge plan for Codex accounts, derived from the first
 //! quota group's primary/secondary windows.
 
-use agents_manager_claude_accounts::quota_icon::{QuotaBottleneck, QuotaIconPlan, QuotaWindow};
+use agents_manager_claude_accounts::quota_icon::{
+    QuotaBottleneck, QuotaIconPlan, QuotaWindow, WEEKLY_BOTTLENECK_REMAINING_PCT,
+    resolve_weekly_bottleneck,
+};
 
 use super::CodexQuotaSnapshot;
 
-pub(super) fn from_snapshot(quota: Option<&CodexQuotaSnapshot>) -> QuotaIconPlan {
+pub(super) fn from_snapshot(
+    quota: Option<&CodexQuotaSnapshot>,
+    weekly_bottleneck_enabled: bool,
+) -> QuotaIconPlan {
     let Some(quota) = quota else {
         return QuotaIconPlan::offline();
     };
@@ -16,12 +22,20 @@ pub(super) fn from_snapshot(quota: Option<&CodexQuotaSnapshot>) -> QuotaIconPlan
     let secondary = first_group
         .and_then(|group| group.secondary.as_ref())
         .map(|window| f64::from(window.used_percent));
+    let bottleneck =
+        if weekly_bottleneck_enabled && resolve_weekly_bottleneck(primary, secondary, false) {
+            QuotaBottleneck::SecondaryCeiling {
+                remaining_pct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+            }
+        } else {
+            QuotaBottleneck::None
+        };
     QuotaIconPlan::from_windows(
         &[
             QuotaWindow::primary(primary),
             QuotaWindow::secondary(secondary),
         ],
-        QuotaBottleneck::None,
+        bottleneck,
     )
 }
 
@@ -52,13 +66,34 @@ mod tests {
             }],
         };
         let expected = QuotaIconPlan::from_usage(Some(50.0), Some(80.0), false);
-        let plan = from_snapshot(Some(&quota));
+        let plan = from_snapshot(Some(&quota), true);
         assert_eq!(plan, expected);
         assert!(!plan.offline);
     }
 
     #[test]
     fn quota_icon_is_offline_without_snapshot() {
-        assert_eq!(from_snapshot(None), QuotaIconPlan::offline());
+        assert_eq!(from_snapshot(None, true), QuotaIconPlan::offline());
+    }
+
+    #[test]
+    fn weekly_bottleneck_applies_only_when_enabled() {
+        let quota = CodexQuotaSnapshot {
+            fetched_at: "2026-12-10T12:00:00Z".to_owned(),
+            groups: vec![CodexQuotaGroup {
+                id: "codex".to_owned(),
+                name: None,
+                primary: Some(window(35)),
+                secondary: Some(window(92)),
+            }],
+        };
+        let enabled = from_snapshot(Some(&quota), true);
+        assert!(enabled.show_exclamation);
+        let disabled = from_snapshot(Some(&quota), false);
+        assert!(!disabled.show_exclamation);
+        assert_eq!(
+            disabled,
+            QuotaIconPlan::from_usage(Some(35.0), Some(92.0), false)
+        );
     }
 }

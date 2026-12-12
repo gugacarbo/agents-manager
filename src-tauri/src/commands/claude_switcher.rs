@@ -31,11 +31,24 @@ pub(super) fn private_store() -> Result<PathBuf, CoreError> {
 fn service() -> Result<&'static ClaudeDesktopSwitcher, SwitcherError> {
     static SWITCHER: OnceLock<ClaudeDesktopSwitcher> = OnceLock::new();
     if let Some(switcher) = SWITCHER.get() {
+        apply_weekly_bottleneck_preference(switcher);
         return Ok(switcher);
     }
     let store = private_store().map_err(|_| SwitcherError::StorageUnavailable)?;
     let switcher = ClaudeDesktopSwitcher::system(store)?;
-    Ok(SWITCHER.get_or_init(|| switcher))
+    let switcher = SWITCHER.get_or_init(|| switcher);
+    apply_weekly_bottleneck_preference(switcher);
+    Ok(switcher)
+}
+
+/// Applies the persisted Claude weekly-bottleneck preference before building views.
+fn apply_weekly_bottleneck_preference(switcher: &ClaudeDesktopSwitcher) {
+    let config = crate::tray_accounts::tray_icons_config_path()
+        .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path));
+    switcher.set_weekly_bottleneck_enabled(crate::tray_accounts::weekly_bottleneck_enabled(
+        config.as_ref(),
+        "claude",
+    ));
 }
 
 pub(crate) fn read_current_state() -> Result<SwitcherStateView, SwitcherError> {

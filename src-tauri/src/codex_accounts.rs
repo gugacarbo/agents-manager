@@ -523,13 +523,24 @@ fn retire_profile(root: &Path, profile_id: &str, executable: &OsStr) {
     let _ = fs::remove_dir_all(profile);
 }
 
+/// Reads the persisted tray-icons config to resolve the Codex weekly-bottleneck
+/// preference (defaults apply when the field is absent).
+fn codex_weekly_bottleneck_enabled() -> bool {
+    let config = crate::tray_accounts::tray_icons_config_path()
+        .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path));
+    crate::tray_accounts::weekly_bottleneck_enabled(config.as_ref(), "codex")
+}
+
 fn account_view(account: &StoredAccount) -> CodexAccount {
     CodexAccount {
         id: account.id.clone(),
         email: account.identity.email.clone(),
         plan: account.identity.plan.clone(),
         status: account.status.clone(),
-        quota_icon: quota_icon::from_snapshot(account.quota.as_ref()),
+        quota_icon: quota_icon::from_snapshot(
+            account.quota.as_ref(),
+            codex_weekly_bottleneck_enabled(),
+        ),
         quota: account.quota.clone(),
         stale: account.stale,
         error: account.error.clone(),

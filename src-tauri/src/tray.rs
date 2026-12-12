@@ -928,6 +928,19 @@ impl TrayController {
         self.reconcile_all();
     }
 
+    fn set_weekly_bottleneck_providers(&mut self, providers: Vec<String>) {
+        let normalized = crate::tray_accounts::normalize_weekly_bottleneck_providers(providers);
+        if self.config.weekly_bottleneck_providers.as_deref() != Some(normalized.as_slice()) {
+            self.config.weekly_bottleneck_providers = Some(normalized);
+            persist_tray_icons_config(&self.config);
+        }
+        // Hysteresis state is only valid under the provider set it was resolved with.
+        self.primary_weekly_bottleneck = false;
+        #[cfg(target_os = "linux")]
+        self.extra_weekly_bottlenecks.clear();
+        self.reconcile_all();
+    }
+
     fn set_favorites(&mut self, favorites: Vec<String>) {
         let normalized = crate::tray_accounts::normalize_favorite_keys(favorites);
         if self.config.favorite_account_keys != normalized {
@@ -947,11 +960,16 @@ impl TrayController {
     fn current_icon_state(&self) -> crate::tray_accounts::TrayIconState {
         let effective = self
             .store
-            .resolve_primary(self.config.primary_account_key.as_deref())
+            .resolve_primary(
+                self.config.primary_account_key.as_deref(),
+                Some(&self.config),
+            )
             .map(|entry| entry.key);
-        let extras = self
-            .store
-            .resolve_extras(effective.as_deref(), &self.config.favorite_account_keys);
+        let extras = self.store.resolve_extras(
+            effective.as_deref(),
+            &self.config.favorite_account_keys,
+            Some(&self.config),
+        );
         crate::tray_accounts::TrayIconState {
             primary_account_key: self.config.primary_account_key.clone(),
             effective_primary_account_key: effective,
@@ -961,9 +979,10 @@ impl TrayController {
     }
 
     fn reconcile_all(&mut self) {
-        let primary_entry = self
-            .store
-            .resolve_primary(self.config.primary_account_key.as_deref());
+        let primary_entry = self.store.resolve_primary(
+            self.config.primary_account_key.as_deref(),
+            Some(&self.config),
+        );
         let effective_key = primary_entry.as_ref().map(|entry| entry.key.clone());
         if effective_key != self.primary_key_rendered {
             self.primary_weekly_bottleneck = false;
@@ -1004,9 +1023,11 @@ impl TrayController {
             return;
         }
 
-        let desired = self
-            .store
-            .resolve_extras(effective_primary_key, &self.config.favorite_account_keys);
+        let desired = self.store.resolve_extras(
+            effective_primary_key,
+            &self.config.favorite_account_keys,
+            Some(&self.config),
+        );
 
         let mut existing: HashMap<String, crate::sni_tray::SniTrayHandle> =
             self.extra_handles.drain(..).collect();
@@ -1333,6 +1354,33 @@ pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
 pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     _palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+) {
+}
+
+/// Syncs the enabled per-provider weekly-bottleneck set from the frontend and re-renders tray icons.
+#[cfg(unix)]
+pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    providers: Vec<String>,
+) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.set_weekly_bottleneck_providers(providers);
+    } else {
+        let mut config = load_tray_icons_config();
+        config.weekly_bottleneck_providers = Some(
+            crate::tray_accounts::normalize_weekly_bottleneck_providers(providers),
+        );
+        persist_tray_icons_config(&config);
+    }
+}
+
+/// No-op weekly bottleneck sync on non-Unix targets.
+#[cfg(not(unix))]
+pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _providers: Vec<String>,
 ) {
 }
 

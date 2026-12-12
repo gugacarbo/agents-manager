@@ -78,6 +78,18 @@ pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
     Ok(())
 }
 
+/// Syncs the providers with weekly-bottleneck mode enabled so the native tray
+/// icons match the in-app gauge preference.
+#[tauri::command]
+#[specta::specta]
+pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    providers: Vec<String>,
+) -> Result<(), String> {
+    crate::tray::sync_tray_weekly_bottleneck_providers(&app, providers);
+    Ok(())
+}
+
 /// Toggles visibility of extra system tray icons for the other favorite accounts.
 #[tauri::command]
 #[specta::specta]

@@ -99,10 +99,21 @@ pub enum TrayUsageSnapshot {
 
 impl TrayUsageSnapshot {
     /// Builds an active snapshot for a Claude account (`5h` + `7d` with weekly bottleneck).
+    #[cfg(test)]
     pub fn claude(
         account_label: impl Into<String>,
         five_hour: Option<f64>,
         seven_day: Option<f64>,
+    ) -> Self {
+        Self::claude_with_bottleneck(account_label, five_hour, seven_day, true)
+    }
+
+    /// Builds a Claude snapshot with an explicit weekly-bottleneck preference.
+    pub fn claude_with_bottleneck(
+        account_label: impl Into<String>,
+        five_hour: Option<f64>,
+        seven_day: Option<f64>,
+        apply_weekly_bottleneck: bool,
     ) -> Self {
         Self::Active {
             provider_label: None,
@@ -111,7 +122,7 @@ impl TrayUsageSnapshot {
             secondary_label: Some("7d".to_owned()),
             five_hour,
             seven_day,
-            apply_weekly_bottleneck: true,
+            apply_weekly_bottleneck,
         }
     }
 

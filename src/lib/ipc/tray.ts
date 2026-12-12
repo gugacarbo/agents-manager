@@ -116,6 +116,18 @@ export async function syncTrayGaugePalettes(
 	}
 }
 
+/** Syncs the enabled per-provider weekly-bottleneck set so native tray icons match the preference. */
+export async function syncTrayWeeklyBottleneckProviders(
+	providers: string[],
+): Promise<void> {
+	if (!isTauriRuntime()) return;
+	try {
+		await commands.syncTrayWeeklyBottleneckProviders(providers);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 export async function toggleExtraTrayIcons(): Promise<TrayIconState> {
 	if (!isTauriRuntime()) return defaultTrayIconState;
 	try {
