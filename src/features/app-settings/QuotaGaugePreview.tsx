@@ -1,191 +1,146 @@
+import { RotateCcw } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
 	GAUGE_TONES,
 	getCustomGaugeColors,
 	resetProviderGaugeColors,
-	setProviderGaugeColors,
 	useQuotaGaugeColors,
 } from "@/lib/hooks/quota-gauge-colors";
 import {
-	primaryWindow,
-	quotaIconPlanFromUsage,
-	quotaIconPlanFromWindows,
-	secondaryWindow,
-} from "@/lib/ipc/quota-icon-plan-from-usage";
+	setProviderWeeklyBottleneck,
+	useWeeklyBottleneckProviders,
+	type WeeklyBottleneckProviderId,
+} from "@/lib/hooks/quota-weekly-bottleneck";
 import { cn } from "@/lib/utils/utils";
+import { ToneField } from "./QuotaPreviewToneField";
+import { VariantValues } from "./QuotaPreviewValues";
+import { QuotaProviderRail } from "./QuotaProviderRail";
 import {
-	LEGEND,
 	PROVIDER_PREVIEWS,
 	type ProviderPreview,
-	TIER_TEXT_CLASS,
-	tierOf,
+	supportsWeeklyBottleneck,
+	variantPlan,
+	variantValues,
+	visibleVariants,
 } from "./quota-preview-data";
 
-function SectionHeader({ provider }: { provider: ProviderPreview }) {
-	const { t } = useTranslation();
-	return (
-		<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<h3 className="text-sm font-semibold">{provider.title}</h3>
-			<ul className="flex flex-wrap gap-1.5" aria-label={provider.title}>
-				{provider.windows.map((window) => (
-					<li
-						key={window.name}
-						className="flex items-center gap-1 rounded-md border border-border bg-muted/40 px-1.5 py-px"
-					>
-						<span className="text-2xs font-semibold">{window.name}</span>
-						<span className="text-2xs text-muted-foreground">
-							{t(`settings.quota.preview.roles.${window.role}`)}
-						</span>
-					</li>
-				))}
-			</ul>
-		</div>
-	);
-}
+type GaugeColors = ReturnType<typeof useQuotaGaugeColors>;
 
-function WindowLimits({
+/** Right detail: the selected provider's states, tones and reset. */
+function ProviderDetail({
 	provider,
-	primary,
-	secondary,
+	gaugeColors,
 }: {
 	provider: ProviderPreview;
-	primary: number | null;
-	secondary: number | null;
+	gaugeColors: GaugeColors;
 }) {
-	const preference = useQuotaDisplay();
-	return (
-		<ul className="w-full space-y-px">
-			{provider.windows.map((window, index) => {
-				const raw = index === 0 ? primary : secondary;
-				const shown = displayQuota(raw, preference, provider.id);
-				const tier = tierOf(raw);
-				return (
-					<li
-						key={window.name}
-						className="flex items-baseline justify-between gap-2"
-					>
-						<span className="text-2xs text-muted-foreground">
-							{window.name}
-						</span>
-						<span
-							className={cn(
-								"text-2xs font-semibold tabular-nums",
-								tier ? TIER_TEXT_CLASS[tier] : "text-muted-foreground",
-							)}
-						>
-							{shown.value === null ? "—" : `${shown.value}%`}
-							<span className="ml-1 text-2xs font-normal text-muted-foreground">
-								{shown.label}
-							</span>
-						</span>
-					</li>
-				);
-			})}
-		</ul>
-	);
-}
-
-function ProviderColorEditor({ provider }: { provider: ProviderPreview }) {
 	const { t } = useTranslation();
-	const gaugeColors = useQuotaGaugeColors();
+	const preference = useQuotaDisplay();
+	const bottleneckProviders = useWeeklyBottleneckProviders();
 	const current = gaugeColors[provider.id];
 	const custom = getCustomGaugeColors(provider.id, gaugeColors);
+	const bottleneckSupported = supportsWeeklyBottleneck(provider);
+	const bottleneckId = provider.id as WeeklyBottleneckProviderId;
+	const bottleneckEnabled = bottleneckProviders[bottleneckId] ?? false;
+	const variants = visibleVariants(provider, bottleneckEnabled);
+	const stageLabel = (id: string) =>
+		t(`settings.quota.preview.stages.${id}`, { defaultValue: id });
+	const windowName = (i: number) => provider.windows[i]?.name ?? "";
+	const rolesHint = t("settings.quota.preview.roles.hint", {
+		defaultValue: "",
+	});
+	const windowRoles = provider.windows
+		.map((w) => `${w.name} (${t(`settings.quota.preview.roles.${w.role}`)})`)
+		.join(", ");
+	const resetLabel = `${provider.title} — ${t("settings.quota.preview.colors.reset")}`;
+	const bottleneckLabel = t("settings.quota.preview.bottleneck.label");
 	return (
-		<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-			{GAUGE_TONES.map((tone) => (
-				<label
-					key={tone}
-					className="flex items-center gap-1.5 text-2xs font-medium text-muted-foreground"
-				>
-					<input
-						type="color"
-						aria-label={`${provider.title} ${t(`settings.quota.preview.colors.tones.${tone}`)}`}
-						value={current[tone]}
-						className="size-6 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0"
-						onChange={(event) =>
-							setProviderGaugeColors(provider.id, {
-								[tone]: event.target.value,
-							})
-						}
-					/>
-					<span>{t(`settings.quota.preview.colors.tones.${tone}`)}</span>
-					<span className="font-mono tabular-nums">{current[tone]}</span>
-				</label>
-			))}
-			{custom ? (
+		<section aria-label={provider.title} className="min-w-0 flex-1 space-y-2">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+				<h3 className="text-sm font-semibold">
+					{provider.title}
+					<span className="ml-1.5 text-xs font-normal text-muted-foreground">
+						{windowRoles}
+						{rolesHint}
+					</span>
+				</h3>
+				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+					{GAUGE_TONES.map((tone) => {
+						const toneLabel = t(`settings.quota.preview.colors.tones.${tone}`);
+						return (
+							<ToneField
+								key={`${provider.id}:${tone}`}
+								provider={provider}
+								tone={tone}
+								toneLabel={toneLabel}
+								value={current[tone]}
+							/>
+						);
+					})}
+				</div>
 				<Button
 					type="button"
-					variant="link"
+					variant="ghost"
 					size="sm"
-					className="h-auto p-0 text-2xs font-medium text-muted-foreground"
+					disabled={!custom}
+					aria-label={resetLabel}
+					title={resetLabel}
+					className="ml-auto"
 					onClick={() => resetProviderGaugeColors(provider.id)}
 				>
+					<RotateCcw aria-hidden="true" />
 					{t("settings.quota.preview.colors.reset")}
 				</Button>
+			</div>
+			{bottleneckSupported ? (
+				<div className="flex items-center gap-2">
+					<Switch
+						id={`weekly-bottleneck-${provider.id}`}
+						checked={bottleneckEnabled}
+						onCheckedChange={(checked) =>
+							setProviderWeeklyBottleneck(bottleneckId, checked)
+						}
+					/>
+					<label
+						htmlFor={`weekly-bottleneck-${provider.id}`}
+						className="text-xs font-medium"
+					>
+						{bottleneckLabel}
+					</label>
+					<span className="text-xs text-muted-foreground">
+						{t("settings.quota.preview.bottleneck.hint")}
+					</span>
+				</div>
 			) : null}
-		</div>
-	);
-}
-
-function ProviderSection({ provider }: { provider: ProviderPreview }) {
-	const { t } = useTranslation();
-	const preference = useQuotaDisplay();
-	const gaugeColors = useQuotaGaugeColors();
-	const stageLabel = (stageId: string) =>
-		t(`settings.quota.preview.stages.${stageId}`, { defaultValue: stageId });
-	const windowName = (index: number) => provider.windows[index]?.name ?? "";
-	return (
-		<section aria-label={provider.title} className="space-y-1.5">
-			<SectionHeader provider={provider} />
-			<ProviderColorEditor provider={provider} />
-			<div className="flex flex-wrap gap-1.5">
-				{provider.variants.map((variant) => {
-					const plan =
-						provider.id === "claude"
-							? quotaIconPlanFromUsage(
-									variant.primary,
-									variant.secondary,
-									variant.bottleneck.kind === "secondaryCeiling",
-								)
-							: quotaIconPlanFromWindows(
-									[
-										primaryWindow(variant.primary),
-										secondaryWindow(variant.secondary),
-									],
-									variant.bottleneck,
-								);
-					const shownPrimary = displayQuota(
-						variant.primary,
-						preference,
-						provider.id,
+			<div className="grid grid-cols-3 gap-1 lg:grid-cols-6">
+				{variants.map((variant) => {
+					const shown = variantValues(provider, variant).map((v) =>
+						displayQuota(v.raw, preference, provider.id),
 					);
-					const shownSecondary = displayQuota(
-						variant.secondary,
-						preference,
-						provider.id,
-					);
-					const pct = (value: number | null) =>
-						value === null ? "—" : `${value}%`;
-					const label = `${provider.title} ${stageLabel(variant.id)}: ${windowName(0)} ${pct(shownPrimary.value)} ${shownPrimary.label}, ${windowName(1)} ${pct(shownSecondary.value)} ${shownSecondary.label}`;
+					const seg = (i: number) =>
+						`${windowName(i)} ${shown[i]?.value === null || shown[i] === undefined ? "—" : `${shown[i].value}%`} ${shown[i]?.label ?? ""}`;
+					const label = `${provider.title} ${stageLabel(variant.id)}: ${seg(0)}, ${seg(1)}`;
 					return (
 						<div
 							key={variant.id}
-							className="flex w-28 flex-col items-center gap-1 rounded-lg border border-border bg-card px-2 py-2 text-center"
+							className="flex flex-col items-center gap-0.5 rounded-md border border-border bg-card px-1 py-2 text-center"
 						>
 							<QuotaHexGauge
-								plan={plan}
+								plan={variantPlan(provider, variant)}
 								label={label}
-								className="size-9"
-								colors={getCustomGaugeColors(provider.id, gaugeColors)}
+								className="size-14"
+								colors={gaugeColors[provider.id]}
 							/>
-							<p className="text-2xs font-medium">{stageLabel(variant.id)}</p>
-							<WindowLimits
+							<p className="text-xs font-medium">{stageLabel(variant.id)}</p>
+							<VariantValues
 								provider={provider}
-								primary={variant.primary}
-								secondary={variant.secondary}
+								variant={variant}
+								colors={gaugeColors[provider.id]}
 							/>
 						</div>
 					);
@@ -195,47 +150,34 @@ function ProviderSection({ provider }: { provider: ProviderPreview }) {
 	);
 }
 
-function ThresholdLegend() {
-	const { t } = useTranslation();
-	return (
-		<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-			<p className="text-2xs font-medium text-muted-foreground">
-				{t("settings.quota.preview.thresholds.heading")}
-			</p>
-			<ul className="flex flex-wrap gap-x-3 gap-y-0.5">
-				{LEGEND.map((tier) => (
-					<li key={tier.id} className="flex items-center gap-1">
-						<span className={cn("size-2 rounded-full", tier.dotClass)} />
-						<span className="text-2xs text-muted-foreground">
-							{t(`settings.quota.preview.thresholds.${tier.id}`)}
-						</span>
-					</li>
-				))}
-			</ul>
-		</div>
-	);
-}
-
-/** Consumption preview of the hexagonal gauge for every provider. */
+/**
+ * Consumption preview of the hexagonal gauge, rebuilt as a provider rail +
+ * detail: pick a provider on the left, see its states and edit its tones.
+ */
 export function QuotaGaugePreview({ className }: { className?: string }) {
 	const { t } = useTranslation();
+	const gaugeColors = useQuotaGaugeColors();
+	const first = PROVIDER_PREVIEWS[0] as ProviderPreview;
+	const [selectedId, setSelectedId] = useState<ProviderPreview["id"]>(first.id);
+	const selected = PROVIDER_PREVIEWS.find((p) => p.id === selectedId) ?? first;
 	return (
-		<div className={cn("space-y-3.5", className)}>
-			<div>
-				<p className="text-sm font-medium">
-					{t("settings.quota.preview.heading")}
-				</p>
-				<p className="mt-0.5 text-xs text-muted-foreground">
-					{t("settings.quota.preview.description")}
-				</p>
-				<p className="mt-0.5 text-xs text-muted-foreground">
-					{t("settings.quota.preview.colors.description")}
-				</p>
+		<div className={cn("space-y-3", className)}>
+			<h2 className="text-sm font-medium">
+				{t("settings.quota.preview.heading")}
+			</h2>
+			<div className="flex flex-col gap-2.5 md:flex-row md:gap-3">
+				<nav
+					aria-label={t("settings.quota.preview.providers")}
+					className="shrink-0 md:w-40"
+				>
+					<QuotaProviderRail
+						selectedId={selected.id}
+						onSelect={setSelectedId}
+						gaugeColors={gaugeColors}
+					/>
+				</nav>
+				<ProviderDetail provider={selected} gaugeColors={gaugeColors} />
 			</div>
-			<ThresholdLegend />
-			{PROVIDER_PREVIEWS.map((provider) => (
-				<ProviderSection key={provider.id} provider={provider} />
-			))}
 		</div>
 	);
 }

@@ -55,6 +55,15 @@ describe("quota gauge colors", () => {
 		expect(stored.claude).toEqual(DEFAULT_GAUGE_COLORS.claude);
 	});
 
+	it("setProviderGaugeColors merges partial updates over the current palette", () => {
+		setProviderGaugeColors("platon", { normal: "#FFAA00" });
+		setProviderGaugeColors("platon", { warning: "#00FFAA" });
+		const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+		expect(stored.platon.normal).toBe("#ffaa00");
+		expect(stored.platon.warning).toBe("#00ffaa");
+		expect(stored.platon.critical).toBe(DEFAULT_GAUGE_COLORS.platon.critical);
+	});
+
 	it("resetProviderGaugeColors restores defaults for one provider only", () => {
 		setProviderGaugeColors("meta", { normal: "#123456" });
 		resetProviderGaugeColors("meta");

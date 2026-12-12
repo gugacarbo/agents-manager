@@ -26,6 +26,7 @@
 			"preview": {
 				"heading": "Prévia do mostrador por consumo",
 				"description": "Como o indicador hexagonal muda conforme a cota de cada serviço enche. Os percentuais seguem sua preferência de exibição acima.",
+				"providers": "Provedores",
 				"stages": {
 					"empty": "Vazio",
 					"normal": "Normal",
@@ -36,7 +37,8 @@
 				},
 				"roles": {
 					"ring": "anel externo",
-					"fill": "preenchimento interno"
+					"fill": "preenchimento interno",
+					"hint": " — valores: janela → % usado"
 				},
 				"colors": {
 					"description": "Escolha os tons do anel/preenchimento de cada serviço. O mostrador da lateral, esta prévia e o ícone da bandeja atualizam juntos. Restaurar volta aos padrões.",
@@ -46,7 +48,13 @@
 						"critical": "Crítico",
 						"offline": "Offline"
 					},
-					"reset": "Restaurar cores"
+					"reset": "Restaurar cores",
+					"custom": "cores personalizadas",
+					"invalidHex": "Hex inválido — use #RRGGBB"
+				},
+				"bottleneck": {
+					"label": "Gargalo semanal (5h + 7d)",
+					"hint": "mostra o estado quando a janela semanal vira o gargalo"
 				},
 				"thresholds": {
 					"heading": "Faixas de limite",

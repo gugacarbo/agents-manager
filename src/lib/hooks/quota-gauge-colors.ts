@@ -193,17 +193,14 @@ function persist(colors: QuotaGaugeColors) {
 	window.dispatchEvent(new Event(eventName));
 }
 
-/** Persists one provider's gauge colors (invalid hex falls back to that provider's defaults). */
+/** Persists one provider's gauge colors, merging over its current palette (invalid hex keeps the current tone). */
 export function setProviderGaugeColors(
 	provider: GaugeProviderId,
 	colors: Partial<ProviderGaugeColors>,
 ): void {
 	const current = readQuotaGaugeColors();
 	const next = cloneColors(current);
-	next[provider] = normalizeProviderColors(
-		colors,
-		DEFAULT_GAUGE_COLORS[provider],
-	);
+	next[provider] = normalizeProviderColors(colors, current[provider]);
 	persist(next);
 	void syncTrayGaugeColors(next)?.catch(() => {
 		/* Ignore IPC sync failures in non-desktop or test environments. */

@@ -26,6 +26,7 @@
 			"preview": {
 				"heading": "Gauge preview by consumption",
 				"description": "How the hexagonal indicator changes as each provider's quota fills up. Percentages follow your display preference above.",
+				"providers": "Providers",
 				"stages": {
 					"empty": "Empty",
 					"normal": "Normal",
@@ -36,7 +37,8 @@
 				},
 				"roles": {
 					"ring": "outer ring",
-					"fill": "inner fill"
+					"fill": "inner fill",
+					"hint": " — values: window → % used"
 				},
 				"colors": {
 					"description": "Pick the ring/fill tones for each provider. The sidebar gauge, this preview and the system tray icon update together. Reset restores the defaults.",
@@ -46,7 +48,13 @@
 						"critical": "Critical",
 						"offline": "Offline"
 					},
-					"reset": "Reset colors"
+					"reset": "Reset colors",
+					"custom": "custom colors",
+					"invalidHex": "Invalid hex — use #RRGGBB"
+				},
+				"bottleneck": {
+					"label": "Weekly bottleneck (5h + 7d)",
+					"hint": "shows the state when the weekly window becomes the bottleneck"
 				},
 				"thresholds": {
 					"heading": "Limit tiers",
