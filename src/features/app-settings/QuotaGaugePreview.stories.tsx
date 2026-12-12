@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect } from "react";
+import "@/lib/i18n/i18n";
 import { QuotaGaugePreview } from "./QuotaGaugePreview";
 
 const meta: Meta<typeof QuotaGaugePreview> = {

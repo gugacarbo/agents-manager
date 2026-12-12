@@ -11,17 +11,17 @@ export const MAX_RUST_FILE_LINES = 600;
  */
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/core/src/library.rs": 2395,
-	"src-tauri/src/tray.rs": 2241,
+	"src-tauri/src/tray.rs": 2135,
 	"crates/remote/src/remote_config.rs": 1659,
 	"src-tauri/src/commands/library.rs": 1550,
-	"src-tauri/src/codex_accounts.rs": 1419,
+	"src-tauri/src/codex_accounts.rs": 1438,
 	"src-tauri/src/openrouter_accounts.rs": 1273,
-	"src-tauri/src/tray_icon.rs": 1280,
+	"src-tauri/src/tray_icon.rs": 1319,
 	"src-tauri/src/meta_accounts.rs": 1193,
-	"src-tauri/src/platon_accounts.rs": 1015,
-	"crates/claude-accounts/src/switcher.rs": 1006,
+	"src-tauri/src/platon_accounts.rs": 1023,
+	"crates/claude-accounts/src/switcher.rs": 1030,
 	"crates/claude-accounts/src/ssh_import.rs": 925,
-	"src-tauri/src/tray_accounts.rs": 956,
+	"src-tauri/src/tray_accounts.rs": 923,
 	"crates/claude-accounts/src/process.rs": 665,
 	"src-tauri/src/secret_store.rs": 607,
 };

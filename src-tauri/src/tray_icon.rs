@@ -5,7 +5,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use crate::tray_accounts::ProviderGaugePalette;
 
 use agents_manager_claude_accounts::quota_icon::{
-    QuotaIconPlan, QuotaTone, QuotaTrackTone,
+    QuotaIconPlan, QuotaThresholds, QuotaTone, QuotaTrackTone,
     resolve_weekly_bottleneck as resolve_quota_bottleneck, sanitize_pct,
 };
 
@@ -333,7 +333,12 @@ pub fn render_tray_icon(snapshot: &TrayUsageSnapshot) -> Vec<u8> {
 /// Renders the `64x64` RGBA8 system tray icon for the given usage snapshot and bottleneck state.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn render_tray_icon_rgba(snapshot: &TrayUsageSnapshot, weekly_bottleneck: bool) -> Vec<u8> {
-    render_tray_icon_rgba_with_palette(snapshot, weekly_bottleneck, None)
+    render_tray_icon_rgba_with_palette(
+        snapshot,
+        weekly_bottleneck,
+        None,
+        QuotaThresholds::default(),
+    )
 }
 
 /// Renders the `64x64` RGBA8 tray icon with an optional custom provider palette.
@@ -343,10 +348,16 @@ pub fn render_tray_icon_rgba_with_palette(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
     palette: Option<&ProviderGaugePalette>,
+    thresholds: QuotaThresholds,
 ) -> Vec<u8> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
-    let plan =
-        RenderPlan::from_snapshot_with_palette(snapshot, &outer_ring, weekly_bottleneck, palette);
+    let plan = RenderPlan::from_snapshot_with_palette(
+        snapshot,
+        &outer_ring,
+        weekly_bottleneck,
+        palette,
+        thresholds,
+    );
     rasterize_plan(&plan, &outer_ring, ICON_SIZE)
 }
 
@@ -356,7 +367,12 @@ pub fn render_tray_icon_set(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
 ) -> Vec<(u32, Vec<u8>)> {
-    render_tray_icon_set_with_palette(snapshot, weekly_bottleneck, None)
+    render_tray_icon_set_with_palette(
+        snapshot,
+        weekly_bottleneck,
+        None,
+        QuotaThresholds::default(),
+    )
 }
 
 /// Renders the multi-resolution icon set with an optional custom provider palette.
@@ -365,10 +381,16 @@ pub fn render_tray_icon_set_with_palette(
     snapshot: &TrayUsageSnapshot,
     weekly_bottleneck: bool,
     palette: Option<&ProviderGaugePalette>,
+    thresholds: QuotaThresholds,
 ) -> Vec<(u32, Vec<u8>)> {
     let outer_ring = build_rounded_hexagon(CENTER, CENTER, OUTER_RADIUS, OUTER_CORNER_INSET);
-    let plan =
-        RenderPlan::from_snapshot_with_palette(snapshot, &outer_ring, weekly_bottleneck, palette);
+    let plan = RenderPlan::from_snapshot_with_palette(
+        snapshot,
+        &outer_ring,
+        weekly_bottleneck,
+        palette,
+        thresholds,
+    );
     TRAY_ICON_SIZES
         .iter()
         .map(|&size| (size, rasterize_plan(&plan, &outer_ring, size)))
@@ -505,6 +527,7 @@ impl RenderPlan {
         outer_ring: &[Segment],
         weekly_bottleneck: bool,
         palette: Option<&ProviderGaugePalette>,
+        thresholds: QuotaThresholds,
     ) -> Self {
         match snapshot {
             TrayUsageSnapshot::Offline => Self {
@@ -532,14 +555,19 @@ impl RenderPlan {
                 seven_day,
                 ..
             } => {
-                let quota_plan =
-                    QuotaIconPlan::from_usage(*five_hour, *seven_day, weekly_bottleneck);
+                let quota_plan = QuotaIconPlan::from_usage_with_thresholds(
+                    *five_hour,
+                    *seven_day,
+                    weekly_bottleneck,
+                    thresholds,
+                );
                 if quota_plan.offline {
                     return Self::from_snapshot_with_palette(
                         &TrayUsageSnapshot::Offline,
                         outer_ring,
                         false,
                         palette,
+                        thresholds,
                     );
                 }
 

@@ -7,13 +7,87 @@ use specta::Type;
 /// Minimum usage percentage before any progress arc/fill is shown.
 pub const MIN_VISIBLE_PCT: f64 = 2.0;
 
-/// Usage percentage at which the outer 5h ring stops growing and starts draining
-/// over the remaining budget.
+/// Default usage percentage at which the outer 5h ring stops growing and starts
+/// draining over the remaining budget (the default ring critical threshold).
 pub const OUTER_DRAIN_THRESHOLD_PCT: f64 = 75.0;
 
-/// Usage percentage at which the inner 7d hexagon stops growing and starts
-/// draining vertically over the final 10%.
+/// Default usage percentage at which the inner 7d hexagon stops growing and starts
+/// draining vertically (the default fill critical threshold).
 pub const INNER_DRAIN_THRESHOLD_PCT: f64 = 90.0;
+
+/// Tier thresholds for the two gauge windows, shared by every provider.
+///
+/// Each window has its own `warning` (tone switches to attention) and
+/// `critical` (tone switches to critical and growth flips to draining)
+/// levels. The defaults reproduce the legacy fixed tiers exactly: the ring
+/// never shows the warning tone (warning == critical == 75) and drains at
+/// 75%, while the fill warns at 75% and drains at 90%.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuotaThresholds {
+    /// Usage percent where the outer ring turns warning.
+    pub ring_warning_pct: f64,
+    /// Usage percent where the outer ring turns critical and starts draining.
+    pub ring_critical_pct: f64,
+    /// Usage percent where the inner fill turns warning.
+    pub fill_warning_pct: f64,
+    /// Usage percent where the inner fill turns critical and starts draining.
+    pub fill_critical_pct: f64,
+}
+
+impl Default for QuotaThresholds {
+    fn default() -> Self {
+        Self {
+            ring_warning_pct: OUTER_DRAIN_THRESHOLD_PCT,
+            ring_critical_pct: OUTER_DRAIN_THRESHOLD_PCT,
+            fill_warning_pct: OUTER_DRAIN_THRESHOLD_PCT,
+            fill_critical_pct: INNER_DRAIN_THRESHOLD_PCT,
+        }
+    }
+}
+
+fn sanitize_pair(
+    warning: f64,
+    critical: f64,
+    default_warning: f64,
+    default_critical: f64,
+) -> (f64, f64) {
+    let clamp = |value: f64, fallback: f64| {
+        if value.is_finite() {
+            value.clamp(1.0, 99.0)
+        } else {
+            fallback
+        }
+    };
+    let critical = clamp(critical, default_critical);
+    let warning = clamp(warning, default_warning).min(critical);
+    (warning, critical)
+}
+
+impl QuotaThresholds {
+    /// Returns the thresholds clamped to `1..=99` with warning at or below
+    /// critical for each window (non-finite fields fall back to the defaults).
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        let (ring_warning_pct, ring_critical_pct) = sanitize_pair(
+            self.ring_warning_pct,
+            self.ring_critical_pct,
+            OUTER_DRAIN_THRESHOLD_PCT,
+            OUTER_DRAIN_THRESHOLD_PCT,
+        );
+        let (fill_warning_pct, fill_critical_pct) = sanitize_pair(
+            self.fill_warning_pct,
+            self.fill_critical_pct,
+            OUTER_DRAIN_THRESHOLD_PCT,
+            INNER_DRAIN_THRESHOLD_PCT,
+        );
+        Self {
+            ring_warning_pct,
+            ring_critical_pct,
+            fill_warning_pct,
+            fill_critical_pct,
+        }
+    }
+}
 
 /// Rate ratio between 5h and 7d usage: each 5% of 5h consumes ~1% of 7d.
 const WEEKLY_TO_FIVE_HOUR_RATIO: f64 = 5.0;
@@ -140,12 +214,39 @@ impl QuotaIconPlan {
         } else {
             QuotaBottleneck::None
         };
-        Self::from_windows(
+        Self::from_windows_with_thresholds(
             &[
                 QuotaWindow::primary(five_hour),
                 QuotaWindow::secondary(seven_day),
             ],
             bottleneck,
+            QuotaThresholds::default(),
+        )
+    }
+
+    /// Computes the quota icon plan from optional `5h` and `7d` utilization
+    /// percentages with explicit `thresholds` driving tone and drain points.
+    #[must_use]
+    pub fn from_usage_with_thresholds(
+        five_hour: Option<f64>,
+        seven_day: Option<f64>,
+        weekly_bottleneck: bool,
+        thresholds: QuotaThresholds,
+    ) -> Self {
+        let bottleneck = if weekly_bottleneck {
+            QuotaBottleneck::SecondaryCeiling {
+                remaining_pct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+            }
+        } else {
+            QuotaBottleneck::None
+        };
+        Self::from_windows_with_thresholds(
+            &[
+                QuotaWindow::primary(five_hour),
+                QuotaWindow::secondary(seven_day),
+            ],
+            bottleneck,
+            thresholds,
         )
     }
 
@@ -157,6 +258,18 @@ impl QuotaIconPlan {
     /// secondary window has data.
     #[must_use]
     pub fn from_windows(windows: &[QuotaWindow], bottleneck: QuotaBottleneck) -> Self {
+        Self::from_windows_with_thresholds(windows, bottleneck, QuotaThresholds::default())
+    }
+
+    /// Computes the quota icon plan from 0..N quota windows with explicit
+    /// `thresholds` (see [`QuotaThresholds`]).
+    #[must_use]
+    pub fn from_windows_with_thresholds(
+        windows: &[QuotaWindow],
+        bottleneck: QuotaBottleneck,
+        thresholds: QuotaThresholds,
+    ) -> Self {
+        let thresholds = thresholds.sanitized();
         let first_with_role = |role: QuotaWindowRole| {
             windows
                 .iter()
@@ -188,8 +301,8 @@ impl QuotaIconPlan {
         }
 
         let (outer_pct, outer_tone, outer_track_tone) = match p5 {
-            Some(pct) if pct >= OUTER_DRAIN_THRESHOLD_PCT => {
-                let remaining = (100.0 - pct) / (100.0 - OUTER_DRAIN_THRESHOLD_PCT) * 100.0;
+            Some(pct) if pct >= thresholds.ring_critical_pct => {
+                let remaining = (100.0 - pct) / (100.0 - thresholds.ring_critical_pct) * 100.0;
                 (
                     remaining.clamp(0.0, 100.0),
                     QuotaTone::Critical,
@@ -197,16 +310,20 @@ impl QuotaIconPlan {
                 )
             }
             Some(pct) if pct > MIN_VISIBLE_PCT => (
-                outer_grow_pct(pct),
-                QuotaTone::Normal,
+                outer_grow_pct(pct, thresholds.ring_critical_pct),
+                if pct >= thresholds.ring_warning_pct {
+                    QuotaTone::Warning
+                } else {
+                    QuotaTone::Normal
+                },
                 QuotaTrackTone::Neutral,
             ),
             _ => (0.0, QuotaTone::Normal, QuotaTrackTone::Neutral),
         };
 
         let (inner_pct, inner_tone, inner_track_tone) = match p7 {
-            Some(pct) if pct >= INNER_DRAIN_THRESHOLD_PCT => {
-                let level = (100.0 - pct) / (100.0 - INNER_DRAIN_THRESHOLD_PCT) * 100.0;
+            Some(pct) if pct >= thresholds.fill_critical_pct => {
+                let level = (100.0 - pct) / (100.0 - thresholds.fill_critical_pct) * 100.0;
                 (
                     level.clamp(0.0, 100.0),
                     QuotaTone::Critical,
@@ -214,8 +331,12 @@ impl QuotaIconPlan {
                 )
             }
             Some(pct) if pct > MIN_VISIBLE_PCT => (
-                (pct / INNER_DRAIN_THRESHOLD_PCT * 100.0).clamp(0.0, 100.0),
-                tone_for_pct(pct),
+                (pct / thresholds.fill_critical_pct * 100.0).clamp(0.0, 100.0),
+                tone_for_pct(
+                    pct,
+                    thresholds.fill_warning_pct,
+                    thresholds.fill_critical_pct,
+                ),
                 QuotaTrackTone::Neutral,
             ),
             _ => (0.0, QuotaTone::Normal, QuotaTrackTone::Neutral),
@@ -274,26 +395,31 @@ pub fn resolve_weekly_bottleneck(
     }
 }
 
-/// Maps `5h` consumption (`0..75%`) to outer hexagon perimeter percentage (`0..100%`):
-/// - `0..=50%`: linear 1:1 up to 50% of the ring (first 3 sides)
-/// - `50..=70%`: 10% consumption per side for sides 4 and 5 (`50%..83.33%`)
-/// - `70..75%`: 5% consumption for the 6th side (`83.33%..100%`)
-fn outer_grow_pct(pct: f64) -> f64 {
+/// Maps `5h` consumption to outer hexagon perimeter percentage (`0..100%`),
+/// compressing the final stretch before the ring drain threshold so the ring
+/// still completes exactly at `drain_pct`: linear up to 50% (3 sides), then
+/// the next 2 sides stretch evenly over `50..mid_pct`, and the last side
+/// over the final 5% band (`mid_pct..drain_pct`). At the default 75% drain
+/// this is the legacy piecewise curve.
+fn outer_grow_pct(pct: f64, drain_pct: f64) -> f64 {
     const ONE_SIDE: f64 = 100.0 / 6.0;
     if pct <= 50.0 {
-        pct
-    } else if pct <= 70.0 {
-        50.0 + ((pct - 50.0) / 10.0) * ONE_SIDE
-    } else {
-        (5.0 * ONE_SIDE) + ((pct - 70.0) / 5.0) * ONE_SIDE
+        return pct.clamp(0.0, 100.0);
     }
-    .clamp(0.0, 100.0)
+    let mid_pct = (drain_pct - 5.0).clamp(51.0, 70.0);
+    let value = if pct <= mid_pct {
+        50.0 + ((pct - 50.0) / (mid_pct - 50.0)) * (2.0 * ONE_SIDE)
+    } else {
+        let span = (drain_pct - mid_pct).max(1.0);
+        (5.0 * ONE_SIDE) + ((pct - mid_pct) / span) * ONE_SIDE
+    };
+    value.clamp(0.0, 100.0)
 }
 
-fn tone_for_pct(pct: f64) -> QuotaTone {
-    if pct >= 90.0 {
+fn tone_for_pct(pct: f64, warning_pct: f64, critical_pct: f64) -> QuotaTone {
+    if pct >= critical_pct {
         QuotaTone::Critical
-    } else if pct >= 75.0 {
+    } else if pct >= warning_pct {
         QuotaTone::Warning
     } else {
         QuotaTone::Normal
@@ -334,6 +460,28 @@ mod tests {
         assert_eq!(p100.outer_pct, 0.0);
         assert_eq!(p100.outer_tone, QuotaTone::Critical);
         assert_eq!(p100.outer_track_tone, QuotaTrackTone::Critical);
+    }
+
+    #[test]
+    fn custom_thresholds_move_tone_and_drain_per_window() {
+        let thresholds = QuotaThresholds {
+            ring_warning_pct: 60.0,
+            ring_critical_pct: 80.0,
+            fill_warning_pct: 50.0,
+            fill_critical_pct: 85.0,
+        };
+        // Ring at 70%: still growing, already warning; completes at 80%.
+        let ring =
+            QuotaIconPlan::from_usage_with_thresholds(Some(70.0), Some(0.0), false, thresholds);
+        assert_eq!(ring.outer_tone, QuotaTone::Warning);
+        assert!(ring.outer_pct > 50.0 && ring.outer_pct < 100.0);
+
+        let drained =
+            QuotaIconPlan::from_usage_with_thresholds(Some(80.0), Some(85.0), false, thresholds);
+        assert!((drained.outer_pct - 100.0).abs() < 1e-6);
+        assert_eq!(drained.outer_tone, QuotaTone::Critical);
+        assert!((drained.inner_pct - 100.0).abs() < 1e-6);
+        assert_eq!(drained.inner_tone, QuotaTone::Critical);
     }
 
     #[test]

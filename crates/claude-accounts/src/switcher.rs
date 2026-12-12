@@ -2,7 +2,7 @@ use crate::desktop::{
     COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
     ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
 };
-use crate::quota_icon::{QuotaIconPlan, resolve_weekly_bottleneck};
+use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
 use crate::snapshots::{backup, clear_sign_in, restore_backup, restore_profile, save_profile};
 use crate::source::{
@@ -196,6 +196,7 @@ pub struct ClaudeDesktopSwitcher {
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     tracking: Mutex<RuntimeTracking>,
     weekly_bottleneck_enabled: std::sync::atomic::AtomicBool,
+    gauge_thresholds: std::sync::Mutex<QuotaThresholds>,
 }
 
 impl ClaudeDesktopSwitcher {
@@ -215,6 +216,7 @@ impl ClaudeDesktopSwitcher {
             clock: Arc::new(SystemTime::now),
             tracking: Mutex::new(RuntimeTracking::default()),
             weekly_bottleneck_enabled: std::sync::atomic::AtomicBool::new(true),
+            gauge_thresholds: Mutex::new(QuotaThresholds::default()),
         }
     }
 
@@ -222,6 +224,14 @@ impl ClaudeDesktopSwitcher {
     pub fn set_weekly_bottleneck_enabled(&self, enabled: bool) {
         self.weekly_bottleneck_enabled
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Sets the shared gauge thresholds (ring/fill × warning/critical) used
+    /// when building account quota icons.
+    pub fn set_gauge_thresholds(&self, thresholds: QuotaThresholds) {
+        if let Ok(mut current) = self.gauge_thresholds.lock() {
+            *current = thresholds.sanitized();
+        }
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Fn() -> SystemTime + Send + Sync>) -> Self {
@@ -394,7 +404,10 @@ impl ClaudeDesktopSwitcher {
                     .weekly_bottleneck_enabled
                     .load(std::sync::atomic::Ordering::Relaxed)
                     && resolve_weekly_bottleneck(five_hour, seven_day, false);
-                let quota_icon = QuotaIconPlan::from_usage(five_hour, seven_day, bottleneck);
+                let thresholds = self.gauge_thresholds.lock().map(|t| *t).unwrap_or_default();
+                let quota_icon = QuotaIconPlan::from_usage_with_thresholds(
+                    five_hour, seven_day, bottleneck, thresholds,
+                );
                 SwitcherAccount {
                     uuid: acct.uuid.clone(),
                     org_uuid: acct.org_uuid.clone(),

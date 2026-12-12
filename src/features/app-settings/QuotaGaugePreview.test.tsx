@@ -18,14 +18,6 @@ afterEach(() => {
 	localStorage.clear();
 });
 
-/** "#f97316" → "rgb(249, 115, 22)" as serialized by the DOM. */
-function hexToRgb(hex: string): string {
-	const r = Number.parseInt(hex.slice(1, 3), 16);
-	const g = Number.parseInt(hex.slice(3, 5), 16);
-	const b = Number.parseInt(hex.slice(5, 7), 16);
-	return `rgb(${r}, ${g}, ${b})`;
-}
-
 /** Rail buttons live in the "Providers" navigation, one per provider. */
 function railButton(title: string): HTMLElement {
 	const nav = screen.getByRole("navigation", { name: "Providers" });
@@ -35,7 +27,7 @@ function railButton(title: string): HTMLElement {
 }
 
 describe("QuotaGaugePreview", () => {
-	it("renders the provider rail and shows only the selected provider's states", () => {
+	it("renders the provider rail and one interactive preview for the selection", () => {
 		render(<QuotaGaugePreview />);
 
 		for (const title of ["Claude", "Codex", "Platon", "Meta", "OpenRouter"]) {
@@ -43,12 +35,11 @@ describe("QuotaGaugePreview", () => {
 		}
 		expect(railButton("Claude")).toHaveAttribute("aria-pressed", "true");
 
-		// Claude (default selection) has 6 states in the detail.
 		const claude = screen.getByRole("region", { name: "Claude" });
-		expect(within(claude).getAllByRole("img")).toHaveLength(6);
-		expect(within(claude).getByText("Weekly bottleneck")).toBeInTheDocument();
-
-		// Other providers' details are not rendered until selected.
+		expect(within(claude).getAllByRole("img")).toHaveLength(1);
+		expect(
+			within(claude).getByRole("button", { name: "Weekly bottleneck" }),
+		).toBeInTheDocument();
 		expect(screen.queryByRole("region", { name: "Codex" })).toBeNull();
 	});
 
@@ -60,47 +51,144 @@ describe("QuotaGaugePreview", () => {
 		expect(railButton("Platon")).toHaveAttribute("aria-pressed", "true");
 		expect(railButton("Claude")).toHaveAttribute("aria-pressed", "false");
 		const platon = screen.getByRole("region", { name: "Platon" });
-		expect(within(platon).getAllByRole("img")).toHaveLength(5);
+		expect(within(platon).getAllByRole("img")).toHaveLength(1);
 		expect(within(platon).getByText(/Auto \(/)).toBeInTheDocument();
 		expect(within(platon).getByText(/Named \(/)).toBeInTheDocument();
 		expect(screen.queryByRole("region", { name: "Claude" })).toBeNull();
 
 		fireEvent.click(railButton("OpenRouter"));
 		const openRouter = screen.getByRole("region", { name: "OpenRouter" });
-		expect(within(openRouter).getAllByRole("img")).toHaveLength(4);
+		expect(within(openRouter).getAllByRole("img")).toHaveLength(1);
 		expect(within(openRouter).getAllByText(/Limit/).length).toBeGreaterThan(0);
 	});
 
-	it("shows the bottleneck exclamation only in the Claude bottleneck cell", () => {
+	it("starts at Normal and loads the weekly bottleneck preset", () => {
 		render(<QuotaGaugePreview />);
 
 		const claude = screen.getByRole("region", { name: "Claude" });
+		expect(
+			within(claude).getByRole("button", { name: "Normal" }),
+		).toHaveAttribute("aria-pressed", "true");
+		expect(within(claude).queryByText("!")).toBeNull();
+
+		fireEvent.click(
+			within(claude).getByRole("button", { name: "Weekly bottleneck" }),
+		);
 		expect(within(claude).getAllByText("!")).toHaveLength(1);
+		expect(within(claude).getAllByRole("slider")[0]).toHaveAttribute(
+			"aria-valuenow",
+			"35",
+		);
+		expect(within(claude).getAllByRole("slider")[1]).toHaveAttribute(
+			"aria-valuenow",
+			"92",
+		);
 	});
 
-	it("shows the bottleneck variant for Codex and Meta (5h + 7d providers)", () => {
+	it("loads state presets into the interactive gauge", () => {
+		render(<QuotaGaugePreview />);
+
+		const claude = screen.getByRole("region", { name: "Claude" });
+		fireEvent.click(within(claude).getByRole("button", { name: "Critical" }));
+		expect(within(claude).getAllByRole("slider")[0]).toHaveAttribute(
+			"aria-valuenow",
+			"95",
+		);
+		expect(within(claude).getAllByRole("slider")[1]).toHaveAttribute(
+			"aria-valuenow",
+			"92",
+		);
+		expect(
+			within(claude).getByRole("img", { name: /Claude: 5h 95%, 7d 92%/ }),
+		).toBeInTheDocument();
+
+		fireEvent.click(within(claude).getByRole("button", { name: "Empty" }));
+		expect(within(claude).getAllByRole("slider")[0]).toHaveAttribute(
+			"aria-valuenow",
+			"0",
+		);
+		expect(within(claude).getAllByRole("slider")[1]).toHaveAttribute(
+			"aria-valuenow",
+			"0",
+		);
+	});
+
+	it.each(["Claude", "Codex", "Meta"])(
+		"recomputes %s bottleneck from both sliders without selecting a preset",
+		(title) => {
+			render(<QuotaGaugePreview />);
+			fireEvent.click(railButton(title));
+			const region = within(screen.getByRole("region", { name: title }));
+			const primary = region.getByRole("slider", { name: "5h" });
+			const weekly = region.getByRole("slider", { name: "7d" });
+
+			fireEvent.keyDown(primary, { key: "PageDown" });
+			fireEvent.keyDown(primary, { key: "PageDown" });
+			fireEvent.keyDown(weekly, { key: "End" });
+			fireEvent.keyDown(weekly, { key: "PageDown" });
+
+			expect(primary).toHaveAttribute("aria-valuenow", "30");
+			expect(weekly).toHaveAttribute("aria-valuenow", "90");
+			expect(region.getByText("!")).toBeInTheDocument();
+			expect(
+				region.getByRole("button", { name: "Weekly bottleneck" }),
+			).toHaveAttribute("aria-pressed", "false");
+
+			fireEvent.keyDown(primary, { key: "End" });
+			expect(region.queryByText("!")).toBeNull();
+		},
+	);
+
+	it("suppresses the simulated bottleneck while disabled or offline", () => {
+		render(<QuotaGaugePreview />);
+		const region = within(screen.getByRole("region", { name: "Claude" }));
+		fireEvent.click(region.getByRole("button", { name: "Weekly bottleneck" }));
+		const toggle = region.getByRole("switch", {
+			name: "Weekly bottleneck (5h + 7d)",
+		});
+		const offline = region.getByRole("switch", { name: "Offline" });
+
+		fireEvent.click(toggle);
+		expect(region.queryByText("!")).toBeNull();
+		fireEvent.click(offline);
+		fireEvent.click(toggle);
+		expect(region.queryByText("!")).toBeNull();
+		fireEvent.click(offline);
+		expect(region.getByText("!")).toBeInTheDocument();
+	});
+
+	it("offers the bottleneck preset for Codex and Meta", () => {
 		render(<QuotaGaugePreview />);
 
 		for (const title of ["Codex", "Meta"] as const) {
 			fireEvent.click(railButton(title));
 			const region = screen.getByRole("region", { name: title });
-			expect(within(region).getByText("Weekly bottleneck")).toBeInTheDocument();
-			expect(within(region).getAllByRole("img")).toHaveLength(6);
+			fireEvent.click(
+				within(region).getByRole("button", { name: "Weekly bottleneck" }),
+			);
+			expect(within(region).getAllByRole("img")).toHaveLength(1);
 			expect(within(region).getAllByText("!")).toHaveLength(1);
 		}
 	});
 
-	it("hides the bottleneck toggle and variant for single-window providers", () => {
+	it("hides the bottleneck toggle for unsupported providers but keeps the offline switch", () => {
 		render(<QuotaGaugePreview />);
 
 		for (const title of ["Platon", "OpenRouter"] as const) {
 			fireEvent.click(railButton(title));
 			const region = screen.getByRole("region", { name: title });
-			expect(within(region).queryByRole("switch")).toBeNull();
+			expect(
+				within(region).queryByRole("switch", {
+					name: "Weekly bottleneck (5h + 7d)",
+				}),
+			).toBeNull();
+			expect(
+				within(region).getByRole("switch", { name: "Offline" }),
+			).toBeInTheDocument();
 		}
 	});
 
-	it("toggles the bottleneck variant per provider", () => {
+	it("toggles the bottleneck preset per provider", () => {
 		render(<QuotaGaugePreview />);
 
 		const claude = screen.getByRole("region", { name: "Claude" });
@@ -111,17 +199,48 @@ describe("QuotaGaugePreview", () => {
 
 		fireEvent.click(toggle);
 		expect(
-			within(screen.getByRole("region", { name: "Claude" })).queryByText(
-				"Weekly bottleneck",
-			),
+			within(claude).queryByRole("button", { name: "Weekly bottleneck" }),
 		).toBeNull();
 		expect(toggle).not.toBeChecked();
 
-		// The preference is per provider: Codex keeps its own toggle on.
 		fireEvent.click(railButton("Codex"));
 		const codex = screen.getByRole("region", { name: "Codex" });
-		expect(within(codex).getByText("Weekly bottleneck")).toBeInTheDocument();
-		expect(within(codex).getByRole("switch")).toBeChecked();
+		expect(
+			within(codex).getByRole("button", { name: "Weekly bottleneck" }),
+		).toBeInTheDocument();
+		expect(
+			within(codex).getByRole("switch", {
+				name: "Weekly bottleneck (5h + 7d)",
+			}),
+		).toBeChecked();
+	});
+
+	it("drives the large gauge with the usage sliders and offline switch", () => {
+		render(<QuotaGaugePreview />);
+
+		const claude = screen.getByRole("region", { name: "Claude" });
+		const big = within(claude).getByRole("img", {
+			name: /Claude: 5h 50%, 7d 30%/,
+		});
+		expect(big).toBeInTheDocument();
+
+		const slider5h = within(claude).getByRole("slider", { name: "5h" });
+		expect(
+			within(claude).getByRole("slider", { name: "7d" }),
+		).toBeInTheDocument();
+		expect(slider5h).toHaveAttribute("aria-valuenow", "50");
+		expect(within(claude).getByText(/50% used/)).toBeInTheDocument();
+
+		const offline = within(claude).getByRole("switch", { name: "Offline" });
+		fireEvent.click(offline);
+		expect(
+			within(claude).getByRole("img", { name: /Claude: 5h —, 7d —/ }),
+		).toBeInTheDocument();
+
+		fireEvent.click(offline);
+		expect(
+			within(claude).getByRole("img", { name: /Claude: 5h 50%, 7d 30%/ }),
+		).toBeInTheDocument();
 	});
 
 	it("shows no header subtitle or threshold legend", () => {
@@ -145,28 +264,18 @@ describe("QuotaGaugePreview", () => {
 		expect(within(nav).getAllByRole("img")).toHaveLength(5);
 	});
 
-	it("colors each cell's percentages by tier", () => {
+	it("shows the dashed no-data track when Offline is enabled", () => {
 		const { container } = render(<QuotaGaugePreview />);
 
-		for (const tone of ["normal", "warning", "critical"] as const) {
-			const rgb = hexToRgb(DEFAULT_GAUGE_COLORS.claude[tone]);
-			expect(
-				container.querySelectorAll(`[style*="color: ${rgb}"]`).length,
-			).toBeGreaterThan(0);
-		}
-	});
-
-	it("includes an offline (dashed, no-data) variant in the selected detail", () => {
-		const { container } = render(<QuotaGaugePreview />);
-
+		const claude = screen.getByRole("region", { name: "Claude" });
+		fireEvent.click(within(claude).getByRole("switch", { name: "Offline" }));
 		const offlineTracks = container.querySelectorAll(
 			'[data-quota="5h-track"][stroke-dasharray="10 8"]',
 		);
-		// Only the detail's offline cell contributes the dashed track.
 		expect(offlineTracks.length).toBeGreaterThanOrEqual(1);
 	});
 
-	it("applies the default palette to the preview cells without any change", () => {
+	it("applies the default palette to the preview without any change", () => {
 		const { container } = render(<QuotaGaugePreview />);
 
 		const claude = screen.getByRole("region", { name: "Claude" });

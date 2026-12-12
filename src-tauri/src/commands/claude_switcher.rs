@@ -49,6 +49,10 @@ fn apply_weekly_bottleneck_preference(switcher: &ClaudeDesktopSwitcher) {
         config.as_ref(),
         "claude",
     ));
+    switcher.set_gauge_thresholds(crate::tray_accounts::gauge_thresholds_for(
+        config.as_ref(),
+        "claude",
+    ));
 }
 
 pub(crate) fn read_current_state() -> Result<SwitcherStateView, SwitcherError> {

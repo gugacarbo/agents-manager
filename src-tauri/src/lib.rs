@@ -26,6 +26,7 @@ mod tray;
 mod tray_accounts;
 #[cfg(unix)]
 mod tray_icon;
+mod tray_palette;
 mod tray_shortcut;
 mod watcher;
 
@@ -81,6 +82,7 @@ macro_rules! build_specta {
             commands::set_primary_tray_account::<$runtime>,
             commands::sync_tray_favorites::<$runtime>,
             commands::sync_tray_gauge_palettes::<$runtime>,
+            commands::sync_tray_gauge_thresholds::<$runtime>,
             commands::sync_tray_weekly_bottleneck_providers::<$runtime>,
             commands::toggle_extra_tray_icons::<$runtime>,
             commands::quit_app::<$runtime>

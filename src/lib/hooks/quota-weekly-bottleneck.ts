@@ -11,12 +11,11 @@ export type WeeklyBottleneckProviderId = Extract<
 	"claude" | "codex" | "meta"
 >;
 
-export const WEEKLY_BOTTLENECK_PROVIDERS: readonly WeeklyBottleneckProviderId[] =
-	["claude", "codex", "meta"];
-
-/** Enabled when the user has not customized the preference (legacy behavior). */
-export const DEFAULT_WEEKLY_BOTTLENECK_PROVIDERS: readonly WeeklyBottleneckProviderId[] =
-	["claude", "codex", "meta"];
+const WEEKLY_BOTTLENECK_PROVIDERS: readonly WeeklyBottleneckProviderId[] = [
+	"claude",
+	"codex",
+	"meta",
+];
 
 export type WeeklyBottleneckProviders = Record<
 	WeeklyBottleneckProviderId,
@@ -81,13 +80,6 @@ export function enabledWeeklyBottleneckProviders(
 ): WeeklyBottleneckProviderId[] {
 	const providers = source ?? readWeeklyBottleneckProviders();
 	return WEEKLY_BOTTLENECK_PROVIDERS.filter((id) => providers[id]);
-}
-
-/** Whether weekly-bottleneck mode is enabled for one provider. */
-export function useWeeklyBottleneckEnabled(
-	provider: WeeklyBottleneckProviderId,
-): boolean {
-	return useWeeklyBottleneckProviders()[provider];
 }
 
 /** Returns the full weekly-bottleneck preference map. */

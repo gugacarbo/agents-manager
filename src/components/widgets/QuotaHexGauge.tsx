@@ -146,8 +146,10 @@ export function QuotaHexGauge({
 					fill="none"
 					strokeWidth="13"
 					strokeLinejoin="round"
+					strokeLinecap="round"
 					pathLength="100"
-					strokeDasharray={`${outerLevel} 100`}
+					strokeDasharray={outerLevel >= 100 ? undefined : `${outerLevel} 100`}
+					visibility={outerLevel > 0 ? undefined : "hidden"}
 					stroke={outerStroke}
 					className={useCustom ? undefined : outerColorClass}
 				/>

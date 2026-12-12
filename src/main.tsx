@@ -8,12 +8,17 @@ import {
 	registerTrayGaugeColorSync,
 } from "./lib/hooks/quota-gauge-colors";
 import {
+	getQuotaGaugeThresholds,
+	registerTrayGaugeThresholdSync,
+} from "./lib/hooks/quota-gauge-thresholds";
+import {
 	enabledWeeklyBottleneckProviders,
 	registerTrayWeeklyBottleneckSync,
 } from "./lib/hooks/quota-weekly-bottleneck";
 import { i18n } from "./lib/i18n";
 import {
 	syncTrayGaugePalettes,
+	syncTrayGaugeThresholds,
 	syncTrayWeeklyBottleneckProviders,
 } from "./lib/ipc/tray";
 import "./index.css";
@@ -28,6 +33,13 @@ const queryClient = new QueryClient({
 
 registerTrayGaugeColorSync((colors) => syncTrayGaugePalettes(colors));
 void syncTrayGaugePalettes(getQuotaGaugeColors()).catch(() => {
+	/* Tray sync is best-effort (non-desktop/test environments). */
+});
+
+registerTrayGaugeThresholdSync((thresholds) =>
+	syncTrayGaugeThresholds(thresholds),
+);
+void syncTrayGaugeThresholds(getQuotaGaugeThresholds()).catch(() => {
 	/* Tray sync is best-effort (non-desktop/test environments). */
 });
 

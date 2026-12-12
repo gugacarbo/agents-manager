@@ -22,6 +22,9 @@ use agents_manager_claude_accounts::switcher::SwitcherAccount;
 use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
 use crate::preferences_state::PreferencesState;
+
+mod sync;
+
 #[cfg(all(unix, not(target_os = "linux")))]
 use crate::tray_icon::{
     ICON_SIZE, render_loading_frame, render_switching_frame, render_tray_icon_rgba,
@@ -36,6 +39,10 @@ use crate::tray_icon::{
 use crate::tray_icon::{
     render_loading_frame_set, render_switching_frame_set, render_tray_icon_set,
     render_tray_icon_set_with_palette,
+};
+pub use sync::{
+    get_tray_icon_state, set_primary_tray_account, sync_tray_favorites, sync_tray_gauge_palettes,
+    sync_tray_gauge_thresholds, sync_tray_weekly_bottleneck_providers, toggle_extra_tray_icons,
 };
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
@@ -724,9 +731,10 @@ impl PrimaryTrayTarget {
         bottleneck: bool,
         tooltip: String,
         palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+        thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
     ) {
         let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
-            snapshot, bottleneck, palette,
+            snapshot, bottleneck, palette, thresholds,
         ));
         self.0.update(icons, tooltip);
     }
@@ -791,8 +799,9 @@ impl PrimaryTrayTarget {
         bottleneck: bool,
         tooltip: String,
         palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+        thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
     ) {
-        let rgba = render_tray_icon_rgba_with_palette(snapshot, bottleneck, palette);
+        let rgba = render_tray_icon_rgba_with_palette(snapshot, bottleneck, palette, thresholds);
         self.0.update_rgba(rgba, &tooltip);
     }
 
@@ -816,13 +825,14 @@ fn render_loading_cached_frame(frame_index: usize) -> TrayFrame {
 }
 
 #[cfg(unix)]
-struct TrayController {
+pub(super) struct TrayController {
     primary: PrimaryTrayTarget,
     primary_key_rendered: Option<String>,
     primary_weekly_bottleneck: bool,
     store: crate::tray_accounts::MultiProviderTrayStore,
     config: crate::tray_accounts::PersistedTrayIconsConfig,
     gauge_palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+    gauge_thresholds: Option<crate::tray_accounts::ProviderGaugeThresholds>,
     #[cfg(target_os = "linux")]
     extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
@@ -834,14 +844,14 @@ struct TrayController {
 }
 
 #[cfg(unix)]
-fn load_tray_icons_config() -> crate::tray_accounts::PersistedTrayIconsConfig {
+pub(super) fn load_tray_icons_config() -> crate::tray_accounts::PersistedTrayIconsConfig {
     crate::tray_accounts::tray_icons_config_path()
         .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path))
         .unwrap_or_default()
 }
 
 #[cfg(unix)]
-fn persist_tray_icons_config(config: &crate::tray_accounts::PersistedTrayIconsConfig) {
+pub(super) fn persist_tray_icons_config(config: &crate::tray_accounts::PersistedTrayIconsConfig) {
     if let Some(path) = crate::tray_accounts::tray_icons_config_path() {
         let _ = crate::tray_accounts::save_tray_icons_config_to(&path, config);
     }
@@ -862,6 +872,7 @@ impl TrayController {
             store: crate::tray_accounts::MultiProviderTrayStore::default(),
             config: load_tray_icons_config(),
             gauge_palettes: load_tray_icons_config().gauge_palettes,
+            gauge_thresholds: load_tray_icons_config().gauge_thresholds,
             extra_handles: Vec::new(),
             extra_weekly_bottlenecks: HashMap::new(),
             toggle_cb,
@@ -878,6 +889,7 @@ impl TrayController {
             store: crate::tray_accounts::MultiProviderTrayStore::default(),
             config: load_tray_icons_config(),
             gauge_palettes: load_tray_icons_config().gauge_palettes,
+            gauge_thresholds: load_tray_icons_config().gauge_thresholds,
         }
     }
 
@@ -926,6 +938,28 @@ impl TrayController {
             persist_tray_icons_config(&self.config);
         }
         self.reconcile_all();
+    }
+
+    fn set_gauge_thresholds(&mut self, thresholds: crate::tray_accounts::ProviderGaugeThresholds) {
+        let normalized = thresholds.normalized();
+        let next = if normalized.is_default() {
+            None
+        } else {
+            Some(normalized)
+        };
+        if self.gauge_thresholds != next {
+            self.gauge_thresholds = next;
+            self.config.gauge_thresholds = next;
+            persist_tray_icons_config(&self.config);
+        }
+        self.reconcile_all();
+    }
+
+    fn quota_thresholds(&self) -> agents_manager_claude_accounts::quota_icon::QuotaThresholds {
+        match self.gauge_thresholds.as_ref() {
+            Some(thresholds) => thresholds.to_quota_thresholds(),
+            None => agents_manager_claude_accounts::quota_icon::QuotaThresholds::default(),
+        }
     }
 
     fn set_weekly_bottleneck_providers(&mut self, providers: Vec<String>) {
@@ -991,6 +1025,7 @@ impl TrayController {
         let primary_palette = primary_entry.as_ref().and_then(|entry| {
             crate::tray_accounts::palette_for_key(&self.gauge_palettes, &entry.key).cloned()
         });
+        let thresholds = self.quota_thresholds();
         let (primary_snapshot, primary_tooltip) = match primary_entry {
             Some(entry) => (entry.snapshot, entry.tooltip),
             None => (
@@ -1007,6 +1042,7 @@ impl TrayController {
                 bottleneck,
                 primary_tooltip,
                 primary_palette.as_ref(),
+                thresholds,
             );
         }
         #[cfg(target_os = "linux")]
@@ -1047,6 +1083,7 @@ impl TrayController {
                 &entry.snapshot,
                 bottleneck,
                 palette.as_ref(),
+                self.quota_thresholds(),
             ));
             if let Some(handle) = existing.remove(&entry.key) {
                 handle.update(icons, entry.tooltip);
@@ -1074,7 +1111,7 @@ impl TrayController {
 }
 
 #[cfg(unix)]
-static TRAY_CONTROLLER: Mutex<Option<TrayController>> = Mutex::new(None);
+pub(super) static TRAY_CONTROLLER: Mutex<Option<TrayController>> = Mutex::new(None);
 #[cfg(unix)]
 static SWITCHING_COUNT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(unix)]
@@ -1235,203 +1272,12 @@ pub fn begin_loading() -> TrayActivityGuard {
 }
 
 #[cfg(unix)]
-fn emit_tray_icon_state<R: tauri::Runtime>(
+pub(super) fn emit_tray_icon_state<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     state: &crate::tray_accounts::TrayIconState,
 ) {
     use tauri::Emitter;
     let _ = app.emit("tray-icon-state-changed", state);
-}
-
-/// Current tray icon selection and extra-icons expansion state.
-#[cfg(unix)]
-pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
-    if let Ok(guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_ref()
-    {
-        return controller.current_icon_state();
-    }
-    let config = load_tray_icons_config();
-    crate::tray_accounts::TrayIconState {
-        primary_account_key: config.primary_account_key,
-        effective_primary_account_key: None,
-        extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
-        can_expand_extras: false,
-    }
-}
-
-/// Returns the current tray icon state on non-Unix targets.
-#[cfg(not(unix))]
-pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
-    crate::tray_accounts::TrayIconState {
-        primary_account_key: None,
-        effective_primary_account_key: None,
-        extras_expanded: false,
-        can_expand_extras: false,
-    }
-}
-
-/// Sets which account (`"<provider>:<id>"`) the primary tray icon renders.
-#[cfg(unix)]
-pub fn set_primary_tray_account<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    account_key: Option<String>,
-) -> crate::tray_accounts::TrayIconState {
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_primary_account(account_key);
-        controller.current_icon_state()
-    } else {
-        let mut config = load_tray_icons_config();
-        config.primary_account_key = crate::tray_accounts::normalize_account_key(account_key);
-        persist_tray_icons_config(&config);
-        crate::tray_accounts::TrayIconState {
-            primary_account_key: config.primary_account_key,
-            effective_primary_account_key: None,
-            extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
-            can_expand_extras: false,
-        }
-    };
-    emit_tray_icon_state(app, &state);
-    state
-}
-
-/// No-op primary tray account setter on non-Unix targets.
-#[cfg(not(unix))]
-pub fn set_primary_tray_account<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    _account_key: Option<String>,
-) -> crate::tray_accounts::TrayIconState {
-    get_tray_icon_state()
-}
-
-/// Syncs favorite account keys (`"<provider>:<id>"`) used for extra system tray icons.
-#[cfg(unix)]
-pub fn sync_tray_favorites<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    favorites: Vec<String>,
-) -> crate::tray_accounts::TrayIconState {
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_favorites(favorites);
-        controller.current_icon_state()
-    } else {
-        let mut config = load_tray_icons_config();
-        config.favorite_account_keys = crate::tray_accounts::normalize_favorite_keys(favorites);
-        persist_tray_icons_config(&config);
-        crate::tray_accounts::TrayIconState {
-            primary_account_key: config.primary_account_key,
-            effective_primary_account_key: None,
-            extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
-            can_expand_extras: false,
-        }
-    };
-    emit_tray_icon_state(app, &state);
-    state
-}
-
-/// Syncs custom per-provider gauge palettes from the frontend and re-renders tray icons.
-#[cfg(unix)]
-pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
-) {
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_gauge_palettes(palettes);
-    } else {
-        let mut config = load_tray_icons_config();
-        config.gauge_palettes = crate::tray_accounts::normalize_gauge_palettes(palettes);
-        persist_tray_icons_config(&config);
-    }
-}
-
-/// No-op gauge palette sync on non-Unix targets.
-#[cfg(not(unix))]
-pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    _palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
-) {
-}
-
-/// Syncs the enabled per-provider weekly-bottleneck set from the frontend and re-renders tray icons.
-#[cfg(unix)]
-pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    providers: Vec<String>,
-) {
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_weekly_bottleneck_providers(providers);
-    } else {
-        let mut config = load_tray_icons_config();
-        config.weekly_bottleneck_providers = Some(
-            crate::tray_accounts::normalize_weekly_bottleneck_providers(providers),
-        );
-        persist_tray_icons_config(&config);
-    }
-}
-
-/// No-op weekly bottleneck sync on non-Unix targets.
-#[cfg(not(unix))]
-pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    _providers: Vec<String>,
-) {
-}
-
-/// No-op favorite sync on non-Unix targets.
-#[cfg(not(unix))]
-pub fn sync_tray_favorites<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    _favorites: Vec<String>,
-) -> crate::tray_accounts::TrayIconState {
-    get_tray_icon_state()
-}
-
-/// Toggles extra system tray icons for the remaining favorite accounts.
-#[cfg(target_os = "linux")]
-pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> crate::tray_accounts::TrayIconState {
-    let needs_state = TRAY_CONTROLLER
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|c| c.store.claude.is_none()))
-        .unwrap_or(false);
-    let fallback_state = if needs_state {
-        crate::commands::claude_switcher::read_current_state().ok()
-    } else {
-        None
-    };
-
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        if controller.store.claude.is_none()
-            && let Some(state) = fallback_state
-        {
-            controller.sync_state(state);
-        }
-        controller.toggle_extras();
-        controller.current_icon_state()
-    } else {
-        get_tray_icon_state()
-    };
-    emit_tray_icon_state(app, &state);
-    state
-}
-
-/// No-op extra tray icon toggle on non-Linux targets.
-#[cfg(not(target_os = "linux"))]
-pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-) -> crate::tray_accounts::TrayIconState {
-    get_tray_icon_state()
 }
 
 /// Updates the system tray icon and tooltip if the tray has been initialized.

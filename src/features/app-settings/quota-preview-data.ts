@@ -1,7 +1,9 @@
 import {
+	DEFAULT_QUOTA_THRESHOLDS,
 	NO_BOTTLENECK,
 	type PreviewBottleneck,
 	primaryWindow,
+	type QuotaThresholds,
 	quotaIconPlanFromUsage,
 	quotaIconPlanFromWindows,
 	secondaryWindow,
@@ -91,13 +93,21 @@ export const PROVIDER_PREVIEWS: readonly ProviderPreview[] = [
 	},
 ];
 
-/** Visual tier of a used-percent value, mirroring the gauge tones. */
+/**
+ * Visual tier of one window's used-percent value, mirroring the gauge tones
+ * for that window (`"ring"` = outer/short, `"fill"` = inner/long).
+ */
 export function tierOf(
 	used: number | null,
+	window: "ring" | "fill",
+	thresholds?: QuotaThresholds,
 ): "normal" | "warning" | "critical" | null {
 	if (used === null) return null;
-	if (used >= 90) return "critical";
-	if (used >= 75) return "warning";
+	const t = thresholds ?? DEFAULT_QUOTA_THRESHOLDS;
+	const warningPct = window === "ring" ? t.ringWarningPct : t.fillWarningPct;
+	const criticalPct = window === "ring" ? t.ringCriticalPct : t.fillCriticalPct;
+	if (used >= criticalPct) return "critical";
+	if (used >= warningPct) return "warning";
 	return "normal";
 }
 
@@ -128,27 +138,36 @@ export function visibleVariants(
 export function variantPlan(
 	provider: ProviderPreview,
 	variant: PreviewVariant,
+	thresholds?: QuotaThresholds,
 ) {
-	if (provider.id === "claude") {
-		return quotaIconPlanFromUsage(
-			variant.primary,
-			variant.secondary,
-			variant.bottleneck.kind === "secondaryCeiling",
-		);
-	}
-	return quotaIconPlanFromWindows(
-		[primaryWindow(variant.primary), secondaryWindow(variant.secondary)],
+	return planForValues(
+		provider,
+		variant.primary,
+		variant.secondary,
 		variant.bottleneck,
+		thresholds,
 	);
 }
 
-/** Raw used-percent per window for a variant (null when offline). */
-export function variantValues(
+/** Builds the gauge plan for arbitrary slider values (playground). */
+export function planForValues(
 	provider: ProviderPreview,
-	variant: PreviewVariant,
-): readonly { name: string; raw: number | null }[] {
-	return provider.windows.map((window, index) => ({
-		name: window.name,
-		raw: index === 0 ? variant.primary : variant.secondary,
-	}));
+	primary: number | null,
+	secondary: number | null,
+	bottleneck: PreviewBottleneck,
+	thresholds?: QuotaThresholds,
+) {
+	if (provider.id === "claude") {
+		return quotaIconPlanFromUsage(
+			primary,
+			secondary,
+			bottleneck.kind === "secondaryCeiling",
+			thresholds,
+		);
+	}
+	return quotaIconPlanFromWindows(
+		[primaryWindow(primary), secondaryWindow(secondary)],
+		bottleneck,
+		thresholds,
+	);
 }

@@ -46,6 +46,26 @@ describe("quotaIconPlanFromUsage (mirror of Rust from_usage)", () => {
 		expect(plan.outerTrackTone).toBe("bottleneck");
 		expect(plan.innerPct).toBe(0);
 	});
+
+	it("custom thresholds move tone and drain per window (mirror of Rust)", () => {
+		const thresholds = {
+			ringWarningPct: 60,
+			ringCriticalPct: 85,
+			fillWarningPct: 75,
+			fillCriticalPct: 90,
+		};
+		// Ring at 70%: still growing, already warning; completes at 85%.
+		const ring = quotaIconPlanFromUsage(70, 0, false, thresholds);
+		expect(ring.outerTone).toBe("warning");
+		expect(ring.outerPct).toBeGreaterThan(50);
+		expect(ring.outerPct).toBeLessThan(100);
+
+		const drained = quotaIconPlanFromUsage(85, 90, false, thresholds);
+		expect(drained.outerPct).toBeCloseTo(100);
+		expect(drained.outerTone).toBe("critical");
+		expect(drained.innerPct).toBeCloseTo(100);
+		expect(drained.innerTone).toBe("critical");
+	});
 });
 
 describe("quotaIconPlanFromWindows (mirror of Rust from_windows)", () => {

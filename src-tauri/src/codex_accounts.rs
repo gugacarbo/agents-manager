@@ -531,6 +531,13 @@ fn codex_weekly_bottleneck_enabled() -> bool {
     crate::tray_accounts::weekly_bottleneck_enabled(config.as_ref(), "codex")
 }
 
+/// Reads the persisted tray-icons config to resolve the shared gauge thresholds.
+fn codex_gauge_thresholds() -> agents_manager_claude_accounts::quota_icon::QuotaThresholds {
+    let config = crate::tray_accounts::tray_icons_config_path()
+        .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path));
+    crate::tray_accounts::gauge_thresholds_for(config.as_ref(), "codex")
+}
+
 fn account_view(account: &StoredAccount) -> CodexAccount {
     CodexAccount {
         id: account.id.clone(),
@@ -540,6 +547,7 @@ fn account_view(account: &StoredAccount) -> CodexAccount {
         quota_icon: quota_icon::from_snapshot(
             account.quota.as_ref(),
             codex_weekly_bottleneck_enabled(),
+            codex_gauge_thresholds(),
         ),
         quota: account.quota.clone(),
         stale: account.stale,

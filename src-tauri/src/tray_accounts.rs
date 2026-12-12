@@ -22,6 +22,11 @@ use crate::{
 
 const TRAY_ICONS_CONFIG_FILE: &str = "tray-icons.json";
 
+pub use crate::tray_palette::{
+    ProviderGaugePalette, ProviderGaugeThresholds, gauge_thresholds_for, normalize_gauge_palettes,
+    normalize_weekly_bottleneck_providers, palette_for_key, weekly_bottleneck_enabled,
+};
+
 /// Public tray icon configuration and runtime state exposed to the frontend via IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -36,146 +41,8 @@ pub struct TrayIconState {
     pub can_expand_extras: bool,
 }
 
-/// Per-provider gauge palette (`#RRGGBB` per tone), mirroring the frontend
-/// `ProviderGaugeColors` in `src/lib/hooks/quota-gauge-colors.ts`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderGaugePalette {
-    pub normal: String,
-    pub warning: String,
-    pub critical: String,
-    pub offline: String,
-}
-
-impl ProviderGaugePalette {
-    /// Legacy tray defaults (green ring / gold fill / orange / red).
-    pub fn default_palette() -> Self {
-        Self {
-            normal: "#acdab5".to_owned(),
-            warning: "#f97316".to_owned(),
-            critical: "#ef4444".to_owned(),
-            offline: "#eac17b".to_owned(),
-        }
-    }
-
-    fn normalized_field(value: &str, fallback: &str) -> String {
-        let v = value.trim();
-        let valid =
-            v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit());
-        if valid {
-            v.to_ascii_lowercase()
-        } else {
-            fallback.to_owned()
-        }
-    }
-
-    /// Returns the palette with each field validated (`#RRGGBB`, else default).
-    pub fn normalized(&self) -> Self {
-        let d = Self::default_palette();
-        Self {
-            normal: Self::normalized_field(&self.normal, &d.normal),
-            warning: Self::normalized_field(&self.warning, &d.warning),
-            critical: Self::normalized_field(&self.critical, &d.critical),
-            offline: Self::normalized_field(&self.offline, &d.offline),
-        }
-    }
-
-    fn is_default(&self) -> bool {
-        *self == Self::default_palette()
-    }
-
-    fn parse_hex(value: &str) -> (u8, u8, u8) {
-        let v = value.trim();
-        let parse = |i: usize| u8::from_str_radix(v.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
-        (parse(1), parse(3), parse(5))
-    }
-
-    pub fn normal_rgb(&self) -> (u8, u8, u8) {
-        Self::parse_hex(&self.normal)
-    }
-    pub fn warning_rgb(&self) -> (u8, u8, u8) {
-        Self::parse_hex(&self.warning)
-    }
-    pub fn critical_rgb(&self) -> (u8, u8, u8) {
-        Self::parse_hex(&self.critical)
-    }
-    pub fn offline_rgb(&self) -> (u8, u8, u8) {
-        Self::parse_hex(&self.offline)
-    }
-}
-
-const GAUGE_PROVIDER_IDS: &[&str] = &["claude", "codex", "platon", "meta", "openrouter"];
-
-/// Providers with a short+long (`5h` + `7d`) window pair that can opt into the
-/// weekly-bottleneck gauge mode.
-pub const WEEKLY_BOTTLENECK_PROVIDER_IDS: &[&str] = &["claude", "codex", "meta"];
-
-/// Providers whose weekly-bottleneck mode is enabled when the user has not
-/// customized the preference (matches the pre-toggle tray behavior).
-pub fn default_weekly_bottleneck_providers() -> Vec<String> {
-    WEEKLY_BOTTLENECK_PROVIDER_IDS
-        .iter()
-        .map(ToString::to_string)
-        .collect()
-}
-
-/// Normalizes a synced weekly-bottleneck provider list: keeps known 5h+7d
-/// providers only, preserving order without duplicates.
-pub fn normalize_weekly_bottleneck_providers(providers: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for provider in providers {
-        let trimmed = provider.trim();
-        if WEEKLY_BOTTLENECK_PROVIDER_IDS.contains(&trimmed) && seen.insert(trimmed.to_owned()) {
-            out.push(trimmed.to_owned());
-        }
-    }
-    out
-}
-
-/// Resolves whether weekly-bottleneck mode is enabled for `provider` under a
-/// persisted config (absent field = defaults, mirroring the legacy behavior).
-pub fn weekly_bottleneck_enabled(
-    config: Option<&PersistedTrayIconsConfig>,
-    provider: &str,
-) -> bool {
-    match config.map(|c| c.weekly_bottleneck_providers.as_deref()) {
-        Some(Some(list)) => list.iter().any(|p| p == provider),
-        _ => default_weekly_bottleneck_providers()
-            .iter()
-            .any(|p| p == provider),
-    }
-}
-
-/// Normalizes synced gauge palettes: keeps known providers only, validates hex
-/// fields, and drops entries equal to the defaults (legacy rendering applies).
-pub fn normalize_gauge_palettes(
-    palettes: HashMap<String, ProviderGaugePalette>,
-) -> HashMap<String, ProviderGaugePalette> {
-    let mut out = HashMap::new();
-    for (provider, palette) in palettes {
-        if !GAUGE_PROVIDER_IDS.contains(&provider.as_str()) {
-            continue;
-        }
-        let normalized = palette.normalized();
-        if !normalized.is_default() {
-            out.insert(provider, normalized);
-        }
-    }
-    out
-}
-
-/// Looks up the custom palette for an account key (`"<provider>:<id>"`).
-pub fn palette_for_key<'a>(
-    palettes: &'a HashMap<String, ProviderGaugePalette>,
-    key: &str,
-) -> Option<&'a ProviderGaugePalette> {
-    let provider = key.split(':').next()?;
-    palettes.get(provider)
-}
-
 /// Persisted tray icon preferences stored under `data_dir()/tray-icons.json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedTrayIconsConfig {
     #[serde(default)]
@@ -191,6 +58,10 @@ pub struct PersistedTrayIconsConfig {
     /// `None` (field absent) means the legacy default set applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_bottleneck_providers: Option<Vec<String>>,
+    /// Shared gauge thresholds (ring/fill × warning/critical) synced from the
+    /// frontend. `None` (field absent) means the legacy defaults apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gauge_thresholds: Option<ProviderGaugeThresholds>,
 }
 
 /// Returns the on-disk path for persisted tray icon preferences.
@@ -1044,6 +915,7 @@ mod tests {
             favorite_account_keys: vec!["claude:c1".to_owned(), "platon:p1".to_owned()],
             extras_expanded: true,
             weekly_bottleneck_providers: None,
+            gauge_thresholds: None,
         };
         save_tray_icons_config_to(&path, &config).unwrap();
         assert_eq!(load_tray_icons_config_from(&path), config);

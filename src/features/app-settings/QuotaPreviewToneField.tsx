@@ -9,7 +9,7 @@ import type { ProviderPreview } from "./quota-preview-data";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
-/** One editable tone: swatch (28px) + label + hex text field, for paste/exact entry. */
+/** Compact labeled color swatch and exact hex field for one provider tone. */
 export function ToneField({
 	provider,
 	tone,
@@ -22,7 +22,9 @@ export function ToneField({
 	value: string;
 }) {
 	const { t } = useTranslation();
-	const hintId = useId();
+	const fieldId = useId();
+	const colorId = `${fieldId}-color`;
+	const hintId = `${fieldId}-hint`;
 	const [draft, setDraft] = useState<string | null>(null);
 	const shown = draft ?? value;
 	const valid = HEX_RE.test(shown);
@@ -32,41 +34,47 @@ export function ToneField({
 		setDraft(null);
 	};
 	return (
-		<span className="flex items-center gap-1.5">
-			<span className="flex items-center gap-1">
+		<span className="min-w-0 space-y-1">
+			<label
+				htmlFor={colorId}
+				className="block text-2xs font-medium text-muted-foreground"
+			>
+				{toneLabel}
+			</label>
+			<span className="flex items-center gap-1.5">
 				<input
+					id={colorId}
 					type="color"
 					aria-label={`${provider.title} ${toneLabel}`}
 					title={toneLabel}
 					value={value}
 					className="size-7 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0"
-					onChange={(e) => apply(e.target.value)}
+					onChange={(event) => apply(event.target.value)}
 				/>
-				<span className="text-xs font-medium text-muted-foreground">
-					{toneLabel}
-				</span>
+				<Input
+					type="text"
+					name={`${provider.id}-${tone}-hex`}
+					autoComplete="off"
+					aria-label={`${provider.title} ${toneLabel} hex`}
+					aria-describedby={valid ? undefined : hintId}
+					aria-invalid={!valid}
+					value={shown}
+					spellCheck={false}
+					className="h-7 w-full min-w-0 px-1.5 font-mono text-xs"
+					onChange={(event) => {
+						const next = event.target.value;
+						setDraft(next);
+						if (HEX_RE.test(next)) apply(next);
+					}}
+					onBlur={() => setDraft(null)}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") apply(shown);
+						if (event.key === "Escape") setDraft(null);
+					}}
+				/>
 			</span>
-			<Input
-				type="text"
-				aria-label={`${provider.title} ${toneLabel} hex`}
-				aria-describedby={valid ? undefined : hintId}
-				aria-invalid={!valid}
-				value={shown}
-				spellCheck={false}
-				className="h-7 w-20 px-1.5 font-mono text-xs"
-				onChange={(e) => {
-					const next = e.target.value;
-					setDraft(next);
-					if (HEX_RE.test(next)) apply(next);
-				}}
-				onBlur={() => setDraft(null)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") apply(shown);
-					if (e.key === "Escape") setDraft(null);
-				}}
-			/>
 			{valid ? null : (
-				<span id={hintId} className="sr-only">
+				<span id={hintId} aria-live="polite" className="sr-only">
 					{t("settings.quota.preview.colors.invalidHex", {
 						defaultValue: "Invalid hex — use #rrggbb.",
 					})}

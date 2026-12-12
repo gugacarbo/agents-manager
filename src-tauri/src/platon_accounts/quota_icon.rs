@@ -2,11 +2,16 @@
 //! named-pool entry as secondary and the first auto-pool entry as primary
 //! (falling back to the first two budget windows).
 
-use agents_manager_claude_accounts::quota_icon::{QuotaBottleneck, QuotaIconPlan, QuotaWindow};
+use agents_manager_claude_accounts::quota_icon::{
+    QuotaBottleneck, QuotaIconPlan, QuotaThresholds, QuotaWindow,
+};
 
 use super::PlatonUsageSnapshot;
 
-pub(super) fn from_usage(usage: Option<&PlatonUsageSnapshot>) -> QuotaIconPlan {
+pub(super) fn from_usage(
+    usage: Option<&PlatonUsageSnapshot>,
+    thresholds: QuotaThresholds,
+) -> QuotaIconPlan {
     let Some(usage) = usage else {
         return QuotaIconPlan::offline();
     };
@@ -21,18 +26,19 @@ pub(super) fn from_usage(usage: Option<&PlatonUsageSnapshot>) -> QuotaIconPlan {
             usage.windows.get(1).and_then(|window| window.pct),
         )
     };
-    QuotaIconPlan::from_windows(
+    QuotaIconPlan::from_windows_with_thresholds(
         &[
             QuotaWindow::primary(primary),
             QuotaWindow::secondary(secondary),
         ],
         QuotaBottleneck::None,
+        thresholds,
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
+    use agents_manager_claude_accounts::quota_icon::{QuotaIconPlan, QuotaThresholds};
 
     use super::from_usage;
     use crate::platon_accounts::{
@@ -86,7 +92,7 @@ mod tests {
             vec![window(10.0)],
         );
         let expected = QuotaIconPlan::from_usage(Some(40.0), Some(70.0), false);
-        let plan = from_usage(Some(&usage));
+        let plan = from_usage(Some(&usage), QuotaThresholds::default());
         assert_eq!(plan, expected);
         assert!(!plan.offline);
     }
@@ -95,11 +101,17 @@ mod tests {
     fn quota_icon_falls_back_to_windows_without_pools() {
         let usage = usage(None, vec![window(30.0), window(60.0)]);
         let expected = QuotaIconPlan::from_usage(Some(30.0), Some(60.0), false);
-        assert_eq!(from_usage(Some(&usage)), expected);
+        assert_eq!(
+            from_usage(Some(&usage), QuotaThresholds::default()),
+            expected
+        );
     }
 
     #[test]
     fn quota_icon_is_offline_without_usage() {
-        assert_eq!(from_usage(None), QuotaIconPlan::offline());
+        assert_eq!(
+            from_usage(None, QuotaThresholds::default()),
+            QuotaIconPlan::offline()
+        );
     }
 }

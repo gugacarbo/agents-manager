@@ -603,6 +603,13 @@ fn get_account(registry: &Registry, account_id: &str) -> Result<StoredAccount, S
         .ok_or_else(|| "Platon account was not found.".to_owned())
 }
 
+/// Reads the persisted tray-icons config to resolve the shared gauge thresholds.
+fn platon_gauge_thresholds() -> agents_manager_claude_accounts::quota_icon::QuotaThresholds {
+    let config = crate::tray_accounts::tray_icons_config_path()
+        .map(|path| crate::tray_accounts::load_tray_icons_config_from(&path));
+    crate::tray_accounts::gauge_thresholds_for(config.as_ref(), "platon")
+}
+
 mod quota_icon;
 mod usage_parse;
 use usage_parse::{parse_bool, parse_number, parse_pool_entry, parse_text, parse_window};
@@ -611,7 +618,8 @@ fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> Pla
     let mut result = PlatonAccount::from(account);
     if let Some(session) = session {
         result.usage = session.usage.clone();
-        result.quota_icon = quota_icon::from_usage(result.usage.as_ref());
+        result.quota_icon =
+            quota_icon::from_usage(result.usage.as_ref(), platon_gauge_thresholds());
         result.rate_limits = session.rate_limits.clone();
         result.stale = session.stale;
         result.error = session.error.clone();

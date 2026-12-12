@@ -24,7 +24,7 @@
 		"quota": {
 			"heading": "Exibição de cotas",
 			"preview": {
-				"heading": "Prévia do mostrador por consumo",
+				"heading": "Prévia do mostrador",
 				"description": "Como o indicador hexagonal muda conforme a cota de cada serviço enche. Os percentuais seguem sua preferência de exibição acima.",
 				"providers": "Provedores",
 				"stages": {
@@ -41,6 +41,7 @@
 					"hint": " — valores: janela → % usado"
 				},
 				"colors": {
+					"heading": "Cores",
 					"description": "Escolha os tons do anel/preenchimento de cada serviço. O mostrador da lateral, esta prévia e o ícone da bandeja atualizam juntos. Restaurar volta aos padrões.",
 					"tones": {
 						"normal": "Normal",
@@ -56,11 +57,27 @@
 					"label": "Gargalo semanal (5h + 7d)",
 					"hint": "mostra o estado quando a janela semanal vira o gargalo"
 				},
+				"playground": {
+					"title": "Consumo simulado",
+					"presets": "Estados de exemplo",
+					"offline": "Offline",
+					"used": "{{value}}% usado"
+				},
 				"thresholds": {
 					"heading": "Faixas de limite",
 					"normal": "Abaixo de 75% usado",
 					"warning": "75–89% usado — atenção (preenchimento) / drenando (anel)",
 					"critical": "90%+ usado — crítico"
+				},
+				"thresholdSettings": {
+					"heading": "Limites das faixas",
+					"hint": "Compartilhado por todos os serviços: cada nível define onde o tom troca e onde o anel/preenchimento começa a drenar.",
+					"ring": "Anel externo (janela curta)",
+					"fill": "Preenchimento interno (janela longa)",
+					"warning": "Atenção",
+					"critical": "Crítico",
+					"fromPct": "a partir de {{value}}%",
+					"reset": "Restaurar limites"
 				}
 			}
 		},

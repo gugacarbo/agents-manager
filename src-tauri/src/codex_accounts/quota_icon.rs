@@ -2,7 +2,7 @@
 //! quota group's primary/secondary windows.
 
 use agents_manager_claude_accounts::quota_icon::{
-    QuotaBottleneck, QuotaIconPlan, QuotaWindow, WEEKLY_BOTTLENECK_REMAINING_PCT,
+    QuotaBottleneck, QuotaIconPlan, QuotaThresholds, QuotaWindow, WEEKLY_BOTTLENECK_REMAINING_PCT,
     resolve_weekly_bottleneck,
 };
 
@@ -11,6 +11,7 @@ use super::CodexQuotaSnapshot;
 pub(super) fn from_snapshot(
     quota: Option<&CodexQuotaSnapshot>,
     weekly_bottleneck_enabled: bool,
+    thresholds: QuotaThresholds,
 ) -> QuotaIconPlan {
     let Some(quota) = quota else {
         return QuotaIconPlan::offline();
@@ -30,18 +31,19 @@ pub(super) fn from_snapshot(
         } else {
             QuotaBottleneck::None
         };
-    QuotaIconPlan::from_windows(
+    QuotaIconPlan::from_windows_with_thresholds(
         &[
             QuotaWindow::primary(primary),
             QuotaWindow::secondary(secondary),
         ],
         bottleneck,
+        thresholds,
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
+    use agents_manager_claude_accounts::quota_icon::{QuotaIconPlan, QuotaThresholds};
 
     use super::from_snapshot;
     use crate::codex_accounts::{CodexQuotaGroup, CodexQuotaSnapshot, CodexQuotaWindow};
@@ -66,14 +68,17 @@ mod tests {
             }],
         };
         let expected = QuotaIconPlan::from_usage(Some(50.0), Some(80.0), false);
-        let plan = from_snapshot(Some(&quota), true);
+        let plan = from_snapshot(Some(&quota), true, QuotaThresholds::default());
         assert_eq!(plan, expected);
         assert!(!plan.offline);
     }
 
     #[test]
     fn quota_icon_is_offline_without_snapshot() {
-        assert_eq!(from_snapshot(None, true), QuotaIconPlan::offline());
+        assert_eq!(
+            from_snapshot(None, true, QuotaThresholds::default()),
+            QuotaIconPlan::offline()
+        );
     }
 
     #[test]
@@ -87,9 +92,9 @@ mod tests {
                 secondary: Some(window(92)),
             }],
         };
-        let enabled = from_snapshot(Some(&quota), true);
+        let enabled = from_snapshot(Some(&quota), true, QuotaThresholds::default());
         assert!(enabled.show_exclamation);
-        let disabled = from_snapshot(Some(&quota), false);
+        let disabled = from_snapshot(Some(&quota), false, QuotaThresholds::default());
         assert!(!disabled.show_exclamation);
         assert_eq!(
             disabled,

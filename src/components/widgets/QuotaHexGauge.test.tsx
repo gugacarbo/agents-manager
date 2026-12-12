@@ -42,6 +42,7 @@ describe("QuotaHexGauge", () => {
 		expect(quotaEl(container, "5h").getAttribute("stroke-dasharray")).toBe(
 			"50 100",
 		);
+		expect(quotaEl(container, "5h")).toHaveAttribute("stroke-linecap", "round");
 		// Inner fill: y = 81 - innerPct * 0.62, height = innerPct * 0.62.
 		const inner = quotaEl(container, "7d");
 		expect(Number(inner.getAttribute("height"))).toBeCloseTo(33 * 0.62);
@@ -71,6 +72,7 @@ describe("QuotaHexGauge", () => {
 		expect(quotaEl(container, "5h").getAttribute("stroke-dasharray")).toBe(
 			"0 100",
 		);
+		expect(quotaEl(container, "5h")).toHaveAttribute("visibility", "hidden");
 		expect(Number(quotaEl(container, "7d").getAttribute("height"))).toBe(0);
 	});
 

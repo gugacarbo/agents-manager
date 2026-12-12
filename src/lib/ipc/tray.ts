@@ -116,6 +116,25 @@ export async function syncTrayGaugePalettes(
 	}
 }
 
+export interface TrayGaugeThresholds {
+	ringWarningPct: number;
+	ringCriticalPct: number;
+	fillWarningPct: number;
+	fillCriticalPct: number;
+}
+
+/** Syncs the shared gauge thresholds so native tray icons match the tier settings. */
+export async function syncTrayGaugeThresholds(
+	thresholds: TrayGaugeThresholds,
+): Promise<void> {
+	if (!isTauriRuntime()) return;
+	try {
+		await commands.syncTrayGaugeThresholds(thresholds);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 /** Syncs the enabled per-provider weekly-bottleneck set so native tray icons match the preference. */
 export async function syncTrayWeeklyBottleneckProviders(
 	providers: string[],

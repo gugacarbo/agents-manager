@@ -24,7 +24,7 @@
 		"quota": {
 			"heading": "Quota display",
 			"preview": {
-				"heading": "Gauge preview by consumption",
+				"heading": "Gauge preview",
 				"description": "How the hexagonal indicator changes as each provider's quota fills up. Percentages follow your display preference above.",
 				"providers": "Providers",
 				"stages": {
@@ -41,6 +41,7 @@
 					"hint": " — values: window → % used"
 				},
 				"colors": {
+					"heading": "Colors",
 					"description": "Pick the ring/fill tones for each provider. The sidebar gauge, this preview and the system tray icon update together. Reset restores the defaults.",
 					"tones": {
 						"normal": "Normal",
@@ -56,11 +57,27 @@
 					"label": "Weekly bottleneck (5h + 7d)",
 					"hint": "shows the state when the weekly window becomes the bottleneck"
 				},
+				"playground": {
+					"title": "Simulated usage",
+					"presets": "Example states",
+					"offline": "Offline",
+					"used": "{{value}}% used"
+				},
 				"thresholds": {
 					"heading": "Limit tiers",
 					"normal": "Below 75% used",
 					"warning": "75–89% used — warning (fill) / draining (ring)",
 					"critical": "90%+ used — critical"
+				},
+				"thresholdSettings": {
+					"heading": "Tier thresholds",
+					"hint": "Shared by every provider: each level sets where the tone switches and where the ring/fill starts draining.",
+					"ring": "Outer ring (short window)",
+					"fill": "Inner fill (long window)",
+					"warning": "Warning",
+					"critical": "Critical",
+					"fromPct": "from {{value}}%",
+					"reset": "Reset thresholds"
 				}
 			}
 		},

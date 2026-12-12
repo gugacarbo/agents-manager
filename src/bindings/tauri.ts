@@ -67,6 +67,12 @@ export const commands = {
 	 */
 	syncTrayGaugePalettes: (palettes: { [key in string]: ProviderGaugePalette }, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_gauge_palettes", { palettes }, options),
 	/**
+	 *  Syncs the shared gauge thresholds (`{ringWarningPct, ringCriticalPct,
+	 *  fillWarningPct, fillCriticalPct}`) so the native tray icons match the
+	 *  in-app tier settings.
+	 */
+	syncTrayGaugeThresholds: (thresholds: ProviderGaugeThresholds, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_gauge_thresholds", { thresholds }, options),
+	/**
 	 *  Syncs the providers with weekly-bottleneck mode enabled so the native tray
 	 *  icons match the in-app gauge preference.
 	 */
@@ -865,6 +871,19 @@ export type ProviderGaugePalette = {
 	warning: string,
 	critical: string,
 	offline: string,
+};
+
+/**
+ *  Shared gauge thresholds synced from the frontend, mirroring
+ *  `QuotaGaugeThresholds` in `src/lib/hooks/quota-gauge-thresholds.ts`.
+ *  One set for every provider: the outer ring (short window) and the inner
+ *  fill (long window) each carry their own warning/critical levels.
+ */
+export type ProviderGaugeThresholds = {
+	ringWarningPct: number | null,
+	ringCriticalPct: number | null,
+	fillWarningPct: number | null,
+	fillCriticalPct: number | null,
 };
 
 /**  Pure, renderer-agnostic visual plan for the concentric double-hexagon quota icon. */

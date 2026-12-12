@@ -11,9 +11,64 @@ import type {
  */
 
 const MIN_VISIBLE_PCT = 2;
-const OUTER_DRAIN_THRESHOLD_PCT = 75;
-const INNER_DRAIN_THRESHOLD_PCT = 90;
 const WEEKLY_BOTTLENECK_REMAINING_PCT = 15;
+
+/**
+ * Tier thresholds driving tone and drain points, shared by every provider
+ * (mirrors Rust `QuotaThresholds`): the outer ring (short window) and the
+ * inner fill (long window) each carry their own warning/critical levels.
+ */
+export interface QuotaThresholds {
+	ringWarningPct: number;
+	ringCriticalPct: number;
+	fillWarningPct: number;
+	fillCriticalPct: number;
+}
+
+/** Legacy fixed tiers: ring warns/drains at 75%, fill warns at 75% and drains at 90%. */
+export const DEFAULT_QUOTA_THRESHOLDS: QuotaThresholds = {
+	ringWarningPct: 75,
+	ringCriticalPct: 75,
+	fillWarningPct: 75,
+	fillCriticalPct: 90,
+};
+
+/** Normalizes one tier pair: integer percents in 1..=99 with warning at or below critical. */
+export function sanitizeThresholdPair(
+	warning: number | undefined,
+	critical: number | undefined,
+	defaultWarning: number,
+	defaultCritical: number,
+): { warningPct: number; criticalPct: number } {
+	const clamp = (value: number | undefined, fallback: number): number =>
+		value !== undefined && Number.isFinite(value)
+			? Math.max(1, Math.min(99, Math.round(value)))
+			: fallback;
+	const safeCritical = clamp(critical, defaultCritical);
+	const safeWarning = Math.min(clamp(warning, defaultWarning), safeCritical);
+	return { warningPct: safeWarning, criticalPct: safeCritical };
+}
+
+function sanitizeThresholds(thresholds?: QuotaThresholds): QuotaThresholds {
+	const ring = sanitizeThresholdPair(
+		thresholds?.ringWarningPct,
+		thresholds?.ringCriticalPct,
+		DEFAULT_QUOTA_THRESHOLDS.ringWarningPct,
+		DEFAULT_QUOTA_THRESHOLDS.ringCriticalPct,
+	);
+	const fill = sanitizeThresholdPair(
+		thresholds?.fillWarningPct,
+		thresholds?.fillCriticalPct,
+		DEFAULT_QUOTA_THRESHOLDS.fillWarningPct,
+		DEFAULT_QUOTA_THRESHOLDS.fillCriticalPct,
+	);
+	return {
+		ringWarningPct: ring.warningPct,
+		ringCriticalPct: ring.criticalPct,
+		fillWarningPct: fill.warningPct,
+		fillCriticalPct: fill.criticalPct,
+	};
+}
 
 type QuotaWindowRole = "primary" | "secondary" | "unassigned";
 
@@ -27,6 +82,10 @@ export type PreviewBottleneck =
 	| { kind: "secondaryCeiling"; remainingPct: number };
 
 export const NO_BOTTLENECK: PreviewBottleneck = { kind: "none" };
+export const WEEKLY_BOTTLENECK: PreviewBottleneck = {
+	kind: "secondaryCeiling",
+	remainingPct: WEEKLY_BOTTLENECK_REMAINING_PCT,
+};
 
 export function primaryWindow(usedPct: number | null): PreviewQuotaWindow {
 	return { usedPct, role: "primary" };
@@ -57,17 +116,43 @@ function sanitizePct(value: number | null): number | null {
 		: null;
 }
 
-/** Maps primary consumption (0..75) to outer perimeter pct, as in Rust. */
-function outerGrowPct(pct: number): number {
-	const ONE_SIDE = 100 / 6;
-	if (pct <= 50) return pct;
-	if (pct <= 70) return 50 + ((pct - 50) / 10) * ONE_SIDE;
-	return 5 * ONE_SIDE + ((pct - 70) / 5) * ONE_SIDE;
+/** Mirrors the Rust weekly-bottleneck entry rule for live preview values. */
+export function shouldShowWeeklyBottleneck(
+	primaryUsed: number | null,
+	weeklyUsed: number | null,
+): boolean {
+	const weekly = sanitizePct(weeklyUsed);
+	if (weekly === null) return false;
+	const weeklyRemaining = 100 - weekly;
+	if (weeklyRemaining >= WEEKLY_BOTTLENECK_REMAINING_PCT) return false;
+	if (weeklyRemaining === 0) return true;
+	const primaryRemaining = 100 - (sanitizePct(primaryUsed) ?? 0);
+	return weeklyRemaining * 5 < primaryRemaining;
 }
 
-function toneForPct(pct: number): QuotaTone {
-	if (pct >= 90) return "critical";
-	if (pct >= 75) return "warning";
+/**
+ * Maps primary consumption to outer perimeter pct, compressing the final
+ * stretch near the drain threshold (as in Rust). At the default 75% this is
+ * the legacy piecewise curve (0..50 linear, 50..70 two sides, 70..75 last side).
+ */
+function outerGrowPct(pct: number, outerDrainPct: number): number {
+	const ONE_SIDE = 100 / 6;
+	if (pct <= 50) return pct;
+	const midPct = Math.max(51, Math.min(70, outerDrainPct - 5));
+	if (pct <= midPct) {
+		return 50 + ((pct - 50) / (midPct - 50)) * (2 * ONE_SIDE);
+	}
+	const span = Math.max(1, outerDrainPct - midPct);
+	return 5 * ONE_SIDE + ((pct - midPct) / span) * ONE_SIDE;
+}
+
+function toneForPct(
+	pct: number,
+	warningPct: number,
+	criticalPct: number,
+): QuotaTone {
+	if (pct >= criticalPct) return "critical";
+	if (pct >= warningPct) return "warning";
 	return "normal";
 }
 
@@ -75,7 +160,10 @@ function toneForPct(pct: number): QuotaTone {
 export function quotaIconPlanFromWindows(
 	windows: readonly PreviewQuotaWindow[],
 	bottleneck: PreviewBottleneck,
+	thresholds?: QuotaThresholds,
 ): QuotaIconPlan {
+	const { ringWarningPct, ringCriticalPct, fillWarningPct, fillCriticalPct } =
+		sanitizeThresholds(thresholds);
 	const firstWithRole = (role: QuotaWindowRole): number | null => {
 		const found = windows.find((w) => w.role === role);
 		return found ? sanitizePct(found.usedPct) : null;
@@ -102,39 +190,34 @@ export function quotaIconPlanFromWindows(
 	let outerPct = 0;
 	let outerTone: QuotaTone = "normal";
 	let outerTrackTone: QuotaTrackTone = "neutral";
-	if (primary !== null && primary >= OUTER_DRAIN_THRESHOLD_PCT) {
+	if (primary !== null && primary >= ringCriticalPct) {
 		outerPct = Math.max(
 			0,
-			Math.min(
-				100,
-				((100 - primary) / (100 - OUTER_DRAIN_THRESHOLD_PCT)) * 100,
-			),
+			Math.min(100, ((100 - primary) / (100 - ringCriticalPct)) * 100),
 		);
 		outerTone = "critical";
 		outerTrackTone = "critical";
 	} else if (primary !== null && primary > MIN_VISIBLE_PCT) {
-		outerPct = Math.max(0, Math.min(100, outerGrowPct(primary)));
+		outerPct = Math.max(
+			0,
+			Math.min(100, outerGrowPct(primary, ringCriticalPct)),
+		);
+		outerTone = toneForPct(primary, ringWarningPct, ringCriticalPct);
 	}
 
 	let innerPct = 0;
 	let innerTone: QuotaTone = "normal";
 	let innerTrackTone: QuotaTrackTone = "neutral";
-	if (secondary !== null && secondary >= INNER_DRAIN_THRESHOLD_PCT) {
+	if (secondary !== null && secondary >= fillCriticalPct) {
 		innerPct = Math.max(
 			0,
-			Math.min(
-				100,
-				((100 - secondary) / (100 - INNER_DRAIN_THRESHOLD_PCT)) * 100,
-			),
+			Math.min(100, ((100 - secondary) / (100 - fillCriticalPct)) * 100),
 		);
 		innerTone = "critical";
 		innerTrackTone = "critical";
 	} else if (secondary !== null && secondary > MIN_VISIBLE_PCT) {
-		innerPct = Math.max(
-			0,
-			Math.min(100, (secondary / INNER_DRAIN_THRESHOLD_PCT) * 100),
-		);
-		innerTone = toneForPct(secondary);
+		innerPct = Math.max(0, Math.min(100, (secondary / fillCriticalPct) * 100));
+		innerTone = toneForPct(secondary, fillWarningPct, fillCriticalPct);
 	}
 
 	return {
@@ -154,6 +237,7 @@ export function quotaIconPlanFromUsage(
 	primaryUsed: number | null,
 	secondaryUsed: number | null,
 	weeklyBottleneck: boolean,
+	thresholds?: QuotaThresholds,
 ): QuotaIconPlan {
 	return quotaIconPlanFromWindows(
 		[primaryWindow(primaryUsed), secondaryWindow(secondaryUsed)],
@@ -163,5 +247,6 @@ export function quotaIconPlanFromUsage(
 					remainingPct: WEEKLY_BOTTLENECK_REMAINING_PCT,
 				}
 			: NO_BOTTLENECK,
+		thresholds,
 	);
 }
