@@ -29,6 +29,16 @@ for (const theme of ["light", "dark"] as const) {
 						},
 					],
 				},
+				quotaIcon: {
+					outerPct: 37,
+					outerTone: "normal",
+					outerTrackTone: "neutral",
+					innerPct: null,
+					innerTone: "normal",
+					innerTrackTone: "neutral",
+					showExclamation: false,
+					offline: false,
+				},
 				stale: false,
 				error: null,
 			};
@@ -65,6 +75,50 @@ for (const theme of ["light", "dark"] as const) {
 						nomeados: [{ ...budget, spent: 5, pct: 50 }],
 					},
 				},
+				quotaIcon: {
+					outerPct: 70,
+					outerTone: "normal",
+					outerTrackTone: "neutral",
+					innerPct: 50,
+					innerTone: "normal",
+					innerTrackTone: "neutral",
+					showExclamation: false,
+					offline: false,
+				},
+			};
+			const claudeState = {
+				accounts: [
+					{
+						uuid: "claude-1",
+						orgUuid: "org-1",
+						displayName: "Example",
+						email: "claude@example.com",
+						plan: "Pro",
+						active: true,
+						usage: {
+							session: 48,
+							sessionReset: "2026-12-04T00:00:00Z",
+							weekly: 90,
+							weeklyReset: "2026-12-07T00:00:00Z",
+							checkedAt: "2026-12-03T14:00:00Z",
+						},
+						problem: null,
+						quotaIcon: {
+							outerPct: 90,
+							outerTone: "critical",
+							outerTrackTone: "neutral",
+							innerPct: 48,
+							innerTone: "normal",
+							innerTrackTone: "neutral",
+							showExclamation: false,
+							offline: false,
+						},
+					},
+				],
+				activeAccountId: "claude-1",
+				sshImport: false,
+				lastSwitchAt: null,
+				desktopRunning: true,
 			};
 			let signedIn = false;
 			let loginPending = true;
@@ -80,41 +134,13 @@ for (const theme of ["light", "dark"] as const) {
 								return [platonAccount];
 							case "refresh_platon_account":
 								return platonAccount;
+							case "get_meta_accounts":
+								return [];
+							case "get_openrouter_accounts":
+								return [];
 							case "get_claude_switcher_state":
-								return {
-									accounts: [
-										{
-											uuid: "claude-1",
-											orgUuid: "org-1",
-											displayName: "Example",
-											email: "claude@example.com",
-											plan: "Pro",
-											active: true,
-											usage: {
-												session: 48,
-												sessionReset: "2026-12-04T00:00:00Z",
-												weekly: 90,
-												weeklyReset: "2026-12-07T00:00:00Z",
-												checkedAt: "2026-12-03T14:00:00Z",
-											},
-											problem: null,
-											quotaIcon: {
-												outerPct: 90,
-												outerTone: "critical",
-												outerTrackTone: "neutral",
-												innerPct: 48,
-												innerTone: "normal",
-												innerTrackTone: "neutral",
-												showExclamation: false,
-												offline: false,
-											},
-										},
-									],
-									activeAccountId: "claude-1",
-									sshImport: false,
-									lastSwitchAt: null,
-									desktopRunning: true,
-								};
+							case "refresh_claude_desktop_quotas":
+								return claudeState;
 							case "get_codex_accounts":
 							case "refresh_all_codex_account_quotas":
 								return signedIn ? [account] : [];
