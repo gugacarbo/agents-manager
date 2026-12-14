@@ -257,14 +257,35 @@ fn acquire_registry_lock_with(
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Snapshot the current lock's token before claiming: a
+                // concurrent waiter may replace the stale lock with a
+                // fresh one between this check and the rename below, so
+                // the claimed file must be verified after the fact.
+                let observed_token = fs::read_to_string(&lock_path).ok();
                 let stale = fs::metadata(&lock_path)
                     .and_then(|m| m.modified())
                     .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > stale_after));
                 if stale && let Some(claimed) = claim_lockfile(&lock_path, "stale") {
-                    // Only the waiter whose rename claimed the stale
-                    // file proceeds to recreate it; the loser loops and
-                    // contends on O_EXCL against the fresh lock.
-                    let _ = fs::remove_file(&claimed);
+                    let claimed_stale = fs::metadata(&claimed)
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > stale_after));
+                    let claimed_token = fs::read_to_string(&claimed).ok();
+                    let token_matches = match (&observed_token, &claimed_token) {
+                        (Some(observed), Some(claimed_token)) => observed == claimed_token,
+                        _ => claimed_stale,
+                    };
+                    if claimed_stale && token_matches {
+                        // The claimed file really is the stale lock:
+                        // only this waiter proceeds to recreate it; the
+                        // loser loops and contends on O_EXCL.
+                        let _ = fs::remove_file(&claimed);
+                    } else {
+                        // We renamed a successor's fresh lock by
+                        // mistake: put it back without overwriting.
+                        release_claimed_lock(&claimed, &lock_path, false, |from, to| {
+                            fs::hard_link(from, to)
+                        });
+                    }
                     continue;
                 }
                 std::thread::sleep(poll);
