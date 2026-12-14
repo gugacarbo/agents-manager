@@ -279,6 +279,18 @@ fn respond_page(mut stream: TcpStream, status_line: &str, body: &str) {
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
+    // Half-close and briefly drain: dropping the socket with unread
+    // client bytes (or unacknowledged response data) makes macOS send
+    // RST, which can discard the response before the browser reads it.
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+    let mut drain = [0u8; 1024];
+    loop {
+        match stream.read(&mut drain) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
 }
 
 fn read_request_target(stream: &mut TcpStream) -> Option<String> {
@@ -1279,9 +1291,20 @@ mod tests {
             stream
                 .write_all(format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
                 .expect("write request");
-            let mut response = String::new();
-            stream.read_to_string(&mut response).expect("read response");
-            response
+            let mut response = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => response.extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    // A reset after the response bytes arrived is fine:
+                    // the status line is already in hand.
+                    Err(_) if !response.is_empty() => break,
+                    Err(e) => panic!("read response: {e}"),
+                }
+            }
+            String::from_utf8_lossy(&response).into_owned()
         };
 
         // Stray scan and wrong-state forgery: 400, flow stays alive.
