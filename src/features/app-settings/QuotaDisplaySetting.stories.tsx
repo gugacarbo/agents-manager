@@ -1,15 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { QuotaDisplaySetting } from "./QuotaDisplaySetting";
+
+const queryClient = new QueryClient();
 
 const meta: Meta<typeof QuotaDisplaySetting> = {
 	title: "Features/QuotaDisplaySetting",
 	component: QuotaDisplaySetting,
 	decorators: [
 		(Story) => (
-			<div className="max-w-xl bg-background p-4 text-foreground">
-				<Story />
-			</div>
+			<QueryClientProvider client={queryClient}>
+				<div className="max-w-xl bg-background p-4 text-foreground">
+					<Story />
+				</div>
+			</QueryClientProvider>
 		),
 	],
 };

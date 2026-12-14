@@ -37,6 +37,7 @@ test("reviews and applies a library sync", async ({ page }) => {
 									targetPath: "/synthetic/CLAUDE.md",
 									agent: "claude-code",
 									scope: "global",
+									projectId: null,
 									sshEnvId: null,
 									strategy: "copy",
 									currentContent: "old",

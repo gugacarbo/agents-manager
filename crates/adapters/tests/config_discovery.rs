@@ -682,7 +682,7 @@ fn custom_codex_home_detects_lists_and_authorizes_scoped() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn non_utf8_home_and_skill_names_do_not_degrade_detection() {
     use std::os::unix::ffi::OsStrExt;

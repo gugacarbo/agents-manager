@@ -405,13 +405,15 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    // APFS (macOS) rejects invalid-UTF-8 names at creation time, so the
+    // non-UTF-8 scenarios below are Linux-only.
+    #[cfg(all(unix, not(target_os = "macos")))]
     fn non_utf8_path(bytes: &[u8]) -> std::path::PathBuf {
         use std::os::unix::ffi::OsStringExt;
         std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes.to_vec()))
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn non_utf8_skill_only_evidence_is_unavailable_and_not_exists() {
         use std::os::unix::ffi::OsStringExt;
@@ -436,7 +438,7 @@ mod tests {
         ));
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn non_utf8_home_is_unavailable_not_detected() {
         use std::os::unix::ffi::OsStrExt;

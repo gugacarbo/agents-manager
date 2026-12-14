@@ -52,7 +52,7 @@ const switcherStateSchema = z.object({
 	sshImport: z.boolean(),
 	lastSwitchAt: z.string().nullable(),
 	desktopRunning: z.boolean(),
-	persistFailed: z.boolean(),
+	persistFailed: z.boolean().default(false),
 }) satisfies z.ZodType<SwitcherStateView_Serialize>;
 
 // SWITCHER_ERROR_MESSAGES lives in ipc-errors.ts (canonical, reused by formatCoreErrorMessage).

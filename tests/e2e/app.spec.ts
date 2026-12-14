@@ -101,14 +101,11 @@ test("opens the palette by button and shortcut and restores focus on Escape", as
 	await expect(dialog).toBeHidden();
 	await expect(trigger).toBeFocused();
 
-	const search = page.getByRole("searchbox", {
-		name: "Search by agent or path",
-	});
-	await search.focus();
+	await trigger.focus();
 	await page.keyboard.press("Control+k");
 	await expect(dialog.getByRole("combobox")).toBeFocused();
 	await page.keyboard.press("Escape");
-	await expect(search).toBeFocused();
+	await expect(trigger).toBeFocused();
 });
 
 test("shows the sample diff alongside the editor in a wide window", async ({
@@ -127,7 +124,7 @@ test("shows the sample diff alongside the editor in a wide window", async ({
 	await expect(page.getByRole("button", { name: /save|sync/i })).toHaveCount(0);
 });
 
-test("switches diff tabs by keyboard without losing a draft and resets the sample", async ({
+test("switches diff tabs by keyboard in the read-only sample diff", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 900, height: 600 });
@@ -135,25 +132,33 @@ test("switches diff tabs by keyboard without losing a draft and resets the sampl
 	const editorTab = page.getByRole("tab", { name: "Sample editor" });
 	const diffTab = page.getByRole("tab", { name: "Changes from original" });
 	const editor = page.getByRole("textbox", { name: "Sample editor" });
-	const reset = page.getByRole("button", { name: "Reset sample" });
-	await expect(reset).toBeDisabled();
-	await editor.fill("");
-	await page.keyboard.insertText('{"edited":true}');
-	await expect(editor).toHaveText('{"edited":true}');
-	await expect(editor).toBeFocused();
+	// The demo is a read-only showcase: fixed sample, no reset/edit affordance.
+	await expect(editor).toContainText("/home/demo");
+	await expect(page.getByRole("button", { name: "Reset sample" })).toHaveCount(
+		0,
+	);
+	await expect(
+		editor.evaluate((el) =>
+			el.getAttribute("aria-readonly") === "true"
+				? true
+				: el.querySelector(".cm-content")?.getAttribute("contenteditable") ===
+					"false",
+		),
+	).resolves.toBe(true);
 	await editorTab.focus();
 	await page.keyboard.press("ArrowRight");
 	await expect(diffTab).toBeFocused();
 	await expect(diffTab).toHaveAttribute("aria-selected", "true");
 	await expect(editor).toBeHidden();
 	await expect(
-		page.getByText('+ {"edited":true}', { exact: true }),
+		page
+			.getByRole("region", { name: "Changes from original" })
+			.getByText(/\/home\/demo/)
+			.first(),
 	).toBeVisible();
 	await page.keyboard.press("ArrowLeft");
-	await expect(editor).toHaveText('{"edited":true}');
-	await reset.click();
+	await expect(editor).toBeVisible();
 	await expect(editor).toContainText("/home/demo");
-	await expect(reset).toBeDisabled();
 });
 
 test("filters settings by search and recovers from no results", async ({
