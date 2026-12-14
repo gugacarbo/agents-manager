@@ -43,7 +43,9 @@ export function SyncPreviewList({ items, sshEnvs = [] }: SyncPreviewListProps) {
 						<CardContent className="space-y-2 p-3">
 							<div className="flex flex-wrap items-center gap-2">
 								<p className="text-sm font-medium wrap-anywhere">
-									{envName ? `SSH (${envName}) · ` : ""}
+									{envName
+										? `${t("library.sshpreviewprefix", { name: envName })} · `
+										: ""}
 									{item.agent} · {item.scope} · {item.targetPath}
 								</p>
 								<Badge variant={item.changed ? "default" : "muted"}>
@@ -58,6 +60,31 @@ export function SyncPreviewList({ items, sshEnvs = [] }: SyncPreviewListProps) {
 									sha256: item.expectedSha256 ?? t("library.absent"),
 								})}
 							</p>
+							{(item.skillAuxFiles ?? []).length > 0 ? (
+								<ul className="space-y-1 text-xs">
+									{(item.skillAuxFiles ?? []).map((aux) => (
+										<li key={aux.relativePath} className="flex flex-wrap gap-2">
+											<span className="font-medium wrap-anywhere">
+												{aux.relativePath}
+											</span>
+											<span className="text-muted-foreground">
+												{aux.currentSha256 === null
+													? t("library.new")
+													: aux.proposedSha256 === null
+														? t("library.removed")
+														: aux.changed
+															? t("library.changed")
+															: t("library.unchanged")}
+											</span>
+											{aux.hasLiteralSecrets ? (
+												<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
+													{t("library.containssecrets")}
+												</Badge>
+											) : null}
+										</li>
+									))}
+								</ul>
+							) : null}
 							{item.warnings.map((warning) => (
 								<Alert key={warning} variant="destructive">
 									<AlertDescription>{warning}</AlertDescription>

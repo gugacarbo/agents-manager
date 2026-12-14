@@ -22,6 +22,7 @@ ignorePaths:
   - .claude/**
   - .impeccable/**
   - docs/UI-PLAN.md
+  - docs/revisao/**
   - PRODUCT.md
   - scripts/**
   - CLAUDE.md
@@ -131,3 +132,36 @@ words:
   - supportedlngs
   - lingui
   - shellcheck
+  - revisao
+  - minisign
+  - pubkeys
+  - alice
+  - apikey
+  - behaviour
+  - cand
+  - claudecode
+  - codingplans
+  - collec
+  - contenteditable
+  - diffdemo
+  - editables
+  - favoriteaccountsummary
+  - favoriteaccountsummarystale
+  - höst
+  - importsourceproject
+  - importsourceshh
+  - localsourcebadge
+  - localsourcebadgedefault
+  - mple
+  - pkexec
+  - refetches
+  - regen
+  - spacebar
+  - spli
+  - sshsourcebadge
+  - targetstatusbrokensymlink
+  - targetstatusdrifted
+  - targetstatusinsync
+  - targetstatusnotlinked
+  - targetstatusnotverified
+  - targetstatusunlinked

@@ -2,6 +2,144 @@ use agents_manager_core::{
     domain::{RemoteConfigDocument, RemoteConfigId},
     error::CoreError,
 };
+/// Minimal JSON scanner rejecting duplicate keys in any object. `serde_json`
+/// silently keeps the last duplicate, while the remote Python writer stores
+/// the raw text — a duplicated `"projects"` key must not slip through.
+fn reject_duplicate_json_keys(content: &str) -> Result<(), CoreError> {
+    struct Scanner<'a> {
+        chars: std::iter::Peekable<std::str::Chars<'a>>,
+    }
+    impl<'a> Scanner<'a> {
+        fn skip_ws(&mut self) {
+            while matches!(self.chars.peek(), Some(c) if c.is_whitespace()) {
+                self.chars.next();
+            }
+        }
+        fn parse_string(&mut self) -> Option<String> {
+            if self.chars.next()? != '"' {
+                return None;
+            }
+            let mut out = String::new();
+            loop {
+                match self.chars.next()? {
+                    '"' => return Some(out),
+                    '\\' => match self.chars.next()? {
+                        'n' => out.push('\n'),
+                        't' => out.push('\t'),
+                        'r' => out.push('\r'),
+                        'b' => out.push('\u{8}'),
+                        'f' => out.push('\u{c}'),
+                        '/' => out.push('/'),
+                        '\\' => out.push('\\'),
+                        '"' => out.push('"'),
+                        'u' => {
+                            let read_hex4 =
+                                |chars: &mut std::iter::Peekable<std::str::Chars<'a>>| {
+                                    let mut code = 0u32;
+                                    for _ in 0..4 {
+                                        code = code * 16 + chars.next()?.to_digit(16)?;
+                                    }
+                                    Some(code)
+                                };
+                            let code = read_hex4(&mut self.chars)?;
+                            if (0xD800..0xDC00).contains(&code) {
+                                // High surrogate: valid JSON pairs it with a
+                                // following \uDC00-\uDFFF escape; combine the
+                                // pair into the scalar it encodes.
+                                if self.chars.next()? != '\\' || self.chars.next()? != 'u' {
+                                    return None;
+                                }
+                                let low = read_hex4(&mut self.chars)?;
+                                if !(0xDC00..0xE000).contains(&low) {
+                                    return None;
+                                }
+                                let scalar = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                out.push(char::from_u32(scalar)?);
+                            } else if (0xDC00..0xE000).contains(&code) {
+                                // Lone low surrogate: not a valid scalar.
+                                return None;
+                            } else {
+                                out.push(char::from_u32(code)?);
+                            }
+                        }
+                        _ => return None,
+                    },
+                    other => out.push(other),
+                }
+            }
+        }
+        fn parse_value(&mut self) -> Option<()> {
+            self.skip_ws();
+            match self.chars.peek()? {
+                '{' => {
+                    self.chars.next();
+                    let mut keys = std::collections::HashSet::new();
+                    self.skip_ws();
+                    if self.chars.peek() == Some(&'}') {
+                        self.chars.next();
+                        return Some(());
+                    }
+                    loop {
+                        self.skip_ws();
+                        let key = self.parse_string()?;
+                        if !keys.insert(key) {
+                            return None;
+                        }
+                        self.skip_ws();
+                        if self.chars.next()? != ':' {
+                            return None;
+                        }
+                        self.parse_value()?;
+                        self.skip_ws();
+                        match self.chars.next()? {
+                            ',' => continue,
+                            '}' => return Some(()),
+                            _ => return None,
+                        }
+                    }
+                }
+                '[' => {
+                    self.chars.next();
+                    self.skip_ws();
+                    if self.chars.peek() == Some(&']') {
+                        self.chars.next();
+                        return Some(());
+                    }
+                    loop {
+                        self.parse_value()?;
+                        self.skip_ws();
+                        match self.chars.next()? {
+                            ',' => continue,
+                            ']' => return Some(()),
+                            _ => return None,
+                        }
+                    }
+                }
+                '"' => {
+                    self.parse_string()?;
+                    Some(())
+                }
+                _ => {
+                    // Number / true / false / null: consume to a delimiter.
+                    while matches!(self.chars.peek(), Some(c) if !c.is_whitespace() && !matches!(c, ',' | '}' | ']'))
+                    {
+                        self.chars.next();
+                    }
+                    Some(())
+                }
+            }
+        }
+    }
+    let mut scanner = Scanner {
+        chars: content.chars().peekable(),
+    };
+    // Content was already parsed successfully by serde_json before this runs;
+    // a scanner failure here means malformed input, reported the same way.
+    scanner.parse_value().ok_or_else(|| CoreError::SyntaxError {
+        message: "Duplicate or malformed JSON keys in draft.".into(),
+    })
+}
+
 pub fn validate_draft(doc: &RemoteConfigDocument, content: &str) -> Result<(), CoreError> {
     match doc.entry.format {
         agents_manager_core::domain::ConfigFormat::Json => {
@@ -9,6 +147,15 @@ pub fn validate_draft(doc: &RemoteConfigDocument, content: &str) -> Result<(), C
                 serde_json::from_str(content).map_err(|e| CoreError::SyntaxError {
                     message: e.to_string(),
                 })?;
+            if matches!(
+                doc.entry.id,
+                RemoteConfigId::ClaudeHome | RemoteConfigId::ClaudeNested
+            ) {
+                // The protected-field comparison below is value-based
+                // (last-duplicate-wins in serde); reject duplicate keys so
+                // the textual remote write cannot disagree with it.
+                reject_duplicate_json_keys(content)?;
+            }
             if matches!(
                 doc.entry.id,
                 RemoteConfigId::ClaudeHome | RemoteConfigId::ClaudeNested
@@ -130,6 +277,7 @@ struct Session {
     input: ChildStdin,
     output: Receiver<Vec<u8>>,
     deadline: Instant,
+    timeout: std::time::Duration,
     host_key: String,
     hello: Hello,
     port: u16,
@@ -145,7 +293,7 @@ impl Session {
         let quoted = format!("'{}'", SCRIPT.replace('\'', "'\\''"));
         let remote = format!("/usr/bin/python3 -u -c {quoted}");
         let mut command = transport.remote_command(draft, &remote)?;
-        let mut child = command.spawn().map_err(|e| {
+        let mut child = ssh::spawn_retrying_txtbusy(&mut command).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 CoreError::SshError {
                     kind: SshErrorKind::ClientUnavailable,
@@ -243,6 +391,7 @@ impl Session {
             input,
             output: rx,
             deadline,
+            timeout: transport.operation_timeout(),
             host_key,
             hello,
             port,
@@ -253,6 +402,13 @@ impl Session {
         request: &serde_json::Value,
         write: bool,
     ) -> Result<serde_json::Value, CoreError> {
+        if write {
+            // The write path gets its own full deadline from the moment the
+            // request is sent (after the caller's snapshot/revalidation), so
+            // a slow session start + snapshot cannot make the SSH client be
+            // killed mid-rename and report a spurious RemoteUnconfirmed.
+            self.deadline = Instant::now() + self.timeout;
+        }
         let mut bytes = serde_json::to_vec(request)?;
         bytes.push(b'\n');
         if self
@@ -1243,6 +1399,61 @@ pub fn write_remote_sync_target(
 mod tests {
     use super::*;
 
+    fn claude_home_doc(content: &str) -> RemoteConfigDocument {
+        RemoteConfigDocument {
+            entry: entry(RemoteConfigId::ClaudeHome),
+            host: "h".into(),
+            user: "u".into(),
+            port: 22,
+            path: "/home/u/.claude.json".into(),
+            content: content.into(),
+            sha256: hash(content.as_bytes()),
+            secret_spans: vec![],
+            host_key: "k".into(),
+            device: 1,
+            inode: 1,
+            mode: 0o600,
+            uid: 1,
+            gid: 1,
+            metadata_hash: "m".into(),
+        }
+    }
+
+    #[test]
+    fn duplicate_json_keys_are_rejected_for_claude_home_and_nested() {
+        let doc = claude_home_doc("{\"projects\":{}}");
+        assert!(validate_draft(&doc, "{\"theme\":\"dark\",\"projects\":{}}").is_ok());
+        // Duplicated protected key at the top level.
+        assert!(matches!(
+            validate_draft(&doc, "{\"projects\":{},\"projects\":{\"a\":1}}"),
+            Err(CoreError::SyntaxError { .. })
+        ));
+        // Duplicated key nested inside an object value.
+        assert!(validate_draft(&doc, "{\"projects\":{\"a\":1,\"a\":2}}").is_err());
+        // Duplicates inside arrays of objects are caught too.
+        assert!(validate_draft(&doc, "{\"list\":[{\"x\":1,\"x\":2}]}").is_err());
+        // Escaped key that decodes to a duplicate.
+        assert!(validate_draft(&doc, "{\"a\":1,\"\\u0061\":2}").is_err());
+        // Braces inside strings do not confuse the scanner.
+        assert!(validate_draft(&doc, "{\"theme\":\"}{[\",\"projects\":{}}").is_ok());
+        // A surrogate pair in a value decodes to its scalar (😀) and is valid.
+        assert!(validate_draft(&doc, "{\"theme\":\"\\ud83d\\ude00\",\"projects\":{}}").is_ok());
+        // The same pair as an escaped duplicate key is rejected as a duplicate
+        // of the literal emoji key.
+        assert!(
+            validate_draft(
+                &doc,
+                "{\"\u{1f600}\":1,\"\\ud83d\\ude00\":2,\"projects\":{}}"
+            )
+            .is_err()
+        );
+        let nested = RemoteConfigDocument {
+            entry: entry(RemoteConfigId::ClaudeNested),
+            ..claude_home_doc("{\"projects\":{}}")
+        };
+        assert!(validate_draft(&nested, "{\"projects\":{},\"projects\":{}}").is_err());
+    }
+
     #[test]
     fn base64_decoder_handles_padding_and_rejects_invalid_input() {
         assert_eq!(decode_base64("").unwrap(), b"");
@@ -1639,6 +1850,29 @@ h = hashlib.sha256()
 h.update(b"SKILL.md"); h.update(b"# Review")
 h.update(b"ref"); h.update(b"doc.txt"); h.update(b"doc")
 assert rsk["fingerprint"] == h.hexdigest()
+
+# 6. Orphan sweep on load/save + save() preserves target mode, leaves no temp
+import stat as _stat, time as _time
+claude_dir = os.path.join(fake_home, ".claude")
+os.makedirs(claude_dir, exist_ok=True)
+target = os.path.join(claude_dir, "settings.json")
+with open(target, "w") as f: f.write('{}')
+os.chmod(target, 0o640)
+orphan_old = os.path.join(claude_dir, ".agents-manager-oldorphan")
+with open(orphan_old, "w") as f: f.write("stale draft")
+old = _time.time() - 7200
+os.utime(orphan_old, (old, old))
+orphan_new = os.path.join(claude_dir, ".agents-manager-freshorphan")
+with open(orphan_new, "w") as f: f.write("in-flight draft")
+loaded = rc.load((".claude", "settings.json"))
+assert not os.path.exists(orphan_old), "stale orphan must be swept on load"
+assert os.path.exists(orphan_new), "fresh orphan must be kept on load"
+saved = rc.save((".claude", "settings.json"), loaded, '{"theme":"dark"}')
+assert saved["sha256"] == hashlib.sha256(b'{"theme":"dark"}').hexdigest(), saved
+assert _stat.S_IMODE(os.stat(target).st_mode) == 0o640
+leftovers = [n for n in os.listdir(claude_dir) if n.startswith(".agents-manager-") and n != ".agents-manager-freshorphan"]
+assert leftovers == [], f"save left temporaries behind: {leftovers}"
+os.unlink(orphan_new)
 "##;
 
         let output = Command::new("/usr/bin/python3")

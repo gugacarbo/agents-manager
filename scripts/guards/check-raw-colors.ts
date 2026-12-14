@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, toPosix, walkFiles } from "./lib";
+import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 const ALLOWLIST = new Set(["src/components/shell/BrandMark.tsx"]);
 
@@ -233,6 +233,7 @@ function main(): void {
 	}
 	files.sort();
 
+	failIfNoFilesChecked("check-raw-colors", files.length);
 	const violations: string[] = [];
 	for (const absPath of files) {
 		const relPath = toPosix(path.relative(ROOT, absPath));

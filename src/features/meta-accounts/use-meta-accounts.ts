@@ -29,12 +29,13 @@ function toMessage(error: unknown, fallback: string) {
 }
 
 /** Loads local Meta accounts and keeps successful readings during failed refreshes. */
-export function useMetaAccounts() {
+export function useMetaAccounts(enabled = true) {
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
 		queryKey: metaAccountsQueryKey,
 		queryFn: () => refreshAllMetaAccounts(),
+		enabled,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});

@@ -7,6 +7,7 @@ export function ManualConnectionFields({
 	host,
 	user,
 	port,
+	disabled = false,
 	onChanged,
 	onHostChange,
 	onUserChange,
@@ -16,6 +17,7 @@ export function ManualConnectionFields({
 	host: string;
 	user: string;
 	port: string;
+	disabled?: boolean;
 	onChanged: () => void;
 	onHostChange: (value: string) => void;
 	onUserChange: (value: string) => void;
@@ -28,6 +30,7 @@ export function ManualConnectionFields({
 				<Label htmlFor={`${formId}-host`}>{t("environments.host")}</Label>
 				<Input
 					id={`${formId}-host`}
+					disabled={disabled}
 					value={host}
 					onChange={(event) => {
 						onChanged();
@@ -39,6 +42,7 @@ export function ManualConnectionFields({
 				<Label htmlFor={`${formId}-user`}>{t("environments.user")}</Label>
 				<Input
 					id={`${formId}-user`}
+					disabled={disabled}
 					value={user}
 					onChange={(event) => {
 						onChanged();
@@ -50,6 +54,7 @@ export function ManualConnectionFields({
 				<Label htmlFor={`${formId}-port`}>{t("environments.port")}</Label>
 				<Input
 					id={`${formId}-port`}
+					disabled={disabled}
 					type="number"
 					min="1"
 					max="65535"

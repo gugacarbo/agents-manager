@@ -6,10 +6,16 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	/**  Lists all supported coding agents and their detection status under the user's home directory. */
-	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary_Serialize[]>("list_agents", undefined, options),
+	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary[]>("list_agents", undefined, options),
 	listAgentConfigs: (kind: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<ConfigFileEntry[]>("list_agent_configs", { kind }, options),
 	readConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigDocument>("read_config_file", { path }, options),
 	saveConfigFile: (request: SaveConfigRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("save_config_file", { request }, options),
+	/**
+	 *  Watches a file (see `WatchState`): each path gets its own watcher,
+	 *  so opening a second file keeps change events flowing for the first.
+	 *  Re-watching the same path replaces its watcher; a path's watcher is
+	 *  dropped by `WatchState::unwatch` when its editor closes it.
+	 */
 	watchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("watch_config_file", { path }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("list_projects", undefined, options),
 	registerProject: (rootPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary>("register_project", { rootPath }, options),
@@ -22,15 +28,15 @@ export const commands = {
 	promoteToLibrary: (request: PromoteLibraryRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("promote_to_library", { request }, options),
 	saveLibraryItem: (request: SaveLibraryItemRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("save_library_item", { request }, options),
 	deleteLibraryItem: (itemId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_library_item", { itemId }, options),
-	unlinkSync: (itemId: string, targetPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("unlink_sync", { itemId, targetPath }, options),
+	unlinkSync: (itemId: string, targetPath: string, sshEnvId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("unlink_sync", { itemId, targetPath, sshEnvId }, options),
 	previewSync: (request: SyncPreviewRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncPreviewItem_Serialize[]>("preview_sync", { request }, options),
 	applySync: (request: SyncApplyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncApplyResult_Serialize[]>("apply_sync", { request }, options),
-	discoverLibraryImportCandidates: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportCandidate_Serialize[]>("discover_library_import_candidates", undefined, options),
+	discoverLibraryImportCandidates: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportDiscovery_Serialize>("discover_library_import_candidates", undefined, options),
 	importToLibrary: (request: LibraryImportRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryImportResult_Serialize>("import_to_library", { request }, options),
 	getLibrarySource: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySourceConfig_Serialize>("get_library_source", undefined, options),
 	setLibrarySource: (config: LibrarySourceConfig_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySourceConfig_Serialize>("set_library_source", { config }, options),
 	listSshEnvironments: (options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment[]>("list_ssh_environments", undefined, options),
-	listSshAliases: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_ssh_aliases", undefined, options),
+	listSshAliases: (options?: InvokeOptions) => __TAURI_INVOKE<SshAliasDiscovery>("list_ssh_aliases", undefined, options),
 	saveSshEnvironment: (id: string | null, draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshEnvironment>("save_ssh_environment", { id, draft }, options),
 	removeSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_ssh_environment", { id }, options),
 	testSshConnection: (draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("test_ssh_connection", { draft }, options),
@@ -140,26 +146,34 @@ export type AccountUsage_Serialize = {
 	checkedAt: string,
 };
 
+/**
+ *  Tri-state detection outcome for an agent.
+ *
+ *  `Detected` carries the usable configuration path. `Missing` means no
+ *  recognizable configuration is present. `Unavailable` means a candidate
+ *  is present but cannot be used (wrong shape, symlink, or unreadable) —
+ *  it must never collapse into `Missing`.
+ */
+export type AgentDetection =
+/**
+ *  `path` is a `String` (transport limitation): when the real path is
+ *  not valid UTF-8, its lossy rendering does not denote the same file,
+ *  so detection reports `Unavailable` (reason mentions the non-UTF-8
+ *  path) instead of a broken `Detected` — never silently `Missing`.
+ *  The same `path: String` limitation remains on `ConfigFileEntry`
+ *  (entries are built from the original `PathBuf`, so `exists` stays
+ *  accurate even though the transported string is lossy).
+ */
+{ status: "detected"; path: string } | { status: "missing" } | { status: "unavailable"; reason: string };
+
 /**  Supported coding agent backends. */
 export type AgentKind = "claude-code" | "codex" | "antigravity";
 
 /**  Summary of an agent's detection status and configuration location. */
-export type AgentSummary = AgentSummary_Serialize | AgentSummary_Deserialize;
-
-/**  Summary of an agent's detection status and configuration location. */
-export type AgentSummary_Deserialize = {
+export type AgentSummary = {
 	kind: AgentKind,
 	name: string,
-	detected: boolean,
-	configPath?: string | null,
-};
-
-/**  Summary of an agent's detection status and configuration location. */
-export type AgentSummary_Serialize = {
-	kind: AgentKind,
-	name: string,
-	detected: boolean,
-	configPath: string | null,
+	detection: AgentDetection,
 };
 
 /**  User preferences for desktop window and tray behavior. */
@@ -172,7 +186,8 @@ export type AppPreferences_Deserialize = {
 	launchOnStartup?: boolean,
 	/**
 	 *  Minutes between automatic quota refreshes; `None` disables polling.
-	 *  Absent in legacy files deserializes to the default interval.
+	 *  Serializes `null` explicitly so "off" survives a restart; absent in
+	 *  legacy files deserializes to the default interval.
 	 */
 	quotaRefreshIntervalMins?: number | null,
 };
@@ -184,9 +199,10 @@ export type AppPreferences_Serialize = {
 	launchOnStartup: boolean,
 	/**
 	 *  Minutes between automatic quota refreshes; `None` disables polling.
-	 *  Absent in legacy files deserializes to the default interval.
+	 *  Serializes `null` explicitly so "off" survives a restart; absent in
+	 *  legacy files deserializes to the default interval.
 	 */
-	quotaRefreshIntervalMins?: number,
+	quotaRefreshIntervalMins: number | null,
 };
 
 export type CodexAccount = CodexAccount_Serialize | CodexAccount_Deserialize;
@@ -360,6 +376,7 @@ export type LibraryImportCandidate_Deserialize = {
 	conflictStatus: ImportConflictStatus,
 	hasLiteralSecrets: boolean,
 	previewContent: string,
+	sourceSha256?: string,
 };
 
 export type LibraryImportCandidate_Serialize = {
@@ -378,6 +395,19 @@ export type LibraryImportCandidate_Serialize = {
 	conflictStatus: ImportConflictStatus,
 	hasLiteralSecrets: boolean,
 	previewContent: string,
+	sourceSha256: string,
+};
+
+export type LibraryImportDiscovery = LibraryImportDiscovery_Serialize | LibraryImportDiscovery_Deserialize;
+
+export type LibraryImportDiscovery_Deserialize = {
+	candidates: LibraryImportCandidate_Deserialize[],
+	warnings?: LibraryImportWarning[],
+};
+
+export type LibraryImportDiscovery_Serialize = {
+	candidates: LibraryImportCandidate_Serialize[],
+	warnings: LibraryImportWarning[],
 };
 
 export type LibraryImportItemResult = LibraryImportItemResult_Serialize | LibraryImportItemResult_Deserialize;
@@ -442,6 +472,7 @@ export type LibraryImportSelection_Deserialize = {
 	mcpServerName?: string | null,
 	conflictAction: ImportConflictAction,
 	confirmLiteralSecrets?: boolean | null,
+	sourceSha256?: string | null,
 };
 
 export type LibraryImportSelection_Serialize = {
@@ -456,6 +487,18 @@ export type LibraryImportSelection_Serialize = {
 	mcpServerName: string | null,
 	conflictAction: ImportConflictAction,
 	confirmLiteralSecrets: boolean | null,
+	sourceSha256: string | null,
+};
+
+/**
+ *  A non-blocking discovery warning: a source that was skipped (invalid
+ *  content, invalid slug, non-canonical project, failed host, remote
+ *  helper ceiling) while scanning for import candidates.
+ */
+export type LibraryImportWarning = {
+	sourceLabel: string,
+	sourcePath: string,
+	message: string,
 };
 
 export type LibraryItem = LibraryItem_Serialize | LibraryItem_Deserialize;
@@ -473,6 +516,7 @@ export type LibraryItem_Deserialize = {
 	sourcePath: string,
 	hasLiteralSecrets: boolean,
 	targets: SyncTarget_Deserialize[],
+	sourceMissing?: boolean,
 };
 
 export type LibraryItem_Serialize = {
@@ -483,6 +527,7 @@ export type LibraryItem_Serialize = {
 	sourcePath: string,
 	hasLiteralSecrets: boolean,
 	targets: SyncTarget_Serialize[],
+	sourceMissing: boolean,
 };
 
 export type LibrarySourceConfig = LibrarySourceConfig_Serialize | LibrarySourceConfig_Deserialize;
@@ -989,6 +1034,15 @@ export type SecretSpan = {
 	kind: string,
 };
 
+/**
+ *  Alias-suggestion discovery result: the preserved partial list plus one
+ *  warning per skipped/unreadable included file, surfaced non-blocking in UI.
+ */
+export type SshAliasDiscovery = {
+	aliases: string[],
+	warnings: string[],
+};
+
 export type SshConnection = { mode: "alias"; alias: string } | { mode: "manual"; host: string; user: string; port: number };
 
 export type SshEnvironment = {
@@ -1024,6 +1078,11 @@ export type StructuredSaveRequest_Deserialize = {
 	expectedSha256: string,
 	mcpServers?: McpServerConfig_Deserialize[] | null,
 	settingsPatch?: { [key in string]: unknown } | null,
+	/**
+	 *  Top-level settings keys to remove explicitly. A literal `null` in
+	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
+	 */
+	settingsRemove?: string[],
 	forceOverwrite?: boolean | null,
 };
 
@@ -1032,6 +1091,11 @@ export type StructuredSaveRequest_Serialize = {
 	expectedSha256: string,
 	mcpServers: McpServerConfig_Serialize[] | null,
 	settingsPatch: { [key in string]: unknown } | null,
+	/**
+	 *  Top-level settings keys to remove explicitly. A literal `null` in
+	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
+	 */
+	settingsRemove: string[],
 	forceOverwrite: boolean | null,
 };
 
@@ -1061,7 +1125,7 @@ export type SwitcherAccount_Serialize = {
 	quotaIcon: QuotaIconPlan,
 };
 
-export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed";
+export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed" | "rollbackFailed";
 
 export type SwitcherStateView = SwitcherStateView_Serialize | SwitcherStateView_Deserialize;
 
@@ -1071,6 +1135,7 @@ export type SwitcherStateView_Deserialize = {
 	sshImport: boolean,
 	lastSwitchAt?: string | null,
 	desktopRunning: boolean,
+	persistFailed: boolean,
 };
 
 export type SwitcherStateView_Serialize = {
@@ -1079,6 +1144,7 @@ export type SwitcherStateView_Serialize = {
 	sshImport: boolean,
 	lastSwitchAt: string | null,
 	desktopRunning: boolean,
+	persistFailed: boolean,
 };
 
 export type SyncApplyRequest = SyncApplyRequest_Serialize | SyncApplyRequest_Deserialize;
@@ -1123,12 +1189,31 @@ export type SyncApplyTarget_Serialize = {
 	expectedSha256: string | null,
 };
 
+export type SyncPreviewAuxFile = SyncPreviewAuxFile_Serialize | SyncPreviewAuxFile_Deserialize;
+
+export type SyncPreviewAuxFile_Deserialize = {
+	relativePath: string,
+	currentSha256?: string | null,
+	proposedSha256?: string | null,
+	changed: boolean,
+	hasLiteralSecrets: boolean,
+};
+
+export type SyncPreviewAuxFile_Serialize = {
+	relativePath: string,
+	currentSha256: string | null,
+	proposedSha256: string | null,
+	changed: boolean,
+	hasLiteralSecrets: boolean,
+};
+
 export type SyncPreviewItem = SyncPreviewItem_Serialize | SyncPreviewItem_Deserialize;
 
 export type SyncPreviewItem_Deserialize = {
 	targetPath: string,
 	agent: AgentKind,
 	scope: ConfigScope,
+	projectId?: string | null,
 	sshEnvId?: string | null,
 	strategy: SyncStrategy,
 	currentContent?: string | null,
@@ -1138,12 +1223,14 @@ export type SyncPreviewItem_Deserialize = {
 	warnings: string[],
 	currentSecretSpans: SecretSpan[],
 	proposedSecretSpans: SecretSpan[],
+	skillAuxFiles?: SyncPreviewAuxFile_Deserialize[],
 };
 
 export type SyncPreviewItem_Serialize = {
 	targetPath: string,
 	agent: AgentKind,
 	scope: ConfigScope,
+	projectId: string | null,
 	sshEnvId: string | null,
 	strategy: SyncStrategy,
 	currentContent: string | null,
@@ -1153,6 +1240,7 @@ export type SyncPreviewItem_Serialize = {
 	warnings: string[],
 	currentSecretSpans: SecretSpan[],
 	proposedSecretSpans: SecretSpan[],
+	skillAuxFiles: SyncPreviewAuxFile_Serialize[],
 };
 
 export type SyncPreviewRequest = SyncPreviewRequest_Serialize | SyncPreviewRequest_Deserialize;
@@ -1189,7 +1277,7 @@ export type SyncStrategy = "symlink" | "copy" | "merge";
 
 export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 
-export type SyncTargetStatus = "in-sync" | "drifted" | "not-linked" | "broken-symlink";
+export type SyncTargetStatus = "in-sync" | "drifted" | "not-linked" | "broken-symlink" | "unknown";
 
 export type SyncTarget_Deserialize = {
 	agent: AgentKind,
@@ -1198,6 +1286,7 @@ export type SyncTarget_Deserialize = {
 	sshEnvId?: string | null,
 	path: string,
 	status: SyncTargetStatus,
+	strategy?: SyncStrategy | null,
 };
 
 export type SyncTarget_Serialize = {
@@ -1207,6 +1296,7 @@ export type SyncTarget_Serialize = {
 	sshEnvId: string | null,
 	path: string,
 	status: SyncTargetStatus,
+	strategy: SyncStrategy | null,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */

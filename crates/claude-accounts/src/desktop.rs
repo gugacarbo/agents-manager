@@ -412,6 +412,8 @@ impl<'de> Deserialize<'de> for JsonObject {
 }
 
 /// Creates `dir` and missing ancestors with `0o700` permissions on Unix.
+/// `DirBuilder::mode` only applies to directories it creates, so a
+/// pre-existing `dir` is hardened explicitly with `set_permissions(0o700)`.
 pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -420,7 +422,13 @@ pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
-    builder.create(dir)
+    builder.create(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
@@ -478,8 +486,25 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use super::ClaudeDesktopDir;
+    use super::{ClaudeDesktopDir, create_private_dir_all};
     use std::path::Path;
+
+    #[cfg(unix)]
+    #[test]
+    fn create_private_dir_all_hardens_a_pre_existing_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = dir.path().join("store");
+        std::fs::create_dir(&store).expect("pre-create store");
+        std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o755))
+            .expect("loosen store to 0755");
+        create_private_dir_all(&store).expect("create_private_dir_all");
+        let mode = std::fs::metadata(&store)
+            .expect("store metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
 
     #[test]
     fn from_macos_home_resolves_application_support_claude_for_absolute_home() {

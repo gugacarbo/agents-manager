@@ -8,6 +8,9 @@ members = [
     "src-tauri",
 ]
 
+[workspace.dependencies]
+serde_json = "1"
+
 [workspace.package]
 edition = "2024"
 version = "0.10.0"

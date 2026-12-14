@@ -57,6 +57,10 @@ export function PlatonRateLimitsPanel({
 	const { t, i18n } = useTranslation();
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const limits = account.rateLimits?.limits;
+	const inferenceUnavailable =
+		account.rateLimits !== null &&
+		(!account.rateLimits.inferenceAttempted ||
+			!account.rateLimits.inferenceSucceeded);
 	return (
 		<section
 			aria-label={t("accounts.platon.ratelimits")}
@@ -104,6 +108,11 @@ export function PlatonRateLimitsPanel({
 						remaining={limits.maxParallelRequestsRemaining}
 					/>
 				</div>
+			)}
+			{inferenceUnavailable && (
+				<p className="text-xs text-muted-foreground">
+					{t("accounts.platon.unavailableuntilyouruna")}
+				</p>
 			)}
 			{error && <p className="text-sm text-destructive">{error}</p>}
 			{account.rateLimits && (

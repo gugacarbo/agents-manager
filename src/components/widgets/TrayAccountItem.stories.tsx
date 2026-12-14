@@ -83,7 +83,7 @@ export const ReadOnlyMultiWindow: StoryObj<typeof TrayAccountItem> = {
 			id: "platon-story",
 			label: "team-key",
 			plan: "Plan",
-			planStatus: "Ready",
+			planStatus: "ready",
 			stale: true,
 			windows: [
 				{ label: "Auto 7d", used: 99.8, resetAt: "2026-12-08T13:00:00Z" },

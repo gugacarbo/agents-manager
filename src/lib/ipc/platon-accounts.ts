@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
+import {
+	commands,
+	type PlatonAccount_Serialize,
+	type PlatonBudgetWindow_Serialize,
+	type PlatonPaygBalance_Serialize,
+	type PlatonPoolEntry_Serialize,
+	type PlatonPools_Serialize,
+	type PlatonRateLimitSnapshot_Serialize,
+	type PlatonRateLimitValues_Serialize,
+	type PlatonUsageSnapshot_Serialize,
+} from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
 import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
@@ -10,7 +20,22 @@ const poolEntrySchema = z.object({
 	pct: z.number().nullable(),
 	resetAt: z.string().nullable(),
 	esgotado: z.boolean().nullable(),
-});
+}) satisfies z.ZodType<PlatonPoolEntry_Serialize>;
+
+const poolsSchema = z.object({
+	// The backend echoes the server-provided mode string verbatim;
+	// accept any value instead of failing the whole account list.
+	modo: z.string(),
+	auto: poolEntrySchema.array(),
+	nomeados: poolEntrySchema.array(),
+}) satisfies z.ZodType<PlatonPools_Serialize>;
+
+const paygSchema = z.object({
+	maxBudget: z.number().nullable(),
+	spent: z.number().nullable(),
+	restante: z.number().nullable(),
+	esgotado: z.boolean().nullable(),
+}) satisfies z.ZodType<PlatonPaygBalance_Serialize>;
 
 const usageSchema = z.object({
 	fetchedAt: z.string(),
@@ -27,24 +52,11 @@ const usageSchema = z.object({
 			spent: z.number().nullable(),
 			pct: z.number().nullable(),
 			resetAt: z.string().nullable(),
-		}),
+		}) satisfies z.ZodType<PlatonBudgetWindow_Serialize>,
 	),
-	pools: z
-		.object({
-			modo: z.literal("pools"),
-			auto: poolEntrySchema.array(),
-			nomeados: poolEntrySchema.array(),
-		})
-		.nullable(),
-	payg: z
-		.object({
-			maxBudget: z.number().nullable(),
-			spent: z.number().nullable(),
-			restante: z.number().nullable(),
-			esgotado: z.boolean().nullable(),
-		})
-		.nullable(),
-});
+	pools: poolsSchema.nullable(),
+	payg: paygSchema.nullable(),
+}) satisfies z.ZodType<PlatonUsageSnapshot_Serialize>;
 
 const rateLimitsSchema = z.object({
 	sampledAt: z.string(),
@@ -59,8 +71,8 @@ const rateLimitsSchema = z.object({
 		tokensRemaining: z.number().nullable(),
 		maxParallelRequestsLimit: z.number().nullable(),
 		maxParallelRequestsRemaining: z.number().nullable(),
-	}),
-});
+	}) satisfies z.ZodType<PlatonRateLimitValues_Serialize>,
+}) satisfies z.ZodType<PlatonRateLimitSnapshot_Serialize>;
 
 const accountSchema = z.object({
 	id: z.string(),
@@ -73,7 +85,7 @@ const accountSchema = z.object({
 	quotaIcon: quotaIconPlanSchema,
 	stale: z.boolean(),
 	error: z.string().nullable(),
-});
+}) satisfies z.ZodType<PlatonAccount_Serialize>;
 
 export type PlatonPoolEntry = z.infer<typeof poolEntrySchema>;
 export type PlatonRateLimits = z.infer<typeof rateLimitsSchema>;

@@ -11,14 +11,7 @@ import {
 	useLocation,
 	useNavigate,
 } from "@tanstack/react-router";
-import {
-	FileCode2,
-	FolderOpen,
-	LayoutGrid,
-	Library,
-	Users,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AppPreferencesMenu } from "@/components/shell/AppPreferencesMenu";
@@ -79,16 +72,19 @@ import {
 import { agentKindSchema } from "@/lib/ipc/schemas";
 import { toggleTrayMenu } from "@/lib/ipc/tray";
 import { formatUpdateError } from "@/lib/ipc/updater";
-import { matchesShortcut } from "@/lib/utils/shortcut";
+import {
+	clearDismissedUpdateIfObsolete,
+	dismissUpdateVersion,
+	getNavigationLinks,
+	readDismissedUpdateVersion,
+} from "@/lib/utils/navigation";
+import {
+	matchesShortcut,
+	shouldIgnoreTrayShortcut,
+} from "@/lib/utils/shortcut";
 
 const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";
-
-const navigation = [
-	{ to: "/", label: "Agents", icon: LayoutGrid },
-	{ to: "/projects", label: "Projects", icon: FolderOpen },
-	{ to: "/library", label: "Library", icon: Library },
-] as const;
 
 function RootLayout() {
 	const { t } = useTranslation();
@@ -114,8 +110,15 @@ function RootLayout() {
 	const desktop = isTauriRuntime();
 	const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
 		string | null
-	>(null);
+	>(readDismissedUpdateVersion);
 	const appUpdater = useAppUpdater(desktop);
+	// Once the running app reaches/passes a dismissed version, that
+	// dismissal is obsolete: drop the persisted key so future versions show.
+	useEffect(() => {
+		setDismissedUpdateVersion((previous) =>
+			clearDismissedUpdateIfObsolete(appUpdater.currentVersion, previous),
+		);
+	}, [appUpdater.currentVersion]);
 	const { data: preferences } = useQuery({
 		queryKey: appPreferencesQueryKey,
 		queryFn: getAppPreferences,
@@ -126,7 +129,8 @@ function RootLayout() {
 	useEffect(() => {
 		if (!desktop || !trayShortcut) return;
 		const handleKeyDown = (event: KeyboardEvent) => {
-			if (document.querySelector('[data-shortcut-recorder="true"]')) return;
+			// Never steal the combination inside editables/dialogs/recorder.
+			if (shouldIgnoreTrayShortcut(event.target as never)) return;
 			if (!matchesShortcut(event, trayShortcut)) return;
 			event.preventDefault();
 			void toggleTrayMenu();
@@ -134,6 +138,16 @@ function RootLayout() {
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [desktop, trayShortcut]);
+
+	// Route change: reset inner scroll and focus `main` (except first mount).
+	const scrollContainerRef = useRef<HTMLDivElement>(null);
+	const previousPathnameRef = useRef(pathname);
+	useEffect(() => {
+		if (previousPathnameRef.current === pathname) return;
+		previousPathnameRef.current = pathname;
+		if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+		document.getElementById("main-content")?.focus({ preventScroll: true });
+	}, [pathname]);
 	const section = pathname.split("/")[1];
 	const activeSection =
 		section === "accounts"
@@ -141,15 +155,11 @@ function RootLayout() {
 			: section === "agents"
 				? "/"
 				: `/${section}`;
-	const links = desktop
-		? ([
-				...navigation,
-				{ to: "/accounts", label: "Coding plans", icon: Users },
-			] as const)
-		: ([
-				...navigation,
-				{ to: "/demo", label: "Diff demo", icon: FileCode2 },
-			] as const);
+	const rawLinks = getNavigationLinks(desktop);
+	const links = rawLinks.map(({ labelKey, ...link }) => ({
+		...link,
+		label: t(labelKey),
+	}));
 	const currentSection = links.find(({ to }) => to === activeSection);
 	const isConfiguration =
 		section === "agents" || pathname.startsWith("/projects/");
@@ -157,7 +167,7 @@ function RootLayout() {
 	const toolbarActions = (
 		<>
 			<CommandPalette
-				showDemo={!desktop}
+				navigationItems={links}
 				onNavigate={(path) => {
 					void navigate({ to: path });
 				}}
@@ -237,7 +247,10 @@ function RootLayout() {
 												<TooltipTrigger asChild>
 													<Link
 														to={to}
-														activeOptions={{ exact: true }}
+														aria-label={label}
+														aria-current={
+															to === activeSection ? "page" : undefined
+														}
 														data-section-active={to === activeSection}
 														className={navLink}
 													>
@@ -271,8 +284,8 @@ function RootLayout() {
 									variant="ghost"
 									aria-label={
 										compactFavorites
-											? "Expand favorite limits"
-											: "Collapse favorite limits"
+											? t("routes.expandfavoritelimits")
+											: t("routes.collapsefavoritelimits")
 									}
 									aria-expanded={!compactFavorites}
 									onClick={toggleFavoriteLimits}
@@ -299,19 +312,25 @@ function RootLayout() {
 						dismissedUpdateVersion !== appUpdater.update.version ? (
 							<AppUpdateBanner
 								version={appUpdater.update.version}
+								bundleFormat={appUpdater.update.bundleFormat}
 								isInstalling={appUpdater.isInstalling}
 								downloadProgress={appUpdater.downloadProgress}
 								onInstall={() => {
 									void appUpdater.installUpdate().catch((error: unknown) => {
-										toast.error(formatUpdateError(error));
+										toast.error(formatUpdateError(error, "install"));
 									});
 								}}
-								onDismiss={() =>
-									setDismissedUpdateVersion(appUpdater.update?.version ?? null)
-								}
+								onDismiss={() => {
+									const version = appUpdater.update?.version ?? null;
+									setDismissedUpdateVersion(version);
+									dismissUpdateVersion(version);
+								}}
 							/>
 						) : null}
-						<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+						<div
+							ref={scrollContainerRef}
+							className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+						>
 							{desktop ? null : (
 								<header className="workspace-toolbar-grid grid min-h-16 items-center border-b border-border px-4 py-2 sm:px-8 lg:px-12">
 									<div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
@@ -356,6 +375,10 @@ const editorRoute = createRoute({
 const demoRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/demo",
+	beforeLoad: () => {
+		// Mirror /accounts: the diff demo is a web-only preview surface.
+		if (isTauriRuntime()) throw redirect({ to: "/", replace: true });
+	},
 	component: DiffDemoPage,
 });
 const agentRoute = createRoute({

@@ -37,9 +37,11 @@ export function AppearanceSetting({
 					variant="outline"
 					size="sm"
 					onClick={toggleTheme}
-					aria-label={`Theme: ${isDark ? "Dark" : "Light"}`}
+					aria-label={t("settings.themeValue", {
+						value: isDark ? t("settings.themeDark") : t("settings.themeLight"),
+					})}
 				>
-					{isDark ? "Dark" : "Light"}
+					{isDark ? t("settings.themeDark") : t("settings.themeLight")}
 				</Button>
 			</div>
 		</section>

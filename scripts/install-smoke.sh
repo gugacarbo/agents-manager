@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs a locally built package with install.sh into a throwaway HOME, launches it, checks that it
-# stays up without loader errors, then uninstalls it. Used by .github/workflows/install-smoke.yml.
+# stays up without loader errors, then uninstalls it. Used by the install-smoke job in .github/workflows/ci.yml.
 #
 # Usage: scripts/install-smoke.sh <AppImage | .app.tar.gz>
 # Linux needs a display: run it under `xvfb-run -a` on a headless machine.

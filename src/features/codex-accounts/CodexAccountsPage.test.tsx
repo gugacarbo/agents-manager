@@ -123,7 +123,13 @@ describe("CodexAccountsPage", () => {
 			await screen.findByRole("heading", { name: "Coding plans" }),
 		).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: "Codex" }));
-		expect(await screen.findByText("No accounts yet")).toBeVisible();
+		// Other (hidden) provider sections render the same empty title, so
+		// assert on the Codex-specific empty description instead.
+		expect(
+			await screen.findByText(
+				"Add a ChatGPT account to track its Codex usage.",
+			),
+		).toBeVisible();
 	});
 
 	it("shows optional quota windows and preserves stale readings", async () => {
@@ -182,6 +188,85 @@ describe("CodexAccountsPage", () => {
 		expect(
 			screen.queryByRole("group", { name: "Secondary quota" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("runs one guarded background roster refresh and invalidates on completion", async () => {
+		setupDesktopMocks();
+		const view = accountView();
+		let resolveRefresh: ((value: never) => void) | undefined;
+		vi.mocked(getCodexAccounts).mockResolvedValue([view] as never);
+		vi.mocked(refreshAllCodexAccountQuotas).mockImplementation(() => {
+			// First call is the guarded background refresh (held pending);
+			// later calls (e.g. the tray observer's refetch after
+			// invalidation) resolve immediately.
+			if (!resolveRefresh) {
+				return new Promise<never>((resolve) => {
+					resolveRefresh = resolve;
+				});
+			}
+			return Promise.resolve([view]) as never;
+		});
+
+		renderRouter("/accounts/codex");
+		await screen.findByRole("article", {
+			name: "personal@example.com",
+		});
+		await vi.waitFor(() =>
+			expect(vi.mocked(refreshAllCodexAccountQuotas)).toHaveBeenCalledTimes(1),
+		);
+
+		// While the background refresh is in flight, the persisted roster is
+		// already on screen and no second refresh has been spawned.
+		expect(vi.mocked(refreshAllCodexAccountQuotas)).toHaveBeenCalledTimes(1);
+
+		// Completion invalidates the query instead of writing the roster via
+		// setQueryData, and the invalidation refetch does not loop into new
+		// background refreshes: counts settle after at most one refetch.
+		resolveRefresh?.([view] as never);
+		await vi.waitFor(() =>
+			expect(
+				vi.mocked(getCodexAccounts).mock.calls.length +
+					vi.mocked(refreshAllCodexAccountQuotas).mock.calls.length,
+			).toBeGreaterThan(2),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(
+			vi.mocked(refreshAllCodexAccountQuotas).mock.calls.length,
+		).toBeLessThanOrEqual(2);
+		expect(vi.mocked(getCodexAccounts).mock.calls.length).toBeLessThanOrEqual(
+			2,
+		);
+	});
+
+	it("shares one background roster refresh across a remount while it is in flight", async () => {
+		setupDesktopMocks();
+		const view = accountView();
+		let resolveRefresh: ((value: never) => void) | undefined;
+		vi.mocked(getCodexAccounts).mockResolvedValue([view] as never);
+		vi.mocked(refreshAllCodexAccountQuotas).mockImplementation(
+			() =>
+				new Promise<never>((resolve) => {
+					resolveRefresh = resolve;
+				}),
+		);
+
+		const first = renderRouter("/accounts/codex");
+		await screen.findByRole("article", {
+			name: "personal@example.com",
+		});
+		await vi.waitFor(() =>
+			expect(vi.mocked(refreshAllCodexAccountQuotas)).toHaveBeenCalledTimes(1),
+		);
+
+		first.unmount();
+		renderRouter("/accounts/codex");
+		await screen.findByRole("article", {
+			name: "personal@example.com",
+		});
+
+		// The remounted page reuses the in-flight module promise: still one IPC.
+		expect(vi.mocked(refreshAllCodexAccountQuotas)).toHaveBeenCalledTimes(1);
+		resolveRefresh?.([] as never);
 	});
 
 	it("refreshes one account without replacing the rest of the list", async () => {

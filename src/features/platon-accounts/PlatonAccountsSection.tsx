@@ -42,6 +42,9 @@ export function PlatonAccountsSection({
 		testRateLimits,
 	} = accountState;
 	const loadingFailure = isError && accounts.length === 0;
+	const visibleAccounts = accounts.filter(
+		(account) => !favoritesOnly || favorites.includes(`platon:${account.id}`),
+	);
 	return (
 		<SectionCard
 			title={t("accounts.platon.platon")}
@@ -53,8 +56,8 @@ export function PlatonAccountsSection({
 				<ErrorState
 					title={
 						loadingFailure
-							? "Could not load Platon accounts"
-							: "Platon action failed"
+							? t("accounts.platon.couldnotloadplatonaccounts")
+							: t("accounts.platon.platonactionfailed")
 					}
 					message={errorMessage}
 					action={
@@ -73,44 +76,39 @@ export function PlatonAccountsSection({
 				/>
 			)}
 			{isLoading ? (
-				<LoadingState message="Loading Platon accounts…" />
-			) : loadingFailure ? null : accounts.length === 0 ? (
+				<LoadingState message={t("accounts.platon.loadingplatonaccounts")} />
+			) : loadingFailure ? null : visibleAccounts.length === 0 ? (
 				<EmptyState
 					title={t("accounts.common.noAccounts")}
 					description={
 						overview
 							? undefined
-							: "Add a Platon key to track usage and budgets."
+							: t("accounts.platon.addaplatonkeytotrackusage")
 					}
 				/>
 			) : (
 				<div className="grid gap-2">
-					{accounts
-						.filter(
-							(account) =>
-								!favoritesOnly || favorites.includes(`platon:${account.id}`),
-						)
-						.map((account) =>
-							overview ? (
-								<PlatonAccountSummary
-									key={account.id}
-									account={account}
-									isBusy={busyIds.has(account.id)}
-									onRefresh={refreshOne}
-								/>
-							) : (
-								<PlatonAccountCard
-									key={account.id}
-									account={account}
-									isBusy={busyIds.has(account.id)}
-									isRateTestBusy={busyIds.has(`test:${account.id}`)}
-									rateTestError={rateTestErrors[account.id] || null}
-									onRefresh={refreshOne}
-									onRemove={removeAccount}
-									onTestRateLimits={testRateLimits}
-								/>
-							),
-						)}
+					{visibleAccounts.map((account) =>
+						overview ? (
+							<PlatonAccountSummary
+								key={account.id}
+								account={account}
+								isBusy={busyIds.has(account.id)}
+								onRefresh={refreshOne}
+							/>
+						) : (
+							<PlatonAccountCard
+								key={account.id}
+								account={account}
+								isBusy={busyIds.has(account.id)}
+								isRateTestBusy={busyIds.has(`test:${account.id}`)}
+								rateTestError={rateTestErrors[account.id] || null}
+								onRefresh={refreshOne}
+								onRemove={removeAccount}
+								onTestRateLimits={testRateLimits}
+							/>
+						),
+					)}
 				</div>
 			)}
 			<PlatonAccountDialog

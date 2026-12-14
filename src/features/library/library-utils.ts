@@ -8,12 +8,26 @@ import type {
 
 export type CategoryFilter = "all" | Category;
 
-export const CATEGORY_OPTIONS: { value: CategoryFilter; label: string }[] = [
-	{ value: "all", label: "All" },
-	{ value: "mcps", label: "MCPs" },
-	{ value: "skills", label: "Skills" },
-	{ value: "rules", label: "Rules" },
-	{ value: "settings", label: "Settings" },
+export const CATEGORY_LABEL_KEYS = {
+	all: "library.all",
+	mcps: "library.mcps",
+	skills: "library.skills",
+	rules: "library.rules",
+	settings: "library.settings",
+} as const satisfies Record<CategoryFilter, string>;
+
+export type CategoryLabelKey =
+	(typeof CATEGORY_LABEL_KEYS)[keyof typeof CATEGORY_LABEL_KEYS];
+
+export const CATEGORY_OPTIONS: {
+	value: CategoryFilter;
+	labelKey: CategoryLabelKey;
+}[] = [
+	{ value: "all", labelKey: CATEGORY_LABEL_KEYS.all },
+	{ value: "mcps", labelKey: CATEGORY_LABEL_KEYS.mcps },
+	{ value: "skills", labelKey: CATEGORY_LABEL_KEYS.skills },
+	{ value: "rules", labelKey: CATEGORY_LABEL_KEYS.rules },
+	{ value: "settings", labelKey: CATEGORY_LABEL_KEYS.settings },
 ];
 
 export function filterLibraryItems(
@@ -37,10 +51,15 @@ export function filterLibraryItems(
 	});
 }
 
-export function formatSourceBadge(
+export type SourceBadge =
+	| { labelKey: "library.localsourcebadge"; path: string }
+	| { labelKey: "library.localsourcebadgedefault" }
+	| { labelKey: "library.sshsourcebadge"; name: string; path: string };
+
+export function getSourceBadge(
 	source: LibrarySourceConfig | null,
 	sshEnvs: SshEnvironment[],
-): string | null {
+): SourceBadge | null {
 	if (!source) {
 		return null;
 	}
@@ -49,29 +68,49 @@ export function formatSourceBadge(
 			sshEnvs.find((env) => env.id === source.sshEnvId)?.name ??
 			source.sshEnvId ??
 			"SSH";
-		return `SSH: ${envName}:${source.remotePath ?? ""}`;
+		return {
+			labelKey: "library.sshsourcebadge",
+			name: envName,
+			path: source.remotePath ?? "",
+		};
 	}
-	return `Local: ${source.localPath || "default"}`;
+	return source.localPath
+		? { labelKey: "library.localsourcebadge", path: source.localPath }
+		: { labelKey: "library.localsourcebadgedefault" };
 }
 
+export const TARGET_STATUS_KEYS = {
+	"in-sync": "library.targetstatusinsync",
+	drifted: "library.targetstatusdrifted",
+	"not-linked": "library.targetstatusnotlinked",
+	"broken-symlink": "library.targetstatusbrokensymlink",
+	unknown: "library.targetstatusnotverified",
+} as const satisfies Record<LibraryItem["targets"][number]["status"], string>;
+
+export type TargetStatusKey =
+	(typeof TARGET_STATUS_KEYS)[keyof typeof TARGET_STATUS_KEYS];
+
 export function summarizeTargetDrift(targets: LibraryItem["targets"]): {
-	label: string;
+	labelKey: TargetStatusKey | "library.targetstatusunlinked";
 	tone: "muted" | "destructive" | "default" | "success";
 } {
 	if (targets.length === 0) {
-		return { label: "Unlinked", tone: "muted" };
+		return { labelKey: "library.targetstatusunlinked", tone: "muted" };
 	}
 	if (targets.some((target) => target.status === "broken-symlink")) {
-		return { label: "Broken symlink", tone: "destructive" };
+		return {
+			labelKey: TARGET_STATUS_KEYS["broken-symlink"],
+			tone: "destructive",
+		};
 	}
 	if (
 		targets.some(
 			(target) => target.status === "drifted" || target.status === "not-linked",
 		)
 	) {
-		return { label: "Drifted", tone: "default" };
+		return { labelKey: TARGET_STATUS_KEYS.drifted, tone: "default" };
 	}
-	return { label: "In sync", tone: "success" };
+	return { labelKey: TARGET_STATUS_KEYS["in-sync"], tone: "success" };
 }
 
 export function useIsDesktopWorkspace(): boolean {

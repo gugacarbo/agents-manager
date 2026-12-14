@@ -1,4 +1,5 @@
 import { Star } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
 	toggleFavoriteAccount,
@@ -12,13 +13,18 @@ export function FavoriteAccountButton({
 	id: string;
 	name: string;
 }) {
+	const { t } = useTranslation();
 	const favorite = useFavoriteAccounts().includes(id);
 	return (
 		<Button
 			size="icon-sm"
 			className="size-6"
 			variant="ghost"
-			aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`}
+			aria-label={
+				favorite
+					? t("widgets.removefavoriteaccount", { name })
+					: t("widgets.addfavoriteaccount", { name })
+			}
 			aria-pressed={favorite}
 			onClick={() => toggleFavoriteAccount(id)}
 		>

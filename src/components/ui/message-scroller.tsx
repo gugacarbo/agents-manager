@@ -8,6 +8,7 @@ import {
 } from "@shadcn/react/message-scroller";
 import { ArrowDownIcon } from "lucide-react";
 import type * as React from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/utils";
 
@@ -90,6 +91,7 @@ function MessageScrollerButton({
 	...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Button> &
 	Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+	const { t } = useTranslation();
 	return (
 		<MessageScrollerPrimitive.Button
 			data-slot="message-scroller-button"
@@ -108,7 +110,7 @@ function MessageScrollerButton({
 				<>
 					<ArrowDownIcon />
 					<span className="sr-only">
-						{direction === "end" ? "Scroll to end" : "Scroll to start"}
+						{direction === "end" ? t("ui.scrolltoend") : t("ui.scrolltostart")}
 					</span>
 				</>
 			)}

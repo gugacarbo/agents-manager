@@ -55,7 +55,10 @@ export function ToneField({
 					type="text"
 					name={`${provider.id}-${tone}-hex`}
 					autoComplete="off"
-					aria-label={`${provider.title} ${toneLabel} hex`}
+					aria-label={t("settings.quota.preview.colors.hexField", {
+						provider: provider.title,
+						tone: toneLabel,
+					})}
 					aria-describedby={valid ? undefined : hintId}
 					aria-invalid={!valid}
 					value={shown}

@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, FolderOpen, FolderPlus } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import {
 	EmptyState,
 	ErrorState,
@@ -17,67 +16,31 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { i18n } from "@/lib/i18n";
-import { type Project, projects } from "@/lib/ipc/projects";
+import { useProjectsPage } from "./use-projects-page";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 	const { t } = useTranslation();
 	const pathInputId = useId();
-	const [items, setItems] = useState<Project[]>([]);
-	const [path, setPath] = useState("");
-	const [error, setError] = useState("");
-	const [loading, setLoading] = useState(true);
-	useEffect(() => {
-		if (preview) return;
-		let active = true;
-		projects
-			.list()
-			.then((data) => {
-				if (active) setItems(data);
-			})
-			.catch((err) => {
-				if (active) setError(projects.message(err));
-			})
-			.finally(() => {
-				if (active) setLoading(false);
-			});
-		return () => {
-			active = false;
-		};
-	}, [preview]);
-	async function add(event: React.FormEvent) {
-		event.preventDefault();
-		try {
-			const item = await projects.register(path);
-			setItems((old) => [
-				...old.filter((project) => project.id !== item.id),
-				item,
-			]);
-			setPath("");
-			setError("");
-			toast.success(i18n.t("projects.projectadded"));
-		} catch (err) {
-			setError(projects.message(err));
-		}
-	}
-	async function remove(id: string) {
-		try {
-			await projects.remove(id);
-			setItems((old) => old.filter((project) => project.id !== id));
-			setError("");
-			toast.success(i18n.t("projects.projectremoved"));
-		} catch (err) {
-			setError(projects.message(err));
-		}
-	}
+	const {
+		items,
+		path,
+		setPath,
+		error,
+		loading,
+		pending,
+		highlightedId,
+		add,
+		remove,
+	} = useProjectsPage(preview);
 	return (
 		<PageShell
 			title={t("projects.projects")}
-			description="Register folders to inspect agent configuration within each project."
+			description={t("projects.registerfoldersdescription")}
 		>
 			{preview ? (
 				<EmptyState
 					title={t("projects.projectsaremanagedinthe")}
-					description="Open Agents Manager on your desktop to register a folder and inspect its agent configuration."
+					description={t("projects.previewdescription")}
 				/>
 			) : (
 				<>
@@ -97,10 +60,11 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 										value={path}
 										onChange={(event) => setPath(event.target.value)}
 										placeholder={t("projects.homeuserproject")}
+										disabled={pending}
 										required
 									/>
 								</Field>
-								<Button type="submit">
+								<Button type="submit" disabled={pending}>
 									<FolderPlus className="size-4" aria-hidden="true" />
 									{t("projects.addproject")}
 								</Button>
@@ -114,19 +78,19 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 						/>
 					)}
 					{loading ? (
-						<LoadingState message="Loading projects…" />
+						<LoadingState message={t("projects.loadingprojects")} />
 					) : items.length === 0 ? (
 						!error && (
 							<EmptyState
 								title={t("projects.noprojectsregisteredyet")}
-								description="Add a folder to browse its agent configuration."
+								description={t("projects.addfolderdescription")}
 								className="border-dashed bg-background"
 							/>
 						)
 					) : (
 						<SectionCard
 							title={t("projects.registeredprojects")}
-							meta={`${items.length} ${items.length === 1 ? "project" : "projects"}`}
+							meta={t("projects.projectcount", { count: items.length })}
 							flush
 						>
 							<ul
@@ -134,7 +98,15 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 								className="divide-y divide-border border-t border-border"
 							>
 								{items.map((item) => (
-									<li key={item.id}>
+									<li
+										key={item.id}
+										data-highlighted={highlightedId === item.id || undefined}
+										className={
+											highlightedId === item.id
+												? "bg-selection text-selection-foreground"
+												: undefined
+										}
+									>
 										<ListRow
 											leading={
 												<span className="grid size-9 shrink-0 place-items-center rounded-md bg-selection text-selection-foreground">
@@ -158,8 +130,11 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 												<Button
 													variant="outline"
 													size="sm"
+													disabled={pending}
 													onClick={() => void remove(item.id)}
-													aria-label={`Remove from list: ${item.name}`}
+													aria-label={t("projects.removefromlistaria", {
+														name: item.name,
+													})}
 												>
 													{i18n.t("projects.removefromlist")}
 												</Button>
@@ -167,7 +142,7 @@ export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 										/>
 										{item.available && (
 											<nav
-												aria-label={`Agents in ${item.name}`}
+												aria-label={t("projects.agentsin", { name: item.name })}
 												className="flex flex-wrap gap-2 px-4 pb-3 sm:px-6"
 											>
 												{(

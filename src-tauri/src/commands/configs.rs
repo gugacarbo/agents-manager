@@ -1,5 +1,5 @@
 use super::{authorized, authorized_in, data_dir, home, registry, registry_lock};
-use crate::watcher::{WatchState, watch_path};
+use crate::watcher::WatchState;
 use agents_manager_core::domain::{
     ConfigDocument, SaveConfigRequest, SaveConfigResult, StructuredPreviewResult,
     StructuredSaveRequest,
@@ -60,6 +60,10 @@ pub fn save_structured_config(
     )
 }
 
+/// Watches a file (see `WatchState`): each path gets its own watcher,
+/// so opening a second file keeps change events flowing for the first.
+/// Re-watching the same path replaces its watcher; a path's watcher is
+/// dropped by `WatchState::unwatch` when its editor closes it.
 #[tauri::command]
 #[specta::specta]
 pub fn watch_config_file(
@@ -76,14 +80,11 @@ pub fn watch_config_file(
         })?
         .clone();
     let on_change = emitter.clone();
-    let watcher = watch_path(&target, move |changed| {
+    state.watch(&target, move |changed| {
         if let Some(emit) = &on_change {
             emit(changed);
         }
     })?;
-    *state.watcher.lock().map_err(|err| CoreError::IoError {
-        message: err.to_string(),
-    })? = Some(watcher);
     // Report the current hash to cover changes between reading and subscribing.
     if let Some(emit) = emitter {
         emit(target);

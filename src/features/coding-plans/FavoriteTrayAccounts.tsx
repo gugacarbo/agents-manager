@@ -27,6 +27,7 @@ function ProviderSection({
 	title,
 	entries,
 	isLoading,
+	isError,
 	nowMs,
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
@@ -36,6 +37,7 @@ function ProviderSection({
 	title: string;
 	entries: TrayAccountData[];
 	isLoading: boolean;
+	isError: boolean;
 	nowMs: number;
 	primaryAccountKey?: string | null;
 	effectivePrimaryAccountKey?: string | null;
@@ -43,13 +45,22 @@ function ProviderSection({
 }) {
 	const { t } = useTranslation();
 	return (
-		<section aria-label={`Favorite ${title} accounts`} className="grid gap-1.5">
+		<section
+			aria-label={t("codingPlans.favoriteprovideraccounts", {
+				provider: title,
+			})}
+			className="grid gap-1.5"
+		>
 			<h2 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
 				{title}
 			</h2>
 			{isLoading ? (
 				<p className="text-2xs text-muted-foreground">
 					{t("codingPlans.loadingquotas")}
+				</p>
+			) : isError ? (
+				<p className="text-2xs text-muted-foreground">
+					{t("codingPlans.quotaunavailable")}
 				</p>
 			) : (
 				<ul className="grid gap-1.5">
@@ -106,6 +117,7 @@ export function FavoriteTrayAccounts({
 					title={section.title}
 					entries={section.entries}
 					isLoading={section.isLoading}
+					isError={section.isError}
 					nowMs={resolvedNowMs}
 					primaryAccountKey={primaryAccountKey}
 					effectivePrimaryAccountKey={effectivePrimaryAccountKey}

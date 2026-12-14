@@ -7,7 +7,7 @@ import type { SshEnvironment } from "@/lib/ipc/environments";
 import type { LibraryItem } from "@/lib/ipc/library";
 import { DeleteConfirmation } from "./DeleteConfirmation";
 import { LinkedTargets } from "./LinkedTargets";
-import { formatAgentLabel, formatCategoryLabel } from "./library-import-utils";
+import { formatAgentLabel, getCategoryLabelKey } from "./library-import-utils";
 import { SyncDestinations } from "./SyncDestinations";
 import { SyncPreviewList } from "./SyncPreviewList";
 import { useLibrarySync } from "./use-library-sync";
@@ -31,6 +31,14 @@ export function LibrarySync({
 }: LibrarySyncProps) {
 	const { t } = useTranslation();
 	const sync = useLibrarySync({ item, sshEnvs, onRefresh, onClose });
+	// A preview warning that a target already exists under the symlink
+	// strategy blocks Apply: the user must explicitly choose copy (and
+	// re-preview) instead of any automatic write fallback.
+	const hasBlockingPreviewWarning = sync.preview?.some((value) =>
+		value.warnings.some((warning) =>
+			warning.includes("Target exists; choose copy explicitly"),
+		),
+	);
 
 	return (
 		<section aria-label={t("library.libraryitem")} className="space-y-4">
@@ -38,9 +46,16 @@ export function LibrarySync({
 				<div className="min-w-0 space-y-1">
 					<div className="flex flex-wrap items-center gap-2">
 						<h2 className="font-semibold">{item.name}</h2>
-						<Badge variant="muted">{formatCategoryLabel(item.category)}</Badge>
+						<Badge variant="muted">
+							{t(getCategoryLabelKey(item.category))}
+						</Badge>
 						{item.agent ? (
 							<Badge variant="default">{formatAgentLabel(item.agent)}</Badge>
+						) : null}
+						{item.sourceMissing ? (
+							<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
+								{t("library.missingsource")}
+							</Badge>
 						) : null}
 					</div>
 					<p className="break-all text-xs text-muted-foreground">
@@ -48,9 +63,11 @@ export function LibrarySync({
 					</p>
 				</div>
 				<ButtonGroup>
-					<Button variant="outline" size="sm" onClick={onEdit}>
-						{t("library.edititem")}
-					</Button>
+					{item.sourceMissing ? null : (
+						<Button variant="outline" size="sm" onClick={onEdit}>
+							{t("library.edititem")}
+						</Button>
+					)}
 					<Button
 						variant="outline"
 						size="sm"
@@ -66,49 +83,66 @@ export function LibrarySync({
 				onOpenChange={sync.setDeleting}
 				onConfirm={() => void sync.remove()}
 			/>
-			<LinkedTargets
-				item={item}
-				sshEnvs={sync.resolvedSshEnvs}
-				onInspect={(selection) => {
-					sync.setTargets(selection);
-					sync.setPreview(null);
-				}}
-				onUnlink={(path) => void sync.unlink(path)}
-			/>
-			<SyncDestinations
-				category={item.category}
-				itemAgent={item.agent ?? null}
-				sourceIsSsh={sourceIsSsh}
-				busy={sync.busy}
-				projectList={sync.projectList}
-				sshEnvs={sync.resolvedSshEnvs}
-				targets={sync.targets}
-				onToggle={sync.toggle}
-				onCopyChange={sync.setCopyForTarget}
-			/>
+			{item.sourceMissing ? (
+				<Alert variant="destructive">
+					<AlertDescription>
+						{t("library.missingsourcedescription")}
+					</AlertDescription>
+				</Alert>
+			) : (
+				<>
+					<LinkedTargets
+						item={item}
+						sshEnvs={sync.resolvedSshEnvs}
+						busy={sync.busy}
+						onInspect={(selection) => {
+							sync.setTargets(selection);
+							sync.setPreview(null);
+						}}
+						onUnlink={(path, sshEnvId) => void sync.unlink(path, sshEnvId)}
+					/>
+					<SyncDestinations
+						category={item.category}
+						itemAgent={item.agent ?? null}
+						sourceIsSsh={sourceIsSsh}
+						busy={sync.busy}
+						projectList={sync.projectList}
+						sshEnvs={sync.resolvedSshEnvs}
+						targets={sync.targets}
+						onToggle={sync.toggle}
+						onCopyChange={sync.setCopyForTarget}
+					/>
+				</>
+			)}
 			{sync.error ? (
 				<Alert variant="destructive">
 					<AlertDescription>{sync.error}</AlertDescription>
 				</Alert>
 			) : null}
-			<div className="flex flex-wrap gap-2">
-				<Button
-					variant="outline"
-					disabled={sync.busy || sync.targets.length === 0}
-					onClick={() => void sync.inspect()}
-				>
-					{t("library.previewsync")}
-				</Button>
-				{sync.preview ? (
+			{item.sourceMissing ? null : (
+				<div className="flex flex-wrap gap-2">
 					<Button
 						variant="outline"
-						disabled={sync.busy || !sync.preview.some((value) => value.changed)}
-						onClick={() => void sync.apply()}
+						disabled={sync.busy || sync.targets.length === 0}
+						onClick={() => void sync.inspect()}
 					>
-						{t("library.applysync")}
+						{t("library.previewsync")}
 					</Button>
-				) : null}
-			</div>
+					{sync.preview ? (
+						<Button
+							variant="outline"
+							disabled={
+								sync.busy ||
+								hasBlockingPreviewWarning ||
+								!sync.preview.some((value) => value.changed)
+							}
+							onClick={() => void sync.apply()}
+						>
+							{t("library.applysync")}
+						</Button>
+					) : null}
+				</div>
+			)}
 			{sync.preview ? (
 				<SyncPreviewList items={sync.preview} sshEnvs={sync.resolvedSshEnvs} />
 			) : null}

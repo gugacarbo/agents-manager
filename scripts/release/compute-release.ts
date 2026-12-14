@@ -17,7 +17,51 @@ export type ReleaseAnalysis = {
 	notes: string;
 };
 
-const HEADER_PATTERN = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s+(.+)$/;
+// Type is case-insensitive ("Feat:"/"FIX:"); empty scope `feat():` and the
+// wildcard scope `feat(*):` are accepted and normalized to "no scope".
+const HEADER_PATTERN = /^([A-Za-z]+)(?:\(([^)]*)\))?(!)?:\s+(.+)$/;
+
+// A footer line starts with a trailer token ("Reviewed-by:", "Refs #12").
+// `BREAKING CHANGE` / `BREAKING-CHANGE` are the only tokens with a space.
+const FOOTER_LINE_PATTERN =
+	/^(BREAKING[ -]CHANGE|[A-Za-z][A-Za-z0-9-]*)(: | #|\s+#)/i;
+
+/**
+ * Returns the leading run of footer-like lines of the final paragraph of
+ * a commit body (blank lines are kept: only the paragraph after the last
+ * blank line counts, so a `BREAKING CHANGE:` in an earlier paragraph can
+ * never be joined to a later trailer paragraph). A leading `BREAKING
+ * CHANGE:` line counts even when prose follows it in the same paragraph
+ * (its value may wrap), but a `BREAKING CHANGE:` preceded by prose in the
+ * final paragraph — or in any earlier paragraph — does not.
+ */
+export function trailerBlock(body: string): string[] {
+	const trimmed = body.trim();
+	if (!trimmed) {
+		return [];
+	}
+	const lines = trimmed.split(/\r?\n/);
+	let paragraphStart = 0;
+	for (let i = lines.length - 1; i >= 0; i -= 1) {
+		if ((lines[i] ?? "").trim() === "") {
+			paragraphStart = i + 1;
+			break;
+		}
+	}
+	const block: string[] = [];
+	for (let i = paragraphStart; i < lines.length; i += 1) {
+		const line = lines[i] ?? "";
+		if (!FOOTER_LINE_PATTERN.test(line)) {
+			break;
+		}
+		block.push(line);
+	}
+	return block;
+}
+
+export function hasBreakingFooter(body: string): boolean {
+	return trailerBlock(body).some((line) => /^BREAKING[ -]CHANGE:/i.test(line));
+}
 
 export function parseSemver(version: string): [number, number, number] {
 	const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
@@ -64,17 +108,18 @@ export function analyzeCommits(
 		if (!match) {
 			continue;
 		}
-		const type = match[1];
-		const scope = match[2];
+		const type = (match[1] ?? "").toLowerCase();
+		const rawScope = (match[2] ?? "").trim();
+		// Empty (`feat():`) and wildcard (`feat(*):`) scopes mean "no scope".
+		const scope = rawScope === "" || rawScope === "*" ? undefined : rawScope;
 		const hasBang = Boolean(match[3]);
 		const description = (match[4] ?? "").trim();
 
-		if (type === "chore" && scope === "release") {
+		if (type === "chore" && scope?.toLowerCase() === "release") {
 			continue;
 		}
 
-		const isBreaking =
-			hasBang || /^BREAKING[ -]CHANGE:/m.test(commit.body.trim());
+		const isBreaking = hasBang || hasBreakingFooter(commit.body);
 		const prefix = scope ? `**${scope}:** ` : "";
 		const shortHash = commit.hash.slice(0, 7);
 		const line = `- ${prefix}${description} (${shortHash})`;
@@ -120,7 +165,11 @@ export function analyzeCommits(
 	};
 }
 
-export function updateVersionFiles(rootDir: string, nextVersion: string): void {
+export function updateVersionFiles(
+	rootDir: string,
+	nextVersion: string,
+	options: { regenerateLockfile?: boolean } = {},
+): void {
 	const packageJsonPath = path.join(rootDir, "package.json");
 	const packageJson = fs.readFileSync(packageJsonPath, "utf8");
 	const updatedPackageJson = packageJson.replace(
@@ -153,16 +202,105 @@ export function updateVersionFiles(rootDir: string, nextVersion: string): void {
 		throw new Error("Could not update workspace version in Cargo.toml");
 	}
 	fs.writeFileSync(cargoTomlPath, updatedCargoToml, "utf8");
+
+	if (options.regenerateLockfile) {
+		// Keep Cargo.lock in sync with the bumped workspace version; without
+		// this the lockfile stays behind (e.g. stuck at an older release) and
+		// `--locked` builds break.
+		execFileSync("cargo", ["update", "--workspace"], {
+			cwd: rootDir,
+			stdio: "inherit",
+		});
+	}
 }
 
-function readLatestSemverTag(rootDir: string): string | null {
+export function isStrictReleaseTag(tag: string): boolean {
+	return /^v\d+\.\d+\.\d+$/.test(tag.trim());
+}
+
+/**
+ * Picks the highest strict `vX.Y.Z` tag from a candidate list. Callers must
+ * pass only tags merged into HEAD (`git tag --merged HEAD`) so a stray
+ * manual/prerelease/high tag elsewhere never becomes the release base.
+ */
+export function selectLatestAncestorTag(tags: string[]): string | null {
+	const valid = tags.map((tag) => tag.trim()).filter(isStrictReleaseTag);
+	valid.sort((a, b) => {
+		const [aMajor, aMinor, aPatch] = parseSemver(a);
+		const [bMajor, bMinor, bPatch] = parseSemver(b);
+		return bMajor - aMajor || bMinor - aMinor || bPatch - aPatch;
+	});
+	return valid[0] ?? null;
+}
+
+function readLatestAncestorTag(rootDir: string): string | null {
 	const output = execFileSync(
 		"git",
-		["tag", "--list", "v[0-9]*.[0-9]*.[0-9]*", "--sort=-v:refname"],
+		["tag", "--merged", "HEAD", "--sort=-v:refname"],
 		{ cwd: rootDir, encoding: "utf8" },
-	).trim();
-	const first = output.split("\n").find((line) => line.trim().length > 0);
-	return first ? first.trim() : null;
+	);
+	return selectLatestAncestorTag(output.split("\n"));
+}
+
+export type FileVersions = {
+	packageJson: string;
+	tauriConf: string;
+	cargoToml: string;
+};
+
+export function readFileVersions(rootDir: string): FileVersions {
+	const pkg = JSON.parse(
+		fs.readFileSync(path.join(rootDir, "package.json"), "utf8"),
+	) as { version?: string };
+	if (!pkg.version) {
+		throw new Error("Missing version field in package.json");
+	}
+	const tauriConf = JSON.parse(
+		fs.readFileSync(path.join(rootDir, "src-tauri", "tauri.conf.json"), "utf8"),
+	) as { version?: string };
+	if (!tauriConf.version) {
+		throw new Error("Missing version field in src-tauri/tauri.conf.json");
+	}
+	const cargoToml = fs.readFileSync(path.join(rootDir, "Cargo.toml"), "utf8");
+	const cargoMatch =
+		/\[workspace\.package\][\s\S]*?\nversion\s*=\s*"([^"]+)"/.exec(cargoToml);
+	if (!cargoMatch?.[1]) {
+		throw new Error("Missing workspace version in Cargo.toml");
+	}
+	return {
+		packageJson: pkg.version,
+		tauriConf: tauriConf.version,
+		cargoToml: cargoMatch[1],
+	};
+}
+
+/**
+ * Aborts when the latest ancestor tag disagrees with the version files (a
+ * manual bump without a tag, or a tag without a bump, must never silently
+ * rebase the next release onto the wrong version).
+ */
+export function assertReleaseTagMatchesFiles(
+	latestTag: string | null,
+	versions: FileVersions,
+): void {
+	const unique = new Set([
+		versions.packageJson,
+		versions.tauriConf,
+		versions.cargoToml,
+	]);
+	if (unique.size !== 1) {
+		throw new Error(
+			`Version files disagree (package.json=${versions.packageJson}, tauri.conf.json=${versions.tauriConf}, Cargo.toml=${versions.cargoToml}); aborting release computation.`,
+		);
+	}
+	if (latestTag) {
+		const tagVersion = latestTag.replace(/^v/, "");
+		if (tagVersion !== versions.packageJson) {
+			throw new Error(
+				`Latest ancestor tag ${latestTag} does not match version files (${versions.packageJson}); aborting release computation.`,
+			);
+		}
+	}
 }
 
 function readCommitsSince(rootDir: string, tag: string | null): ParsedCommit[] {
@@ -183,16 +321,9 @@ function readCommitsSince(rootDir: string, tag: string | null): ParsedCommit[] {
 }
 
 function readCurrentVersion(rootDir: string, latestTag: string | null): string {
-	if (latestTag) {
-		return latestTag.replace(/^v/, "");
-	}
-	const pkg = JSON.parse(
-		fs.readFileSync(path.join(rootDir, "package.json"), "utf8"),
-	) as { version?: string };
-	if (!pkg.version) {
-		throw new Error("Missing version field in package.json");
-	}
-	return pkg.version;
+	const versions = readFileVersions(rootDir);
+	assertReleaseTagMatchesFiles(latestTag, versions);
+	return versions.packageJson;
 }
 
 function main(): void {
@@ -206,13 +337,15 @@ function main(): void {
 		notesFileIndex >= 0 ? args[notesFileIndex + 1] : undefined;
 
 	const rootDir = process.cwd();
-	const latestTag = readLatestSemverTag(rootDir);
+	const latestTag = readLatestAncestorTag(rootDir);
 	const currentVersion = readCurrentVersion(rootDir, latestTag);
 	const commits = readCommitsSince(rootDir, latestTag);
 	const analysis = analyzeCommits(currentVersion, commits);
 
 	if (apply && analysis.nextVersion) {
-		updateVersionFiles(rootDir, analysis.nextVersion);
+		updateVersionFiles(rootDir, analysis.nextVersion, {
+			regenerateLockfile: true,
+		});
 	}
 
 	if (notesFilePath && analysis.nextVersion) {

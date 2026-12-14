@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CodeEditor, DiffViewer } from "@/components/widgets/CodeEditor";
 import type { ConfigDocument } from "@/lib/ipc/configs";
-import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
 import { StructuredEditor, type StructuredPatch } from "./StructuredEditor";
 
 type Props = {
@@ -11,6 +11,7 @@ type Props = {
 	maskedDraft: string;
 	editorSpans: ConfigDocument["secretSpans"];
 	reveal: boolean;
+	setReveal: (value: boolean) => void;
 	busy: boolean;
 	conflict: boolean;
 	mode: "raw" | "structured";
@@ -29,6 +30,7 @@ export function ConfigPanels({
 	maskedDraft,
 	editorSpans,
 	reveal,
+	setReveal,
 	busy,
 	conflict,
 	mode,
@@ -78,6 +80,8 @@ export function ConfigPanels({
 							content={source}
 							format={base.entry.format}
 							category={base.entry.category}
+							reveal={reveal}
+							onRevealChange={setReveal}
 							busy={busy || conflict}
 							onPreview={preview}
 							onChange={() => setStructuredDirty(true)}
@@ -86,10 +90,14 @@ export function ConfigPanels({
 						<CodeEditor
 							value={draft}
 							readOnly={busy}
-							onChange={(content, masked) => {
+							onChange={(content) => {
 								setDraft(content);
 								setStructured(null);
-								setMaskedDraft(masked ?? content);
+								// Re-detect over the local draft so secrets typed
+								// during editing never reach the Diff unmasked.
+								setMaskedDraft(
+									maskedConfig(content, detectSecretSpans(content)),
+								);
 							}}
 							language={base.entry.format}
 							secretSpans={editorSpans}

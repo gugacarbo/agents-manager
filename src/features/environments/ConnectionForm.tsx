@@ -90,7 +90,12 @@ export function ConnectionForm({
 					: { mode, host, user, port: Number(port) },
 		};
 	}
+	function requestClose() {
+		if (busy) return;
+		onClose();
+	}
 	async function run(save: boolean) {
+		if (busy) return;
 		const draft = value();
 		const invalid = validateEnvironment(draft);
 		if (invalid) {
@@ -114,15 +119,21 @@ export function ConnectionForm({
 			if (current === token.current) setBusy(false);
 		}
 	}
+	const preventWhileBusy = (event: { preventDefault: () => void }) => {
+		if (busy) event.preventDefault();
+	};
 	return (
 		<Dialog
 			open
 			onOpenChange={(open) => {
-				if (!open) onClose();
+				// While an IPC is in flight the backend may already persist; closing here must not discard that success (it would duplicate on re-save).
+				if (!open && !busy) onClose();
 			}}
 		>
 			<DialogContent
 				className="max-h-dvh overflow-y-auto"
+				onEscapeKeyDown={preventWhileBusy}
+				onInteractOutside={preventWhileBusy}
 				onCloseAutoFocus={(event) => {
 					if (returnFocus.current?.isConnected) {
 						event.preventDefault();
@@ -132,7 +143,9 @@ export function ConnectionForm({
 			>
 				<DialogHeader>
 					<DialogTitle>
-						{initial ? "Edit SSH environment" : "Add SSH environment"}
+						{initial
+							? t("environments.editsshenvironment")
+							: t("environments.addsshenvironment")}
 					</DialogTitle>
 					<DialogDescription>
 						{t("environments.authenticationandhostkeyapproval")}
@@ -145,6 +158,7 @@ export function ConnectionForm({
 						</Label>
 						<Input
 							id={`${formId}-name`}
+							disabled={busy}
 							value={name}
 							onChange={(event) => {
 								changed();
@@ -157,6 +171,7 @@ export function ConnectionForm({
 							{t("environments.connectionmode")}
 						</Label>
 						<Select
+							disabled={busy}
 							value={mode}
 							onValueChange={(next) => {
 								changed();
@@ -179,6 +194,7 @@ export function ConnectionForm({
 					{mode === "alias" ? (
 						<SshAliasField
 							id={`${formId}-alias`}
+							disabled={busy}
 							value={alias}
 							onChange={(next) => {
 								changed();
@@ -187,6 +203,7 @@ export function ConnectionForm({
 						/>
 					) : (
 						<ManualConnectionFields
+							disabled={busy}
 							formId={formId}
 							host={host}
 							user={user}
@@ -222,7 +239,7 @@ export function ConnectionForm({
 						<Button disabled={busy} onClick={() => void run(true)}>
 							{t("environments.saveenvironment")}
 						</Button>
-						<Button variant="ghost" onClick={onClose}>
+						<Button variant="ghost" disabled={busy} onClick={requestClose}>
 							{t("accounts.common.cancel")}
 						</Button>
 					</div>

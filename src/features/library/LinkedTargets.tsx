@@ -5,24 +5,20 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import type { SshEnvironment } from "@/lib/ipc/environments";
 import type { LibraryItem, SyncSelection } from "@/lib/ipc/library";
-
-const statuses = {
-	"in-sync": "In sync",
-	drifted: "Drifted",
-	"not-linked": "Not linked",
-	"broken-symlink": "Broken symlink",
-};
+import { TARGET_STATUS_KEYS } from "./library-utils";
 
 interface LinkedTargetsProps {
 	item: LibraryItem;
 	sshEnvs?: SshEnvironment[];
+	busy?: boolean;
 	onInspect: (selection: SyncSelection[]) => void;
-	onUnlink: (path: string) => void;
+	onUnlink: (path: string, sshEnvId?: string | null) => void;
 }
 
 export function LinkedTargets({
 	item,
 	sshEnvs = [],
+	busy = false,
 	onInspect,
 	onUnlink,
 }: LinkedTargetsProps) {
@@ -53,13 +49,15 @@ export function LinkedTargets({
 									<span className="break-all">{target.path}</span>
 									{target.sshEnvId ? (
 										<Badge variant="muted">
-											{envName ? `SSH: ${envName}` : "SSH"}
+											{envName
+												? t("library.sshdestination", { name: envName })
+												: t("library.ssh")}
 										</Badge>
 									) : null}
 									<Badge
 										variant={target.status === "in-sync" ? "success" : "muted"}
 									>
-										{statuses[target.status]}
+										{t(TARGET_STATUS_KEYS[target.status])}
 									</Badge>
 								</div>
 								<ButtonGroup>
@@ -68,6 +66,7 @@ export function LinkedTargets({
 										<Button
 											variant="outline"
 											size="sm"
+											disabled={busy}
 											onClick={() => {
 												onInspect([
 													{
@@ -75,6 +74,12 @@ export function LinkedTargets({
 														scope: target.scope,
 														projectId: target.projectId,
 														sshEnvId: target.sshEnvId,
+														copy:
+															target.strategy === "symlink"
+																? false
+																: target.strategy === "copy"
+																	? true
+																	: undefined,
 													},
 												]);
 											}}
@@ -85,7 +90,8 @@ export function LinkedTargets({
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => onUnlink(target.path)}
+										disabled={busy}
+										onClick={() => onUnlink(target.path, target.sshEnvId)}
 									>
 										{t("library.unlink")}
 									</Button>

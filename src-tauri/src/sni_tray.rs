@@ -260,7 +260,9 @@ impl DbusMenu {
 
     fn event(&self, id: i32, event_id: &str, _data: OwnedValue, _timestamp: u32) {
         if id == 0 && event_id == "opened" {
-            let _ = self.tx.try_send(TrayMsg::DismissNativeAndToggle);
+            if self.tx.try_send(TrayMsg::DismissNativeAndToggle).is_err() {
+                eprintln!("dropping tray dismiss-and-toggle: channel full or closed");
+            }
         } else if id == 1 && event_id == "clicked" {
             (self.on_open_main)();
         }
@@ -269,7 +271,9 @@ impl DbusMenu {
     fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
         for (id, event_id, _data, _timestamp) in events {
             if id == 0 && event_id == "opened" {
-                let _ = self.tx.try_send(TrayMsg::DismissNativeAndToggle);
+                if self.tx.try_send(TrayMsg::DismissNativeAndToggle).is_err() {
+                    eprintln!("dropping tray dismiss-and-toggle: channel full or closed");
+                }
             } else if id == 1 && event_id == "clicked" {
                 (self.on_open_main)();
             }
@@ -441,11 +445,29 @@ impl SniTrayHandle {
     }
 
     pub fn update(&self, icons: Vec<ArgbIcon>, tooltip: String) {
-        let _ = self.tx.try_send(TrayMsg::Update { icons, tooltip });
+        if self
+            .tx
+            .try_send(TrayMsg::Update { icons, tooltip })
+            .is_err()
+        {
+            eprintln!("dropping tray icon update: channel full or closed");
+        }
     }
 
+    /// Guaranteed delivery: `Shutdown` must never be dropped by a full
+    /// bounded channel (a burst of `Update` messages would otherwise leave a
+    /// ghost tray icon whose D-Bus task never exits). A detached thread
+    /// performs a blocking send, which waits for capacity instead of
+    /// discarding, and works from any calling context.
     pub fn shutdown(&self) {
-        let _ = self.tx.try_send(TrayMsg::Shutdown);
+        let tx = self.tx.clone();
+        let _ = std::thread::Builder::new()
+            .name("sni-tray-shutdown".to_owned())
+            .spawn(move || {
+                if tx.blocking_send(TrayMsg::Shutdown).is_err() {
+                    eprintln!("tray shutdown: receiver already closed");
+                }
+            });
     }
 
     pub fn is_closed(&self) -> bool {

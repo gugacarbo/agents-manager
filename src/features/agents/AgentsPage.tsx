@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Monitor, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,6 +9,7 @@ import {
 	PageShell,
 	SectionCard,
 } from "@/components/patterns";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { isTauriRuntime, listAgents } from "@/lib/ipc/agents";
@@ -20,6 +21,7 @@ export const agentsQueryKey = ["agents"] as const;
 
 export function AgentsPage() {
 	const { t } = useTranslation();
+	const inTauriRuntime = isTauriRuntime();
 	const { data, isFetching, isError, error, refetch } = useQuery({
 		queryKey: agentsQueryKey,
 		queryFn: listAgents,
@@ -29,12 +31,25 @@ export function AgentsPage() {
 	const query = filter.query.trim().toLowerCase();
 	const hasFilters = query !== "" || filter.status !== "all";
 	const matches = data?.filter((agent) => {
-		if (filter.status === "detected" && !agent.detected) return false;
-		if (filter.status === "missing" && agent.detected) return false;
+		if (filter.status === "detected" && agent.detection.status !== "detected")
+			return false;
+		if (filter.status === "missing" && agent.detection.status !== "missing")
+			return false;
+		if (
+			filter.status === "unavailable" &&
+			agent.detection.status !== "unavailable"
+		)
+			return false;
+		const searchable =
+			agent.detection.status === "detected"
+				? agent.detection.path
+				: agent.detection.status === "unavailable"
+					? agent.detection.reason
+					: "";
 		return (
 			!query ||
 			agent.name.toLowerCase().includes(query) ||
-			(agent.configPath ?? "").toLowerCase().includes(query)
+			searchable.toLowerCase().includes(query)
 		);
 	});
 
@@ -46,7 +61,7 @@ export function AgentsPage() {
 		<PageShell
 			title={t("agents.localagents")}
 			titleId="agents-title"
-			description="Find the native configuration folders for your coding agents."
+			description={t("agents.findnativeconfigurationfolders")}
 			actions={
 				<Button disabled={isFetching} onClick={refresh}>
 					{data && isFetching ? (
@@ -54,13 +69,15 @@ export function AgentsPage() {
 					) : (
 						<RefreshCw className="size-4" aria-hidden="true" />
 					)}
-					{data && isFetching ? "Refreshing…" : "Refresh"}
+					{data && isFetching
+						? t("agents.refreshing")
+						: t("accounts.common.refresh")}
 				</Button>
 			}
 		>
 			{!data && !isError && (
 				<LoadingState
-					message="Checking local configuration folders…"
+					message={t("agents.checkinglocalconfigurationfolders")}
 					className="min-h-44 items-start"
 				/>
 			)}
@@ -68,8 +85,8 @@ export function AgentsPage() {
 				<ErrorState
 					title={
 						data
-							? "Could not refresh. Showing previous results."
-							: "Could not check local configuration folders."
+							? t("agents.couldnotrefreshshowingpreviousresults")
+							: t("agents.couldnotchecklocalconfigurationfolders")
 					}
 					message={error.message}
 					action={
@@ -85,7 +102,18 @@ export function AgentsPage() {
 				/>
 			)}
 
-			{data && matches && (
+			{data && !inTauriRuntime && (
+				<EmptyState
+					title={t("agents.detectionunavailableoutsidedesktop")}
+					description={t("agents.localconfigurationfoldersaredetected")}
+					action={
+						<Badge variant="muted" className="gap-1.5 whitespace-nowrap">
+							{t("agents.unknown")}
+						</Badge>
+					}
+				/>
+			)}
+			{data && inTauriRuntime && matches && (
 				<SectionCard
 					title={t("agents.configurationfolders")}
 					titleId="inventory-title"
@@ -95,10 +123,21 @@ export function AgentsPage() {
 								<span className="sr-only">{t("agents.refreshing")}</span>
 							)}
 							<span>
-								{data.filter((agent) => agent.detected).length} of {data.length}{" "}
-								configurations detected
+								{hasFilters
+									? t("agents.detectionmetafiltered", {
+											detected: data.filter(
+												(agent) => agent.detection.status === "detected",
+											).length,
+											total: data.length,
+											matching: matches.length,
+										})
+									: t("agents.detectionmeta", {
+											detected: data.filter(
+												(agent) => agent.detection.status === "detected",
+											).length,
+											total: data.length,
+										})}
 							</span>
-							{hasFilters && ` · ${matches.length} matching`}
 						</p>
 					}
 					toolbar={
@@ -117,8 +156,8 @@ export function AgentsPage() {
 							className="mx-4 mb-4 border-dashed bg-background sm:mx-6 sm:mb-6"
 							title={
 								hasFilters
-									? "No agents match your filters."
-									: "No supported agents were returned."
+									? t("agents.noagentsmatchyourfilters")
+									: t("agents.nosupportedagentswerereturned")
 							}
 							action={
 								hasFilters && (
@@ -137,12 +176,6 @@ export function AgentsPage() {
 						/>
 					)}
 				</SectionCard>
-			)}
-			{!isTauriRuntime() && (
-				<p className="flex items-center gap-2 text-xs text-muted-foreground">
-					<Monitor className="size-4 shrink-0" aria-hidden="true" />
-					{t("agents.localconfigurationfoldersaredetected")}
-				</p>
 			)}
 		</PageShell>
 	);

@@ -93,11 +93,16 @@ export function AgentConfigsPage({
 	}
 	return (
 		<PageShell
-			title={`${names[agentKind]} · ${projectId ? (project?.name ?? "Project") : "Global"}`}
+			title={t("configs.agenttitle", {
+				agent: names[agentKind],
+				scope: projectId
+					? (project?.name ?? t("configs.project"))
+					: t("configs.global"),
+			})}
 			description={
 				project
-					? `${project.rootPath} · Project configuration`
-					: "Inspect and edit native configuration files."
+					? t("configs.projectconfiguration", { path: project.rootPath })
+					: t("configs.inspectnativeconfiguration")
 			}
 		>
 			{error && (
@@ -106,8 +111,32 @@ export function AgentConfigsPage({
 					message={error}
 				/>
 			)}
+			{projectId && project && !project.available && (
+				<section
+					aria-label={t("configs.projectunavailable")}
+					className="space-y-3 rounded-xl border border-border bg-card p-4"
+				>
+					<p className="text-sm text-muted-foreground">
+						{t("configs.projectunavailabledescription")}
+					</p>
+					<Button
+						variant="outline"
+						onClick={() => {
+							void projects
+								.remove(project.id)
+								.then(() => {
+									setProject(null);
+									setEntries([]);
+								})
+								.catch((err) => setError(projects.message(err)));
+						}}
+					>
+						{t("projects.removefromlist")}
+					</Button>
+				</section>
+			)}
 			{loading ? (
-				<LoadingState message="Loading configuration files…" />
+				<LoadingState message={t("configs.loadingconfigurationfiles")} />
 			) : (
 				<div className="grid gap-4 sm:grid-cols-2">
 					{categories.map((category) => {
@@ -182,19 +211,17 @@ function ConfigFileRow({
 	);
 	return (
 		<li className="space-y-2 px-3 py-2.5">
-			{entry.exists ? (
-				<Button
-					variant="ghost"
-					aria-current={selected || undefined}
-					className="h-auto w-full justify-between px-2 py-2 text-left whitespace-normal aria-current:bg-selection aria-current:text-selection-foreground"
-					onClick={onOpen}
-				>
-					{file}
-					<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
-				</Button>
-			) : (
-				<div className="px-2 pt-2 text-sm">{file}</div>
-			)}
+			{/* Not-yet-existing entries open as an empty document (absence
+			    hash) so the file can be created through the editor. */}
+			<Button
+				variant="ghost"
+				aria-current={selected || undefined}
+				className="h-auto w-full justify-between px-2 py-2 text-left whitespace-normal aria-current:bg-selection aria-current:text-selection-foreground"
+				onClick={onOpen}
+			>
+				{file}
+				<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+			</Button>
 			<div className="flex flex-wrap gap-2 px-2 pb-1">
 				<Badge variant="muted" className="font-mono uppercase">
 					{entry.format}

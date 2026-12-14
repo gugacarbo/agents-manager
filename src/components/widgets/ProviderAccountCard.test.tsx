@@ -44,6 +44,46 @@ describe("ProviderAccountCard", () => {
 		expect(onRefresh).toHaveBeenCalledTimes(1);
 	});
 
+	it("tones the status dot from planStatusReady, not the translated label", () => {
+		const { rerender } = render(
+			<ProviderAccountCard
+				service="meta"
+				actions={[]}
+				data={{
+					title: "person@example.com",
+					plan: "Power Usage",
+					planStatus: "Pronta",
+					planStatusReady: true,
+					quotas: <p>quota</p>,
+				}}
+			/>,
+		);
+
+		const readyBadge = screen.getByRole("img", { name: /Pronta/ });
+		const readyDot = readyBadge.querySelector("span[aria-hidden='true']");
+		expect(readyDot).toHaveClass("bg-primary");
+		expect(readyDot).not.toHaveClass("bg-destructive");
+
+		rerender(
+			<ProviderAccountCard
+				service="meta"
+				actions={[]}
+				data={{
+					title: "person@example.com",
+					plan: "Power Usage",
+					planStatus: "Indisponível",
+					planStatusReady: false,
+					quotas: <p>quota</p>,
+				}}
+			/>,
+		);
+
+		const problemBadge = screen.getByRole("img", { name: /Indisponível/ });
+		const problemDot = problemBadge.querySelector("span[aria-hidden='true']");
+		expect(problemDot).toHaveClass("bg-destructive");
+		expect(problemDot).not.toHaveClass("bg-primary");
+	});
+
 	it("suppresses subtitle when it repeats the title and hides favorite without favoriteId", () => {
 		render(
 			<ProviderAccountCard

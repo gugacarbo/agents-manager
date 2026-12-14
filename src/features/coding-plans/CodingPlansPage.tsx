@@ -1,5 +1,4 @@
 import { RefreshCw, UserPlus } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionToolbar, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
@@ -11,37 +10,20 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	ClaudeAccountsSection,
-	useClaudeAccounts,
-} from "@/features/claude-accounts";
-import {
-	CodexAccountsSection,
-	useCodexAccounts,
-} from "@/features/codex-accounts";
-import { MetaAccountsSection, useMetaAccounts } from "@/features/meta-accounts";
+import { ClaudeAccountsSection } from "@/features/claude-accounts";
+import { CodexAccountsSection } from "@/features/codex-accounts";
+import { MetaAccountsSection } from "@/features/meta-accounts";
 import {
 	OpenRouterAccountsSection,
 	OpenRouterAddDialog,
-	useOpenRouterAccounts,
 } from "@/features/openrouter-accounts";
+import { PlatonAccountsSection } from "@/features/platon-accounts";
 import {
-	PlatonAccountsSection,
-	usePlatonAccounts,
-} from "@/features/platon-accounts";
-import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
-
-type ProviderId = "claude" | "codex" | "platon" | "meta" | "openrouter";
-type Provider = "all" | "favorites" | ProviderId;
-const providers = [
-	{ id: "favorites", label: "Favorites" },
-	{ id: "all", label: "All providers" },
-	{ id: "claude", label: "Claude" },
-	{ id: "codex", label: "Codex" },
-	{ id: "platon", label: "Platon" },
-	{ id: "meta", label: "Meta" },
-	{ id: "openrouter", label: "OpenRouter" },
-] as const;
+	type Provider,
+	type ProviderId,
+	providers,
+	useCodingPlansPage,
+} from "./use-coding-plans-page";
 
 export function CodingPlansPage({
 	initialProvider = "favorites",
@@ -49,69 +31,31 @@ export function CodingPlansPage({
 	initialProvider?: Provider;
 }) {
 	const { t } = useTranslation();
-	const [provider, setProvider] = useState<Provider>(initialProvider);
-	const overview = provider === "all" || provider === "favorites";
-	const favorites = useFavoriteAccounts();
-	function visible(id: ProviderId) {
-		return (
-			provider === "all" ||
-			provider === id ||
-			(provider === "favorites" &&
-				favorites.some((key) => key.startsWith(`${id}:`)))
-		);
-	}
-	const claude = useClaudeAccounts();
-	const codex = useCodexAccounts();
-	const platon = usePlatonAccounts();
-	const meta = useMetaAccounts();
-	const openRouter = useOpenRouterAccounts(visible("openrouter"));
-	const [openRouterDialogOpen, setOpenRouterDialogOpen] = useState(false);
-	const canRefreshOpenRouter =
-		!openRouter.busy && openRouter.accounts.length > 0;
-	const [providerDialogOpen, setProviderDialogOpen] = useState(false);
-	const [platonDialogOpen, setPlatonDialogOpen] = useState(false);
-	const [metaDialogOpen, setMetaDialogOpen] = useState(false);
-	function refresh() {
-		if (provider === "favorites") return;
-		if (visible("claude") && !claude.isBusy && claude.state)
-			claude.refreshQuotas(null);
-		if (visible("codex") && !codex.isBusy && !codex.isLoading)
-			codex.refreshAll();
-		if (visible("platon") && !platon.isBusy && !platon.isLoading)
-			void platon.refreshAll();
-		if (visible("meta") && !meta.isBusy && !meta.isLoading)
-			void meta.refreshAll();
-		if (visible("openrouter") && canRefreshOpenRouter)
-			void openRouter.refresh(openRouter.accounts.map((account) => account.id));
-	}
-	function addSelectedProvider(selected: ProviderId) {
-		setProviderDialogOpen(false);
-		if (selected === "claude") void claude.addAccount();
-		if (selected === "codex") void codex.beginLogin();
-		if (selected === "platon") setPlatonDialogOpen(true);
-		if (selected === "meta") setMetaDialogOpen(true);
-		if (selected === "openrouter") setOpenRouterDialogOpen(true);
-	}
-	function addAccount() {
-		if (overview) setProviderDialogOpen(true);
-		else addSelectedProvider(provider as ProviderId);
-	}
-	const unavailable = {
-		claude: claude.isBusy || !claude.state,
-		codex: codex.isBusy || codex.isLoading,
-		platon: platon.isBusy || platon.isLoading,
-		meta: meta.isBusy || meta.isLoading,
-		openrouter: !canRefreshOpenRouter,
-	};
-	const refreshDisabled =
-		provider === "favorites" ||
-		(provider === "all"
-			? Object.values(unavailable).every(Boolean)
-			: unavailable[provider]);
-	const addDisabled =
-		!overview &&
-		provider !== "openrouter" &&
-		unavailable[provider as ProviderId];
+	const {
+		provider,
+		setProvider,
+		overview,
+		favorites,
+		visible,
+		claude,
+		codex,
+		platon,
+		meta,
+		openRouter,
+		openRouterDialogOpen,
+		setOpenRouterDialogOpen,
+		providerDialogOpen,
+		setProviderDialogOpen,
+		platonDialogOpen,
+		setPlatonDialogOpen,
+		metaDialogOpen,
+		setMetaDialogOpen,
+		refresh,
+		addSelectedProvider,
+		addAccount,
+		refreshDisabled,
+		addDisabled,
+	} = useCodingPlansPage(initialProvider);
 	return (
 		<PageShell
 			title={t("codingPlans.codingplans")}
@@ -131,7 +75,7 @@ export function CodingPlansPage({
 										aria-pressed={provider === item.id}
 										onClick={() => setProvider(item.id)}
 									>
-										{item.label}
+										{"labelKey" in item ? t(item.labelKey) : item.label}
 									</Button>
 								</div>
 							))}

@@ -1,6 +1,7 @@
 use agents_manager_core::{
     domain::{SyncApplyRequest, SyncPreviewItem},
     error::CoreError,
+    library::ImportSkillFile,
 };
 use std::sync::Mutex;
 
@@ -9,6 +10,7 @@ struct PreviewRecord {
     fingerprint: String,
     paths: Vec<String>,
     previews: Vec<SyncPreviewItem>,
+    aux_snapshots: Vec<Vec<ImportSkillFile>>,
 }
 #[derive(Default)]
 pub struct PreviewState(Mutex<Option<PreviewRecord>>);
@@ -19,6 +21,7 @@ pub fn store_preview(
     fingerprint: String,
     paths: Vec<String>,
     previews: Vec<SyncPreviewItem>,
+    aux_snapshots: Vec<Vec<ImportSkillFile>>,
 ) -> Result<(), CoreError> {
     *state.0.lock().map_err(|e| CoreError::IoError {
         message: e.to_string(),
@@ -27,6 +30,7 @@ pub fn store_preview(
         fingerprint,
         paths,
         previews,
+        aux_snapshots,
     });
     Ok(())
 }
@@ -36,10 +40,10 @@ pub fn take_preview(
     request: &SyncApplyRequest,
     fingerprint: &str,
     paths: &[String],
-) -> Option<Vec<SyncPreviewItem>> {
+) -> Option<(Vec<SyncPreviewItem>, Vec<Vec<ImportSkillFile>>)> {
     let record = state.0.lock().ok()?.take()?;
     if record.request == *request && record.fingerprint == fingerprint && record.paths == paths {
-        Some(record.previews)
+        Some((record.previews, record.aux_snapshots))
     } else {
         None
     }
@@ -69,7 +73,15 @@ mod tests {
         };
         let state = PreviewState::default();
         assert!(take_preview(&state, &request, "source", &[]).is_none());
-        store_preview(&state, request.clone(), "source".into(), vec![], vec![]).unwrap();
+        store_preview(
+            &state,
+            request.clone(),
+            "source".into(),
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
         assert!(take_preview(&state, &request, "changed", &[]).is_none());
         store_preview(
             &state,
@@ -77,14 +89,31 @@ mod tests {
             "source".into(),
             vec!["original".into()],
             vec![],
+            vec![],
         )
         .unwrap();
         assert!(take_preview(&state, &request, "source", &["other".into()]).is_none());
-        store_preview(&state, request.clone(), "source".into(), vec![], vec![]).unwrap();
+        store_preview(
+            &state,
+            request.clone(),
+            "source".into(),
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
         let mut changed = request.clone();
         changed.targets[0].expected_sha256 = Some("modified".into());
         assert!(take_preview(&state, &changed, "source", &[]).is_none());
-        store_preview(&state, request.clone(), "source".into(), vec![], vec![]).unwrap();
+        store_preview(
+            &state,
+            request.clone(),
+            "source".into(),
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
         assert!(take_preview(&state, &request, "source", &[]).is_some());
         assert!(take_preview(&state, &request, "source", &[]).is_none());
     }

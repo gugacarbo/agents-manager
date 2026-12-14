@@ -27,7 +27,7 @@ fn literal_secrets_require_confirmation() {
 }
 
 #[test]
-fn rule_always_copies_and_skill_symlink_sync_and_broken_status() {
+fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
     let tmp = tempdir().unwrap();
     let lib = tmp.path().join("library");
     let rule_dest = tmp.path().join("target.md");
@@ -59,7 +59,7 @@ fn rule_always_copies_and_skill_symlink_sync_and_broken_status() {
     };
     let rule_previews =
         library::preview_sync(&lib, &rule_item.id, std::slice::from_ref(&rule_target)).unwrap();
-    assert_eq!(rule_previews[0].strategy, SyncStrategy::Copy);
+    assert_eq!(rule_previews[0].strategy, SyncStrategy::Symlink);
     let rule_results = library::apply_sync(
         &lib,
         &tmp.path().join("backups"),
@@ -69,9 +69,9 @@ fn rule_always_copies_and_skill_symlink_sync_and_broken_status() {
     )
     .unwrap();
     assert!(rule_results[0].applied);
-    assert_eq!(rule_results[0].strategy_used, SyncStrategy::Copy);
+    assert_eq!(rule_results[0].strategy_used, SyncStrategy::Symlink);
     assert!(
-        !fs::symlink_metadata(&rule_dest)
+        fs::symlink_metadata(&rule_dest)
             .unwrap()
             .file_type()
             .is_symlink()
@@ -225,7 +225,10 @@ fn conflict_and_explicit_copy_fallback() {
     .unwrap();
     assert!(r[0].applied);
     assert_eq!(
-        fs::read_to_string(r[0].backup_path.as_ref().unwrap()).unwrap(),
+        fs::read_to_string(
+            std::path::Path::new(r[0].backup_path.as_ref().unwrap()).join("SKILL.md")
+        )
+        .unwrap(),
         "external"
     );
 
@@ -353,7 +356,10 @@ fn skill_copy_fallback_updates_existing_files_with_backups() {
         "new helper"
     );
     assert_eq!(
-        fs::read_to_string(result[0].backup_path.as_ref().unwrap()).unwrap(),
+        fs::read_to_string(
+            std::path::Path::new(result[0].backup_path.as_ref().unwrap()).join("SKILL.md")
+        )
+        .unwrap(),
         "old"
     );
 }
@@ -853,6 +859,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
         None,
         None,
         None,
+        &[],
     )
     .unwrap();
     assert_eq!(remote_skill_preview.strategy, SyncStrategy::Copy);
@@ -870,11 +877,12 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
         Some("# Remote Skill"),
         None,
         Some(fp.clone()),
+        &[],
     )
     .unwrap();
     assert!(!remote_skill_unchanged.changed);
 
-    // 2) Record remote link with a path that does NOT exist locally -> status must be InSync
+    // 2) Record remote link with a path that does NOT exist locally -> status is Unknown (unverified)
     library::record_remote_sync_link(
         &source_dir,
         &state_dir,
@@ -888,7 +896,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     let targets = library::list_state_targets(&state_dir, &skill_item.id).unwrap();
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].ssh_env_id.as_deref(), Some("env-1"));
-    assert_eq!(targets[0].status, SyncTargetStatus::InSync);
+    assert_eq!(targets[0].status, SyncTargetStatus::Unknown);
 
     // 3) External SSH library items assemble targets cleanly
     let assembled = library::list_items_from_external(
@@ -904,7 +912,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     )
     .unwrap();
     assert_eq!(assembled.len(), 1);
-    assert_eq!(assembled[0].targets[0].status, SyncTargetStatus::InSync);
+    assert_eq!(assembled[0].targets[0].status, SyncTargetStatus::Unknown);
 
     // 4) compute_proposed_content & detect_item_secrets helpers
     let merged = library::compute_proposed_content(
@@ -1026,6 +1034,7 @@ fn empty_and_whitespace_json_targets_merge_cleanly_and_invalid_json_reports_path
         Some(""),
         None,
         None,
+        &[],
     )
     .unwrap();
     assert!(remote_preview.changed);
@@ -1064,4 +1073,885 @@ fn empty_and_whitespace_json_targets_merge_cleanly_and_invalid_json_reports_path
         }
         other => panic!("expected SyntaxError, got {other:?}"),
     }
+}
+
+#[test]
+fn index_source_path_outside_library_is_repaired_and_phantom_is_flagged_missing() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let outside_dir = tmp.path().join("outside");
+    fs::create_dir_all(&lib).unwrap();
+    fs::create_dir_all(&outside_dir).unwrap();
+    let outside_file = outside_dir.join("evil.md");
+    fs::write(&outside_file, "outside-secret").unwrap();
+    fs::write(
+        lib.join("index.json"),
+        format!(
+            r#"[{{"id":"rules--evil","category":"rules","name":"evil","sourcePath":"{}"}}]"#,
+            outside_file.display()
+        ),
+    )
+    .unwrap();
+
+    // Phantom (derived inside path does not exist): listed as a ghost flagged
+    // `source_missing` (removable in the UI), and the outside file is never
+    // read as the item.
+    let items = library::list_items(&lib).unwrap();
+    assert_eq!(items.len(), 1, "phantom must stay listed: {items:?}");
+    assert!(items[0].source_missing);
+    assert!(library::read_item(&lib, "rules--evil").is_err());
+
+    // Saving the item writes inside the library, never to the outside path.
+    let saved = library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: Some("rules--evil".into()),
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "evil".into(),
+            content: "inside-content".into(),
+            confirm_literal_secrets: None,
+        },
+    )
+    .unwrap();
+    assert!(
+        saved
+            .source_path
+            .starts_with(lib.to_string_lossy().as_ref())
+    );
+    assert_eq!(fs::read_to_string(&outside_file).unwrap(), "outside-secret");
+    assert_eq!(
+        library::read_item(&lib, "rules--evil").unwrap().content,
+        "inside-content"
+    );
+
+    // Re-tamper the index to point outside again; delete must remove the
+    // inside file and leave the outside file untouched.
+    fs::write(
+        lib.join("index.json"),
+        format!(
+            r#"[{{"id":"rules--evil","category":"rules","name":"evil","sourcePath":"{}"}}]"#,
+            outside_file.display()
+        ),
+    )
+    .unwrap();
+    // Disk scan finds the inside file, so re-pointing alone is repaired;
+    // remove the inside file to force derivation to the inside path, then
+    // recreate a sentinel there via save, then tamper again and delete.
+    let _ = fs::remove_file(lib.join("rules/evil.md"));
+    library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: Some("rules--evil".into()),
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "evil".into(),
+            content: "inside-again".into(),
+            confirm_literal_secrets: None,
+        },
+    )
+    .unwrap();
+    let inside_file = lib.join("rules/evil.md");
+    assert!(inside_file.exists());
+    library::delete_item(&lib, "rules--evil").unwrap();
+    assert!(!inside_file.exists());
+    assert_eq!(fs::read_to_string(&outside_file).unwrap(), "outside-secret");
+}
+
+#[test]
+fn missing_source_file_is_listed_as_ghost_but_item_can_be_deleted() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let item = create(&lib, ConfigCategory::Rules, "content");
+    fs::remove_file(&item.source_path).unwrap();
+    let listed = library::list_items(&lib).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].source_missing);
+    // Ghost remains omitted from sync/preview: source reads/preview fail.
+    assert!(library::read_item(&lib, &item.id).is_err());
+    library::delete_item(&lib, &item.id).unwrap();
+    assert!(library::list_items(&lib).unwrap().is_empty());
+}
+
+#[test]
+fn save_rejects_source_path_escaping_via_symlinked_parent() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(lib.join("rules")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, lib.join("rules/escape")).unwrap();
+    // Tampered index points at a not-yet-existing leaf under a symlinked
+    // parent inside the library that resolves outside it.
+    let evil = lib.join("rules/escape/evil.md");
+    fs::write(
+        lib.join("index.json"),
+        format!(
+            r#"[{{"id":"rules--evil","category":"rules","name":"evil","sourcePath":"{}"}}]"#,
+            evil.display()
+        ),
+    )
+    .unwrap();
+    let saved = library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: Some("rules--evil".into()),
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "evil".into(),
+            content: "inside-content".into(),
+            confirm_literal_secrets: None,
+        },
+    )
+    .unwrap();
+    assert!(
+        !saved
+            .source_path
+            .starts_with(outside.to_string_lossy().as_ref())
+    );
+    assert!(!outside.join("evil.md").exists());
+}
+
+#[test]
+fn delete_clears_local_links_and_unlink_still_removes_managed_symlink() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let dest = tmp.path().join("skill-target/SKILL.md");
+    let item = create(&lib, ConfigCategory::Skills, "content");
+    let t = target(&dest, ConfigCategory::Skills, ConfigFormat::Markdown, false);
+    let p = library::preview_sync(&lib, &item.id, std::slice::from_ref(&t)).unwrap();
+    let r = library::apply_sync(
+        &lib,
+        &tmp.path().join("backup"),
+        &item.id,
+        std::slice::from_ref(&t),
+        &p,
+    )
+    .unwrap();
+    assert!(r[0].applied);
+    assert_eq!(
+        library::list_state_targets(&lib, &item.id).unwrap().len(),
+        1
+    );
+
+    library::delete_item(&lib, &item.id).unwrap();
+    assert!(
+        library::list_state_targets(&lib, &item.id)
+            .unwrap()
+            .is_empty()
+    );
+
+    library::unlink(&lib, &item.id, &dest).unwrap();
+    assert!(fs::symlink_metadata(dest.parent().unwrap()).is_err());
+}
+
+#[test]
+fn links_are_scoped_to_their_source() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    library::record_remote_sync_link(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-1",
+        AgentKind::ClaudeCode,
+        "/remote/CLAUDE.md",
+        "deadbeef",
+    )
+    .unwrap();
+
+    // Local listing must not claim the SSH link.
+    let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert_eq!(local.len(), 1);
+    assert!(local[0].targets.is_empty());
+
+    let external = [ExternalLibraryItem {
+        id: item.id.clone(),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "content".into(),
+        source_path: "/remote/lib/rules/example.md".into(),
+        has_literal_secrets: false,
+    }];
+    let scoped = library::list_items_from_external_scoped(&external, &state_dir, "env-1").unwrap();
+    assert_eq!(scoped[0].targets.len(), 1);
+    assert_eq!(scoped[0].targets[0].status, SyncTargetStatus::Unknown);
+    let other_env =
+        library::list_items_from_external_scoped(&external, &state_dir, "env-2").unwrap();
+    assert!(other_env[0].targets.is_empty());
+}
+
+#[test]
+fn unlink_is_scoped_by_ssh_env_id() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    let shared_path = "/shared/AGENTS.md";
+    library::record_remote_sync_link(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-1",
+        AgentKind::ClaudeCode,
+        shared_path,
+        "deadbeef",
+    )
+    .unwrap();
+    // A local link with the same item+path coexists (written directly).
+    fs::create_dir_all(&state_dir).unwrap();
+    let mut state: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(state_dir.join("sync-state.json")).unwrap())
+            .unwrap();
+    state.push(serde_json::json!({
+        "itemId": item.id, "targetPath": shared_path, "agent": "claude-code",
+        "scope": "global", "strategy": "copy", "lastSyncedSha256": "cafe",
+        "syncedAt": "2026-01-01T00:00:00Z"
+    }));
+    fs::write(
+        state_dir.join("sync-state.json"),
+        serde_json::to_string_pretty(&state).unwrap(),
+    )
+    .unwrap();
+
+    // Scoped SSH unlink removes only the SSH link.
+    library::unlink_with_state_scoped(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        std::path::Path::new(shared_path),
+        Some("env-1"),
+    )
+    .unwrap();
+    let remaining = library::list_state_targets(&state_dir, &item.id).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining[0].ssh_env_id.is_none());
+
+    // Legacy unlink (no env) removes the remaining local link.
+    library::unlink_with_state(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        std::path::Path::new(shared_path),
+    )
+    .unwrap();
+    assert!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn skill_copy_removes_obsolete_aux_and_registers_library_fingerprint() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("lib");
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("SKILL.md"), "skill-v1").unwrap();
+    fs::write(src.join("old.txt"), "old aux").unwrap();
+    fs::write(src.join("keep.txt"), "keep aux").unwrap();
+    let item = library::promote(
+        &lib,
+        target(
+            &src.join("SKILL.md"),
+            ConfigCategory::Skills,
+            ConfigFormat::Markdown,
+            false,
+        )
+        .entry,
+        "demo",
+        None,
+        None,
+    )
+    .unwrap();
+    let dest = tmp.path().join("dest/demo/SKILL.md");
+    let t = target(&dest, ConfigCategory::Skills, ConfigFormat::Markdown, true);
+    let p = library::preview_sync(&lib, &item.id, std::slice::from_ref(&t)).unwrap();
+    let aux_paths: Vec<&str> = p[0]
+        .skill_aux_files
+        .iter()
+        .map(|aux| aux.relative_path.as_str())
+        .collect();
+    assert!(
+        aux_paths.contains(&"old.txt"),
+        "aux inventory: {aux_paths:?}"
+    );
+    let r = library::apply_sync(
+        &lib,
+        &tmp.path().join("backup"),
+        &item.id,
+        std::slice::from_ref(&t),
+        &p,
+    )
+    .unwrap();
+    assert!(r[0].applied, "{:?}", r[0].error);
+    assert_eq!(
+        fs::read_to_string(dest.parent().unwrap().join("old.txt")).unwrap(),
+        "old aux"
+    );
+
+    // Remove the auxiliary from the library source and resync with copy.
+    let lib_skill_dir = std::path::Path::new(&item.source_path)
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    fs::remove_file(lib_skill_dir.join("old.txt")).unwrap();
+    let p2 = library::preview_sync(&lib, &item.id, std::slice::from_ref(&t)).unwrap();
+    assert!(p2[0].changed);
+    let removed = p2[0]
+        .skill_aux_files
+        .iter()
+        .find(|aux| aux.relative_path == "old.txt")
+        .unwrap();
+    assert!(removed.changed);
+    assert!(removed.proposed_sha256.is_none());
+    let r2 = library::apply_sync(
+        &lib,
+        &tmp.path().join("backup"),
+        &item.id,
+        std::slice::from_ref(&t),
+        &p2,
+    )
+    .unwrap();
+    assert!(r2[0].applied, "{:?}", r2[0].error);
+    // The previous tree (including the removed auxiliary) was backed up
+    // before the staging swap.
+    let backup_dir = r2[0].backup_path.as_ref().unwrap();
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(backup_dir).join("old.txt")).unwrap(),
+        "old aux"
+    );
+    assert!(std::path::Path::new(backup_dir).join("SKILL.md").is_file());
+    assert!(!dest.parent().unwrap().join("old.txt").exists());
+    assert_eq!(
+        library::list_items(&lib).unwrap()[0].targets[0].status,
+        SyncTargetStatus::InSync
+    );
+
+    // A stale auxiliary reappearing at the target must surface as drift,
+    // proving the recorded digest is the library fingerprint.
+    fs::write(dest.parent().unwrap().join("old.txt"), "old aux").unwrap();
+    assert_eq!(
+        library::list_items(&lib).unwrap()[0].targets[0].status,
+        SyncTargetStatus::Drifted
+    );
+}
+
+#[test]
+fn apply_continues_after_state_persist_failure_and_recovers_on_retry() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let backups = tmp.path().join("backups");
+    let item = create(&source_dir, ConfigCategory::Rules, "rule-body");
+    let dest1 = tmp.path().join("t1/rule.md");
+    let dest2 = tmp.path().join("t2/rule.md");
+    let targets = vec![
+        target(&dest1, ConfigCategory::Rules, ConfigFormat::Markdown, true),
+        target(&dest2, ConfigCategory::Rules, ConfigFormat::Markdown, true),
+    ];
+    let previews =
+        library::preview_sync_with_state(&source_dir, &state_dir, &item.id, &targets).unwrap();
+
+    // Sabotage sync-state.json persistence: it is a directory.
+    fs::create_dir_all(state_dir.join("sync-state.json")).unwrap();
+    let results = library::apply_sync_with_state(
+        &source_dir,
+        &state_dir,
+        &backups,
+        &item.id,
+        &targets,
+        &previews,
+    )
+    .unwrap();
+    assert_eq!(results.len(), 2, "every target must be attempted");
+    assert!(results.iter().all(|result| !result.applied));
+    assert!(results.iter().all(|result| result.error.is_some()));
+    // Files were written; only state recording failed.
+    assert_eq!(fs::read_to_string(&dest1).unwrap(), "rule-body");
+    assert_eq!(fs::read_to_string(&dest2).unwrap(), "rule-body");
+
+    // Retry after removing the sabotage records the links.
+    fs::remove_dir(state_dir.join("sync-state.json")).unwrap();
+    let previews2 =
+        library::preview_sync_with_state(&source_dir, &state_dir, &item.id, &targets).unwrap();
+    let results2 = library::apply_sync_with_state(
+        &source_dir,
+        &state_dir,
+        &backups,
+        &item.id,
+        &targets,
+        &previews2,
+    )
+    .unwrap();
+    assert!(results2.iter().all(|result| result.applied));
+    let listed = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert_eq!(listed[0].targets.len(), 2);
+}
+
+#[test]
+fn apply_reports_partial_failure_per_target() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("lib");
+    let item = create(&lib, ConfigCategory::Rules, "body");
+    let good = tmp.path().join("good/rule.md");
+    let conflicted = tmp.path().join("conflicted/rule.md");
+    let targets = vec![
+        target(&good, ConfigCategory::Rules, ConfigFormat::Markdown, true),
+        target(
+            &conflicted,
+            ConfigCategory::Rules,
+            ConfigFormat::Markdown,
+            true,
+        ),
+    ];
+    let previews = library::preview_sync(&lib, &item.id, &targets).unwrap();
+    // External edit on the second target between preview and apply.
+    fs::create_dir_all(conflicted.parent().unwrap()).unwrap();
+    fs::write(&conflicted, "external").unwrap();
+    let results = library::apply_sync(
+        &lib,
+        &tmp.path().join("backups"),
+        &item.id,
+        &targets,
+        &previews,
+    )
+    .unwrap();
+    assert_eq!(results.len(), 2);
+    assert!(results[0].applied, "{:?}", results[0].error);
+    assert!(!results[1].applied);
+    assert!(matches!(
+        results[1].error,
+        Some(CoreError::ExternalConflict)
+    ));
+    assert_eq!(fs::read_to_string(&good).unwrap(), "body");
+    assert_eq!(fs::read_to_string(&conflicted).unwrap(), "external");
+    let listed = library::list_items(&lib).unwrap();
+    assert_eq!(listed[0].targets.len(), 1);
+}
+
+#[test]
+fn import_candidate_carries_source_fingerprint() {
+    use agents_manager_core::library::{ImportSourceEntry, build_import_candidates_with_state};
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let sources = vec![ImportSourceEntry {
+        agent: AgentKind::ClaudeCode,
+        category: ConfigCategory::Rules,
+        format: ConfigFormat::Markdown,
+        source_kind: agents_manager_core::domain::ImportSourceKind::Global,
+        source_label: "Global".into(),
+        project_id: None,
+        ssh_env_id: None,
+        source_path: "/home/u/global-rule.md".into(),
+        label: "global-rule.md".into(),
+        content: "v1".into(),
+        has_aux_secrets: false,
+        source_fingerprint: None,
+    }];
+    let candidates = build_import_candidates_with_state(&lib, &lib, &sources).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].source_sha256.len(), 64);
+    assert_eq!(
+        candidates[0].source_sha256,
+        agents_manager_core::library::content_sha256(b"v1")
+    );
+}
+
+#[test]
+fn legacy_unlink_with_only_ssh_link_is_explicit_error_and_retains_link() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = library::save_item(
+        &source_dir,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "scoped".into(),
+            content: "body".into(),
+            confirm_literal_secrets: None,
+        },
+    )
+    .unwrap();
+    let shared_path = "/shared/AGENTS.md";
+    library::record_remote_sync_link(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-1",
+        AgentKind::ClaudeCode,
+        shared_path,
+        "deadbeef",
+    )
+    .unwrap();
+    // Unscoped legacy unlink must not silently remove the SSH link.
+    assert!(
+        library::unlink_with_state(
+            &source_dir,
+            &state_dir,
+            &item.id,
+            std::path::Path::new(shared_path),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .len(),
+        1
+    );
+    // Scoped unlink removes exactly that link.
+    library::unlink_with_state_scoped(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        std::path::Path::new(shared_path),
+        Some("env-1"),
+    )
+    .unwrap();
+    assert!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_skill_md_is_discovered_and_not_missing() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let real = tmp.path().join("real-skill.md");
+    fs::write(&real, "# Linked skill").unwrap();
+    let dir = lib.join("skills").join("linked");
+    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("SKILL.md")).unwrap();
+    let items = library::list_items(&lib).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, "skills--linked");
+    assert!(!items[0].source_missing);
+    assert_eq!(
+        library::read_item(&lib, &items[0].id).unwrap().content,
+        "# Linked skill"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_root_skill_md_syncs_end_to_end_and_preview_carries_project_id() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let item = library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Skills,
+            agent: None,
+            name: "linked-sync".into(),
+            content: "# Original".into(),
+            confirm_literal_secrets: Some(true),
+        },
+    )
+    .unwrap();
+    let skill_dir = std::path::Path::new(&item.source_path)
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let real = tmp.path().join("real-skill.md");
+    fs::write(&real, "# Linked skill").unwrap();
+    fs::remove_file(skill_dir.join("SKILL.md")).unwrap();
+    std::os::unix::fs::symlink(&real, skill_dir.join("SKILL.md")).unwrap();
+    fs::create_dir_all(skill_dir.join("refs")).unwrap();
+    fs::write(skill_dir.join("refs/guide.md"), "# Guide").unwrap();
+
+    let dest = tmp.path().join("target/linked-sync/SKILL.md");
+    let target = ResolvedSyncTarget {
+        entry: ConfigFileEntry {
+            agent: AgentKind::Codex,
+            category: ConfigCategory::Skills,
+            label: "linked-sync".into(),
+            path: dest.display().to_string(),
+            format: ConfigFormat::Markdown,
+            exists: false,
+        },
+        scope: ConfigScope::Project,
+        project_id: Some("proj-a".into()),
+        ssh_env_id: None,
+        copy: true,
+    };
+    let previews = library::preview_sync(&lib, &item.id, std::slice::from_ref(&target)).unwrap();
+    assert_eq!(previews[0].project_id.as_deref(), Some("proj-a"));
+    assert_eq!(previews[0].proposed_content, "# Linked skill");
+    assert!(
+        previews[0]
+            .skill_aux_files
+            .iter()
+            .any(|f| f.relative_path == "refs/guide.md" && f.changed)
+    );
+    let results = library::apply_sync(
+        &lib,
+        &tmp.path().join("backups"),
+        &item.id,
+        std::slice::from_ref(&target),
+        &previews,
+    )
+    .unwrap();
+    assert!(results[0].applied, "{results:?}");
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "# Linked skill");
+    assert_eq!(
+        fs::read_to_string(dest.parent().unwrap().join("refs/guide.md")).unwrap(),
+        "# Guide"
+    );
+    assert!(!fs::symlink_metadata(dest).unwrap().file_type().is_symlink());
+    // Fingerprint from the symlinked leaf matches the applied regular tree.
+    let previews2 = library::preview_sync(&lib, &item.id, std::slice::from_ref(&target)).unwrap();
+    assert!(!previews2[0].changed);
+
+    // Aux symlinks stay rejected under the same policy.
+    fs::remove_file(skill_dir.join("refs/guide.md")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", skill_dir.join("refs/guide.md")).unwrap();
+    assert!(library::preview_sync(&lib, &item.id, std::slice::from_ref(&target)).is_err());
+}
+
+#[test]
+fn import_overwrite_skill_backs_up_previous_tree_before_replace() {
+    use agents_manager_core::domain::{
+        ImportConflictAction, ImportSourceKind, LibraryImportItemStatus, LibraryImportSelection,
+    };
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let state = tmp.path().join("state");
+    let make_sel = |action| LibraryImportSelection {
+        candidate_id: "c1".into(),
+        category: ConfigCategory::Skills,
+        agent: None,
+        name: "demo".into(),
+        source_kind: ImportSourceKind::Global,
+        source_path: "/home/u/.claude/skills/demo/SKILL.md".into(),
+        project_id: None,
+        ssh_env_id: None,
+        mcp_server_name: None,
+        conflict_action: action,
+        confirm_literal_secrets: None,
+        source_sha256: None,
+    };
+    let aux_v1 = vec![ImportSkillFile {
+        relative_path: "refs/old.md".into(),
+        bytes: b"old aux".to_vec(),
+    }];
+    let first = library::import_single_item_with_state(
+        &lib,
+        &state,
+        &make_sel(ImportConflictAction::Overwrite),
+        "# v1",
+        Some(&aux_v1),
+        None,
+    );
+    assert_eq!(
+        first.status,
+        LibraryImportItemStatus::Imported,
+        "{:?}",
+        first.error
+    );
+    let second = library::import_single_item_with_state(
+        &lib,
+        &state,
+        &make_sel(ImportConflictAction::Overwrite),
+        "# v2",
+        Some(&[]),
+        None,
+    );
+    assert_eq!(
+        second.status,
+        LibraryImportItemStatus::Overwritten,
+        "{:?}",
+        second.error
+    );
+    let skill_dir = lib.join("skills").join("demo");
+    assert_eq!(
+        fs::read_to_string(skill_dir.join("SKILL.md")).unwrap(),
+        "# v2"
+    );
+    assert!(!skill_dir.join("refs/old.md").exists());
+    // Previous tree (SKILL.md + aux) was snapshotted under state backups.
+    let backups = state.join("backups");
+    let mut found = false;
+    for entry in fs::read_dir(&backups).unwrap() {
+        let path = entry.unwrap().path();
+        if path.join("SKILL.md").exists()
+            && fs::read_to_string(path.join("SKILL.md")).unwrap() == "# v1"
+            && fs::read_to_string(path.join("refs/old.md")).unwrap() == "old aux"
+        {
+            found = true;
+        }
+    }
+    assert!(
+        found,
+        "expected a backup bucket with the previous skill tree"
+    );
+}
+
+#[test]
+fn corrupt_sync_state_is_quarantined_and_listing_starts_empty() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let state = tmp.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("sync-state.json"), "{not valid json").unwrap();
+    let item = library::save_item_with_state(
+        &lib,
+        &state,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "survivor".into(),
+            content: "body".into(),
+            confirm_literal_secrets: None,
+        },
+    )
+    .unwrap();
+    // Listing works (does not fail the whole catalog) with an empty link set.
+    let listed = library::list_items_with_state(&lib, &state).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, item.id);
+    assert!(listed[0].targets.is_empty());
+    // The corrupt file was renamed aside, dated, content preserved.
+    let quarantined: Vec<_> = fs::read_dir(&state)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .starts_with("sync-state.json.quarantine-")
+            })
+        })
+        .collect();
+    assert_eq!(quarantined.len(), 1);
+    assert_eq!(
+        fs::read_to_string(&quarantined[0]).unwrap(),
+        "{not valid json"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn corrupt_sync_state_rename_failure_propagates_instead_of_starting_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let state = tmp.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("sync-state.json"), "{not valid json").unwrap();
+    // Read-only state dir: the quarantine rename must fail, and links()
+    // must surface that instead of silently returning an empty link set.
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = library::list_items_with_state(&lib, &state);
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        result.is_err(),
+        "rename failure must propagate, got {result:?}"
+    );
+    // The corrupt file is still there (nothing was silently dropped).
+    assert_eq!(
+        fs::read_to_string(state.join("sync-state.json")).unwrap(),
+        "{not valid json"
+    );
+}
+
+#[test]
+fn import_discovery_warnings_cover_invalid_parse_and_slug() {
+    use agents_manager_core::library::{ImportSourceEntry, build_import_candidates_with_warnings};
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let base = |category, content: &str, label: &str, path: &str| ImportSourceEntry {
+        agent: AgentKind::ClaudeCode,
+        category,
+        format: ConfigFormat::Json,
+        source_kind: agents_manager_core::domain::ImportSourceKind::Global,
+        source_label: "Global".into(),
+        project_id: None,
+        ssh_env_id: None,
+        source_path: path.into(),
+        label: label.into(),
+        content: content.into(),
+        has_aux_secrets: false,
+        source_fingerprint: None,
+    };
+    let sources = vec![
+        base(
+            ConfigCategory::Mcps,
+            "{broken",
+            "broken.json",
+            "/x/broken.json",
+        ),
+        base(
+            ConfigCategory::Mcps,
+            r#"{"mcpServers":{"!!!":{"command":"x"}}}"#,
+            "bad-slug.json",
+            "/x/bad-slug.json",
+        ),
+        base(
+            ConfigCategory::Mcps,
+            r#"{"mcpServers":{"ok":{"command":"x"}}}"#,
+            "ok.json",
+            "/x/ok.json",
+        ),
+    ];
+    let (candidates, warnings) =
+        build_import_candidates_with_warnings(&lib, &lib, &sources).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].name, "ok");
+    assert!(
+        warnings.iter().any(|w| w.source_path == "/x/broken.json"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|w| w.source_path == "/x/bad-slug.json"),
+        "{warnings:?}"
+    );
+    assert!(warnings.iter().all(|w| w.source_label == "Global"));
+    assert!(warnings.iter().all(|w| !w.message.is_empty()));
+}
+
+#[test]
+fn save_update_rename_rejects_duplicate_name_in_same_scope() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let mk = |name: &str| SaveLibraryItemRequest {
+        item_id: None,
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: name.into(),
+        content: "body".into(),
+        confirm_literal_secrets: None,
+    };
+    let alpha = library::save_item(&lib, &mk("alpha")).unwrap();
+    let beta = library::save_item(&lib, &mk("beta")).unwrap();
+    // Renaming beta onto alpha's slug in the same category+agent scope fails.
+    let dup = SaveLibraryItemRequest {
+        item_id: Some(beta.id.clone()),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "Alpha".into(),
+        content: "body2".into(),
+        confirm_literal_secrets: None,
+    };
+    assert!(library::save_item(&lib, &dup).is_err());
+    // Renaming to its own name (any case) still works.
+    let own = SaveLibraryItemRequest {
+        item_id: Some(alpha.id.clone()),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "ALPHA".into(),
+        content: "body3".into(),
+        confirm_literal_secrets: None,
+    };
+    library::save_item(&lib, &own).unwrap();
 }

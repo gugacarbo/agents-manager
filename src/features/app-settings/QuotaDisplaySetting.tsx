@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,10 +26,12 @@ import {
 import {
 	QUOTA_REFRESH_MAX_MINUTES,
 	QUOTA_REFRESH_MIN_MINUTES,
+	type QuotaRefreshIntervalMinutes,
 	setQuotaRefreshInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
 import { i18n } from "@/lib/i18n";
+import { appPreferencesQueryKey } from "@/lib/ipc/preferences";
 import { QuotaGaugePreview } from "./QuotaGaugePreview";
 
 function isValidIntervalInput(value: string): boolean {
@@ -43,7 +46,17 @@ function isValidIntervalInput(value: string): boolean {
 
 export function QuotaDisplaySetting() {
 	const { t } = useTranslation();
+	const queryClient = useQueryClient();
 	const quotaDisplay = useQuotaDisplay();
+
+	/** Persists the interval; cache updates on success, toast + rollback (inside the hook) on failure. */
+	function saveRefreshInterval(next: QuotaRefreshIntervalMinutes) {
+		void setQuotaRefreshInterval(next, (saved) => {
+			queryClient.setQueryData(appPreferencesQueryKey, saved);
+		}).catch(() => {
+			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
+		});
+	}
 	const refreshInterval = useQuotaRefreshInterval();
 	const pollingEnabled = refreshInterval !== null;
 	const [minutesInput, setMinutesInput] = useState(() =>
@@ -63,11 +76,7 @@ export function QuotaDisplaySetting() {
 			return;
 		}
 		setIntervalError(null);
-		try {
-			setQuotaRefreshInterval(Number(raw));
-		} catch {
-			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
-		}
+		saveRefreshInterval(Number(raw));
 	}
 
 	function stepInterval(delta: number) {
@@ -81,11 +90,7 @@ export function QuotaDisplaySetting() {
 		setIntervalTouched(true);
 		setMinutesInput(String(next));
 		setIntervalError(null);
-		try {
-			setQuotaRefreshInterval(next);
-		} catch {
-			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
-		}
+		saveRefreshInterval(next);
 	}
 	return (
 		<section aria-labelledby="quota-heading" className="space-y-3">
@@ -208,19 +213,13 @@ export function QuotaDisplaySetting() {
 							aria-label={t("settings.automaticquotaupdates")}
 							checked={pollingEnabled}
 							onCheckedChange={(checked) => {
-								try {
-									setQuotaRefreshInterval(
-										checked
-											? isValidIntervalInput(minutesInput)
-												? Number(minutesInput)
-												: 3
-											: null,
-									);
-								} catch {
-									toast.error(
-										i18n.t("settings.couldnotsavequotarefreshinterval"),
-									);
-								}
+								saveRefreshInterval(
+									checked
+										? isValidIntervalInput(minutesInput)
+											? Number(minutesInput)
+											: 3
+										: null,
+								);
 							}}
 						/>
 					</div>

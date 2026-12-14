@@ -68,6 +68,26 @@ static LAST_TRAY_CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_PROGRAMMATIC_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
 static PINNED_TRAY_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static PROGRAMMATIC_MOVE: AtomicBool = AtomicBool::new(false);
+/// Late `Moved` events (compositor repositioning after our move) are
+/// suppressed for this long instead of the old fixed 25ms flag window.
+const PROGRAMMATIC_MOVE_SUPPRESS: Duration = Duration::from_millis(500);
+static LAST_PROGRAMMATIC_MOVE: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn record_programmatic_move() {
+    PROGRAMMATIC_MOVE.store(true, Ordering::Relaxed);
+    if let Ok(mut guard) = LAST_PROGRAMMATIC_MOVE.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
+fn recently_programmatically_moved() -> bool {
+    PROGRAMMATIC_MOVE.load(Ordering::Relaxed)
+        && LAST_PROGRAMMATIC_MOVE
+            .lock()
+            .ok()
+            .and_then(|guard| *guard)
+            .is_some_and(|instant| instant.elapsed() < PROGRAMMATIC_MOVE_SUPPRESS)
+}
 #[cfg(target_os = "linux")]
 static NEXT_SNI_BUS_SEQ: AtomicU64 = AtomicU64::new(2);
 
@@ -359,6 +379,78 @@ fn compute_popover_position(
     }
 }
 
+/// Clamps a top-left position so the whole popover fits inside the work area
+/// (same bounds `compute_popover_position` applies to click positions).
+fn clamp_popover_position(
+    pos: (i32, i32),
+    work_area_pos: (i32, i32),
+    work_area_size: (u32, u32),
+    popover_size: (u32, u32),
+) -> (i32, i32) {
+    let (work_x, work_y) = work_area_pos;
+    let work_w = i32::try_from(work_area_size.0).unwrap_or(1920);
+    let work_h = i32::try_from(work_area_size.1).unwrap_or(1080);
+    let pop_w = i32::try_from(popover_size.0).unwrap_or(360);
+    let pop_h = i32::try_from(popover_size.1).unwrap_or(400);
+    let min_x = work_x + SCREEN_EDGE_MARGIN;
+    let max_x = (work_x + work_w - pop_w - SCREEN_EDGE_MARGIN).max(min_x);
+    let min_y = work_y + POPOVER_ANCHOR_GAP;
+    let max_y = (work_y + work_h - pop_h - SCREEN_EDGE_MARGIN).max(min_y);
+    (pos.0.clamp(min_x, max_x), pos.1.clamp(min_y, max_y))
+}
+
+/// Converts a StatusNotifierItem point (logical pixels) to physical space
+/// using the scale of the monitor that contains the point in logical space:
+/// `physical = monitor_physical_origin + (logical - monitor_logical_origin) * monitor_scale`,
+/// where a monitor's logical origin/size are its physical ones divided by its
+/// own scale. Using the popover window's scale for every monitor misplaces
+/// the popover on mixed-DPI setups where the clicked monitor differs from
+/// the window's monitor. Returns `None` when no monitor contains the point,
+/// so callers can fall back to the window-scale conversion.
+///
+/// Limitation: deriving logical origins as `physical_origin / scale` assumes
+/// the logical layout is the physical layout scaled per monitor. A compositor
+/// with a fully independent mixed-DPI logical layout (contiguous logical
+/// stacking across different scales) is not perfectly modelled; under the
+/// forced-XWayland configuration the app uses on Linux all monitors share one
+/// scale, where this reduces to the previous absolute conversion.
+fn sni_logical_to_physical(
+    point: (i32, i32),
+    monitors: &[(i32, i32, u32, u32, f64)],
+) -> Option<(i32, i32)> {
+    let valid_scale = |s: f64| if s.is_finite() && s > 0.0 { s } else { 1.0 };
+    for &(x, y, w, h, scale_factor) in monitors {
+        let scale = valid_scale(scale_factor);
+        let logical_origin = (
+            (f64::from(x) / scale).round() as i32,
+            (f64::from(y) / scale).round() as i32,
+        );
+        let logical_size = (
+            (f64::from(w) / scale).round() as i32,
+            (f64::from(h) / scale).round() as i32,
+        );
+        if point.0 >= logical_origin.0
+            && point.0 < logical_origin.0.saturating_add(logical_size.0)
+            && point.1 >= logical_origin.1
+            && point.1 < logical_origin.1.saturating_add(logical_size.1)
+        {
+            let convert = |physical_origin: i32, logical: i32, logical_origin: i32| {
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    (f64::from(physical_origin)
+                        + (f64::from(logical - logical_origin) * scale).round())
+                    .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+                }
+            };
+            return Some((
+                convert(x, point.0, logical_origin.0),
+                convert(y, point.1, logical_origin.1),
+            ));
+        }
+    }
+    None
+}
+
 /// Converts a StatusNotifierItem point (logical pixels) to physical space.
 fn sni_point_to_physical(point: (i32, i32), scale_factor: f64) -> (i32, i32) {
     let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
@@ -422,9 +514,23 @@ fn show_tray_menu<R: tauri::Runtime>(
     click: Option<(i32, i32)>,
 ) {
     let scale_factor = window.scale_factor().unwrap_or(1.0);
-    let click = click
-        .filter(|&(cx, cy)| cx > 0 || cy > 0)
-        .map(|point| sni_point_to_physical(point, scale_factor));
+    let monitors: Vec<(i32, i32, u32, u32, f64)> = app
+        .available_monitors()
+        .map(|monitors| {
+            monitors
+                .iter()
+                .map(|m| {
+                    let pos = m.position();
+                    let size = m.size();
+                    (pos.x, pos.y, size.width, size.height, m.scale_factor())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let click = click.filter(|&(cx, cy)| cx > 0 || cy > 0).map(|point| {
+        sni_logical_to_physical(point, &monitors)
+            .unwrap_or_else(|| sni_point_to_physical(point, scale_factor))
+    });
     let monitor = find_monitor_for_point(app, window, click);
     let (work_pos, work_size) = match monitor {
         Some(m) => {
@@ -448,18 +554,28 @@ fn show_tray_menu<R: tauri::Runtime>(
             target
         }
         None => load_pinned_tray_pos()
-            .filter(|&pinned| {
-                app.available_monitors()
-                    .map(|monitors| {
-                        rect_index_containing(pinned, &monitor_rects(&monitors)).is_some()
-                    })
-                    .unwrap_or(false)
+            .and_then(|pinned| {
+                // A pinned position from a previous session must be clamped
+                // to the work area of the monitor that now contains it --
+                // validating only the top-left corner left the popover
+                // partially off-screen (controls unreachable) after a
+                // resolution/monitor change.
+                let monitors = app.available_monitors().ok()?;
+                let idx = rect_index_containing(pinned, &monitor_rects(&monitors))?;
+                let monitor = monitors.into_iter().nth(idx)?;
+                let work = monitor.work_area();
+                Some(clamp_popover_position(
+                    pinned,
+                    (work.position.x, work.position.y),
+                    (work.size.width, work.size.height),
+                    pop_size,
+                ))
             })
             .unwrap_or_else(|| compute_popover_position(None, work_pos, work_size, pop_size)),
     };
 
     let pos = tauri::Position::Physical(tauri::PhysicalPosition::new(x, y));
-    PROGRAMMATIC_MOVE.store(true, Ordering::Relaxed);
+    record_programmatic_move();
     let _ = window.set_position(pos);
     let _ = window.show();
     let _ = window.unminimize();
@@ -486,7 +602,9 @@ fn show_tray_menu<R: tauri::Runtime>(
                 let _ = w.set_position(pos);
                 present_tray_window_with_server_time(&w);
             }
-            PROGRAMMATIC_MOVE.store(false, Ordering::Relaxed);
+            // Do not clear the flag here: suppression now expires by elapsed
+            // time (see `recently_programmatically_moved`), so a compositor
+            // `Moved` arriving after this 25ms reposition is still ignored.
         });
     });
 }
@@ -1582,19 +1700,26 @@ pub fn handle_window_event<R: tauri::Runtime>(
 ) {
     if window.label() == "main"
         && let tauri::WindowEvent::CloseRequested { api, .. } = event
-        && window.state::<PreferencesState>().minimize_to_tray()
     {
-        api.prevent_close();
-        let _ = window.hide();
+        if window.state::<PreferencesState>().minimize_to_tray() {
+            api.prevent_close();
+            let _ = window.hide();
+        } else {
+            // Without minimize-to-tray, closing the main window must exit:
+            // destroy the (always prevent-close) tray popover so no window
+            // keeps the process alive with only a tray icon.
+            use tauri::Manager as _;
+            if let Some(tray_window) = window.app_handle().get_webview_window(TRAY_MENU_LABEL) {
+                let _ = tray_window.destroy();
+            }
+        }
         return;
     }
 
     if window.label() == TRAY_MENU_LABEL {
         match event {
             tauri::WindowEvent::Moved(pos) => {
-                if !PROGRAMMATIC_MOVE.load(Ordering::Relaxed)
-                    && window.is_visible().unwrap_or(false)
-                {
+                if !recently_programmatically_moved() && window.is_visible().unwrap_or(false) {
                     save_pinned_tray_pos((pos.x, pos.y));
                 }
             }
@@ -1726,6 +1851,23 @@ mod positioning_tests {
     use super::*;
 
     #[test]
+    fn clamp_popover_position_keeps_pinned_popover_inside_work_area() {
+        // Pinned near the right/bottom edges (e.g. after a resolution change).
+        assert_eq!(
+            clamp_popover_position((1900, 1000), (0, 32), (1920, 1048), (320, 400)),
+            (
+                1920 - 320 - SCREEN_EDGE_MARGIN,
+                32 + 1048 - 400 - SCREEN_EDGE_MARGIN
+            )
+        );
+        // Inside positions are unchanged.
+        assert_eq!(
+            clamp_popover_position((500, 100), (0, 32), (1920, 1048), (320, 400)),
+            (500, 100)
+        );
+    }
+
+    #[test]
     fn compute_popover_position_anchors_near_click_and_clamps_to_monitor() {
         // Click near top-right bar clamps right edge inside work area margin and places top at y + gap.
         let pos = compute_popover_position(Some((1880, 32)), (0, 32), (1920, 1048), (320, 400));
@@ -1795,6 +1937,27 @@ mod positioning_tests {
         assert_eq!(sni_point_to_physical((100, 20), 1.25), (125, 25));
         assert_eq!(sni_point_to_physical((100, 20), 0.0), (100, 20));
         assert_eq!(sni_point_to_physical((100, 20), f64::NAN), (100, 20));
+    }
+
+    #[test]
+    fn sni_logical_to_physical_uses_containing_monitors_scale_and_origin() {
+        // Mixed DPI: left monitor 2x at physical origin 0, right monitor 1x
+        // whose physical origin follows the left monitor's physical width.
+        // Logical rects: (0,0,1920,1080) and (3840,0,1920,1080).
+        let monitors = [(0, 0, 3840, 2160, 2.0), (3840, 0, 1920, 1080, 1.0)];
+        // On the 2x monitor: offset (100, 20) logical -> (200, 40) physical.
+        assert_eq!(
+            sni_logical_to_physical((100, 20), &monitors),
+            Some((200, 40))
+        );
+        // On the 1x monitor: physical origin (3840, 0) + offset (160, 16).
+        assert_eq!(
+            sni_logical_to_physical((4000, 16), &monitors),
+            Some((4000, 16))
+        );
+        // Outside every monitor: caller falls back to the window scale.
+        assert_eq!(sni_logical_to_physical((2000, 20), &monitors), None);
+        assert_eq!(sni_logical_to_physical((100, 20), &[]), None);
     }
 
     #[test]
@@ -1869,6 +2032,7 @@ mod snapshot_tests {
             ssh_import: false,
             last_switch_at: None,
             desktop_running: false,
+            persist_failed: false,
         }
     }
 

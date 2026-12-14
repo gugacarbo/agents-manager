@@ -35,142 +35,117 @@ use std::path::{Path, PathBuf};
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands};
 
+// tauri-specta rc29 `Builder::commands` overwrites the command registry, so
+// base and unix commands must be registered in a single `.commands()` call.
+macro_rules! with_all_commands {
+    ($builder:expr, $runtime:path, [$($base:tt)*]) => {{
+        #[cfg(unix)]
+        let commands = collect_commands![
+            $($base)*
+            commands::claude_switcher::get_claude_switcher_state::<$runtime>,
+            commands::claude_switcher::add_claude_desktop_account::<$runtime>,
+            commands::claude_switcher::switch_claude_desktop_account::<$runtime>,
+            commands::claude_switcher::refresh_claude_desktop_quotas::<$runtime>,
+            commands::claude_switcher::import_claude_desktop_chats::<$runtime>,
+            commands::claude_switcher::set_claude_ssh_import::<$runtime>,
+            commands::claude_switcher::remove_claude_desktop_account::<$runtime>,
+            commands::codex_accounts::get_codex_accounts::<$runtime>,
+            commands::codex_accounts::start_codex_login::<$runtime>,
+            commands::codex_accounts::complete_codex_login::<$runtime>,
+            commands::codex_accounts::cancel_codex_login::<$runtime>,
+            commands::codex_accounts::refresh_codex_account_quotas::<$runtime>,
+            commands::codex_accounts::refresh_all_codex_account_quotas::<$runtime>,
+            commands::platon_accounts::get_platon_accounts::<$runtime>,
+            commands::platon_accounts::add_platon_account::<$runtime>,
+            commands::platon_accounts::refresh_platon_account::<$runtime>,
+            commands::platon_accounts::test_platon_rate_limits::<$runtime>,
+            commands::platon_accounts::remove_platon_account::<$runtime>,
+            commands::meta_accounts::get_meta_accounts::<$runtime>,
+            commands::meta_accounts::add_meta_account::<$runtime>,
+            commands::meta_accounts::refresh_meta_account::<$runtime>,
+            commands::meta_accounts::remove_meta_account::<$runtime>,
+            commands::meta_accounts::start_meta_login::<$runtime>,
+            commands::meta_accounts::complete_meta_login::<$runtime>,
+            commands::meta_accounts::cancel_meta_login::<$runtime>,
+            commands::openrouter_accounts::get_openrouter_accounts::<$runtime>,
+            commands::openrouter_accounts::add_openrouter_account::<$runtime>,
+            commands::openrouter_accounts::connect_openrouter_account::<$runtime>,
+            commands::openrouter_accounts::cancel_openrouter_connection::<$runtime>,
+            commands::openrouter_accounts::refresh_openrouter_account::<$runtime>,
+            commands::openrouter_accounts::remove_openrouter_account::<$runtime>,
+        ];
+        #[cfg(not(unix))]
+        let commands = collect_commands![$($base)*];
+        $builder.commands(commands)
+    }};
+}
+
 macro_rules! build_specta {
-    ($runtime:path $(, $extra:ident :: $module:ident :: $command:ident)* $(,)?) => {
-        Builder::<$runtime>::new().commands(collect_commands![
-            commands::list_agents,
-            commands::list_agent_configs,
-            commands::read_config_file,
-            commands::save_config_file,
-            commands::watch_config_file,
-            commands::list_projects,
-            commands::register_project,
-            commands::remove_project,
-            commands::list_project_configs,
-            commands::preview_structured_save,
-            commands::save_structured_config,
-            commands::list_library_items,
-            commands::read_library_item,
-            commands::promote_to_library,
-            commands::save_library_item,
-            commands::delete_library_item,
-            commands::unlink_sync,
-            commands::preview_sync,
-            commands::apply_sync,
-            commands::discover_library_import_candidates,
-            commands::import_to_library,
-            commands::get_library_source,
-            commands::set_library_source,
-            commands::list_ssh_environments,
-            commands::list_ssh_aliases,
-            commands::save_ssh_environment,
-            commands::remove_ssh_environment,
-            commands::test_ssh_connection,
-            commands::inspect_ssh_environment,
-            commands::remote::list_remote_config_files,
-            commands::remote::open_remote_config,
-            commands::remote::review_remote_config,
-            commands::remote::save_remote_config,
-            commands::remote::verify_remote_config,
-            commands::get_app_preferences,
-            commands::set_app_preferences::<$runtime>,
-            commands::open_main_window::<$runtime>,
-            commands::hide_tray_menu::<$runtime>,
-            commands::resize_tray_menu::<$runtime>,
-            commands::toggle_tray_menu::<$runtime>,
-            commands::get_tray_icon_state::<$runtime>,
-            commands::set_primary_tray_account::<$runtime>,
-            commands::sync_tray_favorites::<$runtime>,
-            commands::sync_tray_gauge_palettes::<$runtime>,
-            commands::sync_tray_gauge_thresholds::<$runtime>,
-            commands::sync_tray_weekly_bottleneck_providers::<$runtime>,
-            commands::toggle_extra_tray_icons::<$runtime>,
-            commands::quit_app::<$runtime>
-            $(,$extra::$module::$command::<$runtime>)*
-        ])
+    ($runtime:path) => {
+        with_all_commands!(
+            Builder::<$runtime>::new(),
+            $runtime,
+            [
+                commands::list_agents,
+                commands::list_agent_configs,
+                commands::read_config_file,
+                commands::save_config_file,
+                commands::watch_config_file,
+                commands::list_projects,
+                commands::register_project,
+                commands::remove_project,
+                commands::list_project_configs,
+                commands::preview_structured_save,
+                commands::save_structured_config,
+                commands::list_library_items,
+                commands::read_library_item,
+                commands::promote_to_library,
+                commands::save_library_item,
+                commands::delete_library_item,
+                commands::unlink_sync,
+                commands::preview_sync,
+                commands::apply_sync,
+                commands::discover_library_import_candidates,
+                commands::import_to_library,
+                commands::get_library_source,
+                commands::set_library_source,
+                commands::list_ssh_environments,
+                commands::list_ssh_aliases,
+                commands::save_ssh_environment,
+                commands::remove_ssh_environment,
+                commands::test_ssh_connection,
+                commands::inspect_ssh_environment,
+                commands::remote::list_remote_config_files,
+                commands::remote::open_remote_config,
+                commands::remote::review_remote_config,
+                commands::remote::save_remote_config,
+                commands::remote::verify_remote_config,
+                commands::get_app_preferences,
+                commands::set_app_preferences::<$runtime>,
+                commands::open_main_window::<$runtime>,
+                commands::hide_tray_menu::<$runtime>,
+                commands::resize_tray_menu::<$runtime>,
+                commands::toggle_tray_menu::<$runtime>,
+                commands::get_tray_icon_state::<$runtime>,
+                commands::set_primary_tray_account::<$runtime>,
+                commands::sync_tray_favorites::<$runtime>,
+                commands::sync_tray_gauge_palettes::<$runtime>,
+                commands::sync_tray_gauge_thresholds::<$runtime>,
+                commands::sync_tray_weekly_bottleneck_providers::<$runtime>,
+                commands::toggle_extra_tray_icons::<$runtime>,
+                commands::quit_app::<$runtime>,
+            ]
+        )
     };
 }
 
 fn specta_builder() -> Builder<tauri::Wry> {
-    #[cfg(unix)]
-    {
-        build_specta!(
-            tauri::Wry,
-            commands::claude_switcher::get_claude_switcher_state,
-            commands::claude_switcher::add_claude_desktop_account,
-            commands::claude_switcher::switch_claude_desktop_account,
-            commands::claude_switcher::refresh_claude_desktop_quotas,
-            commands::claude_switcher::import_claude_desktop_chats,
-            commands::claude_switcher::set_claude_ssh_import,
-            commands::claude_switcher::remove_claude_desktop_account,
-            commands::codex_accounts::get_codex_accounts,
-            commands::codex_accounts::start_codex_login,
-            commands::codex_accounts::complete_codex_login,
-            commands::codex_accounts::cancel_codex_login,
-            commands::codex_accounts::refresh_codex_account_quotas,
-            commands::codex_accounts::refresh_all_codex_account_quotas,
-            commands::platon_accounts::get_platon_accounts,
-            commands::platon_accounts::add_platon_account,
-            commands::platon_accounts::refresh_platon_account,
-            commands::platon_accounts::test_platon_rate_limits,
-            commands::platon_accounts::remove_platon_account,
-            commands::meta_accounts::get_meta_accounts,
-            commands::meta_accounts::add_meta_account,
-            commands::meta_accounts::refresh_meta_account,
-            commands::meta_accounts::remove_meta_account,
-            commands::meta_accounts::start_meta_login,
-            commands::meta_accounts::complete_meta_login,
-            commands::meta_accounts::cancel_meta_login,
-            commands::openrouter_accounts::get_openrouter_accounts,
-            commands::openrouter_accounts::add_openrouter_account,
-            commands::openrouter_accounts::connect_openrouter_account,
-            commands::openrouter_accounts::cancel_openrouter_connection,
-            commands::openrouter_accounts::refresh_openrouter_account,
-            commands::openrouter_accounts::remove_openrouter_account,
-        )
-    }
-    #[cfg(not(unix))]
-    {
-        build_specta!(tauri::Wry)
-    }
+    build_specta!(tauri::Wry)
 }
 
 #[cfg(all(test, unix))]
 fn test_specta_builder() -> Builder<tauri::test::MockRuntime> {
-    build_specta!(
-        tauri::test::MockRuntime,
-        commands::claude_switcher::get_claude_switcher_state,
-        commands::claude_switcher::add_claude_desktop_account,
-        commands::claude_switcher::switch_claude_desktop_account,
-        commands::claude_switcher::refresh_claude_desktop_quotas,
-        commands::claude_switcher::import_claude_desktop_chats,
-        commands::claude_switcher::set_claude_ssh_import,
-        commands::claude_switcher::remove_claude_desktop_account,
-        commands::codex_accounts::get_codex_accounts,
-        commands::codex_accounts::start_codex_login,
-        commands::codex_accounts::complete_codex_login,
-        commands::codex_accounts::cancel_codex_login,
-        commands::codex_accounts::refresh_codex_account_quotas,
-        commands::codex_accounts::refresh_all_codex_account_quotas,
-        commands::platon_accounts::get_platon_accounts,
-        commands::platon_accounts::add_platon_account,
-        commands::platon_accounts::refresh_platon_account,
-        commands::platon_accounts::test_platon_rate_limits,
-        commands::platon_accounts::remove_platon_account,
-        commands::meta_accounts::get_meta_accounts,
-        commands::meta_accounts::add_meta_account,
-        commands::meta_accounts::refresh_meta_account,
-        commands::meta_accounts::remove_meta_account,
-        commands::meta_accounts::start_meta_login,
-        commands::meta_accounts::complete_meta_login,
-        commands::meta_accounts::cancel_meta_login,
-        commands::openrouter_accounts::get_openrouter_accounts,
-        commands::openrouter_accounts::add_openrouter_account,
-        commands::openrouter_accounts::connect_openrouter_account,
-        commands::openrouter_accounts::cancel_openrouter_connection,
-        commands::openrouter_accounts::refresh_openrouter_account,
-        commands::openrouter_accounts::remove_openrouter_account,
-    )
+    build_specta!(tauri::test::MockRuntime)
 }
 
 #[cfg(all(test, unix))]
@@ -199,7 +174,14 @@ fn configure_app<R: tauri::Runtime>(
         .manage(sync_preview::PreviewState::default())
         .manage(remote_state::RemoteState::default())
         .manage(preferences_state::PreferencesState::new(
-            commands::load_initial_preferences(),
+            commands::load_initial_preferences().unwrap_or_else(|err| {
+                eprintln!("preferences could not be loaded at startup: {err}");
+                // Safe fallback: never enable autostart from an unreadable file.
+                agents_manager_core::domain::AppPreferences {
+                    launch_on_startup: false,
+                    ..agents_manager_core::domain::AppPreferences::default()
+                }
+            }),
             enable_tray,
         ))
         .on_window_event(tray::handle_window_event)
@@ -225,7 +207,11 @@ fn configure_app<R: tauri::Runtime>(
                 }));
             if enable_tray {
                 tray::setup_tray(app)?;
-                commands::sync_autostart_with_preferences(app.handle())?;
+                // Autostart is accessory: a failure (unwritable autostart dir,
+                // full disk) must not abort app startup.
+                if let Err(err) = commands::sync_autostart_with_preferences(app.handle()) {
+                    eprintln!("failed to sync autostart at startup: {err}");
+                }
             }
             #[cfg(target_os = "linux")]
             nudge_main_window_input_region(app.handle());
@@ -335,17 +321,19 @@ mod backend_tests {
 }
 
 fn desktop_builder<R: tauri::Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
-    let app = app
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build());
-    // Dev and installed builds share the same OS autostart entry.
+    let app = app.plugin(tauri_plugin_process::init());
+    // Dev and installed builds share the same OS autostart entry and the same
+    // updater endpoint: neither plugin may run from a debug build (a dev run
+    // could otherwise "update" the debug binary or rewrite autostart to point
+    // at it). Mirror the autostart `is_dev` guard for the updater.
     if tauri::is_dev() {
         app
     } else {
-        app.plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        app.plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
     }
 }
 
@@ -380,7 +368,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn desktop_builder_does_not_register_autostart_in_dev_mode() {
+    fn desktop_builder_does_not_register_autostart_or_updater_in_dev_mode() {
         use tauri::Manager as _;
 
         if !tauri::is_dev() {
@@ -400,6 +388,12 @@ mod tests {
             app.try_state::<tauri_plugin_autostart::AutoLaunchManager>()
                 .is_none(),
             "development runs must not be able to update OS autostart"
+        );
+        // `UpdaterState` is private to the plugin, so probe registration via
+        // the public plugin store: removing a registered plugin returns true.
+        assert!(
+            !app.handle().remove_plugin("updater"),
+            "development runs must not register the updater plugin"
         );
     }
 

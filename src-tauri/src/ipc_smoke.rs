@@ -29,6 +29,12 @@ fn list_agents_ipc_returns_agent_summaries() {
     .expect("create Claude MCP fixture");
     fs::create_dir_all(home.path().join(".gemini/antigravity"))
         .expect("create Antigravity fixture");
+    // Detection now requires >=1 usable managed file, not just the empty
+    // anchor dir, so the fixture needs a real Antigravity config file.
+    fs::create_dir_all(home.path().join(".gemini/config"))
+        .expect("create Antigravity config fixture");
+    fs::write(home.path().join(".gemini/config/config.json"), "{}")
+        .expect("create Antigravity settings fixture");
 
     // BaseDirs reads HOME; set it only for this child, not for parallel tests.
     let output = Command::new(env::current_exe().expect("locate test executable"))
@@ -111,23 +117,27 @@ fn assert_list_agents_response(home: &Path) {
     let agents = payload.as_array().expect("array of agent summaries");
     assert_eq!(agents.len(), 3);
     for (kind, name, relative_path) in [
-        ("claude-code", "Claude Code", Some(".claude")),
+        // Claude evidence here is the lone ~/.claude.json (the ~/.claude
+        // dir fixture is empty), so the detected path is that file; Antigravity
+        // evidence lives under ~/.gemini/config.
+        ("claude-code", "Claude Code", Some(".claude.json")),
         ("codex", "Codex", None),
-        ("antigravity", "Antigravity", Some(".gemini/antigravity")),
+        ("antigravity", "Antigravity", Some(".gemini/config")),
     ] {
         let agent = agents
             .iter()
             .find(|agent| agent["kind"] == kind)
             .unwrap_or_else(|| panic!("missing kind {kind} in {agents:?}"));
         assert_eq!(agent["name"], name);
-        assert_eq!(agent["detected"], relative_path.is_some());
-        let config_path = agent
-            .get("configPath")
-            .expect("missing configPath wire key");
+        let detection = agent.get("detection").expect("missing detection wire key");
         if let Some(relative_path) = relative_path {
-            assert_eq!(config_path.as_str(), home.join(relative_path).to_str());
+            assert_eq!(detection["status"], "detected");
+            assert_eq!(
+                detection["path"].as_str(),
+                home.join(relative_path).to_str()
+            );
         } else {
-            assert!(config_path.is_null(), "expected null configPath for {kind}");
+            assert_eq!(detection["status"], "missing", "{kind}: {detection}");
         }
     }
 
@@ -207,7 +217,9 @@ fn assert_list_agents_response(home: &Path) {
         Path::new("discover_library_import_candidates IPC"),
     )
     .expect("deserialize discover_library_import_candidates response JSON");
-    let candidate_list = candidates.as_array().expect("array of import candidates");
+    let candidate_list = candidates["candidates"]
+        .as_array()
+        .expect("array of import candidates");
     let docs_candidate = candidate_list
         .iter()
         .find(|item| item["category"] == "mcps" && item["mcpServerName"] == "docs")
@@ -216,9 +228,10 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(docs_candidate["conflictStatus"], "new");
 
     let import_body_str = format!(
-        r#"{{"request":{{"items":[{{"candidateId":{cand_id},"category":"mcps","name":"docs","sourceKind":"global","sourcePath":{src_path},"projectId":null,"sshEnvId":null,"mcpServerName":"docs","conflictAction":"rename","confirmLiteralSecrets":null}},{{"candidateId":"missing-ssh","category":"mcps","name":"remote-mcp","sourceKind":"ssh","sourcePath":".claude.json","projectId":null,"sshEnvId":"disconnected-env","mcpServerName":"remote-mcp","conflictAction":"rename","confirmLiteralSecrets":null}}]}}}}"#,
+        r#"{{"request":{{"items":[{{"candidateId":{cand_id},"category":"mcps","name":"docs","sourceKind":"global","sourcePath":{src_path},"projectId":null,"sshEnvId":null,"mcpServerName":"docs","conflictAction":"rename","confirmLiteralSecrets":null,"sourceSha256":{src_sha256}}},{{"candidateId":"missing-ssh","category":"mcps","name":"remote-mcp","sourceKind":"ssh","sourcePath":".claude.json","projectId":null,"sshEnvId":"disconnected-env","mcpServerName":"remote-mcp","conflictAction":"rename","confirmLiteralSecrets":null}}]}}}}"#,
         cand_id = docs_candidate["candidateId"],
         src_path = docs_candidate["sourcePath"],
+        src_sha256 = docs_candidate["sourceSha256"],
     );
     let import_body = tauri::utils::config::parse::parse_json_value(
         &import_body_str,

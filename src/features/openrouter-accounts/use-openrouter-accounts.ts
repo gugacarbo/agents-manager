@@ -81,7 +81,7 @@ export function useOpenRouterAccounts(enabled: boolean) {
 			toast.error(
 				error instanceof Error
 					? error.message
-					: "Could not disconnect the account.",
+					: i18n.t("accounts.openrouter.couldnotdisconnecttheaccount"),
 			);
 		} finally {
 			setBusy(false);

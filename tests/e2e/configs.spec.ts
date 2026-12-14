@@ -29,8 +29,7 @@ for (const width of [1200, 900]) {
 									{
 										kind: "codex",
 										name: "Codex",
-										detected: true,
-										configPath: "/synthetic",
+										detection: { status: "detected", path: "/synthetic" },
 									},
 								];
 							case "list_agent_configs":

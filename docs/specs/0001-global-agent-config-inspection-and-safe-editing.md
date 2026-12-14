@@ -16,9 +16,11 @@ globais reais (**MCPs**, **Skills**, **Regras/Instruções** e **Settings**) par
 
 Ao concluir esta Spec, o usuário no Linux abre o aplicativo, visualiza os arquivos globais nativos
 de cada agente detectado, edita qualquer configuração suportada no CodeMirror com **mascaramento
-visual não-destrutivo de segredos**, revisa o diff em relação ao disco e grava com segurança
-(**escrita atômica**, **backup rotacionado em XDG** e **detecção de conflitos externos via SHA-256 +
-watcher `notify`**).
+visual não-destrutivo de segredos**, vê o diff em relação ao disco atualizado ao vivo enquanto edita
+e grava com um clique em **Save** (sem etapa separada de revisão), com segurança (**escrita
+atômica**, **backup rotacionado em XDG** e **detecção de conflitos externos via SHA-256 + watcher
+`notify`**). A confirmação explícita de revisão do diff continua exigida apenas para overwrite após
+conflito externo (Flow item 7).
 
 ## Flow
 

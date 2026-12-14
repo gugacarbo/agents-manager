@@ -1,0 +1,159 @@
+import fs from "node:fs";
+import path from "node:path";
+import { failIfNoFilesChecked, ROOT, toPosix } from "./lib";
+
+/**
+ * Allowlist guard for Tauri capabilities: only the granular permissions the
+ * app actually uses may be granted, windows must be split per capability
+ * file, and no capability may grant plugin bundles or filesystem/shell/etc.
+ */
+export const CAPABILITY_ALLOWLIST: ReadonlySet<string> = new Set([
+	"core:app:allow-version",
+	"core:event:allow-listen",
+	"core:event:allow-unlisten",
+	"core:window:allow-close",
+	"core:window:allow-is-fullscreen",
+	"core:window:allow-is-maximized",
+	"core:window:allow-minimize",
+	"core:window:allow-set-fullscreen",
+	"core:window:allow-start-dragging",
+	"core:window:allow-toggle-maximize",
+	"process:allow-restart",
+	"updater:allow-check",
+	"updater:allow-download-and-install",
+]);
+
+type CapabilityFile = {
+	identifier?: string;
+	windows?: string[];
+	permissions?: string[];
+	remote?: unknown;
+};
+
+const TRAY_MENU_PLUGIN_PREFIXES = ["process:", "updater:", "autostart:"];
+
+/** The tray popover must never receive plugin permissions or remote origins. */
+export function checkCapabilityTrayMenu(
+	files: { relPath: string; capability: CapabilityFile }[],
+): string[] {
+	const violations: string[] = [];
+	for (const { relPath, capability } of files) {
+		const isTrayMenu =
+			capability.identifier === "tray-menu" ||
+			(capability.windows ?? []).includes("tray-menu");
+		if (!isTrayMenu) continue;
+		for (const permission of capability.permissions ?? []) {
+			if (
+				typeof permission === "string" &&
+				TRAY_MENU_PLUGIN_PREFIXES.some((prefix) =>
+					permission.startsWith(prefix),
+				)
+			) {
+				violations.push(
+					`${relPath}: tray-menu capability must not grant plugin permission "${permission}"; the popover uses no plugins.`,
+				);
+			}
+		}
+	}
+	return violations;
+}
+
+export function checkCapabilityPermissions(
+	relPath: string,
+	capability: CapabilityFile,
+): string[] {
+	const violations: string[] = [];
+	if ("remote" in capability && capability.remote !== undefined) {
+		violations.push(
+			`${relPath}: capability grants a "remote" origin; remote origins are forbidden (local-only app).`,
+		);
+	}
+	for (const permission of capability.permissions ?? []) {
+		if (typeof permission !== "string") {
+			violations.push(
+				`${relPath}: non-string permission ${JSON.stringify(permission)} is forbidden; use granular allowlist entries.`,
+			);
+			continue;
+		}
+		if (permission.includes(":default")) {
+			violations.push(
+				`${relPath}: permission "${permission}" grants a :default bundle; use granular allowlisted permissions instead.`,
+			);
+			continue;
+		}
+		if (!CAPABILITY_ALLOWLIST.has(permission)) {
+			violations.push(
+				`${relPath}: permission "${permission}" is not in the capabilities allowlist; add it only with a reviewed use in src/lib/ipc/.`,
+			);
+		}
+	}
+	return violations;
+}
+
+export function checkCapabilityWindowSplit(
+	files: { relPath: string; capability: CapabilityFile }[],
+): string[] {
+	const violations: string[] = [];
+	const windowOwners = new Map<string, string>();
+	for (const { relPath, capability } of files) {
+		if (!capability.identifier) {
+			violations.push(`${relPath}: capability is missing an identifier.`);
+		}
+		for (const windowLabel of capability.windows ?? []) {
+			const existing = windowOwners.get(windowLabel);
+			if (existing) {
+				violations.push(
+					`${relPath}: window "${windowLabel}" is already granted by ${existing}; keep one capability per window.`,
+				);
+			}
+			windowOwners.set(windowLabel, relPath);
+		}
+	}
+	return violations;
+}
+
+function collectCapabilityFiles(): {
+	relPath: string;
+	capability: CapabilityFile;
+}[] {
+	const dir = path.join(ROOT, "src-tauri", "capabilities");
+	if (!fs.existsSync(dir)) {
+		return [];
+	}
+	return fs
+		.readdirSync(dir)
+		.filter((name) => name.endsWith(".json"))
+		.sort()
+		.map((name) => {
+			const absPath = path.join(dir, name);
+			return {
+				relPath: toPosix(path.relative(ROOT, absPath)),
+				capability: JSON.parse(
+					fs.readFileSync(absPath, "utf8"),
+				) as CapabilityFile,
+			};
+		});
+}
+
+function main(): void {
+	const files = collectCapabilityFiles();
+	failIfNoFilesChecked("check-capabilities", files.length);
+	const violations = [
+		...files.flatMap((file) =>
+			checkCapabilityPermissions(file.relPath, file.capability),
+		),
+		...checkCapabilityWindowSplit(files),
+		...checkCapabilityTrayMenu(files),
+	];
+	if (violations.length > 0) {
+		for (const violation of violations) {
+			console.error(violation);
+		}
+		process.exit(1);
+	}
+	console.log(`check-capabilities: ok (${files.length} files checked)`);
+}
+
+if (import.meta.main) {
+	main();
+}

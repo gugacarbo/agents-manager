@@ -10,6 +10,7 @@ use agents_manager_core::domain::AppPreferences;
 pub struct PreferencesState {
     minimize_to_tray: AtomicBool,
     tray_shortcut: Mutex<Option<String>>,
+    launch_on_startup: AtomicBool,
     os_shortcut_sync_enabled: AtomicBool,
     quota_refresh_interval_mins: Mutex<Option<u32>>,
 }
@@ -20,6 +21,7 @@ impl PreferencesState {
         Self {
             minimize_to_tray: AtomicBool::new(preferences.minimize_to_tray),
             tray_shortcut: Mutex::new(preferences.tray_shortcut),
+            launch_on_startup: AtomicBool::new(preferences.launch_on_startup),
             os_shortcut_sync_enabled: AtomicBool::new(os_shortcut_sync_enabled),
             quota_refresh_interval_mins: Mutex::new(preferences.quota_refresh_interval_mins),
         }
@@ -46,6 +48,11 @@ impl PreferencesState {
             .and_then(|guard| guard.clone())
     }
 
+    /// Returns whether launching at login/system startup is configured.
+    pub fn launch_on_startup(&self) -> bool {
+        self.launch_on_startup.load(Ordering::Relaxed)
+    }
+
     /// Returns whether OS-level global shortcut synchronization is active.
     pub fn os_shortcut_sync_enabled(&self) -> bool {
         self.os_shortcut_sync_enabled.load(Ordering::Relaxed)
@@ -55,6 +62,8 @@ impl PreferencesState {
     pub fn update(&self, preferences: &AppPreferences) {
         self.minimize_to_tray
             .store(preferences.minimize_to_tray, Ordering::Relaxed);
+        self.launch_on_startup
+            .store(preferences.launch_on_startup, Ordering::Relaxed);
         if let Ok(mut guard) = self.tray_shortcut.lock() {
             *guard = preferences.tray_shortcut.clone();
         }

@@ -8,10 +8,12 @@ import {
 	useAppUpdater,
 } from "@/lib/hooks/use-app-updater";
 import { i18n } from "@/lib/i18n";
-import { formatUpdateError } from "@/lib/ipc/updater";
+import { isTauriRuntime } from "@/lib/ipc/agents";
+import { formatUpdateError, needsElevationWarning } from "@/lib/ipc/updater";
 
 export function UpdatesSetting() {
 	const { t } = useTranslation();
+	const desktop = isTauriRuntime();
 	const {
 		currentVersion,
 		update,
@@ -22,21 +24,29 @@ export function UpdatesSetting() {
 		installError,
 		checkNow,
 		installUpdate,
-	} = useAppUpdater(true);
+	} = useAppUpdater(desktop);
 
 	const percent = formatDownloadPercent(downloadProgress);
-	const errorMessage = installError ?? checkError;
+	// Errors are phase-specific: an install failure is not a check failure.
+	// Elevation warning is fail-safe for unknown formats (see updater.ts).
+	const showElevationWarning = update
+		? needsElevationWarning(update.bundleFormat)
+		: false;
 
 	async function handleCheckNow() {
 		try {
 			const next = await checkNow();
 			if (next) {
-				toast.success(`Update v${next.version} is available.`);
+				toast.success(
+					i18n.t("settings.updates.updateavailabletoast", {
+						version: next.version,
+					}),
+				);
 			} else {
 				toast.success(i18n.t("settings.youareonthelatest"));
 			}
 		} catch (error) {
-			toast.error(formatUpdateError(error));
+			toast.error(formatUpdateError(error, "check"));
 		}
 	}
 
@@ -44,8 +54,24 @@ export function UpdatesSetting() {
 		try {
 			await installUpdate();
 		} catch (error) {
-			toast.error(formatUpdateError(error));
+			toast.error(formatUpdateError(error, "install"));
 		}
+	}
+
+	if (!desktop) {
+		return (
+			<section aria-labelledby="updates-heading">
+				<h2
+					id="updates-heading"
+					className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+				>
+					{t("settings.updates.heading")}
+				</h2>
+				<p className="mt-3 text-sm text-muted-foreground">
+					{t("settings.updates.desktoponly")}
+				</p>
+			</section>
+		);
 	}
 
 	return (
@@ -65,14 +91,23 @@ export function UpdatesSetting() {
 						<div>
 							<p className="text-sm font-medium">
 								{update
-									? `Version v${update.version} available`
-									: "Application version"}
+									? t("settings.updates.availableversion", {
+											version: update.version,
+										})
+									: t("settings.updates.applicationversion")}
 							</p>
 							<p className="mt-1 text-sm text-muted-foreground">
 								{currentVersion
-									? `Current version: v${currentVersion}.`
-									: "Check GitHub Releases for newer desktop builds."}
+									? t("settings.updates.currentversion", {
+											version: currentVersion,
+										})
+									: t("settings.updates.webdescription")}
 							</p>
+							{showElevationWarning ? (
+								<p className="mt-1 text-sm text-muted-foreground">
+									{t("settings.updates.elevationwarning")}
+								</p>
+							) : null}
 						</div>
 					</div>
 					<div className="flex items-center gap-2">
@@ -84,7 +119,9 @@ export function UpdatesSetting() {
 							onClick={() => void handleCheckNow()}
 						>
 							<RefreshCw className="size-4" aria-hidden="true" />
-							{isChecking ? "Checking…" : "Check for updates"}
+							{isChecking
+								? t("settings.updates.checking")
+								: t("settings.updates.checkforupdates")}
 						</Button>
 						{update ? (
 							<Button
@@ -95,9 +132,9 @@ export function UpdatesSetting() {
 							>
 								{isInstalling
 									? percent !== null
-										? `Downloading ${percent}%…`
-										: "Installing…"
-									: "Update & restart"}
+										? t("settings.updates.downloadingpercent", { percent })
+										: t("settings.updates.installing")
+									: t("settings.updates.updateandrestart")}
 							</Button>
 						) : null}
 					</div>
@@ -113,10 +150,15 @@ export function UpdatesSetting() {
 					</div>
 				) : null}
 			</div>
-			{errorMessage ? (
+			{installError ? (
+				<Alert variant="destructive" className="mt-3">
+					<AlertTitle>{t("settings.updates.installfailed")}</AlertTitle>
+					<AlertDescription>{installError}</AlertDescription>
+				</Alert>
+			) : checkError ? (
 				<Alert variant="destructive" className="mt-3">
 					<AlertTitle>{t("settings.updatecheckfailed")}</AlertTitle>
-					<AlertDescription>{errorMessage}</AlertDescription>
+					<AlertDescription>{checkError}</AlertDescription>
 				</Alert>
 			) : null}
 		</section>

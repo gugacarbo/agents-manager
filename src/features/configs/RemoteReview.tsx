@@ -1,7 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { DiffViewer } from "@/components/widgets/CodeEditor";
+import {
+	DiffViewer,
+	type EditorLanguage,
+} from "@/components/widgets/CodeEditor";
 import type { RemoteReview as RemoteReviewData } from "@/lib/ipc/remote-configs";
 import { maskedConfig } from "@/lib/utils/editor-secrets";
 export function RemoteReview({
@@ -17,7 +20,7 @@ export function RemoteReview({
 	notice: string;
 	review: RemoteReviewData | null;
 	reveal: boolean;
-	format: "json" | "toml";
+	format: EditorLanguage;
 	onReread: () => void;
 	onSave: () => void;
 }) {

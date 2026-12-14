@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, stripCommentsPreservingLines, toPosix, walkFiles } from "./lib";
+import {
+	failIfNoFilesChecked,
+	ROOT,
+	stripCommentsPreservingLines,
+	toPosix,
+	walkFiles,
+} from "./lib";
 
 const SRC_DIR = path.join(ROOT, "src");
 
@@ -27,9 +33,8 @@ function collectTsFiles(dir: string): string[] {
 	);
 }
 
-function checkFile(absPath: string): string[] {
-	const relPath = toPosix(path.relative(ROOT, absPath));
-	const source = stripCommentsPreservingLines(fs.readFileSync(absPath, "utf8"));
+export function checkTanstackContent(relPath: string, raw: string): string[] {
+	const source = stripCommentsPreservingLines(raw);
 	const lines = source.split(/\r?\n/);
 	const violations: string[] = [];
 
@@ -57,8 +62,16 @@ function checkFile(absPath: string): string[] {
 	return violations;
 }
 
+function checkFile(absPath: string): string[] {
+	return checkTanstackContent(
+		toPosix(path.relative(ROOT, absPath)),
+		fs.readFileSync(absPath, "utf8"),
+	);
+}
+
 function main(): void {
 	const files = collectTsFiles(SRC_DIR);
+	failIfNoFilesChecked("check-tanstack-conventions", files.length);
 	const violations = files.flatMap(checkFile);
 	if (violations.length > 0) {
 		for (const violation of violations) {

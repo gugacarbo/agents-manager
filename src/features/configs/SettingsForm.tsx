@@ -3,18 +3,36 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
+
+function isComposite(value: string) {
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return typeof parsed === "object" && parsed !== null;
+	} catch {
+		return false;
+	}
+}
 export function SettingsForm({
 	settings,
 	onChange,
+	reveal: revealProp,
+	onRevealChange,
 }: {
 	settings: Record<string, string>;
 	onChange: (settings: Record<string, string>) => void;
+	/** Controlled reveal shared with the editor's main toggle; falls
+	 * back to local state when the parent does not control it. */
+	reveal?: boolean;
+	onRevealChange?: (reveal: boolean) => void;
 }) {
 	const { t } = useTranslation();
 	const id = useId();
 	const [key, setKey] = useState("");
-	const [reveal, setReveal] = useState(false);
+	const [localReveal, setLocalReveal] = useState(false);
+	const reveal = revealProp ?? localReveal;
+	const setReveal = onRevealChange ?? setLocalReveal;
 	return (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between">
@@ -25,7 +43,7 @@ export function SettingsForm({
 					pressed={reveal}
 					onPressedChange={setReveal}
 				>
-					{reveal ? "Hide values" : "Reveal values"}
+					{reveal ? t("configs.hidevalues") : t("configs.revealvalues")}
 				</Toggle>
 			</div>
 			<FieldDescription className="text-xs">
@@ -34,15 +52,38 @@ export function SettingsForm({
 			{Object.entries(settings).map(([name, value]) => (
 				<Field key={name} className="gap-1.5">
 					<FieldLabel htmlFor={`${id}-setting-${name}`}>{name}</FieldLabel>
-					<Input
-						id={`${id}-setting-${name}`}
-						className="font-mono"
-						type={reveal ? "text" : "password"}
-						value={value}
-						onChange={(event) =>
-							onChange({ ...settings, [name]: event.target.value })
-						}
-					/>
+					{isComposite(value) ? (
+						<Textarea
+							id={`${id}-setting-${name}`}
+							className="font-mono"
+							rows={4}
+							value={value}
+							onChange={(event) =>
+								onChange({ ...settings, [name]: event.target.value })
+							}
+						/>
+					) : (
+						<Input
+							id={`${id}-setting-${name}`}
+							className="font-mono"
+							type={reveal ? "text" : "password"}
+							value={value}
+							onChange={(event) =>
+								onChange({ ...settings, [name]: event.target.value })
+							}
+						/>
+					)}
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => {
+							const next = { ...settings };
+							delete next[name];
+							onChange(next);
+						}}
+					>
+						{t("configs.removesetting")}
+					</Button>
 				</Field>
 			))}
 			<div className="flex items-end gap-2">

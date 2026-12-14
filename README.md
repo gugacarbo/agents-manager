@@ -6,8 +6,10 @@ synchronization of AI coding agent configurations (**Claude Code**, **Codex**, a
 
 ## Installation
 
-Install the latest release on **Linux** (AppImage with auto-update) or **macOS** (Apple Silicon &
-Intel with auto-update):
+Install the latest release on **Linux** (AppImage, `.deb`, and `.rpm` with auto-update) or **macOS**
+(Apple Silicon & Intel with auto-update). Note that installing a `.deb`/`.rpm` update uses the
+system package manager and may prompt for administrator privileges (`pkexec`) after the download
+completes:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash
@@ -19,7 +21,8 @@ Options:
 # Install a specific version
 curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --version v0.2.0
 
-# Install the .deb package on Debian/Ubuntu (manual updates)
+# Install the .deb package on Debian/Ubuntu (in-app updates apply afterwards; installing an
+# update may prompt for administrator privileges via pkexec)
 curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --format deb
 
 # Uninstall

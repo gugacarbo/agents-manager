@@ -9,15 +9,18 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfigEditor } from "./ConfigEditor";
 
-const { state } = vi.hoisted(() => ({
+const { state, toastMocks } = vi.hoisted(() => ({
 	state: {
 		changed: (_hash: string | null) => {},
 		reads: 0,
+		readSha: "latest",
 		save: vi.fn(),
 		preview: vi.fn(),
 		saveStructured: vi.fn(),
 	},
+	toastMocks: { success: vi.fn(), error: vi.fn() },
 }));
+vi.mock("sonner", () => ({ toast: toastMocks }));
 vi.mock("@/components/widgets/CodeEditor", () => ({
 	CodeEditor: ({
 		value,
@@ -62,7 +65,7 @@ vi.mock("@/lib/ipc/configs", () => ({
 					exists: true,
 				},
 				content: '{"disk":true}',
-				sha256: "latest",
+				sha256: state.readSha,
 				secretSpans: [],
 			};
 		},
@@ -70,7 +73,12 @@ vi.mock("@/lib/ipc/configs", () => ({
 		message: () => "Error",
 	},
 	structuredConfigs: { preview: state.preview, save: state.saveStructured },
-	isExternalConflict: (error: unknown) => error === "ExternalConflict",
+	// errorCode-based, mirroring ipc-errors.ts: normalized errors carry
+	// `.code === "ExternalConflict"` (raw string equality no longer holds).
+	isExternalConflict: (error: unknown) =>
+		typeof error === "object" &&
+		error !== null &&
+		(error as { code?: unknown }).code === "ExternalConflict",
 }));
 afterEach(cleanup);
 
@@ -116,6 +124,90 @@ describe("external changes", () => {
 				"latest",
 			),
 		);
+	});
+});
+
+describe("review invalidation", () => {
+	it("editing the draft after review requires reviewing again before saving", async () => {
+		state.save.mockResolvedValue({ sha256: "saved", backupPath: "/backup" });
+		render(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: '{"old":true}',
+					sha256: "old",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.change(
+			screen.getByRole("textbox", { name: "Configuration editor" }),
+			{ target: { value: '{"draft":true}' } },
+		);
+		await act(async () => state.changed("changed"));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Overwrite (review diff)" }),
+		);
+		expect(
+			await screen.findByText(/Review the diff against/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Confirm overwrite" }),
+		).toBeEnabled();
+		// Edit after reviewing: confirmation must be invalidated.
+		fireEvent.change(
+			screen.getByRole("textbox", { name: "Configuration editor" }),
+			{ target: { value: '{"draft":2}' } },
+		);
+		expect(
+			screen.queryByRole("button", { name: "Confirm overwrite" }),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+		expect(state.save).not.toHaveBeenCalled();
+		// Reviewing the edited draft re-enables confirmation.
+		fireEvent.click(
+			screen.getByRole("button", { name: "Overwrite (review diff)" }),
+		);
+		expect(
+			await screen.findByText(/Review the diff against/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Confirm overwrite" }),
+		).toBeEnabled();
+	});
+
+	it("masks a secret typed into the raw draft in the diff", async () => {
+		render(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: '{"name":"demo"}',
+					sha256: "old",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.change(
+			screen.getByRole("textbox", { name: "Configuration editor" }),
+			{ target: { value: '{"name":"demo","password":"brand-new-secret"}' } },
+		);
+		const diff = screen.getByText(/→/);
+		expect(diff).not.toHaveTextContent("brand-new-secret");
+		expect(diff).toHaveTextContent("••••••");
 	});
 });
 
@@ -201,5 +293,48 @@ describe("structured editing", () => {
 		);
 		expect(screen.getByRole("button", { name: "Structured" })).toBeDisabled();
 		expect(screen.getByRole("alert")).toHaveTextContent("Invalid json");
+	});
+});
+
+describe("save feedback", () => {
+	it("shows toast.success after a structured save", async () => {
+		state.readSha = "saved";
+		state.preview.mockResolvedValue({
+			content: '{"old":2}',
+			secretSpans: [],
+		});
+		state.saveStructured.mockResolvedValue({
+			sha256: "saved",
+			backupPath: "/backup",
+		});
+		render(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: '{"old":1}',
+					sha256: "old",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.change(
+			screen.getByRole("textbox", { name: "Configuration editor" }),
+			{ target: { value: '{"old":1}' } },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Structured" }));
+		fireEvent.change(screen.getByLabelText("old"), { target: { value: "2" } });
+		fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+		await screen.findByText(/"old":2/);
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(state.saveStructured).toHaveBeenCalled());
+		await waitFor(() => expect(toastMocks.success).toHaveBeenCalled());
+		state.readSha = "latest";
 	});
 });

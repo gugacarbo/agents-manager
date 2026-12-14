@@ -23,7 +23,7 @@ import { LibraryToolbar } from "./LibraryToolbar";
 import {
 	type CategoryFilter,
 	filterLibraryItems,
-	formatSourceBadge,
+	getSourceBadge,
 	useIsDesktopWorkspace,
 } from "./library-utils";
 
@@ -47,7 +47,7 @@ export function LibraryPage() {
 			const [nextItems, nextSource, nextEnvs] = await Promise.all([
 				library.list(),
 				typeof library.getSource === "function"
-					? library.getSource().catch(() => null)
+					? library.getSource()
 					: Promise.resolve(null),
 				environments.list().catch(() => []),
 			]);
@@ -74,7 +74,20 @@ export function LibraryPage() {
 		[items, categoryFilter, searchQuery],
 	);
 	const hasFilters = searchQuery.trim().length > 0 || categoryFilter !== "all";
-	const sourceBadge = formatSourceBadge(source, sshEnvs);
+	const sourceBadgeData = getSourceBadge(source, sshEnvs);
+	const sourceBadge = sourceBadgeData
+		? sourceBadgeData.labelKey === "library.sshsourcebadge"
+			? t(sourceBadgeData.labelKey, {
+					name: sourceBadgeData.name,
+					path: sourceBadgeData.path,
+				})
+			: sourceBadgeData.labelKey === "library.localsourcebadge"
+				? t(sourceBadgeData.labelKey, { path: sourceBadgeData.path })
+				: t(sourceBadgeData.labelKey)
+		: null;
+	const sourceKey = source
+		? `${source.kind}:${source.localPath ?? ""}:${source.sshEnvId ?? ""}:${source.remotePath ?? ""}`
+		: "unknown";
 
 	const primaryPane = (
 		<LibraryItemList
@@ -96,12 +109,13 @@ export function LibraryPage() {
 
 	const secondaryPane = importing ? (
 		<LibraryImportPanel
+			key={sourceKey}
 			onClose={() => setImporting(false)}
 			onImported={refresh}
 		/>
 	) : editing ? (
 		<LibraryEditor
-			key={selected?.id ?? "new"}
+			key={`${sourceKey}:${selected?.id ?? "new"}`}
 			item={selected}
 			sourceConfig={source}
 			onClose={() => setEditing(false)}
@@ -112,9 +126,9 @@ export function LibraryPage() {
 		/>
 	) : selected ? (
 		<LibrarySync
-			key={selected.id}
+			key={`${sourceKey}:${selected.id}`}
 			item={selected}
-			sourceIsSsh={source?.kind === "ssh"}
+			sourceIsSsh={source?.kind !== "local"}
 			sshEnvs={sshEnvs}
 			onEdit={() => setEditing(true)}
 			onRefresh={refresh}
@@ -125,7 +139,7 @@ export function LibraryPage() {
 			<EmptyState
 				className={isDesktop ? "border-dashed bg-background" : undefined}
 				title={t("library.selectanitem")}
-				description="Choose a library item to inspect linked targets or sync across agents."
+				description={t("library.selectanitemdescription")}
 			/>
 		</div>
 	);
@@ -134,7 +148,7 @@ export function LibraryPage() {
 		<PageShell
 			width="wide"
 			title={t("library.library")}
-			description="Centralize and sync MCPs, skills, rules, and agent settings."
+			description={t("library.librarysubtitle")}
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
 					<Button
@@ -181,7 +195,7 @@ export function LibraryPage() {
 			}
 		>
 			{loading ? (
-				<LoadingState message="Loading library…" />
+				<LoadingState message={t("library.loadinglibrary")} />
 			) : error ? (
 				<ErrorState
 					title={t("library.couldnotloadlibrary")}
@@ -195,7 +209,7 @@ export function LibraryPage() {
 			) : items.length === 0 && !importing && !editing ? (
 				<EmptyState
 					title={t("library.nolibraryitemsyet")}
-					description="Create a shared item or pull existing configurations from your agents."
+					description={t("library.nolibraryitemsyetdescription")}
 				/>
 			) : isDesktop ? (
 				<SplitWorkspace

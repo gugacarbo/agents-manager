@@ -176,6 +176,14 @@ fn parse_shortcut_parts(
         });
     };
 
+    // Tab combos steal keyboard navigation and F5/F12 collide with reload /
+    // devtools defaults; neither is safe as a global tray shortcut.
+    if canonical_key == "Tab" || canonical_key == "F5" || canonical_key == "F12" {
+        return Err(CoreError::SyntaxError {
+            message: format!("shortcut key is reserved: {canonical_key}"),
+        });
+    }
+
     if modifiers.is_empty() && !is_function_key {
         return Err(CoreError::SyntaxError {
             message: "shortcut must include at least one modifier key".to_owned(),
@@ -351,8 +359,8 @@ mod tests {
             },
         )
         .unwrap();
-        // `None` (disabled) is skipped on write, so a legacy-shaped file
-        // without the key reads back as the default interval.
+        // `None` (disabled) serializes as an explicit `null`, so it round-trips
+        // instead of being omitted and re-read as the legacy default interval.
         assert_eq!(
             saved_true,
             AppPreferences {
@@ -362,14 +370,32 @@ mod tests {
                 quota_refresh_interval_mins: None,
             }
         );
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(
+            raw.contains("\"quotaRefreshIntervalMins\": null"),
+            "disabled interval must serialize as explicit null, got: {raw}"
+        );
         assert_eq!(
             load_preferences(&path).unwrap(),
             AppPreferences {
                 minimize_to_tray: true,
                 tray_shortcut: None,
                 launch_on_startup: true,
-                quota_refresh_interval_mins: Some(3),
+                quota_refresh_interval_mins: None,
             }
+        );
+
+        // An explicit `null` in a hand-written/legacy file also means disabled,
+        // while a file without the key entirely gets the default interval.
+        fs::write(&path, r#"{"quotaRefreshIntervalMins":null}"#).unwrap();
+        assert_eq!(
+            load_preferences(&path).unwrap().quota_refresh_interval_mins,
+            None
+        );
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(
+            load_preferences(&path).unwrap().quota_refresh_interval_mins,
+            Some(3)
         );
     }
 
@@ -421,6 +447,9 @@ mod tests {
         assert_eq!(to_gtk_accelerator("F9").unwrap(), "F9");
 
         assert!(normalize_tray_shortcut(Some("A")).is_err());
+        assert!(normalize_tray_shortcut(Some("F5")).is_err());
+        assert!(normalize_tray_shortcut(Some("F12")).is_err());
+        assert!(normalize_tray_shortcut(Some("Ctrl+Tab")).is_err());
         assert!(normalize_tray_shortcut(Some("Ctrl")).is_err());
         assert!(normalize_tray_shortcut(Some("Ctrl+Ctrl+A")).is_err());
         assert!(normalize_tray_shortcut(Some("Ctrl+Escape")).is_err());

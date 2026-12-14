@@ -7,17 +7,27 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibrarySync } from "./LibrarySync";
+import { matchPreviewToSelections } from "./use-library-sync";
 
 const { state } = vi.hoisted(() => ({
 	state: {
 		preview: vi.fn(),
+		apply: vi.fn(),
+		deleteItem: vi.fn(),
+		unlink: vi.fn(),
 		listProjects: vi.fn(),
 		listEnvs: vi.fn(),
 	},
 }));
 
 vi.mock("@/lib/ipc/library", () => ({
-	library: { preview: state.preview, message: String },
+	library: {
+		preview: state.preview,
+		apply: state.apply,
+		delete: state.deleteItem,
+		unlink: state.unlink,
+		message: String,
+	},
 }));
 vi.mock("@/lib/ipc/projects", () => ({
 	projects: { list: state.listProjects },
@@ -42,7 +52,14 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 afterEach(cleanup);
 
 beforeEach(() => {
+	state.unlink.mockReset().mockResolvedValue(undefined);
 	state.preview.mockReset();
+	state.deleteItem.mockReset().mockResolvedValue(undefined);
+	state.apply
+		.mockReset()
+		.mockResolvedValue([
+			{ targetPath: "/config", applied: true, strategyUsed: "merge" },
+		]);
 	state.listProjects.mockReset().mockResolvedValue([]);
 	state.listEnvs.mockReset().mockResolvedValue([]);
 });
@@ -93,6 +110,54 @@ describe("sync review", () => {
 		).not.toBeInTheDocument();
 		fireEvent.click(screen.getByRole("checkbox", { name: /Codex · Global/ }));
 		fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+		expect(
+			await screen.findByRole("button", { name: "Apply sync" }),
+		).toBeDisabled();
+	});
+
+	it("blocks apply when the preview warns the target exists under symlink", async () => {
+		state.preview.mockResolvedValue([
+			{
+				targetPath: "/config",
+				agent: "codex",
+				scope: "global",
+				sshEnvId: null,
+				strategy: "symlink",
+				currentContent: "old",
+				proposedContent: "new",
+				currentSecretSpans: [],
+				proposedSecretSpans: [],
+				expectedSha256: "hash",
+				changed: true,
+				warnings: ["Target exists; choose copy explicitly to replace it"],
+			},
+		]);
+		render(
+			<LibrarySync
+				item={{
+					id: "1",
+					name: "Example",
+					category: "rules",
+					sourcePath: "/library",
+					hasLiteralSecrets: false,
+					targets: [
+						{
+							agent: "codex",
+							scope: "global",
+							path: "/config",
+							status: "drifted",
+						},
+					],
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("checkbox", { name: /Codex · Global/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+		// Changed, but the blocking warning keeps Apply disabled (no automatic
+		// copy fallback): the user must explicitly choose copy and re-preview.
 		expect(
 			await screen.findByRole("button", { name: "Apply sync" }),
 		).toBeDisabled();
@@ -258,5 +323,275 @@ describe("sync review", () => {
 		expect(
 			screen.queryByRole("checkbox", { name: "Antigravity · Global" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("applies sync using the selected targets and preview hashes", async () => {
+		state.preview.mockResolvedValue([
+			{
+				targetPath: "/config",
+				agent: "codex",
+				scope: "global",
+				sshEnvId: null,
+				strategy: "merge",
+				currentContent: "old",
+				proposedContent: "new",
+				currentSecretSpans: [],
+				proposedSecretSpans: [],
+				expectedSha256: "hash-1",
+				changed: true,
+				warnings: [],
+			},
+		]);
+		render(
+			<LibrarySync
+				item={{
+					id: "mcps--demo",
+					name: "demo",
+					category: "mcps",
+					sourcePath: "/lib/mcps/demo.json",
+					hasLiteralSecrets: false,
+					targets: [],
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("checkbox", { name: /Codex · Global/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+		const applyButton = await screen.findByRole("button", {
+			name: "Apply sync",
+		});
+		expect(applyButton).toBeEnabled();
+		fireEvent.click(applyButton);
+		await waitFor(() =>
+			expect(state.apply).toHaveBeenCalledWith("mcps--demo", [
+				{
+					selection: expect.objectContaining({
+						agent: "codex",
+						scope: "global",
+					}),
+					expectedSha256: "hash-1",
+				},
+			]),
+		);
+		expect(await screen.findByText(/Applied \(merge\)/)).toBeInTheDocument();
+	});
+
+	it("shows a ghost item as missing-source, omits sync/preview, and deletes it", async () => {
+		const onClose = vi.fn();
+		render(
+			<LibrarySync
+				item={{
+					id: "rules--ghost",
+					name: "ghost",
+					category: "rules",
+					sourcePath: "/lib/rules/ghost.md",
+					hasLiteralSecrets: false,
+					targets: [],
+					sourceMissing: true,
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={onClose}
+			/>,
+		);
+		expect(screen.getByText("Missing source")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Preview sync" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: /Edit item/i }),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: /Delete item/i }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Confirm delete" }),
+		);
+		await waitFor(() =>
+			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost"),
+		);
+		await waitFor(() => expect(onClose).toHaveBeenCalled());
+	});
+
+	it("repairs a drifted symlink target preserving the symlink strategy", async () => {
+		state.preview.mockResolvedValue([
+			{
+				targetPath: "/skills/demo/SKILL.md",
+				agent: "codex",
+				scope: "global",
+				sshEnvId: null,
+				strategy: "symlink",
+				currentContent: "# Old",
+				proposedContent: "# New",
+				currentSecretSpans: [],
+				proposedSecretSpans: [],
+				expectedSha256: null,
+				changed: true,
+				warnings: [],
+			},
+		]);
+		render(
+			<LibrarySync
+				item={{
+					id: "skills--demo",
+					name: "demo",
+					category: "skills",
+					sourcePath: "/lib/skills/demo/SKILL.md",
+					hasLiteralSecrets: false,
+					targets: [
+						{
+							agent: "codex",
+							scope: "global",
+							path: "/skills/demo/SKILL.md",
+							status: "drifted",
+							strategy: "symlink",
+						},
+					],
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Inspect / repair" }));
+		fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+		await waitFor(() =>
+			expect(state.preview).toHaveBeenCalledWith("skills--demo", [
+				expect.objectContaining({ agent: "codex", copy: false }),
+			]),
+		);
+	});
+
+	it("dedupes Global + project rooted at home: preview subsequence reaches Apply with only the deduped selection", async () => {
+		state.listProjects.mockResolvedValue([
+			{
+				id: "proj-home",
+				name: "home-proj",
+				rootPath: "/home/user",
+				addedAt: "2026-01-01T00:00:00Z",
+				available: true,
+			},
+		]);
+		// Backend dedupes Global and the home-rooted project to one plan.
+		state.preview.mockResolvedValue([
+			{
+				targetPath: "/home/user/.codex/AGENTS.md",
+				agent: "codex",
+				scope: "global",
+				sshEnvId: null,
+				strategy: "copy",
+				currentContent: "old",
+				proposedContent: "new",
+				currentSecretSpans: [],
+				proposedSecretSpans: [],
+				expectedSha256: "hash-dedupe",
+				changed: true,
+				warnings: [],
+			},
+		]);
+		render(
+			<LibrarySync
+				item={{
+					id: "rules--demo",
+					name: "demo",
+					category: "rules",
+					sourcePath: "/lib/rules/demo.md",
+					hasLiteralSecrets: false,
+					targets: [],
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+		);
+		fireEvent.click(
+			await screen.findByRole("checkbox", { name: "Codex · Global" }),
+		);
+		fireEvent.click(
+			await screen.findByRole("checkbox", { name: "Codex · home-proj" }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Preview sync" }));
+		const applyButton = await screen.findByRole("button", {
+			name: "Apply sync",
+		});
+		expect(applyButton).toBeEnabled();
+		fireEvent.click(applyButton);
+		await waitFor(() =>
+			expect(state.apply).toHaveBeenCalledWith("rules--demo", [
+				{
+					selection: expect.objectContaining({
+						agent: "codex",
+						scope: "global",
+					}),
+					expectedSha256: "hash-dedupe",
+				},
+			]),
+		);
+	});
+
+	it("matchPreviewToSelections disambiguates two same-root projects plus a third by projectId", () => {
+		const sel = (projectId: string) => ({
+			agent: "codex" as const,
+			scope: "project" as const,
+			projectId,
+		});
+		// proj-a and proj-b share a root (same agent/scope): the backend
+		// dedupes them and previews only proj-a (kept) and proj-c. Without
+		// projectId the proj-c preview would wrongly pair with proj-b and
+		// its expectedSha256 would surface as a spurious ExternalConflict.
+		const requested = [sel("proj-a"), sel("proj-b"), sel("proj-c")];
+		const preview = [
+			{
+				agent: "codex" as const,
+				scope: "project" as const,
+				projectId: "proj-a",
+				sshEnvId: null,
+			},
+			{
+				agent: "codex" as const,
+				scope: "project" as const,
+				projectId: "proj-c",
+				sshEnvId: null,
+			},
+		];
+		expect(matchPreviewToSelections(requested, preview)).toEqual([
+			requested[0],
+			requested[2],
+		]);
+	});
+
+	it("unlinks an SSH target passing its sshEnvId", async () => {
+		render(
+			<LibrarySync
+				item={{
+					id: "rules--demo",
+					name: "demo",
+					category: "rules",
+					sourcePath: "/lib/rules/demo.md",
+					hasLiteralSecrets: false,
+					targets: [
+						{
+							agent: "codex",
+							scope: "global",
+							projectId: null,
+							sshEnvId: "ssh-1",
+							path: "/remote/.codex/AGENTS.md",
+							status: "in-sync",
+						},
+					],
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Unlink" }));
+		await waitFor(() =>
+			expect(state.unlink).toHaveBeenCalledWith(
+				"rules--demo",
+				"/remote/.codex/AGENTS.md",
+				"ssh-1",
+			),
+		);
 	});
 });

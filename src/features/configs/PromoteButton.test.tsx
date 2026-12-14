@@ -6,6 +6,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatCoreError } from "@/lib/ipc/ipc-errors";
 import { library } from "@/lib/ipc/library";
 import { PromoteButton } from "./PromoteButton";
 
@@ -192,5 +193,78 @@ describe("promotion", () => {
 				confirmLiteralSecrets: false,
 			});
 		});
+	});
+
+	it("raw SecretConfirmationRequired normalized by formatCoreError reveals confirmation", async () => {
+		// Former integration test (mocked bindings) moved here: the wrapper
+		// `@/lib/ipc/library` is mocked, but the rejection is the error
+		// `formatCoreError` produces from the raw backend string, so the
+		// normalization (`.code === "SecretConfirmationRequired"`) is still
+		// traversed on its way to the confirmation checkbox.
+		vi.mocked(library.promote).mockRejectedValueOnce(
+			formatCoreError("SecretConfirmationRequired"),
+		);
+		render(
+			<PromoteButton
+				document={{
+					entry: {
+						agent: "codex",
+						category: "mcps",
+						label: "Config",
+						path: "/config",
+						format: "toml",
+						exists: true,
+					},
+					content: "token",
+					sha256: "hash",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
+		const checkbox = await screen.findByRole("checkbox");
+		expect(checkbox).not.toBeChecked();
+		expect(
+			screen.getByRole("button", { name: "Confirm promotion" }),
+		).toBeDisabled();
+		fireEvent.click(checkbox);
+		expect(
+			screen.getByRole("button", { name: "Confirm promotion" }),
+		).toBeEnabled();
+	});
+
+	it("shows secret confirmation when promote rejects with Error+code (not a raw string)", async () => {
+		vi.mocked(library.promote).mockRejectedValueOnce(
+			Object.assign(new Error("Literal secret confirmation required."), {
+				code: "SecretConfirmationRequired",
+			}),
+		);
+		render(
+			<PromoteButton
+				document={{
+					entry: {
+						agent: "codex",
+						category: "mcps",
+						label: "Config",
+						path: "/config",
+						format: "toml",
+						exists: true,
+					},
+					content: "token",
+					sha256: "hash",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Promote to library" }));
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Confirm promotion" }));
+		const checkbox = await screen.findByRole("checkbox");
+		expect(checkbox).not.toBeChecked();
+		expect(
+			screen.getByRole("button", { name: "Confirm promotion" }),
+		).toBeDisabled();
 	});
 });

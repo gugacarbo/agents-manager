@@ -37,7 +37,7 @@ export function RemoteInventoryPanel({
 				<div>
 					<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 						<h1 className="text-base font-semibold">
-							{selected?.name ?? "SSH environment"}
+							{selected?.name ?? t("environments.sshenvironment")}
 						</h1>
 						{inventory && (
 							<ul className="flex flex-wrap items-center gap-2">
@@ -50,8 +50,15 @@ export function RemoteInventoryPanel({
 									<li key={name} className="flex items-center gap-2 text-sm">
 										<Badge
 											variant={found ? "success" : "muted"}
-											aria-label={`${name}: ${found ? "Detected" : "Not detected"}`}
-											title={found ? "Detected" : "Not detected"}
+											aria-label={t("environments.agentdetectionstatus", {
+												name,
+												status: found
+													? t("agents.detected")
+													: t("agents.notdetected"),
+											})}
+											title={
+												found ? t("agents.detected") : t("agents.notdetected")
+											}
 										>
 											{name}
 										</Badge>

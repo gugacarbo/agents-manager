@@ -1,4 +1,3 @@
-use agents_manager_core::host_command::HostCommandExt;
 use agents_manager_core::{
     domain::{SshConnection, SshEnvironment, SshEnvironmentDraft, SshErrorKind, SshInventory},
     error::CoreError,
@@ -28,6 +27,16 @@ fn valid(value: &str, host: bool) -> bool {
                 || (host && matches!(b, b':' | b'[' | b']' | b'%'))
         })
 }
+/// Alias/user predicate shared with alias discovery: a suggested alias is
+/// always one `validate()` accepts.
+pub fn is_valid_alias(value: &str) -> bool {
+    valid(value, false)
+}
+/// Host predicate shared with `validate()` (also allows `:`/`[`/`]`/`%` for
+/// IPv6 literals and zone ids).
+pub fn is_valid_host(value: &str) -> bool {
+    valid(value, true)
+}
 pub fn validate(draft: &SshEnvironmentDraft) -> Result<(), CoreError> {
     if draft.name.trim().is_empty()
         || draft.name.len() > 255
@@ -54,10 +63,47 @@ pub fn validate(draft: &SshEnvironmentDraft) -> Result<(), CoreError> {
 }
 pub fn list_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
     match fs::read(registry) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => {
+            let items: Vec<SshEnvironment> = serde_json::from_slice(&bytes)?;
+            validate_registry_entries(&items)?;
+            Ok(items)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e.into()),
     }
+}
+fn registry_error(message: &str) -> CoreError {
+    error(SshErrorKind::InvalidInput, message)
+}
+/// Quarantines a hand-edited/corrupt registry by refusing it wholesale with a
+/// visible error: invalid entries and duplicate ids would otherwise make
+/// lookups silently pick the first match and removals delete several entries.
+fn validate_registry_entries(items: &[SshEnvironment]) -> Result<(), CoreError> {
+    let mut seen = std::collections::HashSet::new();
+    for item in items {
+        if item.id.trim() != item.id
+            || item.id.is_empty()
+            || item.id.len() > 255
+            || item.id.chars().any(char::is_control)
+            || !seen.insert(item.id.clone())
+        {
+            return Err(registry_error(
+                "The SSH environment registry contains invalid or duplicate entries. \
+                 Fix or remove the registry file and try again.",
+            ));
+        }
+        validate(&SshEnvironmentDraft {
+            name: item.name.clone(),
+            connection: item.connection.clone(),
+        })
+        .map_err(|_| {
+            registry_error(
+                "The SSH environment registry contains an invalid entry. \
+                 Fix or remove the registry file and try again.",
+            )
+        })?;
+    }
+    Ok(())
 }
 fn store(registry: &Path, items: &[SshEnvironment]) -> Result<(), CoreError> {
     let parent = registry
@@ -98,18 +144,89 @@ pub fn save_environment(
         name: draft.name.clone(),
         connection: draft.connection.clone(),
     };
-    items.retain(|item| item.id != env.id);
-    items.push(env.clone());
+    // Refuse a second registration of the same destination (a different name
+    // for the same target only multiplies ssh processes on list/open).
+    if items
+        .iter()
+        .any(|item| item.id != env.id && item.connection == env.connection)
+    {
+        return Err(error(
+            SshErrorKind::InvalidInput,
+            "An environment with the same SSH destination already exists.",
+        ));
+    }
+    // Replace in place on edit so registration order is stable.
+    match items.iter().position(|item| item.id == env.id) {
+        Some(index) => items[index] = env.clone(),
+        None => items.push(env.clone()),
+    }
     store(registry, &items)?;
     Ok(env)
 }
+/// Raw registry entries, one JSON value per entry. Removal works on this
+/// per-entry view so a single corrupt entry never blocks deleting another.
+fn read_registry_values(registry: &Path) -> Result<Vec<serde_json::Value>, CoreError> {
+    match fs::read(registry) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+            registry_error(
+                "The SSH environment registry file is not a JSON array; \
+                 it cannot be edited per-entry. Fix the registry file and try again.",
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.into()),
+    }
+}
+fn registry_entry_id(value: &serde_json::Value) -> Option<&str> {
+    value.get("id").and_then(serde_json::Value::as_str)
+}
+/// Filters raw entries down to the valid, unique ones, logging each discarded
+/// entry (quarantine for removal rewrites: the on-disk file is cleaned as a
+/// side effect of a successful removal, never requiring a manual edit first).
+fn quarantine_registry_entries(values: Vec<serde_json::Value>) -> Vec<SshEnvironment> {
+    let mut seen = std::collections::HashSet::new();
+    let mut kept = Vec::new();
+    for (index, value) in values.into_iter().enumerate() {
+        let described = registry_entry_id(&value)
+            .map(|id| format!("id {id:?}"))
+            .unwrap_or_else(|| format!("entry #{index}"));
+        let entry: Result<SshEnvironment, _> = serde_json::from_value(value);
+        match entry {
+            Ok(entry)
+                if entry.id.trim() == entry.id
+                    && !entry.id.is_empty()
+                    && entry.id.len() <= 255
+                    && !entry.id.chars().any(char::is_control)
+                    && seen.insert(entry.id.clone())
+                    && validate(&SshEnvironmentDraft {
+                        name: entry.name.clone(),
+                        connection: entry.connection.clone(),
+                    })
+                    .is_ok() =>
+            {
+                kept.push(entry);
+            }
+            _ => {
+                eprintln!("Discarding invalid SSH environment registry {described} during removal.")
+            }
+        }
+    }
+    kept
+}
 pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
-    let mut items = list_environments(registry)?;
-    let before = items.len();
-    items.retain(|item| item.id != id);
-    if before == items.len() {
+    // Removal tolerates invalid sibling entries: match by raw `id` first,
+    // quarantine (discard + log) whatever else is invalid, and rewrite.
+    // Listing/saving still refuse a corrupt registry wholesale.
+    let values = read_registry_values(registry)?;
+    let before = values.len();
+    let remaining: Vec<serde_json::Value> = values
+        .into_iter()
+        .filter(|value| registry_entry_id(value) != Some(id))
+        .collect();
+    if before == remaining.len() {
         return Err(CoreError::NotFound { target: id.into() });
     }
+    let items = quarantine_registry_entries(remaining);
     store(registry, &items)
 }
 pub(crate) fn terminate(child: &mut std::process::Child) {
@@ -152,6 +269,186 @@ pub(crate) fn spawn_retrying_txtbusy(
         }
     }
 }
+/// Hardened OpenSSH `-o` arguments shared by every non-config invocation.
+///
+/// These include the proxy/control overrides that keep a connection direct and
+/// unauthenticated-by-reuse. Config-only (`-G`) invocations deliberately omit the
+/// proxy overrides (see [`hardened_args`]) so proxy configuration stays visible
+/// to the caller that rejects it.
+const BASE_HARDENED_ARGS: &[&str] = &[
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "PermitLocalCommand=no",
+];
+/// `ConnectTimeout` derived from the transport's own operation timeout (never
+/// a fixed constant), clamped to at least one second.
+fn connect_timeout_arg(timeout: Duration) -> String {
+    format!("ConnectTimeout={}", timeout.as_secs().clamp(1, 3600))
+}
+const PROXY_HARDENED_ARGS: &[&str] = &[
+    "-o",
+    "ProxyJump=none",
+    "-o",
+    "ProxyCommand=none",
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+];
+/// The single hardened-argument helper for `run` and `remote_command`.
+///
+/// In `-G` (config-only) mode the proxy overrides are NOT applied: `ssh -G` is
+/// used to detect a configured proxy, which callers reject. Every real
+/// connection applies the full set, proxy overrides included.
+fn hardened_args(config_only: bool, timeout: Duration) -> Vec<String> {
+    let mut args: Vec<String> = BASE_HARDENED_ARGS
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect();
+    args.push("-o".into());
+    args.push(connect_timeout_arg(timeout));
+    if !config_only {
+        args.extend(PROXY_HARDENED_ARGS.iter().map(|arg| (*arg).to_owned()));
+    }
+    args
+}
+
+/// Environment allowlist for the ssh child: only variables ssh genuinely
+/// needs are inherited. Everything else (notably `LD_PRELOAD` and other
+/// loader/path hooks a writable `PATH` could abuse via a bare `ssh`) is
+/// dropped. AppImage-internal entries are trimmed from the kept values, and
+/// `LC_MESSAGES=C` pins ssh's diagnostics to the English substrings used by
+/// [`classify_stderr`] regardless of the user's locale.
+const CHILD_ENV_ALLOWLIST: &[&str] = &["HOME", "PATH", "SSH_AUTH_SOCK", "USER", "LOGNAME", "LANG"];
+
+fn configure_child_env(command: &mut Command) {
+    command.env_clear();
+    let appdir = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty());
+    for key in CHILD_ENV_ALLOWLIST {
+        let Some(value) = std::env::var_os(key) else {
+            continue;
+        };
+        if let Some(trimmed) = trim_appdir_entries(&value, appdir.as_deref()) {
+            command.env(key, trimmed);
+        }
+    }
+    command.env("LC_MESSAGES", "C");
+}
+
+fn trim_appdir_entries(
+    value: &std::ffi::OsStr,
+    appdir: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
+    let (Some(value), Some(appdir)) = (value.to_str(), appdir.and_then(|dir| dir.to_str())) else {
+        return Some(value.to_os_string());
+    };
+    let appdir = appdir.trim_end_matches('/');
+    if appdir.is_empty() || !value.contains(appdir) {
+        return Some(std::ffi::OsString::from(value));
+    }
+    let kept: Vec<&str> = value
+        .split(':')
+        .filter(|entry| !entry.is_empty() && !entry.starts_with(appdir))
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(":").into())
+}
+
+/// Resolves a bare `ssh` program name to an absolute system path when one
+/// exists, so a writable directory early in `PATH` cannot shadow the client.
+/// An explicitly configured path is used unchanged; if no absolute candidate
+/// exists we keep the bare name (PATH lookup) and spawn failure stays typed.
+fn ssh_program(program: &Path) -> PathBuf {
+    if program.components().count() > 1 || program.is_absolute() {
+        return program.to_path_buf();
+    }
+    ["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| program.to_path_buf())
+}
+
+/// Returns `"ProxyJump"`/`"ProxyCommand"` when the `ssh -G` output resolves
+/// through a proxy, `None` for a direct route.
+fn proxy_kind(resolved: &str) -> Option<&'static str> {
+    let mut kind = None;
+    for line in resolved.lines() {
+        if line
+            .strip_prefix("proxycommand ")
+            .is_some_and(|value| !value.eq_ignore_ascii_case("none"))
+        {
+            kind = Some("ProxyCommand");
+        } else if line
+            .strip_prefix("proxyjump ")
+            .is_some_and(|value| !value.eq_ignore_ascii_case("none"))
+        {
+            kind = Some("ProxyJump");
+        }
+    }
+    kind
+}
+
+/// Classifies ssh stderr (pinned to `LC_MESSAGES=C`) into typed error kinds.
+/// Raw stderr text is never surfaced; only these generic messages are.
+fn classify_stderr(msg: &str) -> CoreError {
+    if msg.contains("host key")
+        || msg.contains("remote host identification")
+        || msg.contains("no matching host key")
+        || msg.contains("offending ssh key")
+    {
+        error(
+            SshErrorKind::HostKey,
+            "Host key verification failed. Verify the host identity with OpenSSH outside the app.",
+        )
+    } else if msg.contains("permission denied")
+        || msg.contains("authentication failed")
+        || msg.contains("authentication cancel")
+        || msg.contains("auth failed")
+    {
+        error(
+            SshErrorKind::Authentication,
+            "SSH authentication failed. Configure non-interactive OpenSSH authentication outside the app.",
+        )
+    } else if msg.contains("timed out") || msg.contains("timedout") || msg.contains("timeout") {
+        error(SshErrorKind::Timeout, "SSH connection timed out.")
+    } else {
+        error(
+            SshErrorKind::Connection,
+            "SSH connection failed. Check the destination and OpenSSH configuration.",
+        )
+    }
+}
+
+/// Drains `reader` to EOF keeping at most `cap + 1` bytes.
+///
+/// Bytes beyond the cap are discarded (but still read) so a chatty child never
+/// blocks on a full pipe merely because its output exceeded the limit.
+fn drain_capped(mut reader: impl Read, cap: usize) -> (Vec<u8>, bool) {
+    let mut kept = Vec::new();
+    let mut total = 0usize;
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                total = total.saturating_add(read);
+                if kept.len() <= cap {
+                    let room = cap + 1 - kept.len();
+                    kept.extend_from_slice(&buffer[..read.min(room)]);
+                }
+            }
+        }
+    }
+    (kept, total > cap)
+}
+
 #[derive(Debug, Clone)]
 pub struct SshTransport {
     program: PathBuf,
@@ -176,17 +473,18 @@ impl SshTransport {
         }
     }
     fn run(&self, draft: &SshEnvironmentDraft, config_only: bool) -> Result<String, CoreError> {
-        self.run_with_destination(draft, config_only, None)
+        self.run_with_destination(draft, config_only, None, Instant::now() + self.timeout)
     }
     fn run_with_destination(
         &self,
         draft: &SshEnvironmentDraft,
         config_only: bool,
         destination: Option<(&str, Option<&str>)>,
+        deadline: Instant,
     ) -> Result<String, CoreError> {
         validate(draft)?;
-        let mut command = Command::new(&self.program);
-        command.host_env();
+        let mut command = Command::new(ssh_program(&self.program));
+        configure_child_env(&mut command);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -200,23 +498,18 @@ impl SshTransport {
             command.arg("-F").arg(config);
         }
         if config_only {
-            command.arg("-G");
+            // `-G` only prints the effective configuration and never connects;
+            // proxy overrides are omitted here on purpose so a configured
+            // proxy remains detectable (and rejected) by the caller.
+            // LogLevel is pinned here (never on `-v` session commands, which
+            // need debug output) so diagnostics stay classifiable.
+            command
+                .arg("-G")
+                .arg("-o")
+                .arg("LogLevel=ERROR")
+                .args(hardened_args(true, self.timeout));
         } else {
-            command.args([
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "StrictHostKeyChecking=yes",
-                "-o",
-                "ForwardAgent=no",
-                "-o",
-                "ClearAllForwardings=yes",
-                "-o",
-                "PermitLocalCommand=no",
-                "-o",
-                "ConnectTimeout=10",
-            ]);
+            command.arg("-T").args(hardened_args(false, self.timeout));
         }
         if let Some((host, user)) = destination {
             if let Some(user) = user {
@@ -273,71 +566,61 @@ printf 'AM_SSH_END_V1\n'"#,
             .stderr
             .take()
             .ok_or_else(|| error(SshErrorKind::Protocol, "SSH error output unavailable."))?;
-        let out = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = stdout.take(65537).read_to_end(&mut bytes);
-            bytes
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let _ = out_tx.send(drain_capped(stdout, 65536));
         });
-        let err = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = stderr.take(65537).read_to_end(&mut bytes);
-            bytes
+        let (err_tx, err_rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let _ = err_tx.send(drain_capped(stderr, 65536));
         });
-        let start = Instant::now();
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
-                Ok(None) if start.elapsed() < self.timeout => {
-                    thread::sleep(Duration::from_millis(10))
-                }
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
                     terminate(&mut child);
-                    drop(out);
-                    drop(err);
                     return Err(error(SshErrorKind::Timeout, "SSH connection timed out."));
                 }
                 Err(_) => {
                     terminate(&mut child);
-                    drop(out);
-                    drop(err);
                     return Err(error(SshErrorKind::Connection, "SSH process failed."));
                 }
             }
         };
-        let output = out
-            .join()
-            .map_err(|_| error(SshErrorKind::Protocol, "SSH output unavailable."))?;
-        let stderr = err
-            .join()
-            .map_err(|_| error(SshErrorKind::Protocol, "SSH error output unavailable."))?;
+        // The child exited, but a descendant may still hold a pipe open, so the
+        // reader threads cannot be joined without a deadline: bound the wait by
+        // the (remaining) operation timeout plus a short grace for flush, and
+        // fail as Protocol instead of blocking past the timeout.
+        let join_deadline = Instant::now()
+            + deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(100));
+        let recv_capped = |rx: &std::sync::mpsc::Receiver<(Vec<u8>, bool)>| {
+            rx.recv_timeout(join_deadline.saturating_duration_since(Instant::now()))
+        };
+        let (output, stdout_overflow) = match recv_capped(&out_rx) {
+            Ok(value) => value,
+            Err(_) => {
+                terminate(&mut child);
+                return Err(error(SshErrorKind::Protocol, "SSH output unavailable."));
+            }
+        };
+        let (stderr, _) = match recv_capped(&err_rx) {
+            Ok(value) => value,
+            Err(_) => {
+                terminate(&mut child);
+                return Err(error(
+                    SshErrorKind::Protocol,
+                    "SSH error output unavailable.",
+                ));
+            }
+        };
         if !status.success() {
             let msg = String::from_utf8_lossy(&stderr).to_lowercase();
-            return Err(
-                if msg.contains("host key")
-                    || msg.contains("remote host identification")
-                    || msg.contains("no matching host key")
-                {
-                    error(
-                        SshErrorKind::HostKey,
-                        "Host key verification failed. Verify the host identity with OpenSSH outside the app.",
-                    )
-                } else if msg.contains("permission denied") || msg.contains("authentication failed")
-                {
-                    error(
-                        SshErrorKind::Authentication,
-                        "SSH authentication failed. Configure non-interactive OpenSSH authentication outside the app.",
-                    )
-                } else if msg.contains("timed out") {
-                    error(SshErrorKind::Timeout, "SSH connection timed out.")
-                } else {
-                    error(
-                        SshErrorKind::Connection,
-                        "SSH connection failed. Check the destination and OpenSSH configuration.",
-                    )
-                },
-            );
+            return Err(classify_stderr(&msg));
         }
-        if output.len() > 65536 {
+        if stdout_overflow || output.len() > 65536 {
             return Err(error(
                 SshErrorKind::Protocol,
                 "SSH output exceeded the limit.",
@@ -347,15 +630,25 @@ printf 'AM_SSH_END_V1\n'"#,
             .map_err(|_| error(SshErrorKind::Protocol, "SSH output was not valid UTF-8."))
     }
     pub(crate) fn resolved_port(&self, draft: &SshEnvironmentDraft) -> Result<u16, CoreError> {
-        let resolved = self.run(draft, true)?;
-        if resolved.lines().any(|line| {
-            line.strip_prefix("proxycommand ")
-                .or_else(|| line.strip_prefix("proxyjump "))
-                .is_some_and(|value| !value.eq_ignore_ascii_case("none"))
-        }) {
+        self.resolved_port_with_deadline(draft, Instant::now() + self.timeout)
+    }
+    fn resolved_port_with_deadline(
+        &self,
+        draft: &SshEnvironmentDraft,
+        deadline: Instant,
+    ) -> Result<u16, CoreError> {
+        let resolved = self.run_with_destination(draft, true, None, deadline)?;
+        if let Some(kind) = proxy_kind(&resolved) {
+            // Actionable, visible in the Environments UI (test/inspect errors
+            // are shown there verbatim): the destination only works via a
+            // proxy, which direct-connection features refuse.
             return Err(error(
                 SshErrorKind::Protocol,
-                "Remote editing requires a directly authenticated SSH connection.",
+                &format!(
+                    "This destination resolves via {kind} in your OpenSSH configuration, \
+                     which this app does not use. Remove the proxy for this host in your \
+                     ssh config, or connect with OpenSSH outside the app."
+                ),
             ));
         }
         resolved
@@ -408,7 +701,12 @@ printf 'AM_SSH_END_V1\n'"#,
             name: "session reference".into(),
             connection: SshConnection::Alias { alias: host.into() },
         };
-        let output = self.run_with_destination(&draft, true, Some((host, resolved_user)))?;
+        let output = self.run_with_destination(
+            &draft,
+            true,
+            Some((host, resolved_user)),
+            Instant::now() + self.timeout,
+        )?;
         self.parse_conversation_route(&output)
     }
     fn parse_conversation_route(&self, resolved: &str) -> Result<(String, String, u16), CoreError> {
@@ -444,8 +742,8 @@ printf 'AM_SSH_END_V1\n'"#,
         remote: &str,
     ) -> Result<Command, CoreError> {
         validate(draft)?;
-        let mut command = Command::new(&self.program);
-        command.host_env();
+        let mut command = Command::new(ssh_program(&self.program));
+        configure_child_env(&mut command);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -454,30 +752,10 @@ printf 'AM_SSH_END_V1\n'"#,
         if let Some(config) = &self.config {
             command.arg("-F").arg(config);
         }
-        command.args([
-            "-v",
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "ForwardAgent=no",
-            "-o",
-            "ClearAllForwardings=yes",
-            "-o",
-            "PermitLocalCommand=no",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ProxyJump=none",
-            "-o",
-            "ProxyCommand=none",
-            "-o",
-            "ControlMaster=no",
-            "-o",
-            "ControlPath=none",
-        ]);
+        command
+            .arg("-v")
+            .arg("-T")
+            .args(hardened_args(false, self.timeout));
         match &draft.connection {
             SshConnection::Alias { alias } => {
                 command.arg(alias);
@@ -502,14 +780,23 @@ printf 'AM_SSH_END_V1\n'"#,
         self.timeout
     }
     pub fn inventory(&self, draft: &SshEnvironmentDraft) -> Result<SshInventory, CoreError> {
-        let config = self.run(draft, true)?;
-        let port = config
-            .lines()
-            .find_map(|l| l.strip_prefix("port "))
-            .and_then(|p| p.parse::<u16>().ok())
-            .filter(|p| *p > 0)
-            .ok_or_else(|| error(SshErrorKind::Protocol, "Could not resolve the SSH port."))?;
-        let output = self.run(draft, false)?;
+        // One deadline for the whole operation (not one per ssh invocation):
+        // both `-G` resolutions and the real connection share it.
+        let deadline = Instant::now() + self.timeout;
+        // Reuse resolved_port() so inventory rejects proxy-routed destinations
+        // exactly like remote editing does, instead of re-parsing `ssh -G` here.
+        let port = self.resolved_port_with_deadline(draft, deadline)?;
+        let output = self.run_with_destination(draft, false, None, deadline)?;
+        // TOCTOU guard: the config may have changed between the first `-G`
+        // and the real connection. Re-resolve and discard the inventory if
+        // the port no longer matches the one reported to the user.
+        let confirmed = self.resolved_port_with_deadline(draft, deadline)?;
+        if confirmed != port {
+            return Err(error(
+                SshErrorKind::Protocol,
+                "The SSH configuration changed while connecting; try again.",
+            ));
+        }
         let mut lines = output.lines();
         if lines.next() != Some("AM_SSH_INVENTORY_V1") {
             return Err(error(
@@ -556,4 +843,183 @@ printf 'AM_SSH_END_V1\n'"#,
 }
 pub fn inventory(draft: &SshEnvironmentDraft) -> Result<SshInventory, CoreError> {
     SshTransport::default().inventory(draft)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn joined(args: &[String]) -> String {
+        args.join(" ")
+    }
+
+    #[test]
+    fn hardened_args_are_shared_and_proxy_overrides_skip_config_mode() {
+        let run_args = joined(&hardened_args(false, Duration::from_secs(15)));
+        assert!(
+            run_args.contains("ConnectTimeout=15"),
+            "run args: {run_args}"
+        );
+        for expected in PROXY_HARDENED_ARGS {
+            assert!(run_args.contains(expected), "run args missing {expected}");
+        }
+        let config_args = joined(&hardened_args(true, Duration::from_secs(7)));
+        assert!(
+            config_args.contains("ConnectTimeout=7"),
+            "ConnectTimeout must derive from the transport timeout: {config_args}"
+        );
+        assert_eq!(
+            connect_timeout_arg(Duration::from_millis(200)),
+            "ConnectTimeout=1"
+        );
+        for expected in BASE_HARDENED_ARGS {
+            assert!(config_args.contains(expected), "-G args missing {expected}");
+        }
+        assert!(
+            !config_args.contains("ProxyJump") && !config_args.contains("ProxyCommand"),
+            "-G mode must not hide a configured proxy: {config_args}"
+        );
+        // remote_command uses the same helper, so its argv carries the full set.
+        let draft = SshEnvironmentDraft {
+            name: "x".into(),
+            connection: SshConnection::Alias {
+                alias: "lab".into(),
+            },
+        };
+        let command = SshTransport::default()
+            .remote_command(&draft, "true")
+            .unwrap();
+        let argv = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for expected in PROXY_HARDENED_ARGS.iter().chain(BASE_HARDENED_ARGS.iter()) {
+            assert!(
+                argv.contains(expected),
+                "remote argv missing {expected}: {argv}"
+            );
+        }
+        assert!(
+            argv.starts_with("-v -T"),
+            "remote argv keeps -v -T prefix: {argv}"
+        );
+    }
+
+    #[test]
+    fn child_env_is_an_allowlist_with_c_locale() {
+        let mut command = Command::new("ssh");
+        configure_child_env(&mut command);
+        let envs: Vec<(String, String)> = command
+            .get_envs()
+            .filter_map(|(key, value)| {
+                value.map(|v| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        v.to_string_lossy().into_owned(),
+                    )
+                })
+            })
+            .collect();
+        assert!(
+            envs.iter()
+                .any(|(k, _)| CHILD_ENV_ALLOWLIST.contains(&k.as_str()))
+        );
+        assert!(
+            envs.iter()
+                .all(|(k, _)| CHILD_ENV_ALLOWLIST.contains(&k.as_str()) || k == "LC_MESSAGES"),
+            "non-allowlisted variables leaked: {envs:?}"
+        );
+        assert!(envs.iter().any(|(k, v)| k == "LC_MESSAGES" && v == "C"));
+        assert!(!envs.iter().any(|(k, _)| k == "LD_PRELOAD"));
+    }
+
+    #[test]
+    fn bare_ssh_resolves_to_absolute_system_path() {
+        let resolved = ssh_program(Path::new("ssh"));
+        if Path::new("/usr/bin/ssh").exists() {
+            assert_eq!(resolved, PathBuf::from("/usr/bin/ssh"));
+        }
+        assert_eq!(
+            ssh_program(Path::new("/custom/ssh")),
+            PathBuf::from("/custom/ssh")
+        );
+        assert_eq!(ssh_program(Path::new("./ssh")), PathBuf::from("./ssh"));
+    }
+
+    #[test]
+    fn stderr_classification_covers_host_key_auth_and_timeout() {
+        let kind = |msg: &str| match classify_stderr(msg) {
+            CoreError::SshError { kind, .. } => kind,
+            other => panic!("expected SshError, got {other:?}"),
+        };
+        assert_eq!(kind("host key verification failed"), SshErrorKind::HostKey);
+        assert_eq!(
+            kind("warning: remote host identification has changed"),
+            SshErrorKind::HostKey
+        );
+        assert_eq!(kind("no matching host key type"), SshErrorKind::HostKey);
+        assert_eq!(
+            kind("permission denied (publickey,password)"),
+            SshErrorKind::Authentication
+        );
+        assert_eq!(
+            kind("keyboard-interactive/pam: authentication failed"),
+            SshErrorKind::Authentication
+        );
+        assert_eq!(kind("connection timed out"), SshErrorKind::Timeout);
+        assert_eq!(kind("connect timeout"), SshErrorKind::Timeout);
+        assert_eq!(
+            kind("could not resolve hostname x"),
+            SshErrorKind::Connection
+        );
+    }
+
+    #[test]
+    fn drain_capped_keeps_cap_plus_one_and_reports_overflow() {
+        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 70_000]), 65536);
+        assert_eq!(kept.len(), 65537);
+        assert!(overflow);
+        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 65536]), 65536);
+        assert_eq!(kept.len(), 65536);
+        assert!(!overflow);
+        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 10]), 65536);
+        assert_eq!(kept.len(), 10);
+        assert!(!overflow);
+    }
+
+    #[test]
+    fn remove_environment_tolerates_corrupt_sibling_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let registry = temp.path().join("ssh-environments.json");
+        fs::write(
+            &registry,
+            r#"[
+              {"id":"good","name":"Good","connection":{"mode":"alias","alias":"work"}},
+              {"id":"bad-alias","name":"Bad","connection":{"mode":"alias","alias":"-bad"}},
+              {"id":"shapeless"}
+            ]"#,
+        )
+        .unwrap();
+        // Listing still refuses the corrupt registry wholesale...
+        assert!(list_environments(&registry).is_err());
+        // ...but removing the valid entry works without a manual edit, and
+        // the invalid siblings are quarantined (discarded) by the rewrite.
+        remove_environment(&registry, "good").unwrap();
+        assert_eq!(list_environments(&registry).unwrap(), vec![]);
+        // An invalid entry itself can also be removed by its raw id.
+        fs::write(
+            &registry,
+            r#"[
+              {"id":"broken","name":"","connection":{"mode":"alias","alias":"x"}},
+              {"id":"kept","name":"Kept","connection":{"mode":"alias","alias":"y"}}
+            ]"#,
+        )
+        .unwrap();
+        remove_environment(&registry, "broken").unwrap();
+        let items = list_environments(&registry).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "kept");
+    }
 }

@@ -57,6 +57,7 @@ export function MetaAccountSummary({
 				subtitle: account.email,
 				plan,
 				planStatus,
+				planStatusReady: account.status === "ready",
 				stale: account.stale,
 				quotas: <MetaQuotaWindows account={account} />,
 				error: account.error,

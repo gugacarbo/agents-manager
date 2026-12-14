@@ -49,6 +49,9 @@ export function CodexAccountsSection({
 		confirmLoginIdentity,
 	} = accountState;
 	const identityCandidate = loginConfirmation?.candidate ?? null;
+	const visibleAccounts = accounts.filter(
+		(account) => !favoritesOnly || favorites.includes(`codex:${account.id}`),
+	);
 
 	const describeCandidate = (candidate: {
 		email: string | null;
@@ -85,7 +88,7 @@ export function CodexAccountsSection({
 					}
 					message={errorMessage}
 					action={
-						!overview && isError && accounts.length === 0 ? (
+						isError && accounts.length === 0 ? (
 							<Button
 								variant="outline"
 								size="sm"
@@ -101,7 +104,8 @@ export function CodexAccountsSection({
 
 			{isLoading ? (
 				<LoadingState message={t("accounts.codex.loading")} />
-			) : isError && accounts.length === 0 ? null : accounts.length === 0 ? (
+			) : isError && accounts.length === 0 ? null : visibleAccounts.length ===
+				0 ? (
 				<EmptyState
 					title={t("accounts.common.noAccounts")}
 					description={
@@ -110,32 +114,27 @@ export function CodexAccountsSection({
 				/>
 			) : (
 				<div className="grid gap-2">
-					{accounts
-						.filter(
-							(account) =>
-								!favoritesOnly || favorites.includes(`codex:${account.id}`),
-						)
-						.map((account, index) => (
-							<CodexAccountCard
-								key={account.id}
-								account={account}
-								overview={overview}
-								fallbackTitle={t("accounts.codex.fallbackTitle", {
-									index: index + 1,
-								})}
-								isBusy={isBusy}
-								isRefreshing={
-									pendingAction?.kind === "refresh" &&
-									pendingAction.accountId === account.id
-								}
-								isReconnecting={
-									pendingAction?.kind === "reconnect" &&
-									pendingAction.accountId === account.id
-								}
-								onRefresh={refreshOne}
-								onReconnect={(accountId) => void beginLogin(accountId)}
-							/>
-						))}
+					{visibleAccounts.map((account, index) => (
+						<CodexAccountCard
+							key={account.id}
+							account={account}
+							overview={overview}
+							fallbackTitle={t("accounts.codex.fallbackTitle", {
+								index: index + 1,
+							})}
+							isBusy={isBusy}
+							isRefreshing={
+								pendingAction?.kind === "refresh" &&
+								pendingAction.accountId === account.id
+							}
+							isReconnecting={
+								pendingAction?.kind === "reconnect" &&
+								pendingAction.accountId === account.id
+							}
+							onRefresh={refreshOne}
+							onReconnect={(accountId) => void beginLogin(accountId)}
+						/>
+					))}
 				</div>
 			)}
 

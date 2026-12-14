@@ -8,7 +8,11 @@ import {
 	type SwitcherStateView_Serialize,
 } from "@/bindings/tauri";
 import { isTauriRuntime } from "@/lib/ipc/agents";
-import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import {
+	formatCoreError,
+	invalidIpcDataMessage,
+	SWITCHER_ERROR_MESSAGES,
+} from "@/lib/ipc/ipc-errors";
 import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
 export type { QuotaIconPlan } from "@/lib/ipc/quota-icon-plan";
@@ -48,36 +52,10 @@ const switcherStateSchema = z.object({
 	sshImport: z.boolean(),
 	lastSwitchAt: z.string().nullable(),
 	desktopRunning: z.boolean(),
+	persistFailed: z.boolean(),
 }) satisfies z.ZodType<SwitcherStateView_Serialize>;
 
-const SWITCHER_ERROR_MESSAGES = {
-	storageUnavailable:
-		"Local account storage is unavailable. Check access to the app data directory.",
-	keyringUnavailable:
-		"Could not access the system keyring. Unlock it and try again.",
-	operationInProgress:
-		"Another Claude Desktop account operation is already in progress. Try again shortly.",
-	accountNotFound:
-		"This account is no longer saved. Refresh the list and try again.",
-	cannotRemoveActiveAccount:
-		"Cannot remove the currently active account. Switch to another account first.",
-	profileSnapshotMissing:
-		"Saved sign-in snapshot is missing for this account. Remove it and add it again.",
-	unauthenticated:
-		"No valid Claude Desktop sign-in was found. Sign in to Claude Desktop and try again.",
-	rateLimited:
-		"Anthropic API rate limit reached. Wait a few minutes before refreshing again.",
-	apiUnavailable:
-		"Anthropic API is currently unavailable. Check your connection and try again.",
-	desktopNotFound: "Could not find the Claude Desktop application.",
-	desktopQuitFailed:
-		"Claude Desktop did not close in time. Close it manually and try again.",
-	desktopLaunchFailed:
-		"Could not launch Claude Desktop. Check your installation and try again.",
-	invalidConfig: "Claude Desktop configuration is unreadable or invalid.",
-	sshImportFailed:
-		"Could not import SSH chats. Check your SSH hosts and try again.",
-} satisfies Record<SwitcherError, string>;
+// SWITCHER_ERROR_MESSAGES lives in ipc-errors.ts (canonical, reused by formatCoreErrorMessage).
 
 async function invokeSwitcherState(
 	call: () => Promise<unknown>,
@@ -180,7 +158,10 @@ export function removeClaudeDesktopAccount(
 }
 
 export function switcherErrorMessage(err: unknown, fallback: string): string {
-	if (err instanceof z.ZodError) {
+	if (
+		err instanceof z.ZodError ||
+		(err instanceof Error && err.message === invalidIpcDataMessage())
+	) {
 		return fallback;
 	}
 	const code =

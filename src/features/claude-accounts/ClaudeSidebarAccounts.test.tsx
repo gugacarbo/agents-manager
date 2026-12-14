@@ -100,6 +100,7 @@ describe("ClaudeSidebarAccounts", () => {
 			sshImport: false,
 			lastSwitchAt: null,
 			desktopRunning: true,
+			persistFailed: false,
 		};
 
 		mockIPC((command) => {

@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { isForbiddenTauriImport } from "./check-feature-boundaries";
+
+describe("isForbiddenTauriImport", () => {
+	it.each([
+		"@tauri-apps/api",
+		"@tauri-apps/api/core",
+		"@tauri-apps/api/window",
+		"@tauri-apps/api/event",
+		"@tauri-apps/api/app",
+		"@tauri-apps/plugin-process",
+		"@tauri-apps/plugin-updater",
+		"@tauri-apps/plugin-autostart",
+	])("forbids %s in feature code", (specifier) => {
+		expect(
+			isForbiddenTauriImport(specifier, "src/features/library/LibraryPage.tsx"),
+		).toBe(true);
+	});
+
+	it("allows the closed legacy window-import allowlist", () => {
+		expect(
+			isForbiddenTauriImport("@tauri-apps/api/window", "src/App.tsx"),
+		).toBe(false);
+		expect(
+			isForbiddenTauriImport(
+				"@tauri-apps/api/window",
+				"src/components/shell/DesktopTitleBar.tsx",
+			),
+		).toBe(false);
+		// Non-window specifiers are not covered by the legacy allowance.
+		expect(isForbiddenTauriImport("@tauri-apps/api/event", "src/App.tsx")).toBe(
+			true,
+		);
+	});
+
+	it("allows tauri mocks in test and story files", () => {
+		expect(
+			isForbiddenTauriImport(
+				"@tauri-apps/api/mocks",
+				"src/features/library/LibraryPage.test.tsx",
+			),
+		).toBe(false);
+		expect(
+			isForbiddenTauriImport(
+				"@tauri-apps/api/window",
+				"src/components/shell/DesktopTitleBar.stories.tsx",
+			),
+		).toBe(false);
+	});
+
+	it("ignores non-tauri specifiers", () => {
+		expect(isForbiddenTauriImport("react", "src/features/x/X.tsx")).toBe(false);
+		expect(isForbiddenTauriImport("@/lib/ipc/tray", "src/App.tsx")).toBe(false);
+	});
+});

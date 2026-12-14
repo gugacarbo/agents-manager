@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { countLines, ROOT, toPosix, walkFiles } from "./lib";
+import {
+	countLines,
+	failIfNoFilesChecked,
+	ROOT,
+	toPosix,
+	walkFiles,
+} from "./lib";
 
 export const MAX_COMPONENT_LINES = 250;
 
@@ -43,6 +49,7 @@ function main(): void {
 		...collectCheckedFiles(path.join(ROOT, "src", "components")),
 		...collectCheckedFiles(path.join(ROOT, "src", "features")),
 	];
+	failIfNoFilesChecked("check-component-size", files.length);
 	const violations: string[] = [];
 	for (const absPath of files) {
 		const relPath = toPosix(path.relative(ROOT, absPath));

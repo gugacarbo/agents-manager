@@ -34,35 +34,59 @@ function readQuotaRefreshInterval(): QuotaRefreshIntervalMinutes {
 	}
 }
 
+/** Cache writer registered by the settings UI to update TanStack state on success. */
+export type QuotaRefreshCacheWriter = (
+	preferences: import("@/lib/ipc/preferences").AppPreferences,
+) => void;
+
+let writeGeneration = 0;
+let writeChain: Promise<void> = Promise.resolve();
+
+function writeStored(value: QuotaRefreshIntervalMinutes) {
+	try {
+		localStorage.setItem(key, value === null ? "off" : String(value));
+	} catch {
+		/* Storage unavailable: in-memory state for this window only. */
+	}
+	window.dispatchEvent(new Event(eventName));
+}
+
 /**
  * Persists the polling interval (minutes, or null for off) and notifies this window.
  *
  * On Tauri this also writes through to `AppPreferences.quotaRefreshIntervalMins`
- * so the Rust tray sync loop sleeps on the same configured interval. The
- * `localStorage` mirror stays the immediate shared source between windows;
- * the IPC write is best-effort (a failed write surfaces via the settings UI
- * error path, and the next change re-syncs).
+ * so the Rust tray sync loop sleeps on the same configured interval. Writes
+ * are serialized on a chain (rapid clicks cannot land out of order), merge
+ * onto the freshest persisted preferences via `updateAppPreferences`, and
+ * update the TanStack cache on success when a cache writer is supplied.
+ * On failure the `localStorage` mirror is rolled back (unless a newer write
+ * already superseded it) and the returned promise rejects so callers toast.
  */
-export function setQuotaRefreshInterval(value: QuotaRefreshIntervalMinutes) {
+export function setQuotaRefreshInterval(
+	value: QuotaRefreshIntervalMinutes,
+	onPersisted?: QuotaRefreshCacheWriter,
+): Promise<void> {
 	const normalized = value === null ? null : clampMinutes(value);
-	localStorage.setItem(key, normalized === null ? "off" : String(normalized));
-	window.dispatchEvent(new Event(eventName));
-	void persistQuotaRefreshIntervalToPreferences(normalized).catch(() => {
-		/* Mirror write is best-effort; localStorage remains the shared source. */
+	const previous = readQuotaRefreshInterval();
+	const generation = ++writeGeneration;
+	writeStored(normalized);
+	const run = writeChain.then(async () => {
+		const { updateAppPreferences } = await import("@/lib/ipc/preferences");
+		const saved = await updateAppPreferences((current) => ({
+			...current,
+			quotaRefreshIntervalMins: normalized,
+		}));
+		onPersisted?.(saved);
 	});
-}
-
-/** Writes the interval into `AppPreferences`, preserving the other fields. */
-async function persistQuotaRefreshIntervalToPreferences(
-	normalized: QuotaRefreshIntervalMinutes,
-) {
-	const { getAppPreferences, setAppPreferences } = await import(
-		"@/lib/ipc/preferences"
+	writeChain = run.then(
+		() => undefined,
+		() => undefined,
 	);
-	const current = await getAppPreferences();
-	await setAppPreferences({
-		...current,
-		quotaRefreshIntervalMins: normalized,
+	return run.catch((error: unknown) => {
+		if (generation === writeGeneration) {
+			writeStored(previous);
+		}
+		throw error;
 	});
 }
 

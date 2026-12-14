@@ -1,4 +1,4 @@
-import { RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
@@ -16,11 +16,13 @@ export function MetaAccountCard({
 	isBusy,
 	onRefresh,
 	onRemove,
+	onSignInAgain,
 }: {
 	account: MetaAccount;
 	isBusy: boolean;
 	onRefresh: (id: string) => void;
 	onRemove: (id: string) => void;
+	onSignInAgain?: (id: string) => void;
 }) {
 	const { t, i18n } = useTranslation();
 	const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
@@ -40,6 +42,18 @@ export function MetaAccountCard({
 				: t("accounts.status.unavailable");
 
 	const actions: ProviderAccountAction[] = [
+		...(account.status === "loginRequired" && onSignInAgain
+			? [
+					{
+						id: "sign-in-again",
+						label: t("accounts.meta.signinwithmeta"),
+						ariaLabel: t("accounts.meta.signinwithmeta"),
+						icon: <KeyRound aria-hidden="true" />,
+						disabled: isBusy,
+						onClick: () => onSignInAgain(account.id),
+					} satisfies ProviderAccountAction,
+				]
+			: []),
 		{
 			id: "refresh",
 			label: t("accounts.common.refresh"),
@@ -70,6 +84,7 @@ export function MetaAccountCard({
 				subtitle: account.email,
 				plan,
 				planStatus,
+				planStatusReady: account.status === "ready",
 				stale: account.stale,
 				badges: !usage?.subscriptionActive && !isOAuth && (
 					<Badge variant="muted">{t("accounts.meta.apikey")}</Badge>

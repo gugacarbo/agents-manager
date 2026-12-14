@@ -69,6 +69,8 @@ struct MockProcess {
     start_calls: Mutex<Vec<(Option<PathBuf>, Vec<String>)>>,
     fail_quit: AtomicBool,
     fail_start: AtomicBool,
+    sabotage_state_on_quit: AtomicBool,
+    state_path: Mutex<Option<PathBuf>>,
 }
 
 impl MockProcess {
@@ -99,6 +101,14 @@ impl DesktopProcessController for MockProcess {
             return Err(ProcessError::QuitTimeout);
         }
         self.running.store(false, Ordering::SeqCst);
+        if self.sabotage_state_on_quit.swap(false, Ordering::SeqCst)
+            && let Some(path) = self.state_path.lock().unwrap().clone()
+        {
+            // Replace state.json with a directory so every later persist
+            // fails, simulating a storage failure after the mutation.
+            let _ = fs::remove_file(&path);
+            let _ = fs::create_dir_all(&path);
+        }
         Ok(())
     }
 
@@ -1013,6 +1023,55 @@ fn switcher_full_lifecycle_auto_discovery_switch_rollback_quotas_429_401_and_rem
 }
 
 #[test]
+fn remove_account_persists_state_before_deleting_the_snapshot_dir() {
+    // Root bypasses the 0o500 permission below, so the forced removal
+    // failure this test needs never happens under euid 0 (CI containers).
+    #[cfg(unix)]
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipping: 0o500 dir is still writable for root");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop_dir = tmp.path().join("Claude");
+    let desktop = ClaudeDesktopDir::new(desktop_dir.clone());
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(false));
+    let api = Arc::new(MockApi::default());
+    let ssh = Arc::new(MockSsh::default());
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", "tok-b", 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(store.clone(), desktop, proc_ctrl, api, ssh);
+
+    // Make the snapshot removal fail (accounts dir read-only) while state
+    // saving still succeeds: state.json must already drop acc-b, proving
+    // save_state runs before remove_dir_all. Symmetrically, a save failure
+    // returns before any deletion, so nothing is removed.
+    let accounts_dir = store.join("accounts");
+    fs::set_permissions(&accounts_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let removed = switcher.remove_account("acc-b");
+    fs::set_permissions(&accounts_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(removed.unwrap_err(), SwitcherError::StorageUnavailable);
+    let persisted = fs::read_to_string(store.join("state.json")).unwrap();
+    assert!(!persisted.contains("acc-b"));
+    assert!(persisted.contains("acc-a"));
+    assert!(store.join("accounts/acc-b").exists());
+}
+
+#[test]
 fn invalid_or_traversal_org_uuid_never_writes_outside_sessions_or_spaces() {
     let tmp = tempfile::tempdir().unwrap();
     let store = tmp.path().join(STORE_NAME);
@@ -1277,13 +1336,14 @@ fn switch_account_persists_app_exe_before_quit_and_last_switch_at_before_restart
         serde_json::from_slice(&fs::read(store.join("state.json")).unwrap()).unwrap();
     assert_eq!(state_after_quit_err["appExe"], "/usr/bin/claude-desktop");
 
-    // 2. Failing restart after mutation still leaves lastSwitchAt persisted.
+    // 2. Failing restart after mutation: the switch is already effective
+    // and persisted, so it reports success with Desktop left closed
+    // instead of a total failure.
     proc_ctrl.fail_quit.store(false, Ordering::SeqCst);
     proc_ctrl.fail_start.store(true, Ordering::SeqCst);
-    assert_eq!(
-        switcher.switch_account("acc-b").unwrap_err(),
-        SwitcherError::DesktopLaunchFailed
-    );
+    let view = switcher.switch_account("acc-b").expect("switch persisted");
+    assert_eq!(view.active_account_id.as_deref(), Some("acc-b"));
+    assert!(!view.desktop_running);
     let state_after_start_err: serde_json::Value =
         serde_json::from_slice(&fs::read(store.join("state.json")).unwrap()).unwrap();
     assert!(state_after_start_err["lastSwitchAt"].is_string());
@@ -1629,4 +1689,54 @@ fn add_account_succeeds_without_config_json_and_discovers_unregistered_active_ac
         b"cookies-a"
     );
     assert_eq!(desktop.active_account().unwrap(), None);
+}
+
+#[test]
+fn switch_account_returns_ok_view_when_persist_fails_after_relaunch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop_dir = tmp.path().join("Claude");
+    let desktop = ClaudeDesktopDir::new(desktop_dir.clone());
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(true));
+    *proc_ctrl.state_path.lock().unwrap() = Some(store.join("state.json"));
+    proc_ctrl
+        .sabotage_state_on_quit
+        .store(true, Ordering::SeqCst);
+    let api = Arc::new(MockApi::default());
+    let ssh = Arc::new(MockSsh::default());
+
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(store, desktop.clone(), proc_ctrl.clone(), api, ssh);
+
+    // The mutation and relaunch succeed; every save_state after quit fails
+    // because state.json was replaced by a directory. The switch is already
+    // effective on disk, so the result must be Ok with the relaunched
+    // Desktop republished — not an error for a completed switch.
+    let view = switcher
+        .switch_account("acc-b")
+        .expect("persist failure after relaunch still reports the effective switch");
+    assert_eq!(view.active_account_id.as_deref(), Some("acc-b"));
+    assert!(view.persist_failed);
+    assert!(view.desktop_running);
+    assert_eq!(desktop.active_account().unwrap().as_deref(), Some("acc-b"));
 }

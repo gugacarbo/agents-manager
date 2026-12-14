@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
-import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { commands, type ProjectSummary } from "@/bindings/tauri";
+import { formatCoreError, ipcCall } from "@/lib/ipc/ipc-errors";
 
 const projectSchema = z.object({
 	id: z.string(),
@@ -8,12 +8,17 @@ const projectSchema = z.object({
 	rootPath: z.string(),
 	addedAt: z.string(),
 	available: z.boolean(),
-});
+}) satisfies z.ZodType<ProjectSummary>;
 export type Project = z.infer<typeof projectSchema>;
 export const projects = {
-	list: async () => projectSchema.array().parse(await commands.listProjects()),
+	list: async () =>
+		ipcCall(async () =>
+			projectSchema.array().parse(await commands.listProjects()),
+		),
 	register: async (path: string) =>
-		projectSchema.parse(await commands.registerProject(path)),
-	remove: (id: string) => commands.removeProject(id),
+		ipcCall(async () =>
+			projectSchema.parse(await commands.registerProject(path)),
+		),
+	remove: (id: string) => ipcCall(() => commands.removeProject(id)),
 	message: (error: unknown) => formatCoreError(error).message,
 };

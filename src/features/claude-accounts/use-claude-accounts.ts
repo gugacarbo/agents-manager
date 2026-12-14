@@ -36,11 +36,12 @@ import {
  * like the other providers. Mutations reconcile via their own results, the
  * `dataUpdateCount` guard in `useSwitcherAction`, and backend state events.
  */
-export function useClaudeSwitcherState() {
+export function useClaudeSwitcherState(enabled = true) {
 	const refreshInterval = useQuotaRefreshInterval();
 	return useQuery({
 		queryKey: claudeSwitcherQueryKey,
 		queryFn: () => refreshAllClaudeSwitcherQuotas(),
+		enabled,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		refetchOnReconnect: false,
@@ -154,7 +155,7 @@ function useSwitcherAction<TArg>(
  * Quotas poll on the shared interval via `useClaudeSwitcherState`; manual
  * refresh remains available for an on-demand re-read.
  */
-export function useClaudeAccounts() {
+export function useClaudeAccounts(enabled = true) {
 	const queryClient = useQueryClient();
 	const busyRef = useRef(false);
 	const [pendingAction, setPendingAction] = useState<PendingAction | null>(
@@ -162,7 +163,7 @@ export function useClaudeAccounts() {
 	);
 	const [actionError, setActionError] = useState<string | null>(null);
 
-	const stateQuery = useClaudeSwitcherState();
+	const stateQuery = useClaudeSwitcherState(enabled);
 
 	const runAdd = useSwitcherAction<void>(
 		queryClient,

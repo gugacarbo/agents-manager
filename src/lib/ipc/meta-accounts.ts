@@ -1,12 +1,19 @@
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
+import {
+	commands,
+	type MetaAccount_Serialize,
+	type MetaLoginAttempt as MetaLoginAttemptBinding,
+	type MetaLoginCompletion_Serialize,
+	type MetaQuotaWindow_Serialize,
+	type MetaUsageSnapshot_Serialize,
+} from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
 
 const quotaWindowSchema = z.object({
 	usedPercent: z.number().nullable(),
 	windowDurationMins: z.number().nullable(),
 	resetAt: z.string().nullable(),
-});
+}) satisfies z.ZodType<MetaQuotaWindow_Serialize>;
 
 const usageSchema = z.object({
 	fetchedAt: z.string(),
@@ -16,7 +23,7 @@ const usageSchema = z.object({
 	billingKind: z.string(),
 	fiveHour: quotaWindowSchema.nullable(),
 	weekly: quotaWindowSchema.nullable(),
-});
+}) satisfies z.ZodType<MetaUsageSnapshot_Serialize>;
 
 const accountSchema = z.object({
 	id: z.string(),
@@ -27,19 +34,19 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	stale: z.boolean(),
 	error: z.string().nullable(),
-});
+}) satisfies z.ZodType<MetaAccount_Serialize>;
 
 const loginAttemptSchema = z.object({
 	attemptId: z.string(),
 	userCode: z.string(),
 	verificationUrl: z.string().url(),
-});
+}) satisfies z.ZodType<MetaLoginAttemptBinding>;
 
 const loginCompletionSchema = z.discriminatedUnion("status", [
 	z.object({ status: z.literal("pending") }),
 	z.object({ status: z.literal("completed"), account: accountSchema }),
 	z.object({ status: z.literal("failed"), message: z.string() }),
-]);
+]) satisfies z.ZodType<MetaLoginCompletion_Serialize>;
 
 export type MetaQuotaWindow = z.infer<typeof quotaWindowSchema>;
 export type MetaAccount = z.infer<typeof accountSchema>;

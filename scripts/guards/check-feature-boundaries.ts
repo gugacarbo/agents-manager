@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, stripCommentsPreservingLines, toPosix, walkFiles } from "./lib";
+import {
+	failIfNoFilesChecked,
+	ROOT,
+	stripCommentsPreservingLines,
+	toPosix,
+	walkFiles,
+} from "./lib";
 
 const SRC_DIR = path.join(ROOT, "src");
 
@@ -66,6 +72,40 @@ function extractImportSpecifiers(source: string): ImportReference[] {
 	return results;
 }
 
+/**
+ * Legacy `@tauri-apps/api/window` imports predating the ipc boundary in the
+ * app shell / title bar (window frame state only). New window imports must go
+ * through `src/lib/ipc/`; these two files are the closed allowlist.
+ */
+const LEGACY_WINDOW_IMPORT_FILES = new Set([
+	"src/App.tsx",
+	"src/components/shell/DesktopTitleBar.tsx",
+]);
+
+export function isForbiddenTauriImport(
+	specifier: string,
+	relPath: string,
+): boolean {
+	const isTauriApiOrPlugin =
+		specifier === "@tauri-apps/api" ||
+		specifier.startsWith("@tauri-apps/api/") ||
+		specifier.startsWith("@tauri-apps/plugin-");
+	if (!isTauriApiOrPlugin) {
+		return false;
+	}
+	// Test/story files legitimately use `@tauri-apps/api/mocks`.
+	if (/\.(?:test|stories)\.[^.]+$/.test(relPath)) {
+		return false;
+	}
+	if (
+		specifier === "@tauri-apps/api/window" &&
+		LEGACY_WINDOW_IMPORT_FILES.has(relPath)
+	) {
+		return false;
+	}
+	return true;
+}
+
 function getFeatureName(relPath: string): string | null {
 	const match = /^src\/features\/([^/]+)\//.exec(relPath);
 	return match?.[1] ?? null;
@@ -126,12 +166,7 @@ function checkFile(absPath: string): string[] {
 			}
 		}
 
-		if (
-			ipcRestricted &&
-			(specifier === "@tauri-apps/api" ||
-				specifier === "@tauri-apps/api/core" ||
-				specifier.startsWith("@tauri-apps/api/core/"))
-		) {
+		if (ipcRestricted && isForbiddenTauriImport(specifier, relPath)) {
 			violations.push(
 				`${relPath}:${line}: direct import of "${specifier}" is forbidden outside src/lib/ipc/; route IPC through src/lib/ipc/.`,
 			);
@@ -153,6 +188,7 @@ function checkFile(absPath: string): string[] {
 
 function main(): void {
 	const files = collectTsFiles(SRC_DIR);
+	failIfNoFilesChecked("check-feature-boundaries", files.length);
 	const violations = files.flatMap(checkFile);
 	if (violations.length > 0) {
 		for (const violation of violations) {

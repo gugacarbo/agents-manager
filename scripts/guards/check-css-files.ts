@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, toPosix, walkFiles } from "./lib";
+import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 const SRC_DIR = path.join(ROOT, "src");
 
@@ -53,6 +53,7 @@ function collectFiles(dir: string): string[] {
 
 function main(): void {
 	const files = collectFiles(SRC_DIR);
+	failIfNoFilesChecked("check-css-files", files.length);
 	const violations: string[] = [];
 	let checkedCount = 0;
 

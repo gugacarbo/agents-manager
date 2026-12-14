@@ -51,10 +51,7 @@ export function LibraryImportSummary({
 				<Alert variant="destructive">
 					<AlertTitle>{t("library.literalsecretsdetected")}</AlertTitle>
 					<AlertDescription className="space-y-2">
-						<p>
-							One or more selected items contain literal secrets. Consider
-							replacing them with {`\${VAR}`} placeholders after import.
-						</p>
+						<p>{t("library.secretsimportwarning", { example: "${VAR}" })}</p>
 						<div className="flex items-start gap-2">
 							<Checkbox
 								id={`${id}-confirm-secrets`}
@@ -79,16 +76,21 @@ export function LibraryImportSummary({
 					<AlertTitle>{t("library.importsummary")}</AlertTitle>
 					<AlertDescription>
 						<p>
-							Imported: {result.importedCount} · Overwritten:{" "}
-							{result.overwrittenCount} · Skipped: {result.skippedCount} ·
-							Failed: {result.failedCount}
+							{t("library.importsummarycounts", {
+								imported: result.importedCount,
+								overwritten: result.overwrittenCount,
+								skipped: result.skippedCount,
+								failed: result.failedCount,
+							})}
 						</p>
 						{failedItems.length > 0 && (
 							<ul className="list-disc space-y-1 pl-4">
 								{failedItems.map((item) => (
 									<li key={item.candidateId}>
 										<span className="font-medium">{item.name}</span>:{" "}
-										{item.error ? library.message(item.error) : "Import failed"}
+										{item.error
+											? library.message(item.error)
+											: t("library.importfaileditem")}
 									</li>
 								))}
 							</ul>

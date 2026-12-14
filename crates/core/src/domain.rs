@@ -18,14 +18,53 @@ pub enum ConfigScope {
     Project,
 }
 
+/// Tri-state detection outcome for an agent.
+///
+/// `Detected` carries the usable configuration path. `Missing` means no
+/// recognizable configuration is present. `Unavailable` means a candidate
+/// is present but cannot be used (wrong shape, symlink, or unreadable) —
+/// it must never collapse into `Missing`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum AgentDetection {
+    /// `path` is a `String` (transport limitation): when the real path is
+    /// not valid UTF-8, its lossy rendering does not denote the same file,
+    /// so detection reports `Unavailable` (reason mentions the non-UTF-8
+    /// path) instead of a broken `Detected` — never silently `Missing`.
+    /// The same `path: String` limitation remains on `ConfigFileEntry`
+    /// (entries are built from the original `PathBuf`, so `exists` stays
+    /// accurate even though the transported string is lossy).
+    Detected {
+        path: String,
+    },
+    Missing,
+    Unavailable {
+        reason: String,
+    },
+}
+
+impl AgentDetection {
+    /// Whether a usable configuration was found.
+    pub fn is_detected(&self) -> bool {
+        matches!(self, Self::Detected { .. })
+    }
+
+    /// The usable configuration path, when detected.
+    pub fn config_path(&self) -> Option<&str> {
+        match self {
+            Self::Detected { path } => Some(path.as_str()),
+            Self::Missing | Self::Unavailable { .. } => None,
+        }
+    }
+}
+
 /// Summary of an agent's detection status and configuration location.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSummary {
     pub kind: AgentKind,
     pub name: String,
-    pub detected: bool,
-    pub config_path: Option<String>,
+    pub detection: AgentDetection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -139,6 +178,10 @@ pub struct StructuredSaveRequest {
     pub mcp_servers: Option<Vec<McpServerConfig>>,
     #[specta(type = Option<std::collections::HashMap<String, specta_typescript::Unknown>>)]
     pub settings_patch: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Top-level settings keys to remove explicitly. A literal `null` in
+    /// `settings_patch` is a value (JSON) / an error (TOML), never deletion.
+    #[serde(default)]
+    pub settings_remove: Vec<String>,
     pub force_overwrite: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -162,6 +205,7 @@ pub enum SyncTargetStatus {
     Drifted,
     NotLinked,
     BrokenSymlink,
+    Unknown,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
@@ -192,6 +236,8 @@ pub struct SyncTarget {
     pub ssh_env_id: Option<String>,
     pub path: String,
     pub status: SyncTargetStatus,
+    #[serde(default)]
+    pub strategy: Option<SyncStrategy>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -204,6 +250,8 @@ pub struct LibraryItem {
     pub source_path: String,
     pub has_literal_secrets: bool,
     pub targets: Vec<SyncTarget>,
+    #[serde(default)]
+    pub source_missing: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -276,6 +324,27 @@ pub struct LibraryImportCandidate {
     pub conflict_status: ImportConflictStatus,
     pub has_literal_secrets: bool,
     pub preview_content: String,
+    #[serde(default)]
+    pub source_sha256: String,
+}
+
+/// A non-blocking discovery warning: a source that was skipped (invalid
+/// content, invalid slug, non-canonical project, failed host, remote
+/// helper ceiling) while scanning for import candidates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryImportWarning {
+    pub source_label: String,
+    pub source_path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryImportDiscovery {
+    pub candidates: Vec<LibraryImportCandidate>,
+    #[serde(default)]
+    pub warnings: Vec<LibraryImportWarning>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -293,6 +362,8 @@ pub struct LibraryImportSelection {
     pub mcp_server_name: Option<String>,
     pub conflict_action: ImportConflictAction,
     pub confirm_literal_secrets: Option<bool>,
+    #[serde(default)]
+    pub source_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -372,6 +443,8 @@ pub struct SyncPreviewItem {
     pub agent: AgentKind,
     pub scope: ConfigScope,
     #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
     pub ssh_env_id: Option<String>,
     pub strategy: SyncStrategy,
     pub current_content: Option<String>,
@@ -381,6 +454,17 @@ pub struct SyncPreviewItem {
     pub warnings: Vec<String>,
     pub current_secret_spans: Vec<SecretSpan>,
     pub proposed_secret_spans: Vec<SecretSpan>,
+    #[serde(default)]
+    pub skill_aux_files: Vec<SyncPreviewAuxFile>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncPreviewAuxFile {
+    pub relative_path: String,
+    pub current_sha256: Option<String>,
+    pub proposed_sha256: Option<String>,
+    pub changed: bool,
+    pub has_literal_secrets: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -483,6 +567,19 @@ fn default_minimize_to_tray() -> bool {
     true
 }
 
+/// Conscious decision (revisão G6, item LOW autostart): the legacy default
+/// stays `true`, including for a persisted file that predates the field.
+///
+/// Changing the absent-field default to `false` would silently disable
+/// autostart for every existing user who never touched the preference (the
+/// field being absent is indistinguishable from "never chose"), changing
+/// observed behavior on upgrade. A safe migration would need to distinguish
+/// three states — file absent (new install), field absent (legacy file), and
+/// explicit `true`/`false` — and flip only the first; that touches the Rust
+/// default, the serde field default, and the frontend mirror defaults
+/// (`preferences.ts`, `AppPreferencesMenu`) together, so it is deferred rather
+/// than half-applied. Until then: new installs default to autostart on, and
+/// the UI surfaces the choice so it can be turned off explicitly.
 fn default_launch_on_startup() -> bool {
     true
 }
@@ -498,6 +595,19 @@ fn default_quota_refresh_interval_mins() -> Option<u32> {
     Some(DEFAULT_QUOTA_REFRESH_INTERVAL_MINS)
 }
 
+/// Deserializa o intervalo com três estados: campo ausente (tratado pelo
+/// `default` acima) vira o padrão; `null` explícito vira `None` (desligado);
+/// um número vira `Some(mins)`. Um `Option<Option<u32>>` intermediário
+/// distingue "desligado" de "legado" — antes, `None` era omitido ao salvar e
+/// relido como o padrão, perdendo a escolha do usuário no restart.
+fn deserialize_quota_refresh_interval_mins<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize as _;
+    Ok(Option::<Option<u32>>::deserialize(deserializer)?.flatten())
+}
+
 /// User preferences for desktop window and tray behavior.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -509,11 +619,13 @@ pub struct AppPreferences {
     #[serde(default = "default_launch_on_startup")]
     pub launch_on_startup: bool,
     /// Minutes between automatic quota refreshes; `None` disables polling.
-    /// Absent in legacy files deserializes to the default interval.
+    /// Serializes `null` explicitly so "off" survives a restart; absent in
+    /// legacy files deserializes to the default interval.
     #[serde(
         default = "default_quota_refresh_interval_mins",
-        skip_serializing_if = "Option::is_none"
+        deserialize_with = "deserialize_quota_refresh_interval_mins"
     )]
+    #[specta(type = Option<u32>)]
     pub quota_refresh_interval_mins: Option<u32>,
 }
 

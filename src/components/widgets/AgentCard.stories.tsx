@@ -14,8 +14,7 @@ export const Detected: Story = {
 		agent: {
 			kind: "claude-code",
 			name: "Claude Code",
-			detected: true,
-			configPath: "/home/dev/.claude",
+			detection: { status: "detected", path: "/home/dev/.claude" },
 		},
 	},
 };
@@ -25,8 +24,20 @@ export const NotDetected: Story = {
 		agent: {
 			kind: "codex",
 			name: "Codex",
-			detected: false,
-			configPath: null,
+			detection: { status: "missing" },
+		},
+	},
+};
+
+export const Unavailable: Story = {
+	args: {
+		agent: {
+			kind: "antigravity",
+			name: "Antigravity",
+			detection: {
+				status: "unavailable",
+				reason: "/home/dev/.gemini/config/config.json is not a file",
+			},
 		},
 	},
 };

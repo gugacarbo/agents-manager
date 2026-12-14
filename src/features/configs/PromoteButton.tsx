@@ -18,6 +18,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import type { ConfigDocument } from "@/lib/ipc/configs";
+import { errorCode } from "@/lib/ipc/ipc-errors";
 import { library } from "@/lib/ipc/library";
 import { parseStructured } from "@/lib/utils/structured";
 
@@ -83,7 +84,7 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 			setOpen(false);
 			setError("");
 		} catch (err) {
-			if (err === "SecretConfirmationRequired") {
+			if (errorCode(err) === "SecretConfirmationRequired") {
 				setNeedsConfirmation(true);
 				setConfirmed(false);
 			} else setError(library.message(err));

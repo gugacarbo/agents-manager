@@ -76,6 +76,8 @@ describe("TrayAccountItem", () => {
 		expect(screen.getAllByText("N/A")).toHaveLength(1);
 		expect(screen.getByText("—")).toBeInTheDocument();
 		expect(screen.getByText("7d N/A")).toBeInTheDocument();
+		// Unavailable quota must not masquerade as 0% on a progressbar.
+		expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 	});
 
 	it("renders switching and stale states", () => {

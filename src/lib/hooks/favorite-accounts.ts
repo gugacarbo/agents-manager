@@ -29,6 +29,26 @@ export function useFavoriteAccounts() {
 		return [];
 	}
 }
+/** Removes favorite keys that no longer resolve to a known account. */
+export function removeFavoriteAccounts(keys: string[]) {
+	if (keys.length === 0) return;
+	try {
+		const parsed: unknown = JSON.parse(read());
+		const items = Array.isArray(parsed)
+			? parsed.filter((item): item is string => typeof item === "string")
+			: [];
+		const next = items.filter((item) => !keys.includes(item));
+		if (next.length === items.length) return;
+		localStorage.setItem(key, JSON.stringify(next));
+		window.dispatchEvent(new Event(event));
+		void syncTrayFavorites(next).catch(() => {
+			/* Ignore IPC sync failures in non-desktop or test environments. */
+		});
+	} catch {
+		/* Preserve existing preferences if storage is unavailable. */
+	}
+}
+
 export function toggleFavoriteAccount(id: string) {
 	try {
 		const parsed: unknown = JSON.parse(read());

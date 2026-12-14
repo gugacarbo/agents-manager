@@ -118,10 +118,7 @@ fn sync_gnome_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
         return Ok(());
     }
 
-    let current_raw = match run_gsettings(&["get", MEDIA_KEYS_SCHEMA, "custom-keybindings"]) {
-        Ok(raw) => raw,
-        Err(_) => return Ok(()),
-    };
+    let current_raw = run_gsettings(&["get", MEDIA_KEYS_SCHEMA, "custom-keybindings"])?;
     let mut paths = parse_gsettings_strv(&current_raw);
     let schema_with_path = format!("{CUSTOM_BINDING_SCHEMA}:{CUSTOM_BINDING_PATH}");
 
@@ -144,9 +141,9 @@ fn sync_gnome_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
                 paths.retain(|entry| entry != CUSTOM_BINDING_PATH);
                 let formatted = format_gsettings_strv(&paths);
                 run_gsettings(&["set", MEDIA_KEYS_SCHEMA, "custom-keybindings", &formatted])?;
-                let _ = run_gsettings(&["reset", &schema_with_path, "binding"]);
-                let _ = run_gsettings(&["reset", &schema_with_path, "command"]);
-                let _ = run_gsettings(&["reset", &schema_with_path, "name"]);
+                run_gsettings(&["reset", &schema_with_path, "binding"])?;
+                run_gsettings(&["reset", &schema_with_path, "command"])?;
+                run_gsettings(&["reset", &schema_with_path, "name"])?;
             }
         }
     }

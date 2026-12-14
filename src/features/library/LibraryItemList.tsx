@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { LibraryItem } from "@/lib/ipc/library";
 import { cn } from "@/lib/utils/utils";
-import { formatAgentLabel, formatCategoryLabel } from "./library-import-utils";
+import { formatAgentLabel, getCategoryLabelKey } from "./library-import-utils";
 import { summarizeTargetDrift } from "./library-utils";
 
 interface LibraryItemListProps {
@@ -28,7 +28,7 @@ export function LibraryItemList({
 	return (
 		<SectionCard
 			title={t("library.libraryitems")}
-			meta={`${items.length} ${items.length === 1 ? "item" : "items"}`}
+			meta={t("library.itemcount", { count: items.length })}
 			flush
 			className={embedded ? "rounded-none border-0 shadow-none" : undefined}
 		>
@@ -36,7 +36,7 @@ export function LibraryItemList({
 				<EmptyState
 					className="m-4 border-dashed bg-background"
 					title={t("library.nomatchingitems")}
-					description="Adjust your search or category filter to see library items."
+					description={t("library.nomatchingitemsdescription")}
 					action={
 						hasFilters ? (
 							<Button variant="outline" size="sm" onClick={onClearFilters}>
@@ -57,11 +57,16 @@ export function LibraryItemList({
 										<span className="flex flex-wrap items-center gap-2">
 											<span>{item.name}</span>
 											<Badge variant="muted">
-												{formatCategoryLabel(item.category)}
+												{t(getCategoryLabelKey(item.category))}
 											</Badge>
 											{item.agent ? (
 												<Badge variant="default">
 													{formatAgentLabel(item.agent)}
+												</Badge>
+											) : null}
+											{item.sourceMissing ? (
+												<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
+													{t("library.missingsource")}
 												</Badge>
 											) : null}
 										</span>
@@ -72,10 +77,10 @@ export function LibraryItemList({
 									meta={
 										drift.tone === "destructive" ? (
 											<Badge className="bg-destructive/15 text-destructive ring-destructive/30">
-												{drift.label}
+												{t(drift.labelKey)}
 											</Badge>
 										) : (
-											<Badge variant={drift.tone}>{drift.label}</Badge>
+											<Badge variant={drift.tone}>{t(drift.labelKey)}</Badge>
 										)
 									}
 									actions={
@@ -84,7 +89,7 @@ export function LibraryItemList({
 											size="sm"
 											onClick={() => onSelect(item)}
 										>
-											Open {item.name}
+											{t("library.openitem", { name: item.name })}
 										</Button>
 									}
 								/>

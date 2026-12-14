@@ -136,6 +136,163 @@ fn failed_backup_or_temp_write_leaves_target_untouched() {
 }
 
 #[test]
+fn save_through_symlink_updates_real_target_and_keeps_link() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real.json");
+    let link = dir.path().join("link.json");
+    fs::write(&real, "{\"a\":1}").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let doc = read_config(entry(&link, ConfigFormat::Json)).unwrap();
+    let result = save_config(
+        &SaveConfigRequest {
+            path: link.display().to_string(),
+            content: "{\"a\":2}".into(),
+            expected_sha256: doc.sha256,
+            force_overwrite: None,
+        },
+        &dir.path().join("backups"),
+    )
+    .unwrap();
+    assert!(
+        result
+            .backup_path
+            .ends_with(|c: char| c.is_ascii_alphanumeric())
+    );
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read_to_string(&real).unwrap(), "{\"a\":2}");
+}
+
+#[test]
+fn missing_file_is_creatable_only_when_hash_indicates_absence() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("new.json");
+    let backups = dir.path().join("backups");
+    let wrong = SaveConfigRequest {
+        path: path.display().to_string(),
+        content: "{\"a\":1}".into(),
+        expected_sha256: "deadbeef".into(),
+        force_overwrite: None,
+    };
+    assert!(matches!(
+        save_config(&wrong, &backups),
+        Err(CoreError::ExternalConflict)
+    ));
+    assert!(!path.exists());
+    let absent = SaveConfigRequest {
+        expected_sha256: String::new(),
+        ..wrong
+    };
+    let result = save_config(&absent, &backups).unwrap();
+    assert_eq!(result.backup_path, "");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+    // Empty-content hash also indicates absence for a second missing file.
+    let path2 = dir.path().join("new2.json");
+    let empty_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    save_config(
+        &SaveConfigRequest {
+            path: path2.display().to_string(),
+            content: "{\"b\":2}".into(),
+            expected_sha256: empty_hash.into(),
+            force_overwrite: None,
+        },
+        &backups,
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(&path2).unwrap(), "{\"b\":2}");
+}
+
+#[cfg(unix)]
+#[test]
+fn save_rejects_dangling_file_symlink_and_keeps_link_intact() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("outside/missing.json");
+    let link = dir.path().join("link.json");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let result = save_config(
+        &SaveConfigRequest {
+            path: link.display().to_string(),
+            content: "{\"a\":1}".into(),
+            expected_sha256: String::new(),
+            force_overwrite: None,
+        },
+        &dir.path().join("backups"),
+    );
+    assert!(
+        matches!(result, Err(CoreError::InvalidPath { .. })),
+        "{result:?}"
+    );
+    if let Err(e) = &result {
+        assert!(e.to_string().contains("dangling symlink"), "{e}");
+    }
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "dangling link must be left intact"
+    );
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert!(!target.exists(), "save must not create the dangling target");
+}
+
+#[cfg(unix)]
+#[test]
+fn save_rejects_dangling_parent_symlink_without_creating_outside_dirs() {
+    let dir = tempdir().unwrap();
+    let outside = dir.path().join("outside-target");
+    let parent_link = dir.path().join(".claude");
+    std::os::unix::fs::symlink(&outside, &parent_link).unwrap();
+    let path = parent_link.join("settings.json");
+    let result = save_config(
+        &SaveConfigRequest {
+            path: path.display().to_string(),
+            content: "{}".into(),
+            expected_sha256: String::new(),
+            force_overwrite: None,
+        },
+        &dir.path().join("backups"),
+    );
+    assert!(
+        matches!(result, Err(CoreError::InvalidPath { .. })),
+        "{result:?}"
+    );
+    if let Err(e) = &result {
+        assert!(e.to_string().contains("dangling symlink"), "{e}");
+    }
+    assert!(
+        !outside.exists(),
+        "save must not create directories through a dangling parent link"
+    );
+    assert!(
+        fs::symlink_metadata(&parent_link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn detects_bare_toml_secrets_and_session_cookie_keys() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let content = "session_id = abcdef123456\ncookie = \"chocolate\"\nnormal = \"visible\"\n";
+    fs::write(&path, content).unwrap();
+    let doc = read_config(entry(&path, ConfigFormat::Toml)).unwrap();
+    let spans: Vec<&str> = doc
+        .secret_spans
+        .iter()
+        .map(|s| &content[s.start_byte as usize..s.end_byte as usize])
+        .collect();
+    assert_eq!(spans, vec!["abcdef123456", "chocolate"]);
+}
+
+#[test]
 fn masks_escaped_quotes_in_secret_values() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("config.json");

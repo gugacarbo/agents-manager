@@ -1,4 +1,6 @@
+import type { TFunction } from "i18next";
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
@@ -6,11 +8,16 @@ import type { SshEnvironment } from "@/lib/ipc/environments";
 import type { AgentKind, Category, SyncSelection } from "@/lib/ipc/library";
 import type { Project } from "@/lib/ipc/projects";
 
-const agents = [
-	["claude-code", "Claude Code"],
-	["codex", "Codex"],
-	["antigravity", "Antigravity"],
-] as const;
+const agents = ["claude-code", "codex", "antigravity"] as const;
+
+const agentLabelKeys: Record<
+	(typeof agents)[number],
+	"library.claudecode" | "library.codex" | "library.antigravity"
+> = {
+	"claude-code": "library.claudecode",
+	codex: "library.codex",
+	antigravity: "library.antigravity",
+};
 
 export function selectionKey(selection: SyncSelection) {
 	return `${selection.agent}:${selection.scope}:${selection.projectId ?? ""}:${selection.sshEnvId ?? ""}`;
@@ -20,21 +27,22 @@ function destinationLabel(
 	option: SyncSelection,
 	projectList: Project[],
 	sshEnvs: SshEnvironment[],
+	t: TFunction,
 ) {
-	const agentName =
-		agents.find(([agent]) => agent === option.agent)?.[1] ?? option.agent;
+	const labelKey = agentLabelKeys[option.agent as (typeof agents)[number]];
+	const agentName = labelKey ? t(labelKey) : option.agent;
 	if (option.sshEnvId) {
 		const envName =
 			sshEnvs.find((env) => env.id === option.sshEnvId)?.name ??
 			option.sshEnvId;
-		return `${agentName} · SSH: ${envName}`;
+		return `${agentName} · ${t("library.sshdestination", { name: envName })}`;
 	}
 	const scopeName =
 		option.scope === "global"
-			? "Global"
+			? t("library.global")
 			: (projectList.find((project) => project.id === option.projectId)?.name ??
 				option.projectId ??
-				"Project");
+				t("library.project"));
 	return `${agentName} · ${scopeName}`;
 }
 
@@ -61,26 +69,26 @@ export function SyncDestinations({
 	onToggle,
 	onCopyChange,
 }: SyncDestinationsProps) {
+	const { t } = useTranslation();
 	const id = useId();
 	const visibleAgents =
 		category === "settings" && itemAgent
-			? agents.filter(([agent]) => agent === itemAgent)
+			? agents.filter((agent) => agent === itemAgent)
 			: agents;
 
-	const localGlobalOptions: SyncSelection[] = visibleAgents.map(([agent]) => ({
+	const localGlobalOptions: SyncSelection[] = visibleAgents.map((agent) => ({
 		agent,
 		scope: "global" as const,
 	}));
 	const availableProjects = projectList.filter((project) => project.available);
-	const localProjectOptions: SyncSelection[] = visibleAgents.flatMap(
-		([agent]) =>
-			availableProjects.map((project) => ({
-				agent,
-				scope: "project" as const,
-				projectId: project.id,
-			})),
+	const localProjectOptions: SyncSelection[] = visibleAgents.flatMap((agent) =>
+		availableProjects.map((project) => ({
+			agent,
+			scope: "project" as const,
+			projectId: project.id,
+		})),
 	);
-	const sshOptions: SyncSelection[] = visibleAgents.flatMap(([agent]) =>
+	const sshOptions: SyncSelection[] = visibleAgents.flatMap((agent) =>
 		sshEnvs.map((env) => ({
 			agent,
 			scope: "global" as const,
@@ -105,7 +113,7 @@ export function SyncDestinations({
 									onCheckedChange={() => onToggle(option)}
 								/>
 								<Label htmlFor={optId} className="font-normal">
-									{destinationLabel(option, projectList, sshEnvs)}
+									{destinationLabel(option, projectList, sshEnvs, t)}
 								</Label>
 							</div>
 						);
@@ -116,22 +124,26 @@ export function SyncDestinations({
 	}
 
 	const localSkillTargets =
-		category === "skills" && !sourceIsSsh
+		(category === "skills" || category === "rules") && !sourceIsSsh
 			? targets.filter((option) => !option.sshEnvId)
 			: [];
 
 	return (
 		<FieldSet disabled={busy} className="gap-3">
-			<FieldLegend className="mb-0 text-base">Sync destinations</FieldLegend>
-			{renderGroup("Local Global", localGlobalOptions)}
-			{renderGroup("Local Projects", localProjectOptions)}
-			{renderGroup("SSH Environments", sshOptions)}
+			<FieldLegend className="mb-0 text-base">
+				{t("library.syncdestinations")}
+			</FieldLegend>
+			{renderGroup(t("library.localglobal"), localGlobalOptions)}
+			{renderGroup(t("library.localprojects"), localProjectOptions)}
+			{renderGroup(t("library.sshenvironments"), sshOptions)}
 			{localSkillTargets.length > 0 ? (
 				<div className="space-y-1.5 border-t border-border pt-2">
 					{localSkillTargets.map((option) => {
 						const key = selectionKey(option);
 						const symlinkId = `${id}-symlink-${key}`;
-						const label = `Use symlink for ${destinationLabel(option, projectList, sshEnvs)} (local only)`;
+						const label = t("library.usesymlinkfor", {
+							destination: destinationLabel(option, projectList, sshEnvs, t),
+						});
 						return (
 							<div key={`symlink:${key}`} className="flex items-center gap-2">
 								<Checkbox

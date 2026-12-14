@@ -1,14 +1,13 @@
 import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
-import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageShell, SplitWorkspace } from "@/components/patterns";
-import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CodeEditor } from "@/components/widgets/CodeEditor";
+import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
 import { cn } from "@/lib/utils/utils";
 
 const INITIAL_ORIGINAL = `{
@@ -47,7 +46,9 @@ function SampleDiff({
 	className?: string;
 }) {
 	const { t } = useTranslation();
-	const edited = Text.of(draft.split("\n"));
+	// Mask anything that looks like a secret before it reaches the diff.
+	const masked = maskedConfig(draft, detectSecretSpans(draft));
+	const edited = Text.of(masked.split("\n"));
 	const chunks = Chunk.build(originalDoc, edited, {
 		scanLimit: 500,
 		timeout: 30,
@@ -113,27 +114,18 @@ function useIsWideViewport(): boolean {
 
 export function DiffDemoPage() {
 	const { t } = useTranslation();
-	const [draft, setDraft] = useState(INITIAL_DRAFT);
+	// Read-only sample: nothing typed here can leak, and detectable
+	// secrets are masked in both the editor spans and the diff.
+	const draft = INITIAL_DRAFT;
 	const [activeTab, setActiveTab] = useState<"editor" | "diff">("editor");
 	const isWide = useIsWideViewport();
-	const isDirty = draft !== INITIAL_DRAFT;
+	const secretSpans = detectSecretSpans(draft);
 
 	return (
 		<PageShell
 			title={t("diff.diffdemo")}
-			description="Sample JSON only. Local files are never modified."
+			description={t("diff.samplejsononly")}
 			width="wide"
-			actions={
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={!isDirty}
-					onClick={() => setDraft(INITIAL_DRAFT)}
-				>
-					<RotateCcw className="size-3.5" aria-hidden="true" />
-					<span>{t("diff.resetsample")}</span>
-				</Button>
-			}
 		>
 			{isWide ? (
 				<SplitWorkspace
@@ -147,8 +139,10 @@ export function DiffDemoPage() {
 							</h3>
 							<CodeEditor
 								value={draft}
-								onChange={setDraft}
-								ariaLabel="Sample editor"
+								readOnly
+								secretSpans={secretSpans}
+								revealSecrets={false}
+								ariaLabel={t("diff.sampleeditor")}
 								className="demo-editor-height rounded-none border-0"
 							/>
 						</div>
@@ -187,8 +181,10 @@ export function DiffDemoPage() {
 					>
 						<CodeEditor
 							value={draft}
-							onChange={setDraft}
-							ariaLabel="Sample editor"
+							readOnly
+							secretSpans={secretSpans}
+							revealSecrets={false}
+							ariaLabel={t("diff.sampleeditor")}
 							className="demo-editor-height"
 						/>
 					</TabsContent>

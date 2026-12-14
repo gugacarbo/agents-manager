@@ -22,7 +22,7 @@ export function TraySwitchConfirm({
 		// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside tray card.
 		<div
 			role="group"
-			aria-label={`Confirm switch to ${label}`}
+			aria-label={t("widgets.confirmswitchto", { label })}
 			className="flex flex-col gap-2"
 		>
 			<p className="text-2xs h-4 truncate leading-4 font-medium text-foreground">

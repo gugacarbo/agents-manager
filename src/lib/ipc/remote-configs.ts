@@ -1,12 +1,20 @@
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
-import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import {
+	type AgentKind,
+	commands,
+	type RemoteConfigEntry,
+	type RemoteOpenResult,
+	type RemoteReviewResult,
+	type SecretSpan,
+} from "@/bindings/tauri";
+import { errorCode, formatCoreError, ipcCall } from "@/lib/ipc/ipc-errors";
+import { agentKindSchema } from "@/lib/ipc/schemas";
 
 const span = z.object({
 	startByte: z.number(),
 	endByte: z.number(),
 	kind: z.string(),
-});
+}) satisfies z.ZodType<SecretSpan>;
 const entry = z.object({
 	id: z.enum([
 		"claude-settings",
@@ -14,10 +22,10 @@ const entry = z.object({
 		"claude-nested",
 		"codex-config",
 	]),
-	agent: z.enum(["claude-code", "codex"]),
+	agent: agentKindSchema,
 	label: z.string(),
-	format: z.enum(["json", "toml"]),
-});
+	format: z.enum(["json", "toml", "markdown"]),
+}) satisfies z.ZodType<RemoteConfigEntry>;
 const document = z.object({
 	handle: z.string().min(1),
 	entry,
@@ -28,7 +36,7 @@ const document = z.object({
 	content: z.string(),
 	sha256: z.string(),
 	secretSpans: z.array(span),
-});
+}) satisfies z.ZodType<RemoteOpenResult>;
 const review = z.object({
 	reviewId: z.string().min(1),
 	host: z.string().min(1),
@@ -39,24 +47,33 @@ const review = z.object({
 	proposedContent: z.string(),
 	originalSecretSpans: z.array(span),
 	proposedSecretSpans: z.array(span),
-});
+}) satisfies z.ZodType<RemoteReviewResult>;
 export type RemoteEntry = z.infer<typeof entry>;
 export type RemoteDocument = z.infer<typeof document>;
 export type RemoteReview = z.infer<typeof review>;
 export const remoteConfigs = {
-	list: async (environmentId: string, agent: "claude-code" | "codex") =>
-		entry
-			.array()
-			.parse(await commands.listRemoteConfigFiles(environmentId, agent)),
+	list: async (environmentId: string, agent: AgentKind) =>
+		ipcCall(async () =>
+			entry
+				.array()
+				.parse(await commands.listRemoteConfigFiles(environmentId, agent)),
+		),
 	read: async (environmentId: string, fileId: RemoteEntry["id"]) =>
-		document.parse(await commands.openRemoteConfig(environmentId, fileId)),
+		ipcCall(async () =>
+			document.parse(await commands.openRemoteConfig(environmentId, fileId)),
+		),
 	review: async (handle: string, content: string) =>
-		review.parse(await commands.reviewRemoteConfig(handle, content)),
-	save: (reviewId: string) => commands.saveRemoteConfig(reviewId, true),
+		ipcCall(async () =>
+			review.parse(await commands.reviewRemoteConfig(handle, content)),
+		),
+	save: (reviewId: string) =>
+		ipcCall(() => commands.saveRemoteConfig(reviewId, true)),
 	verify: async (handle: string) =>
-		document.parse(await commands.verifyRemoteConfig(handle)),
+		ipcCall(async () =>
+			document.parse(await commands.verifyRemoteConfig(handle)),
+		),
 	message: (error: unknown) => {
-		if (error === "ExternalConflict")
+		if (errorCode(error) === "ExternalConflict")
 			return "The remote file changed since it was opened.";
 		return formatCoreError(error).message;
 	},

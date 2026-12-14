@@ -74,6 +74,7 @@ export function PlatonAccountCard({
 					account.status === "ready"
 						? t("accounts.status.ready")
 						: t("accounts.status.unavailable"),
+				planStatusReady: account.status === "ready",
 				stale: account.stale,
 				badges: usage?.blocked && (
 					<Badge variant="muted" className="text-destructive">

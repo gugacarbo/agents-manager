@@ -25,8 +25,14 @@ export interface ProviderAccountData {
 	subtitle?: string | null;
 	/** Plan badge text; `null` keeps the generic "Account" badge. */
 	plan: string | null | undefined;
-	/** Plan badge status dot/label; omit when not applicable. */
+	/** Plan badge status dot/label; omit when not applicable. Already translated. */
 	planStatus?: string;
+	/**
+	 * Locale-independent dot tone for `planStatus`, derived by the producer from
+	 * its status enum (e.g. `"ready"`). Must accompany a translated `planStatus`
+	 * so the dot never falls back to comparing against the English label.
+	 */
+	planStatusReady?: boolean;
 	/** Active account marker (Claude badge dot). */
 	active?: boolean;
 	stale?: boolean;
@@ -73,7 +79,7 @@ export function ProviderAccountCard({
 		data;
 	const showSubtitle =
 		subtitle != null && subtitle.trim().length > 0 && subtitle !== title;
-	const errorTitle = data.errorTitle ?? "Account needs attention";
+	const errorTitle = data.errorTitle ?? t("widgets.accountneedsattention");
 	const showFooter =
 		footer !== undefined ||
 		error != null ||
@@ -93,6 +99,7 @@ export function ProviderAccountCard({
 								plan={data.plan}
 								active={data.active}
 								status={planStatus}
+								statusReady={data.planStatusReady}
 							/>
 							<CardTitle className="wrap-anywhere text-sm">{title}</CardTitle>
 							{data.favoriteId !== undefined && (

@@ -165,11 +165,9 @@ export function HelpSetting() {
 							title={t("settings.weeklybottleneck7d92used")}
 						>
 							<p>
-								When less than 15% of the week remains but the 5h window still
-								has room, the weekly limit becomes the real ceiling. The{" "}
-								<span className="font-medium text-foreground">!</span> marks
-								this state: the outer ring then shows the remaining 7d budget
-								instead of the 5h usage, in red.
+								{t("settings.weeklybottleneckprefix")}{" "}
+								<span className="font-medium text-foreground">!</span>{" "}
+								{t("settings.weeklybottlenecksuffix")}
 							</p>
 						</HelpExample>
 						<HelpExample

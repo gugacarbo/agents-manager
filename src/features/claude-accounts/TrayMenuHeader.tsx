@@ -28,11 +28,11 @@ export function TrayMenuHeader({
 	const extrasLabel = extrasExpanded
 		? t("accounts.claude.trayHeader.hideExtraIcons")
 		: t("accounts.claude.trayHeader.showExtraIcons");
+	// No data-tauri-drag-region here (round-2 R3): the tray popover is not a
+	// draggable main window, and granting allow-start-dragging to tray-menu
+	// would widen its capability for no user-facing gain.
 	return (
-		<header
-			data-tauri-drag-region=""
-			className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.25"
-		>
+		<header className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.25">
 			<Button
 				type="button"
 				variant="ghost"
@@ -43,7 +43,7 @@ export function TrayMenuHeader({
 				className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 			>
 				<BrandMark className="size-5 shrink-0" />
-				<span className="truncate text-xs">Agents Manager</span>
+				<span className="truncate text-xs">{t("app.name")}</span>
 				<ExternalLink
 					className="size-3 shrink-0 text-muted-foreground"
 					aria-hidden="true"

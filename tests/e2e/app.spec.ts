@@ -35,8 +35,7 @@ for (const width of [1200, 900]) {
 									{
 										kind: "claude-code",
 										name: "Claude Code",
-										detected: true,
-										configPath: path,
+										detection: { status: "detected", path },
 									},
 								],
 				},

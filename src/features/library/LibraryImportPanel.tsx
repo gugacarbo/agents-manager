@@ -1,29 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import { EmptyState, LoadingState } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-	type LibraryImportCandidate,
-	type LibraryImportResult,
-	library,
-} from "@/lib/ipc/library";
 import { LibraryImportFilters } from "./LibraryImportFilters";
 import { LibraryImportFooter } from "./LibraryImportFooter";
 import { LibraryImportRow } from "./LibraryImportRow";
 import { LibraryImportSummary } from "./LibraryImportSummary";
-import {
-	buildImportSelections,
-	type CandidateDraft,
-	createInitialDrafts,
-	DEFAULT_IMPORT_FILTERS,
-	filterCandidates,
-	findDuplicateCandidateIds,
-	getDraft,
-	hasInvalidRename,
-	type ImportFilters,
-} from "./library-import-utils";
+import { getDraft } from "./library-import-utils";
+import { useLibraryImportPanel } from "./use-library-import-panel";
 
 interface LibraryImportPanelProps {
 	onClose: () => void;
@@ -35,127 +19,30 @@ export function LibraryImportPanel({
 	onImported,
 }: LibraryImportPanelProps) {
 	const { t } = useTranslation();
-	const [candidates, setCandidates] = useState<LibraryImportCandidate[]>([]);
-	const [drafts, setDrafts] = useState<Record<string, CandidateDraft>>({});
-	const [filters, setFilters] = useState<ImportFilters>(DEFAULT_IMPORT_FILTERS);
-	const [loading, setLoading] = useState(true);
-	const [importing, setImporting] = useState(false);
-	const [error, setError] = useState("");
-	const [confirmSecrets, setConfirmSecrets] = useState(false);
-	const [result, setResult] = useState<LibraryImportResult | null>(null);
-
-	const scan = useCallback(async () => {
-		setLoading(true);
-		setError("");
-		setResult(null);
-		setConfirmSecrets(false);
-		try {
-			const discovered = await library.discoverImportCandidates();
-			setCandidates(discovered);
-			setDrafts(createInitialDrafts(discovered));
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		void scan();
-	}, [scan]);
-
-	const visibleCandidates = useMemo(
-		() => filterCandidates(candidates, filters),
-		[candidates, filters],
-	);
-
-	const selectedCandidates = useMemo(
-		() => candidates.filter((c) => getDraft(drafts, c).selected),
-		[candidates, drafts],
-	);
-
-	const duplicateIds = useMemo(
-		() => findDuplicateCandidateIds(candidates, drafts),
-		[candidates, drafts],
-	);
-
-	const invalidRename = useMemo(
-		() => hasInvalidRename(candidates, drafts),
-		[candidates, drafts],
-	);
-
-	const hasSelectedSecrets = useMemo(
-		() =>
-			selectedCandidates.some((c) => {
-				const draft = getDraft(drafts, c);
-				return draft.conflictAction !== "skip" && c.hasLiteralSecrets;
-			}),
-		[selectedCandidates, drafts],
-	);
-
-	function updateDraft(candidateId: string, next: CandidateDraft) {
-		setDrafts((prev) => ({ ...prev, [candidateId]: next }));
-	}
-
-	function selectAllVisible() {
-		setDrafts((prev) => {
-			const next = { ...prev };
-			for (const candidate of visibleCandidates) {
-				next[candidate.candidateId] = {
-					...getDraft(prev, candidate),
-					selected: true,
-				};
-			}
-			return next;
-		});
-	}
-
-	function clearSelection() {
-		setDrafts((prev) => {
-			const next = { ...prev };
-			for (const candidate of candidates) {
-				next[candidate.candidateId] = {
-					...getDraft(prev, candidate),
-					selected: false,
-				};
-			}
-			return next;
-		});
-		setConfirmSecrets(false);
-	}
-
-	async function runImport() {
-		setImporting(true);
-		setError("");
-		try {
-			const selections = buildImportSelections(
-				candidates,
-				drafts,
-				confirmSecrets,
-			);
-			const summary = await library.importItems(selections);
-			setResult(summary);
-			const savedCount = summary.importedCount + summary.overwrittenCount;
-			if (savedCount > 0) {
-				toast.success(`Pulled ${savedCount} item(s) into library.`);
-				await onImported();
-			} else if (summary.failedCount > 0) {
-				toast.error(`Failed to pull ${summary.failedCount} item(s).`);
-			}
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setImporting(false);
-		}
-	}
-
-	const canSubmit =
-		!loading &&
-		!importing &&
-		selectedCandidates.length > 0 &&
-		duplicateIds.size === 0 &&
-		!invalidRename &&
-		(!hasSelectedSecrets || confirmSecrets);
+	const {
+		candidates,
+		warnings,
+		drafts,
+		filters,
+		setFilters,
+		loading,
+		importing,
+		error,
+		confirmSecrets,
+		setConfirmSecrets,
+		result,
+		scan,
+		visibleCandidates,
+		selectedCandidates,
+		duplicateIds,
+		invalidRename,
+		hasSelectedSecrets,
+		updateDraft,
+		selectAllVisible,
+		clearSelection,
+		runImport,
+		canSubmit,
+	} = useLibraryImportPanel(onImported);
 
 	return (
 		<section
@@ -193,17 +80,36 @@ export function LibraryImportPanel({
 				</Alert>
 			)}
 
+			{warnings.length > 0 ? (
+				<Alert>
+					<AlertDescription>
+						<p className="font-medium">{t("library.discoverywarnings")}</p>
+						<ul className="list-disc space-y-1 pl-4">
+							{warnings.map((warning) => (
+								<li
+									key={`${warning.sourceLabel}:${warning.sourcePath}:${warning.message}`}
+								>
+									{warning.sourceLabel}
+									{warning.sourcePath ? ` (${warning.sourcePath})` : ""}:{" "}
+									{warning.message}
+								</li>
+							))}
+						</ul>
+					</AlertDescription>
+				</Alert>
+			) : null}
+
 			{loading ? (
-				<LoadingState message="Scanning agent configurations…" />
+				<LoadingState message={t("library.scanningagents")} />
 			) : candidates.length === 0 ? (
 				<EmptyState
 					title={t("library.noconfigurationsdiscovered")}
-					description="No importable agent configurations were found across global scopes, registered projects, or connected SSH environments."
+					description={t("library.noimportableconfigurationsdescription")}
 				/>
 			) : visibleCandidates.length === 0 ? (
 				<EmptyState
 					title={t("library.nomatchingconfigurations")}
-					description="Try adjusting the category, agent, source, or search filters to see available items."
+					description={t("library.nomatchingconfigurationsdescription")}
 				/>
 			) : (
 				<ul className="divide-y divide-border rounded-lg border border-border bg-card">

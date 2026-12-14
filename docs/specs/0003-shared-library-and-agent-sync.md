@@ -13,7 +13,7 @@ design-ref: docs/UI-PLAN.md
 Permitir que o usuário promova ou crie itens reutilizáveis (`MCPs`, `Skills`, `Rules`, `Settings`)
 em uma **biblioteca compartilhada opcional** sob o diretório de dados XDG (`library/`) e os
 sincronize seletivamente para agentes e escopos (`Global` / `Project`) com **preview obrigatório de
-diff**, uso de **symlinks (com fallback explícito para cópia)** em Skills e Regras, **merge
+diff**, uso de **cópia por padrão com symlink opt-in explícito** em Skills e Regras locais, **merge
 estruturado JSON ↔ TOML** em MCPs e Settings e alerta explícito contra promoção inadvertida de
 segredos literais.
 
@@ -29,8 +29,9 @@ segredos literais.
    **Preview sync**: para cada destino, exibe a estratégia (`symlink`, `copy` ou `merge`), o diff
    entre o conteúdo atual em disco e o conteúdo proposto, `expectedSha256` e eventuais avisos.
 5. Ao confirmar `Apply sync`, o backend grava backup rotacionado em XDG dos destinos modificados,
-   cria symlinks ou executa merge atômico (`toml_edit` / JSON cirúrgico), atualiza
-   `library/sync-state.json` e retorna o resultado por destino.
+   copia por padrão (symlink apenas com opt-in explícito por destino, sem fallback automático) ou
+   executa merge atômico (`toml_edit` / JSON cirúrgico), atualiza `library/sync-state.json` e
+   retorna o resultado por destino.
 6. A UI exibe o status de cada destino vinculado (`In sync`, `Drifted`, `Not linked` ou
    `Broken symlink`), permitindo inspecionar divergências e ressincronizar com segurança.
 
@@ -73,24 +74,25 @@ segredos literais.
 - **Preview obrigatório:** `apply_sync` exige o conjunto de `expectedSha256` obtido de
   `preview_sync`, garantindo que nenhuma escrita ocorra sem diff revisado nem sobre alterações
   externas ocorridas após o preview.
-- **Symlink com fallback explícito:** Skills e Regras usam `symlink` por padrão; se o symlink falhar
-  ou houver destino incompatível, o backend reporta o motivo e só realiza `copy` mediante
-  confirmação explícita do usuário.
+- **Cópia por padrão, symlink opt-in:** Skills e Regras usam `copy` por padrão (inclusive em
+  destinos SSH); `symlink` local só ocorre mediante opt-in explícito do usuário por destino. Se o
+  symlink optado falhar ou houver destino incompatível, o backend reporta o motivo sem fallback
+  automático.
 
 ## Edge cases
 
-| #   | WHEN ⟨trigger⟩                                                                                       | THE SYSTEM SHALL ⟨response⟩                                                                                |
-| --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 1   | The shared library directory has no items yet                                                        | Render an empty state inviting optional creation or promotion without requiring migration                  |
-| 2   | The user promotes a native item containing detected literal secrets                                  | Display an explicit warning recommending `${VAR}` and require confirmation before storing in `library/`    |
-| 3   | The user applies sync for a Skill or Rule to an available target                                     | Create a symlink pointing to the XDG `library/` item and record the link in `sync-state.json`              |
-| 4   | Symlink creation fails (unsupported filesystem or conflicting existing target)                       | Surface the failure and require explicit user confirmation before falling back to `copy`                   |
-| 5   | The user syncs an MCP item across JSON (`Claude Code` / `Antigravity`) and TOML (`Codex`)            | Translate the normalized MCP structure JSON ↔ TOML and merge surgically using `toml_edit` / JSON merge     |
-| 6   | Selected targets already match the proposed content (`changed === false`)                            | Keep `Apply sync` disabled when no target has effective changes                                            |
-| 7   | A target file changes externally between `preview_sync` and `apply_sync` (`expectedSha256` mismatch) | Abort writing that target with `CoreError::ExternalConflict` while reporting per-target results            |
-| 8   | A synced target file is modified outside the app after sync                                          | Report target status as `Drifted` with actions to inspect diff, resync, or unlink                          |
-| 9   | A target symlink points to a missing library item or path                                            | Report target status as `Broken symlink` and offer repair or unlink actions                                |
-| 10  | The user deletes a library item via `delete_library_item`                                            | Remove only the item in `library/` and list affected targets without silently deleting copied native files |
+| #   | WHEN ⟨trigger⟩                                                                                       | THE SYSTEM SHALL ⟨response⟩                                                                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The shared library directory has no items yet                                                        | Render an empty state inviting optional creation or promotion without requiring migration                                                                                     |
+| 2   | The user promotes a native item containing detected literal secrets                                  | Display an explicit warning recommending `${VAR}` and require confirmation before storing in `library/`                                                                       |
+| 3   | The user applies sync for a Skill or Rule to an available target                                     | Copy by default; only when symlink is explicitly opted in for that destination, create a symlink pointing to the XDG `library/` item and record the link in `sync-state.json` |
+| 4   | Symlink creation fails (unsupported filesystem or conflicting existing target)                       | Report the failure as an error for that target, without automatically falling back to `copy`                                                                                  |
+| 5   | The user syncs an MCP item across JSON (`Claude Code` / `Antigravity`) and TOML (`Codex`)            | Translate the normalized MCP structure JSON ↔ TOML and merge surgically using `toml_edit` / JSON merge                                                                        |
+| 6   | Selected targets already match the proposed content (`changed === false`)                            | Keep `Apply sync` disabled when no target has effective changes                                                                                                               |
+| 7   | A target file changes externally between `preview_sync` and `apply_sync` (`expectedSha256` mismatch) | Abort writing that target with `CoreError::ExternalConflict` while reporting per-target results                                                                               |
+| 8   | A synced target file is modified outside the app after sync                                          | Report target status as `Drifted` with actions to inspect diff, resync, or unlink                                                                                             |
+| 9   | A target symlink points to a missing library item or path                                            | Report target status as `Broken symlink` and offer repair or unlink actions                                                                                                   |
+| 10  | The user deletes a library item via `delete_library_item`                                            | Remove only the item in `library/` and list affected targets without silently deleting copied native files                                                                    |
 
 ## Out of scope
 
@@ -104,7 +106,7 @@ Nenhum item em aberto (decisões fechadas no brainstorm).
 ## Definition of Done
 
 ```bash
-cargo test -p agents-manager-core     # exit 0 — layout XDG library/, tradução JSON ↔ TOML, symlinks + fallback explícito, drift, broken symlink e ExternalConflict (cases 2, 3, 4, 5, 7, 8, 9, 10)
+cargo test -p agents-manager-core     # exit 0 — layout XDG library/, tradução JSON ↔ TOML, symlinks + cópia apenas por opt-in explícito, drift, broken symlink e ExternalConflict (cases 2, 3, 4, 5, 7, 8, 9, 10)
 cargo test -p agents-manager-adapters # exit 0 — resolução de destinos de sync por agente e escopo (cases 3, 5)
 bun run check                         # exit 0 — Biome + tsc --noEmit + cargo fmt --check + cargo clippy --workspace
 bun run check:guards                  # exit 0 — boundaries, tamanho de componente, style drift, stories, TanStack e design system

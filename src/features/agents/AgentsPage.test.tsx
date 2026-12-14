@@ -60,24 +60,37 @@ describe("AgentsPage", () => {
 			{
 				kind: "claude-code",
 				name: "Claude Code",
-				detected: true,
-				configPath: "/home/user/.claude",
+				detection: { status: "detected", path: "/home/user/.claude" },
 			},
 			{
 				kind: "codex",
 				name: "Codex",
-				detected: false,
-				configPath: "/home/user/.codex",
+				detection: { status: "missing" },
+			},
+			{
+				kind: "antigravity",
+				name: "Antigravity",
+				detection: {
+					status: "unavailable",
+					reason: "/home/user/.gemini/config/config.json is not a file",
+				},
 			},
 		]);
 
 		renderAgentsPage();
 
 		expect(
-			await screen.findByText("1 of 2 configurations detected"),
+			await screen.findByText("1 of 3 configurations detected"),
 		).toBeVisible();
 		expect(screen.getByText("Claude Code")).toBeVisible();
 		expect(screen.getByText("Codex")).toBeVisible();
+		expect(screen.getByText("Antigravity")).toBeVisible();
+		expect(screen.getByText("Unavailable")).toBeVisible();
+		expect(
+			screen.getByText("/home/user/.gemini/config/config.json is not a file"),
+		).toBeVisible();
+		// Only the detected agent is a link; missing/unavailable are not.
+		expect(screen.getAllByRole("link")).toHaveLength(1);
 
 		const searchInput = screen.getByRole("searchbox");
 		fireEvent.change(searchInput, { target: { value: "codex" } });
@@ -116,16 +129,17 @@ describe("AgentsPage", () => {
 		expect(listAgentsMock).toHaveBeenCalledTimes(2);
 	});
 
-	it("shows desktop hint when running outside Tauri runtime", async () => {
+	it("shows unknown empty state without inventory when running outside Tauri runtime", async () => {
 		isTauriRuntimeMock.mockReturnValue(false);
 		listAgentsMock.mockResolvedValue([]);
 
 		renderAgentsPage();
 
 		expect(
-			await screen.findByText(
-				"Local configuration folders are detected in the desktop app.",
-			),
+			await screen.findByText("Detection unavailable outside the desktop app"),
 		).toBeVisible();
+		expect(screen.getByText("Unknown")).toBeVisible();
+		expect(screen.queryByText(/of \d+ configurations detected/)).toBeNull();
+		expect(screen.queryByRole("table")).toBeNull();
 	});
 });

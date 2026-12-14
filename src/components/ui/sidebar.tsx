@@ -13,6 +13,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/utils";
 
@@ -223,7 +224,10 @@ export function SidebarFooter({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="sidebar-footer"
 			className={cn(
-				"mt-auto hidden shrink-0 items-center gap-3 border-t border-border px-4.5 py-4 md:flex",
+				// Visible below `md` too: the footer hosts the (only) Settings
+				// entry point, and hiding it made preferences unreachable in
+				// narrow viewports.
+				"mt-auto flex shrink-0 items-center gap-3 border-t border-border px-4.5 py-4",
 				className,
 			)}
 			{...props}
@@ -248,8 +252,9 @@ export function SidebarTrigger({
 	className,
 	...props
 }: ComponentProps<typeof Button>) {
+	const { t } = useTranslation();
 	const { open, toggleSidebar } = useSidebar();
-	const label = open ? "Collapse sidebar" : "Expand sidebar";
+	const label = open ? t("ui.collapsesidebar") : t("ui.expandsidebar");
 	const hotkey = useAppHotkeys()["sidebar.toggle"];
 	const format = useFormatForDisplay();
 

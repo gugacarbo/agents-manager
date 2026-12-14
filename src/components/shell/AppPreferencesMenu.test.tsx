@@ -15,6 +15,7 @@ import {
 	appPreferencesQueryKey,
 	getAppPreferences,
 	setAppPreferences,
+	updateAppPreferences,
 } from "@/lib/ipc/preferences";
 import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { AppPreferencesMenu } from "./AppPreferencesMenu";
@@ -23,6 +24,7 @@ vi.mock("@/lib/ipc/preferences", async (original) => ({
 	...(await original<typeof import("@/lib/ipc/preferences")>()),
 	getAppPreferences: vi.fn(),
 	setAppPreferences: vi.fn(),
+	updateAppPreferences: vi.fn(),
 }));
 
 afterEach(() => {
@@ -42,6 +44,10 @@ function setup(desktop: boolean) {
 		quotaRefreshIntervalMins: 3,
 	});
 	vi.mocked(setAppPreferences).mockImplementation(async (value) => value);
+	vi.mocked(updateAppPreferences).mockImplementation(async (mutate) => {
+		const current = await vi.mocked(getAppPreferences)();
+		return vi.mocked(setAppPreferences)(mutate(current));
+	});
 	render(
 		<ThemeProvider defaultTheme="dark" storageKey="test-theme">
 			<QueryClientProvider client={client}>
@@ -116,6 +122,39 @@ describe("app preferences dialog", () => {
 		).toBeInTheDocument();
 		expect(setAppPreferences).not.toHaveBeenCalled();
 	});
+	it("lets Tab leave the tray recorder and captures chords only while it is focused", async () => {
+		setup(true);
+		fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: /tray shortcut/i }),
+		);
+		const recorder = await screen.findByRole("button", {
+			name: "Shortcut recorder",
+		});
+		recorder.focus();
+		// Tab (even with modifiers) must not be captured as a shortcut: the
+		// recorder leaves it alone (the dialog focus trap may still claim
+		// the event to keep focus inside), so no validation error appears
+		// and the current draft is unchanged.
+		const tabEvent = new KeyboardEvent("keydown", {
+			key: "Tab",
+			shiftKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		recorder.dispatchEvent(tabEvent);
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(within(recorder).getByText("A")).toBeInTheDocument();
+		// A chord typed while the recorder is focused is captured.
+		fireEvent.keyDown(recorder, {
+			key: "b",
+			code: "KeyB",
+			ctrlKey: true,
+			shiftKey: true,
+		});
+		expect(await screen.findByText("B")).toBeInTheDocument();
+	});
+
 	it("keeps the saved setting when an update fails", async () => {
 		const client = setup(true);
 		const report = vi.spyOn(toast, "error").mockImplementation(() => "error");

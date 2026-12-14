@@ -198,6 +198,34 @@ fn validate_environment_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Trims a pasted credential and rejects internal whitespace/control chars.
+fn normalize_credential(credential: &str) -> Result<String, String> {
+    let trimmed = credential.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("Enter a valid Platon key.".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Environment credentials follow the same rule, but an env var holding only
+/// spaces counts as unavailable (handled by the caller), not a rejected key.
+fn usable_env_credential(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
 fn parse_usage_snapshot(value: Value) -> Result<PlatonUsageSnapshot, String> {
     let looks_like_usage = value.is_object()
         && (value.get("key_alias").is_some_and(Value::is_string)
@@ -232,22 +260,24 @@ fn parse_usage_snapshot(value: Value) -> Result<PlatonUsageSnapshot, String> {
                 .and_then(Value::as_array)
                 .map(|entries| entries.iter().map(parse_pool_entry).collect())
                 .unwrap_or_default(),
-        });
+        })
+        // An empty pools object must not shadow valid budget windows.
+        .filter(|pools| !pools.auto.is_empty() || !pools.nomeados.is_empty());
     let payg = value
         .get("saldo")
         .filter(|balance| balance.is_object())
         .map(|balance| PlatonPaygBalance {
-            max_budget: parse_number(balance.get("max_budget")),
-            spent: parse_number(balance.get("spent")),
-            restante: parse_number(balance.get("restante")),
+            max_budget: parse_non_negative(balance.get("max_budget")),
+            spent: parse_non_negative(balance.get("spent")),
+            restante: parse_non_negative(balance.get("restante")),
             esgotado: parse_bool(balance.get("esgotado")),
         });
     Ok(PlatonUsageSnapshot {
         fetched_at: now_rfc3339(),
         key_alias: parse_text(value.get("key_alias")),
         blocked: parse_bool(value.get("blocked")),
-        total_spend: parse_number(value.get("total_spend")),
-        credits_per_usd: parse_number(value.get("credits_per_usd")),
+        total_spend: parse_non_negative(value.get("total_spend")),
+        credits_per_usd: parse_non_negative(value.get("credits_per_usd")),
         currency: parse_text(value.get("currency")),
         regime: parse_text(value.get("regime")),
         windows,
@@ -584,11 +614,13 @@ fn credential_for(account: &StoredAccount) -> Result<String, String> {
                 .as_deref()
                 .unwrap_or(DEFAULT_ENVIRONMENT_NAME);
             validate_environment_name(name)?;
-            crate::shell_env::var(name).ok_or_else(|| {
-                format!(
-                    "Environment variable {name} is unavailable. Set it and refresh this account."
-                )
-            })
+            crate::shell_env::var(name)
+                .and_then(|value| usable_env_credential(&value))
+                .ok_or_else(|| {
+                    format!(
+                        "Environment variable {name} is unavailable. Set it and refresh this account."
+                    )
+                })
         }
         PlatonCredentialSource::SecretService => lookup_secret(&account.id),
     }
@@ -612,7 +644,9 @@ fn platon_gauge_thresholds() -> agents_manager_claude_accounts::quota_icon::Quot
 
 mod quota_icon;
 mod usage_parse;
-use usage_parse::{parse_bool, parse_number, parse_pool_entry, parse_text, parse_window};
+use usage_parse::{
+    parse_bool, parse_non_negative, parse_number, parse_pool_entry, parse_text, parse_window,
+};
 
 fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> PlatonAccount {
     let mut result = PlatonAccount::from(account);
@@ -623,6 +657,9 @@ fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> Pla
         result.rate_limits = session.rate_limits.clone();
         result.stale = session.stale;
         result.error = session.error.clone();
+        if result.usage.as_ref().and_then(|usage| usage.blocked) == Some(true) {
+            result.status = PlatonAccountStatus::Unavailable;
+        }
     }
     result
 }
@@ -641,6 +678,14 @@ pub(crate) fn list_accounts() -> Result<Vec<PlatonAccount>, String> {
 }
 
 fn save_session(id: &str, session: SessionAccount) -> Result<(), String> {
+    // Revalidate existence immediately before inserting, holding the
+    // registry lock across the cache insert (same lock order as
+    // list_accounts): an interleaved removal either lands first (and this
+    // fails with not-found) or waits for the insert and then evicts the
+    // cache entry itself — never an orphaned session.
+    let _guard = lock_registry()?;
+    let registry = read_registry()?;
+    get_account(&registry, id)?;
     session_cache()
         .lock()
         .map_err(|_| "Platon account data is unavailable.".to_owned())?
@@ -652,8 +697,8 @@ pub(crate) fn add_account(
     name: Option<String>,
     credential_input: PlatonCredentialInput,
 ) -> Result<PlatonAccount, String> {
-    let _guard = lock_registry()?;
-    let mut registry = read_registry()?;
+    // Credential resolution and the usage fetch run without the registry
+    // lock; it is only taken for the final secret-compensated write.
     let id = uuid::Uuid::new_v4().to_string();
     let (credential_source, environment_name, credential) = match credential_input {
         PlatonCredentialInput::Environment { variable_name } => {
@@ -661,6 +706,7 @@ pub(crate) fn add_account(
                 variable_name.unwrap_or_else(|| DEFAULT_ENVIRONMENT_NAME.to_owned());
             validate_environment_name(&variable_name)?;
             let credential = crate::shell_env::var(&variable_name)
+                .and_then(|value| usable_env_credential(&value))
                 .ok_or_else(|| format!("Environment variable {variable_name} is unavailable."))?;
             (
                 PlatonCredentialSource::Environment,
@@ -669,9 +715,7 @@ pub(crate) fn add_account(
             )
         }
         PlatonCredentialInput::Pasted { credential } => {
-            if credential.trim().is_empty() || credential.contains(['\r', '\n']) {
-                return Err("Enter a valid Platon key.".to_owned());
-            }
+            let credential = normalize_credential(&credential)?;
             (PlatonCredentialSource::SecretService, None, credential)
         }
     };
@@ -689,15 +733,24 @@ pub(crate) fn add_account(
         credential_source,
         environment_name,
         key_alias: alias,
-        status: PlatonAccountStatus::Ready,
+        status: if usage.blocked == Some(true) {
+            PlatonAccountStatus::Unavailable
+        } else {
+            PlatonAccountStatus::Ready
+        },
     };
     let mut secret_stored = false;
     if account.credential_source == PlatonCredentialSource::SecretService {
         store_secret(&id, &credential)?;
         secret_stored = true;
     }
-    registry.accounts.push(account.clone());
-    if let Err(error) = write_registry(&registry) {
+    let write_result = {
+        let _guard = lock_registry()?;
+        let mut registry = read_registry()?;
+        registry.accounts.push(account.clone());
+        write_registry(&registry)
+    };
+    if let Err(error) = write_result {
         if secret_stored {
             discard_secret(&id);
         }
@@ -734,34 +787,58 @@ fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount,
             .find(|item| item.id == account_id)
             .ok_or_else(|| "Platon account was not found.".to_owned());
     }
-    let _guard = lock_registry()?;
+    // Short lock: resolve account + previous session, then release for the
+    // credential lookup and network fetch.
+    let (account, previous) = {
+        let _guard = lock_registry()?;
+        let registry = read_registry()?;
+        let account = get_account(&registry, account_id)?;
+        let previous = session_cache()
+            .lock()
+            .map_err(|_| "Platon account data is unavailable.".to_owned())?
+            .get(account_id)
+            .map(|session| SessionAccount {
+                usage: session.usage.clone(),
+                rate_limits: session.rate_limits.clone(),
+                stale: session.stale,
+                error: session.error.clone(),
+            })
+            .unwrap_or_default();
+        (account, previous)
+    };
+    let outcome = credential_for(&account)
+        .and_then(|credential| HttpPlatonApi::new()?.fetch_usage(&credential));
+    // Re-acquire only to persist, revalidating the account still exists.
+    let guard = lock_registry()?;
     let mut registry = read_registry()?;
-    let mut account = get_account(&registry, account_id)?;
-    let previous = session_cache()
-        .lock()
-        .map_err(|_| "Platon account data is unavailable.".to_owned())?
-        .get(account_id)
-        .map(|session| SessionAccount {
-            usage: session.usage.clone(),
-            rate_limits: session.rate_limits.clone(),
-            stale: session.stale,
-            error: session.error.clone(),
-        })
-        .unwrap_or_default();
-    match credential_for(&account)
-        .and_then(|credential| HttpPlatonApi::new()?.fetch_usage(&credential))
-    {
+    let Some(saved) = registry
+        .accounts
+        .iter_mut()
+        .find(|saved| saved.id == account_id)
+    else {
+        return Err("Platon account was not found.".to_owned());
+    };
+    let mut account = account;
+    match &outcome {
         Ok(usage) => {
-            account.key_alias = usage.key_alias.clone().or(account.key_alias);
-            account.status = PlatonAccountStatus::Ready;
-            if let Some(saved) = registry
-                .accounts
-                .iter_mut()
-                .find(|saved| saved.id == account.id)
-            {
-                *saved = account.clone();
-            }
-            write_registry(&registry)?;
+            saved.key_alias = usage.key_alias.clone().or_else(|| saved.key_alias.clone());
+            saved.status = if usage.blocked == Some(true) {
+                PlatonAccountStatus::Unavailable
+            } else {
+                PlatonAccountStatus::Ready
+            };
+            account.key_alias = saved.key_alias.clone();
+            account.status = saved.status;
+        }
+        Err(_) => {
+            saved.status = PlatonAccountStatus::Unavailable;
+            account.status = PlatonAccountStatus::Unavailable;
+        }
+    }
+    write_registry(&registry)?;
+    drop(guard);
+    match outcome {
+        Ok(usage) => {
             save_session(
                 account_id,
                 SessionAccount {
@@ -774,15 +851,10 @@ fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount,
             crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
-            account.status = PlatonAccountStatus::Unavailable;
-            if let Some(saved) = registry
-                .accounts
-                .iter_mut()
-                .find(|saved| saved.id == account.id)
-            {
-                saved.status = PlatonAccountStatus::Unavailable;
-            }
-            write_registry(&registry)?;
+            // The freshness claim was recorded before the fetch; releasing
+            // it lets the next automatic refresh retry instead of silently
+            // reusing this failed attempt for the rest of the window.
+            crate::quota_freshness::invalidate(&freshness_key);
             save_session(
                 account_id,
                 SessionAccount {
@@ -802,12 +874,25 @@ fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount,
 pub(crate) fn test_account_rate_limits(
     account_id: &str,
 ) -> Result<PlatonRateLimitSnapshot, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry()?;
-    let account = get_account(&registry, account_id)?;
+    // Resolve the credential under a short lock, then probe without it:
+    // the rate-limit test performs up to three network calls.
+    let account = {
+        let _guard = lock_registry()?;
+        let registry = read_registry()?;
+        get_account(&registry, account_id)?
+    };
     let credential = credential_for(&account)?;
     let api = HttpPlatonApi::new()?;
     let snapshot = sample_rate_limits_with(&api, &credential);
+    // The account may have been removed while the probe ran; only record
+    // the session if it still exists in the registry. The registry guard
+    // stays held across the cache insert (same rule as save_session) so
+    // an interleaved removal cannot slip between check and insert.
+    let _guard = lock_registry()?;
+    {
+        let registry = read_registry()?;
+        get_account(&registry, account_id)?;
+    }
     let mut cache = session_cache()
         .lock()
         .map_err(|_| "Platon account data is unavailable.".to_owned())?;
@@ -817,9 +902,11 @@ pub(crate) fn test_account_rate_limits(
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    let _guard = lock_registry()?;
-    let mut registry = read_registry()?;
-    let account = get_account(&registry, account_id)?;
+    let account = {
+        let _guard = lock_registry()?;
+        let registry = read_registry()?;
+        get_account(&registry, account_id)?
+    };
     let secret = if account.credential_source == PlatonCredentialSource::SecretService {
         let secret = lookup_secret_optional(account_id)?;
         remove_secret(account_id)?;
@@ -827,8 +914,18 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     } else {
         None
     };
-    registry.accounts.retain(|saved| saved.id != account_id);
-    if let Err(error) = write_registry(&registry) {
+    let write_result = {
+        let _guard = lock_registry()?;
+        let mut registry = read_registry()?;
+        match get_account(&registry, account_id) {
+            Ok(_) => {
+                registry.accounts.retain(|saved| saved.id != account_id);
+                write_registry(&registry)
+            }
+            Err(error) => Err(error),
+        }
+    };
+    if let Err(error) = write_result {
         if let Some(secret) = secret
             && store_secret(account_id, &secret).is_err()
         {
@@ -905,6 +1002,54 @@ mod tests {
             Some(false)
         );
         assert_eq!(usage.pools, None);
+    }
+
+    #[test]
+    fn empty_pools_do_not_shadow_windows_and_modo_is_free_text() {
+        let usage = parse_usage_snapshot(json!({
+            "key_alias": "k",
+            "blocked": false,
+            "windows": [{"duration":"5h", "max_budget":10, "spent":1, "pct":10, "reset_at":null}],
+            "pools": {"modo": "custom-mode", "auto": [], "nomeados": []}
+        }))
+        .expect("valid usage");
+        assert_eq!(usage.pools, None);
+        assert_eq!(usage.windows.len(), 1);
+
+        let with_pools = parse_usage_snapshot(json!({
+            "blocked": false,
+            "pools": {"modo": "custom-mode", "auto": [{"duration":"7d", "max_budget":10, "spent":1, "pct":10, "reset_at":null, "esgotado":false}], "nomeados": []}
+        }))
+        .expect("valid usage");
+        assert_eq!(
+            with_pools.pools.as_ref().map(|pools| pools.modo.as_str()),
+            Some("custom-mode")
+        );
+    }
+
+    #[test]
+    fn usage_snapshot_clamps_percent_and_drops_negative_money() {
+        let usage = parse_usage_snapshot(json!({
+            "blocked": false,
+            "total_spend": -3,
+            "credits_per_usd": -1,
+            "windows": [{"duration":"5h", "max_budget":-10, "spent":-2.5, "pct":150, "reset_at":null}],
+            "pools": {"modo":"pools", "auto":[{"duration":"7d", "max_budget":10, "spent":1, "pct":-20, "reset_at":null, "esgotado":false}], "nomeados":[]},
+            "saldo": {"max_budget": -1, "spent": -1, "restante": -1, "esgotado": false}
+        }))
+        .expect("valid usage with out-of-range numbers");
+
+        assert_eq!(usage.total_spend, None);
+        assert_eq!(usage.credits_per_usd, None);
+        assert_eq!(usage.windows[0].pct, Some(100.0));
+        assert_eq!(usage.windows[0].max_budget, None);
+        assert_eq!(usage.windows[0].spent, None);
+        let pool = &usage.pools.expect("pools").auto[0];
+        assert_eq!(pool.pct, Some(0.0));
+        let payg = usage.payg.expect("payg");
+        assert_eq!(payg.max_budget, None);
+        assert_eq!(payg.spent, None);
+        assert_eq!(payg.restante, None);
     }
 
     #[test]
@@ -1010,6 +1155,28 @@ mod tests {
         assert_eq!(limits.tokens_remaining, None);
         assert_eq!(limits.max_parallel_requests_limit, None);
         assert_eq!(limits.max_parallel_requests_remaining, None);
+    }
+
+    #[test]
+    fn credentials_are_trimmed_and_internal_whitespace_is_rejected() {
+        assert_eq!(
+            normalize_credential("  platon-key  ").expect("trimmed key"),
+            "platon-key"
+        );
+        assert!(normalize_credential("").is_err());
+        assert!(normalize_credential("   ").is_err());
+        assert!(normalize_credential("key with space").is_err());
+        assert!(normalize_credential("key\twith-tab").is_err());
+        assert!(normalize_credential("key\nsecond").is_err());
+        assert!(normalize_credential("key\u{7f}control").is_err());
+        // Env values: spaces-only is unavailable (None), never a usable key.
+        assert_eq!(usable_env_credential("   "), None);
+        assert_eq!(usable_env_credential(""), None);
+        assert_eq!(
+            usable_env_credential("  platon-key "),
+            Some("platon-key".to_owned())
+        );
+        assert_eq!(usable_env_credential("key with space"), None);
     }
 
     #[test]

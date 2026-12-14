@@ -14,21 +14,27 @@ import { environments } from "@/lib/ipc/environments";
 export function SshAliasField({
 	id,
 	value,
+	disabled = false,
 	onChange,
 }: {
 	id: string;
 	value: string;
+	disabled?: boolean;
 	onChange: (value: string) => void;
 }) {
 	const { t } = useTranslation();
 	const [aliases, setAliases] = useState<string[]>([]);
+	const [warnings, setWarnings] = useState<string[]>([]);
 	const [error, setError] = useState("");
 	useEffect(() => {
 		let live = true;
 		environments
 			.listAliases()
-			.then((items) => {
-				if (live) setAliases(items);
+			.then((discovery) => {
+				if (live) {
+					setAliases(discovery.aliases);
+					setWarnings(discovery.warnings);
+				}
 			})
 			.catch((err) => {
 				if (live) setError(environments.message(err));
@@ -42,13 +48,14 @@ export function SshAliasField({
 			<Label htmlFor={id}>{t("environments.sshalias")}</Label>
 			<Combobox
 				items={aliases}
+				disabled={disabled}
 				inputValue={value}
 				onInputValueChange={onChange}
 				onValueChange={(item) => {
 					if (typeof item === "string") onChange(item);
 				}}
 			>
-				<ComboboxInput id={id} />
+				<ComboboxInput id={id} disabled={disabled} />
 				<ComboboxContent>
 					<ComboboxEmpty>
 						{t("environments.nomatchingaliasesyoucan")}
@@ -65,6 +72,13 @@ export function SshAliasField({
 			{error && (
 				<p role="status" className="text-sm text-muted-foreground">
 					{t("environments.couldnotloadsshaliases", { error })}
+				</p>
+			)}
+			{!error && warnings.length > 0 && (
+				<p role="status" className="text-sm text-muted-foreground">
+					{t("environments.somesshaliasesmaybemissing", {
+						warnings: warnings.join("; "),
+					})}
 				</p>
 			)}
 		</div>

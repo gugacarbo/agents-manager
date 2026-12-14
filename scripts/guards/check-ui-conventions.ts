@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, toPosix, walkFiles } from "./lib";
+import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 export const MAX_PAGE_SHELL_DESCRIPTION_LENGTH = 110;
 
@@ -344,6 +344,7 @@ function collectCheckedFiles(dir: string): string[] {
 
 function main(): void {
 	const files = collectCheckedFiles(path.join(ROOT, "src", "features"));
+	failIfNoFilesChecked("check-ui-conventions", files.length);
 	const violations: string[] = [];
 
 	for (const absPath of files) {

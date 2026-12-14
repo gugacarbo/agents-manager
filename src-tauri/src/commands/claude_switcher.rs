@@ -189,6 +189,7 @@ mod tests {
             ssh_import: false,
             last_switch_at: None,
             desktop_running: false,
+            persist_failed: false,
         };
 
         publish_switcher_state(app.handle(), &state);
@@ -255,6 +256,7 @@ mod tests {
             ssh_import: true,
             last_switch_at: Some("2026-12-01T12:00:00Z".into()),
             desktop_running: false,
+            persist_failed: false,
         };
 
         let ok_response = InvokeResponse::from(Ok::<_, SwitcherError>(view));

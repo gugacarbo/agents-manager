@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { i18n } from "@/lib/i18n";
@@ -28,7 +29,9 @@ export function McpEnvRows({
 						</Label>
 						<Input
 							id={`${prefix}-key-${envIndex}`}
-							aria-label={`Environment key ${envIndex + 1}`}
+							aria-label={i18n.t("configs.environmentkey", {
+								count: envIndex + 1,
+							})}
 							value={variable.key}
 							onChange={(event) =>
 								onPatch({
@@ -47,7 +50,9 @@ export function McpEnvRows({
 						</Label>
 						<Input
 							id={`${prefix}-val-${envIndex}`}
-							aria-label={`Environment value ${envIndex + 1}`}
+							aria-label={i18n.t("configs.environmentvalue", {
+								count: envIndex + 1,
+							})}
 							type={reveal ? "text" : "password"}
 							value={variable.value}
 							onChange={(event) =>
@@ -61,6 +66,20 @@ export function McpEnvRows({
 							}
 						/>
 					</div>
+					<Button
+						variant="outline"
+						size="sm"
+						aria-label={i18n.t("configs.removeenvironmentvariable", {
+							count: envIndex + 1,
+						})}
+						onClick={() =>
+							onPatch({
+								env: server.env.filter((_, i) => i !== envIndex),
+							})
+						}
+					>
+						{i18n.t("configs.removevariable")}
+					</Button>
 				</div>
 			))}
 		</>

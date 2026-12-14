@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
+import { errorCode } from "@/lib/ipc/ipc-errors";
 import {
 	assertRemoteEntry,
 	protectedProjects,
@@ -16,9 +17,11 @@ import { RemoteDraftSection } from "./RemoteDraftSection";
 import { RemoteFileList } from "./RemoteFileList";
 
 function errorNextState(err: unknown, fallback: "idle" | "failed") {
-	if (err === "ExternalConflict") return "conflict" as const;
-	if (err === "RemoteUnconfirmed") return "unconfirmed" as const;
-	if (err === "RemoteDestinationChanged") return "destination-changed" as const;
+	const code = errorCode(err);
+	if (code === "ExternalConflict") return "conflict" as const;
+	if (code === "RemoteUnconfirmed") return "unconfirmed" as const;
+	if (code === "RemoteDestinationChanged")
+		return "destination-changed" as const;
 	return fallback;
 }
 
@@ -112,7 +115,8 @@ export function RemoteConfigEditor({
 			if (token === sequence.current) {
 				setError(remoteConfigs.message(err));
 				setState(
-					err === "ExternalConflict" || err === "RemoteDestinationChanged"
+					errorCode(err) === "ExternalConflict" ||
+						errorCode(err) === "RemoteDestinationChanged"
 						? errorNextState(err, "idle")
 						: "idle",
 				);
@@ -163,7 +167,9 @@ export function RemoteConfigEditor({
 			if (token === sequence.current) {
 				setError(remoteConfigs.message(err));
 				setState(
-					err === "RemoteDestinationChanged" ? "destination-changed" : oldState,
+					errorCode(err) === "RemoteDestinationChanged"
+						? "destination-changed"
+						: oldState,
 				);
 			}
 		}

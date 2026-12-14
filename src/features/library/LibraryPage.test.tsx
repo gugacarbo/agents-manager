@@ -133,4 +133,13 @@ describe("LibraryPage", () => {
 		expect(screen.queryByText("github")).not.toBeInTheDocument();
 		expect(screen.queryByText("coding-style")).not.toBeInTheDocument();
 	});
+
+	it("shows an error state when reading the library source fails", async () => {
+		getSourceMock.mockRejectedValue(new Error("source config corrupted"));
+		render(<LibraryPage />);
+		expect(
+			await screen.findByText(/could not load library/i),
+		).toBeInTheDocument();
+		expect(screen.getByText(/source config corrupted/i)).toBeInTheDocument();
+	});
 });

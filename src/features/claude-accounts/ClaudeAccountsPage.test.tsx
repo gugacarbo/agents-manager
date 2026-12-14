@@ -86,6 +86,7 @@ function makeState(
 		sshImport: false,
 		lastSwitchAt: "2026-12-01T12:00:00Z",
 		desktopRunning: true,
+		persistFailed: false,
 		...overrides,
 	};
 }
@@ -163,7 +164,13 @@ describe("ClaudeAccountsPage", () => {
 			}),
 		);
 
-		expect(await screen.findByText("No accounts yet")).toBeVisible();
+		// Hidden provider sections may render the same empty title; assert
+		// on the Claude-specific empty description instead.
+		expect(
+			await screen.findByText(
+				"Sign in to Claude Desktop or click Add account to save your first account snapshot.",
+			),
+		).toBeVisible();
 		expect(screen.getByRole("status")).toHaveTextContent("Desktop closed");
 		expect(screen.getByText(/Last switch: Never/)).toBeVisible();
 		expect(screen.getByRole("button", { name: "Add account" })).toBeEnabled();

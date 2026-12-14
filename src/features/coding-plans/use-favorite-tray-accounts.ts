@@ -100,6 +100,7 @@ export function useFavoriteTrayAccounts(
 			title: "Codex",
 			enabled: codexFavorites.length > 0,
 			isLoading: codex.isPending,
+			isError: codex.isError,
 			entries: favoriteCodexEntries(codex.data ?? [], favorites),
 		},
 		{
@@ -107,6 +108,7 @@ export function useFavoriteTrayAccounts(
 			title: "Platon",
 			enabled: platonFavorites.length > 0,
 			isLoading: platon.isPending,
+			isError: platon.isError,
 			entries: favoritePlatonEntries(platon.data ?? [], favorites),
 		},
 		{
@@ -114,6 +116,7 @@ export function useFavoriteTrayAccounts(
 			title: "Meta",
 			enabled: metaFavorites.length > 0,
 			isLoading: meta.isPending,
+			isError: meta.isError,
 			entries: favoriteMetaEntries(meta.data ?? [], favorites),
 		},
 		{
@@ -121,6 +124,7 @@ export function useFavoriteTrayAccounts(
 			title: "OpenRouter",
 			enabled: openRouterFavorites.length > 0,
 			isLoading: openRouter.isPending,
+			isError: openRouter.isError,
 			entries: favoriteOpenRouterEntries(openRouter.data ?? [], favorites),
 		},
 	];

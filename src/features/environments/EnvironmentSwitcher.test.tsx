@@ -18,7 +18,7 @@ async function selectByLabel(label: string, optionName: string) {
 const { api } = vi.hoisted(() => ({
 	api: {
 		list: vi.fn(),
-		listAliases: vi.fn().mockResolvedValue([]),
+		listAliases: vi.fn().mockResolvedValue({ aliases: [], warnings: [] }),
 		inspect: vi.fn(),
 		test: vi.fn(),
 		save: vi.fn(),
@@ -31,7 +31,7 @@ vi.mock("@/lib/ipc/environments", async (original) => ({
 	environments: api,
 }));
 beforeEach(() => {
-	api.listAliases.mockResolvedValue([]);
+	api.listAliases.mockResolvedValue({ aliases: [], warnings: [] });
 });
 afterEach(() => {
 	cleanup();
@@ -40,13 +40,38 @@ afterEach(() => {
 describe("environment switcher", () => {
 	it("suggests SSH aliases and permits selecting one", async () => {
 		api.list.mockResolvedValue([]);
-		api.listAliases.mockResolvedValue(["dev-server", "staging"]);
+		api.listAliases.mockResolvedValue({
+			aliases: ["dev-server", "staging"],
+			warnings: [],
+		});
 		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Add SSH environment" }),
 		);
 		const input = screen.getByRole("combobox", { name: "SSH alias" });
 		await waitFor(() => expect(api.listAliases).toHaveBeenCalled());
+		input.focus();
+		fireEvent.change(input, { target: { value: "dev" } });
+		fireEvent.keyDown(input, { key: "ArrowDown" });
+		fireEvent.click(await screen.findByRole("option", { name: "dev-server" }));
+		expect(input).toHaveValue("dev-server");
+	});
+	it("shows a non-blocking warning when discovery is partial", async () => {
+		api.list.mockResolvedValue([]);
+		api.listAliases.mockResolvedValue({
+			aliases: ["dev-server"],
+			warnings: ["Skipped ~/.ssh/big.conf: discovery limit"],
+		});
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add SSH environment" }),
+		);
+		expect(
+			await screen.findByText(/Some SSH aliases may be missing/),
+		).toBeInTheDocument();
+		expect(screen.getByText(/discovery limit/)).toBeInTheDocument();
+		// Non-blocking: partial aliases are still selectable.
+		const input = screen.getByRole("combobox", { name: "SSH alias" });
 		input.focus();
 		fireEvent.change(input, { target: { value: "dev" } });
 		fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -300,6 +325,52 @@ describe("environment switcher", () => {
 			}),
 		);
 		expect(screen.queryByText(/stale-host/)).not.toBeInTheDocument();
+	});
+	it("locks the form while saving so a persisted save is never discarded", async () => {
+		api.list.mockResolvedValue([]);
+		const record = {
+			id: "ssh1",
+			name: "Server",
+			connection: { mode: "alias", alias: "server" },
+		};
+		let resolveSave: (value: unknown) => void = () => {};
+		api.save.mockReturnValue(
+			new Promise((done) => {
+				resolveSave = done;
+			}),
+		);
+		api.inspect.mockResolvedValue({
+			host: "remote",
+			user: "bob",
+			port: 22,
+			claude: true,
+			codex: false,
+		});
+		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add SSH environment" }),
+		);
+		fireEvent.change(screen.getByLabelText("Display name"), {
+			target: { value: "Server" },
+		});
+		fireEvent.change(screen.getByLabelText("SSH alias"), {
+			target: { value: "server" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+		expect(api.save).toHaveBeenCalledTimes(1);
+		// Inputs, mode selector, Cancel and the dialog itself are locked in busy.
+		expect(screen.getByLabelText("Display name")).toBeDisabled();
+		expect(screen.getByLabelText("SSH alias")).toBeDisabled();
+		expect(screen.getByLabelText("Connection mode")).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(
+			screen.getByRole("dialog", { name: "Add SSH environment" }),
+		).toBeInTheDocument();
+		await act(async () => resolveSave(record));
+		// The completed save is consumed exactly once: no duplicate registration.
+		expect(await screen.findByText("bob@remote:22")).toBeInTheDocument();
+		expect(api.save).toHaveBeenCalledTimes(1);
 	});
 	it("rejects an invalid manual port before testing", async () => {
 		api.list.mockResolvedValue([]);

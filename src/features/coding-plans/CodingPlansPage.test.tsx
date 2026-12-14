@@ -4,6 +4,7 @@ import {
 	fireEvent,
 	render as renderWithTestingLibrary,
 	screen,
+	waitFor,
 	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,29 +15,39 @@ const actions = vi.hoisted(() => ({
 	addCodex: vi.fn(),
 	refreshClaude: vi.fn(),
 	refreshCodex: vi.fn(),
+	retryClaude: vi.fn(),
+	retryCodex: vi.fn(),
 	addPlaton: vi.fn(),
 	refreshPlaton: vi.fn(),
 	addMeta: vi.fn(),
 	refreshMeta: vi.fn(),
 }));
 
+const codexState = vi.hoisted(() => ({
+	accounts: [] as unknown[],
+}));
+
 vi.mock("@/features/claude-accounts", () => ({
 	useClaudeAccounts: () => ({
 		state: { accounts: [] },
 		isLoading: false,
+		isError: false,
 		isBusy: false,
 		addAccount: actions.addClaude,
 		refreshQuotas: actions.refreshClaude,
+		retry: actions.retryClaude,
 	}),
 	ClaudeAccountsSection: () => <div>Claude group</div>,
 }));
 vi.mock("@/features/codex-accounts", () => ({
 	useCodexAccounts: () => ({
-		accounts: [],
+		accounts: codexState.accounts,
 		isLoading: false,
+		isError: false,
 		isBusy: false,
 		beginLogin: actions.addCodex,
 		refreshAll: actions.refreshCodex,
+		retry: actions.retryCodex,
 	}),
 	CodexAccountsSection: () => <div>Codex group</div>,
 }));
@@ -123,7 +134,8 @@ afterEach(cleanup);
 describe("CodingPlansPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		localStorage.removeItem("coding-plans-favorites");
+		codexState.accounts = [];
+		localStorage.removeItem("coding-plans-favorite-accounts");
 	});
 
 	it("opens Favorites by default", () => {
@@ -281,6 +293,28 @@ describe("CodingPlansPage", () => {
 		expect(
 			screen.getByRole("button", { name: "Connect with OpenRouter" }),
 		).toBeEnabled();
+	});
+
+	it("refreshes quotas from the Favorites view", () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["codex:codex-1"]),
+		);
+		codexState.accounts = [{ id: "codex-1" }];
+		render(<CodingPlansPage />);
+		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
+		expect(actions.refreshCodex).toHaveBeenCalledOnce();
+	});
+
+	it("prunes favorites whose account no longer exists", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["codex:ghost"]),
+		);
+		render(<CodingPlansPage initialProvider="all" />);
+		await waitFor(() => {
+			expect(localStorage.getItem("coding-plans-favorite-accounts")).toBe("[]");
+		});
 	});
 
 	it("starts Meta registration directly when its filter is selected", () => {

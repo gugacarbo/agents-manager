@@ -49,6 +49,9 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 		</section>
 	),
 }));
+function codedError(code: string, message: string) {
+	return Object.assign(new Error(message), { code });
+}
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
@@ -197,7 +200,9 @@ describe("remote config editor", () => {
 	});
 	it("preserves a draft across conflict and reload", async () => {
 		const editor = await reviewed();
-		api.save.mockRejectedValue("ExternalConflict");
+		api.save.mockRejectedValue(
+			codedError("ExternalConflict", "File changed externally."),
+		);
 		api.verify.mockResolvedValue({
 			...doc,
 			handle: "new-handle",
@@ -216,7 +221,12 @@ describe("remote config editor", () => {
 	});
 	it("verifies an unconfirmed result without automatically retrying", async () => {
 		const editor = await reviewed();
-		api.save.mockRejectedValue("RemoteUnconfirmed");
+		api.save.mockRejectedValue(
+			codedError(
+				"RemoteUnconfirmed",
+				"The remote save could not be confirmed.",
+			),
+		);
 		api.verify.mockResolvedValue({
 			...doc,
 			handle: "new-handle",
@@ -240,7 +250,12 @@ describe("remote config editor", () => {
 	});
 	it("requires reopening when identity changes and reports write errors", async () => {
 		await reviewed();
-		api.save.mockRejectedValue("RemoteDestinationChanged");
+		api.save.mockRejectedValue(
+			codedError(
+				"RemoteDestinationChanged",
+				"The authenticated destination changed. Open the file again.",
+			),
+		);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Confirm remote save" }),
 		);

@@ -21,7 +21,10 @@ export function LibraryImportFooter({
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-2">
 			<p className="text-xs text-muted-foreground">
-				{selectedCount} selected · {visibleCount} shown
+				{t("library.importselectedcount", {
+					selected: selectedCount,
+					shown: visibleCount,
+				})}
 			</p>
 			<div className="flex gap-2">
 				<Button
@@ -30,7 +33,7 @@ export function LibraryImportFooter({
 					onClick={() => void onRunImport()}
 				>
 					{importing ? <Spinner aria-hidden="true" /> : null}
-					{importing ? "Importing…" : "Import selected"}
+					{importing ? t("library.importing") : t("library.importselected")}
 				</Button>
 				<Button variant="outline" onClick={onClose}>
 					{t("accounts.common.cancel")}

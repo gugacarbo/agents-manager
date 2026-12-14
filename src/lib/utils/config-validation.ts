@@ -5,10 +5,15 @@ export function validateConfig(
 	format: "json" | "toml" | "markdown",
 ): string | null {
 	try {
-		if (format === "json") JSON.parse(content);
+		if (format === "json") {
+			const root: unknown = JSON.parse(content);
+			if (typeof root !== "object" || root === null || Array.isArray(root)) {
+				return "JSON root must be an object.";
+			}
+		}
 		if (format === "toml") parse(content);
 		return null;
-	} catch {
-		return "Check the document syntax before saving.";
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
 	}
 }

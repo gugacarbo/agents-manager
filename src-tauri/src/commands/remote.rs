@@ -2,7 +2,7 @@ use super::{
     data_dir, registry_lock,
     ssh::{SSH_REVISION, ssh_registry, ssh_snapshot_unchanged},
 };
-use crate::remote_state::{RemoteSession, RemoteState, next_token};
+use crate::remote_state::{OpenGuard, RemoteSession, RemoteState, next_token};
 use agents_manager_core::{
     domain::{
         AgentKind, RemoteConfigDocument, RemoteConfigEntry, RemoteConfigId, RemoteSaveResult,
@@ -80,11 +80,10 @@ fn same_destination(a: &RemoteConfigDocument, b: &RemoteConfigDocument) -> bool 
         && a.path == b.path
         && a.entry.id == b.entry.id
 }
-fn publish(state: &RemoteState, session: RemoteSession) -> Result<RemoteOpenResult, CoreError> {
-    let handle = next_token();
+fn open_result(handle: String, session: &RemoteSession) -> RemoteOpenResult {
     let doc = &session.document;
-    let result = RemoteOpenResult {
-        handle: handle.clone(),
+    RemoteOpenResult {
+        handle,
         entry: doc.entry.clone(),
         host: doc.host.clone(),
         user: doc.user.clone(),
@@ -93,8 +92,17 @@ fn publish(state: &RemoteState, session: RemoteSession) -> Result<RemoteOpenResu
         content: doc.content.clone(),
         sha256: doc.sha256.clone(),
         secret_spans: doc.secret_spans.clone(),
-    };
-    state.insert_session(handle, session)?;
+    }
+}
+
+fn publish(
+    state: &RemoteState,
+    session: RemoteSession,
+    guard: &OpenGuard,
+) -> Result<RemoteOpenResult, CoreError> {
+    let handle = next_token();
+    let result = open_result(handle.clone(), &session);
+    state.insert_session_checked(handle, session, guard)?;
     Ok(result)
 }
 
@@ -129,6 +137,9 @@ pub async fn open_remote_config(
 ) -> Result<RemoteOpenResult, CoreError> {
     let (env, revision) = environment(&environment_id)?;
     let input = draft(&env);
+    // Baseline before the read: if a save finishes during it, the document
+    // may be pre-rename content and must not publish as a fresh session.
+    let guard = state.begin_open()?;
     let document = tauri::async_runtime::spawn_blocking(move || {
         agents_manager_remote::remote_config::read_config(&SshTransport::default(), &input, file_id)
     })
@@ -145,6 +156,7 @@ pub async fn open_remote_config(
             document,
             requires_verification: false,
         },
+        &guard,
     )
 }
 
@@ -189,8 +201,11 @@ pub async fn save_remote_config(
             message: "Explicit confirmation is required.".into(),
         });
     }
-    let (session, content) = state.begin_save(&review_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let (handle, session, content) = state.begin_save(&review_id)?;
+    // Capture the JoinResult *without* `?`: a panic/cancellation inside the
+    // blocking task surfaces as `Err(JoinError)` from `.await`, and the mark
+    // must still be released before that error is propagated.
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         let _guard = registry_lock()?;
         current(&session.environment, session.revision)?;
         agents_manager_remote::remote_config::save_config(
@@ -201,8 +216,23 @@ pub async fn save_remote_config(
             &data_dir()?.join("backups"),
         )
     })
-    .await
-    .map_err(|_| state_error())?
+    .await;
+    // Release the SaveInFlight mark (and bump the destination generation) on
+    // every path — success, inner error (current/backups/save) and
+    // JoinError (panic/cancel) — before propagating any error.
+    settle_save(&state, &handle, joined)?
+}
+
+/// Always releases the `SaveInFlight` mark for `handle` first, then maps a
+/// `JoinError` (blocking task panicked or was cancelled) to `state_error()`.
+/// The inner result is returned untouched for the caller to flatten.
+fn settle_save<T, E>(
+    state: &RemoteState,
+    handle: &str,
+    joined: Result<T, E>,
+) -> Result<T, CoreError> {
+    let _ = state.finish_save(handle);
+    joined.map_err(|_| state_error())
 }
 
 #[tauri::command]
@@ -211,6 +241,10 @@ pub async fn verify_remote_config(
     state: tauri::State<'_, RemoteState>,
     handle: String,
 ) -> Result<RemoteOpenResult, CoreError> {
+    // Refuse to even start while a save for this destination is in flight, and
+    // capture the save generation so a save finishing during the read below
+    // cannot let this (possibly pre-rename) document publish as unflagged.
+    let guard = state.begin_verify(&handle)?;
     let old = state.get_session(&handle)?;
     let read_session = old.clone();
     let document = tauri::async_runtime::spawn_blocking(move || {
@@ -230,23 +264,102 @@ pub async fn verify_remote_config(
     if !same_destination(&old.document, &document) {
         return Err(CoreError::RemoteDestinationChanged);
     }
-    state.remove_session(&handle)?;
-    publish(
-        &state,
-        RemoteSession {
-            environment: old.environment,
-            revision: old.revision,
-            document,
-            requires_verification: false,
-        },
-    )
+    let session = RemoteSession {
+        environment: old.environment,
+        revision: old.revision,
+        document,
+        requires_verification: false,
+    };
+    let new_handle = next_token();
+    let result = open_result(new_handle.clone(), &session);
+    state.publish_verified(&guard, new_handle, session)?;
+    Ok(result)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use agents_manager_core::domain::{ConfigFormat, RemoteConfigId};
+    use agents_manager_core::domain::{ConfigFormat, RemoteConfigId, SshConnection};
+
+    fn sample_state() -> (crate::remote_state::RemoteState, String) {
+        let state = crate::remote_state::RemoteState::default();
+        let session = RemoteSession {
+            environment: SshEnvironment {
+                id: "env-0".into(),
+                name: "Env 0".into(),
+                connection: SshConnection::Alias {
+                    alias: "host-0".into(),
+                },
+            },
+            revision: 0,
+            document: RemoteConfigDocument {
+                entry: RemoteConfigEntry {
+                    id: RemoteConfigId::CodexConfig,
+                    agent: AgentKind::Codex,
+                    label: "config".into(),
+                    format: ConfigFormat::Toml,
+                },
+                host: "host-0".into(),
+                user: "user".into(),
+                port: 22,
+                path: "/home/user/.codex/config.toml".into(),
+                content: "content".into(),
+                sha256: "sha".into(),
+                secret_spans: vec![],
+                host_key: "key".into(),
+                device: 1,
+                inode: 1,
+                mode: 0o600,
+                uid: 1,
+                gid: 1,
+                metadata_hash: "meta".into(),
+            },
+            requires_verification: false,
+        };
+        state.insert_session("s-0".into(), session.clone()).unwrap();
+        let review = state.issue_review("s-0", "draft".into()).unwrap();
+        let (handle, _, _) = state.begin_save(&review).unwrap();
+        // While the save is in flight, a fresh insert is refused.
+        assert!(state.insert_session("s-open".into(), session).is_err());
+        (state, handle)
+    }
+
+    #[test]
+    fn settle_save_releases_mark_on_blocking_panic() {
+        let (state, handle) = sample_state();
+        let joined = tauri::async_runtime::block_on(async {
+            tauri::async_runtime::spawn_blocking(|| {
+                panic!("simulated blocking-task panic");
+            })
+            .await
+        });
+        assert!(joined.is_err());
+        // The JoinError must not leak SaveInFlight: the error surfaces as
+        // state_error only after `finish_save` ran.
+        assert!(matches!(
+            settle_save(&state, &handle, joined),
+            Err(CoreError::IoError { .. })
+        ));
+        assert!(state.begin_verify("s-0").is_ok());
+    }
+
+    #[test]
+    fn settle_save_releases_mark_on_inner_error_and_success() {
+        let (state, handle) = sample_state();
+        let inner: Result<(), CoreError> = Err(CoreError::RemoteDestinationChanged);
+        let joined: Result<Result<(), CoreError>, ()> = Ok(inner);
+        assert!(matches!(
+            settle_save(&state, &handle, joined),
+            Ok(Err(CoreError::RemoteDestinationChanged))
+        ));
+        assert!(state.begin_verify("s-0").is_ok());
+
+        let (state, handle) = sample_state();
+        let joined: Result<(), ()> = Ok(());
+        assert!(settle_save(&state, &handle, joined).is_ok());
+        assert!(state.begin_verify("s-0").is_ok());
+    }
     #[test]
     fn verification_requires_same_authenticated_destination() {
         let entry = RemoteConfigEntry {

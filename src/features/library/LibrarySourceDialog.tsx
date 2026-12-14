@@ -65,11 +65,11 @@ export function LibrarySourceDialog({
 	async function handleSave() {
 		if (kind === "ssh") {
 			if (!sshEnvId) {
-				setError("Select an SSH environment.");
+				setError(t("library.selectansshenvironmentrequired"));
 				return;
 			}
 			if (!remotePath.trim()) {
-				setError("Enter a remote directory path.");
+				setError(t("library.enteraremotedirectorypath"));
 				return;
 			}
 		}
@@ -198,7 +198,7 @@ export function LibrarySourceDialog({
 						{t("accounts.common.cancel")}
 					</Button>
 					<Button disabled={saving} onClick={() => void handleSave()}>
-						{saving ? "Saving…" : "Save source"}
+						{saving ? t("shell.saving") : t("library.savesource")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

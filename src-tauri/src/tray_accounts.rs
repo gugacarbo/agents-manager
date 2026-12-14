@@ -13,10 +13,10 @@ use agents_manager_claude_accounts::switcher::{SwitcherAccount, SwitcherStateVie
 
 #[cfg(unix)]
 use crate::{
-    codex_accounts::CodexAccount,
-    meta_accounts::MetaAccount,
+    codex_accounts::{CodexAccount, CodexAccountStatus},
+    meta_accounts::{MetaAccount, MetaAccountStatus},
     openrouter_accounts::OpenRouterAccount,
-    platon_accounts::PlatonAccount,
+    platon_accounts::{PlatonAccount, PlatonAccountStatus},
     tray_icon::{TrayUsageSnapshot, format_tray_tooltip},
 };
 
@@ -284,7 +284,10 @@ pub(crate) fn claude_entries_from_state(
         .map(|account| {
             let label = claude_disambiguated_label(account, &counts);
             let snapshot = match account.usage.as_ref() {
-                Some(usage) if usage.session.is_some() || usage.weekly.is_some() => {
+                Some(usage)
+                    if account.problem.is_none()
+                        && (usage.session.is_some() || usage.weekly.is_some()) =>
+                {
                     TrayUsageSnapshot::claude_with_bottleneck(
                         label.clone(),
                         usage.session,
@@ -349,8 +352,10 @@ pub(crate) fn codex_entries_from_accounts(
                     }
                 }
             }
-            let snapshot = if let Some((primary_label, primary_pct, primary_mins)) =
-                windows.first().cloned()
+            let has_problem =
+                account.status != CodexAccountStatus::Ready || account.error.is_some();
+            let snapshot = if !has_problem
+                && let Some((primary_label, primary_pct, primary_mins)) = windows.first().cloned()
             {
                 let (secondary_label, secondary_pct, apply_bottleneck) =
                     if let Some((sec_label, sec_pct, sec_mins)) = windows.get(1).cloned() {
@@ -457,7 +462,12 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
                 }
             }
 
-            let snapshot = if let Some((primary_label, primary_pct)) = windows.first().cloned() {
+            let has_problem = account.status != PlatonAccountStatus::Ready
+                || account.error.is_some()
+                || account.usage.as_ref().and_then(|usage| usage.blocked) == Some(true);
+            let snapshot = if !has_problem
+                && let Some((primary_label, primary_pct)) = windows.first().cloned()
+            {
                 let (secondary_label, secondary_pct) =
                     if let Some((sec_label, sec_pct)) = windows.get(1).cloned() {
                         (Some(sec_label), Some(sec_pct))
@@ -520,7 +530,10 @@ pub(crate) fn meta_entries_from_accounts(
                 .as_ref()
                 .and_then(|u| u.weekly.as_ref())
                 .and_then(|w| w.used_percent);
-            let snapshot = if five_hour.is_some() || weekly.is_some() {
+            let has_problem = account.status != MetaAccountStatus::Ready
+                || account.error.is_some()
+                || account.stale;
+            let snapshot = if !has_problem && (five_hour.is_some() || weekly.is_some()) {
                 TrayUsageSnapshot::provider(
                     "Meta",
                     label.clone(),
@@ -559,7 +572,8 @@ pub(crate) fn openrouter_entries_from_accounts(
                     "OpenRouter".to_owned()
                 }
             };
-            let snapshot = if let Some(usage) = account.usage.as_ref()
+            let snapshot = if account.error.is_none()
+                && let Some(usage) = account.usage.as_ref()
                 && let Some(limit) = usage.limit_usd
                 && limit.is_finite()
                 && limit > 0.0
@@ -785,6 +799,7 @@ mod tests {
                 accounts: vec![sample_claude("c1", "Gustavo", true)],
                 ssh_import: false,
                 last_switch_at: None,
+                persist_failed: false,
             }),
             codex: vec![sample_codex("x1", "dev@openai.com")],
             platon: vec![sample_platon("p1", "gustavo-atplus")],
@@ -842,6 +857,29 @@ mod tests {
     }
 
     #[test]
+    fn accounts_with_problems_render_offline_in_tray() {
+        let mut meta = sample_meta("m1", "Muse", true);
+        meta.status = MetaAccountStatus::LoginRequired;
+        let meta_entries = meta_entries_from_accounts(&[meta], None);
+        assert_eq!(meta_entries[0].snapshot, TrayUsageSnapshot::Offline);
+
+        let mut stale_meta = sample_meta("m2", "Muse", true);
+        stale_meta.stale = true;
+        let stale_entries = meta_entries_from_accounts(&[stale_meta], None);
+        assert_eq!(stale_entries[0].snapshot, TrayUsageSnapshot::Offline);
+
+        let mut openrouter = sample_openrouter("o1", "Router", Some(20.0));
+        openrouter.error = Some("OpenRouter rejected this key.".to_owned());
+        let or_entries = openrouter_entries_from_accounts(&[openrouter]);
+        assert_eq!(or_entries[0].snapshot, TrayUsageSnapshot::Offline);
+
+        let mut platon = sample_platon("p1", "gustavo-atplus");
+        platon.usage.as_mut().expect("usage").blocked = Some(true);
+        let platon_entries = platon_entries_from_accounts(&[platon]);
+        assert_eq!(platon_entries[0].snapshot, TrayUsageSnapshot::Offline);
+    }
+
+    #[test]
     fn weekly_bottleneck_preference_gates_snapshots_and_normalizes() {
         // Absent config = legacy defaults (all 5h+7d providers enabled).
         assert!(weekly_bottleneck_enabled(None, "claude"));
@@ -878,6 +916,7 @@ mod tests {
                 ],
                 ssh_import: false,
                 last_switch_at: None,
+                persist_failed: false,
             }),
             codex: vec![sample_codex("x1", "dev@openai.com")],
             platon: vec![sample_platon("p1", "gustavo-atplus")],

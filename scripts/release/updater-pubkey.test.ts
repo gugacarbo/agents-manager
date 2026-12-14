@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+	effectiveUpdaterPubkey,
+	formatGithubOutput,
+	verifyUpdaterKeyPair,
+} from "./updater-pubkey";
+
+// Synthetic (non-real) minisign-shaped fixture: "Ed" || keynum(8) || pubkey(32)
+// for the public key, and the unencrypted secret layout the verifier reads
+// ("Ed" || alg(2) || keynum(8) || seed(32) || pubkey(32), 76 bytes total).
+const KEYNUM = Buffer.from("keynum42");
+const PUBKEY32 = Buffer.alloc(32, 7);
+function pubkeyB64(keynum = KEYNUM, pubkey = PUBKEY32): string {
+	const raw = Buffer.concat([Buffer.from("Ed"), keynum, pubkey]);
+	const text = Buffer.from(raw).toString("base64");
+	return Buffer.from(`untrusted comment: test\n${text}\n`).toString("base64");
+}
+function privkeyB64(keynum = KEYNUM, pubkey = PUBKEY32): string {
+	const raw = Buffer.concat([
+		Buffer.from("Ed"),
+		Buffer.from([0, 0]),
+		keynum,
+		Buffer.alloc(32, 3),
+		pubkey,
+	]);
+	return Buffer.from(raw).toString("base64");
+}
+
+describe("effectiveUpdaterPubkey", () => {
+	it("prefers the config pubkey over the secret (build precedent)", () => {
+		expect(effectiveUpdaterPubkey("conf-key", "secret-key")).toEqual({
+			pubkey: "conf-key",
+			source: "config",
+		});
+	});
+
+	it("falls back to the secret only when the config has none", () => {
+		expect(effectiveUpdaterPubkey("", "secret-key")?.source).toBe("secret");
+		expect(effectiveUpdaterPubkey(undefined, "  ")).toBeNull();
+	});
+
+	it("treats whitespace-only config/secret as absent (trim)", () => {
+		expect(effectiveUpdaterPubkey("  \n ", " secret-key ")?.source).toBe(
+			"secret",
+		);
+		expect(effectiveUpdaterPubkey(" conf-key ", "secret")?.pubkey).toBe(
+			"conf-key",
+		);
+	});
+
+	it("formats the pubkey as a multiline-safe GitHub output block", () => {
+		expect(formatGithubOutput(" line1\nline2 ")).toBe(
+			"updater_pubkey<<updater-pubkey-eof\nline1\nline2\nupdater-pubkey-eof\n",
+		);
+	});
+});
+
+describe("verifyUpdaterKeyPair", () => {
+	it("verifies a synthetic matching pair by derivation", () => {
+		expect(verifyUpdaterKeyPair(privkeyB64(), pubkeyB64())).toEqual({
+			source: "derived",
+		});
+	});
+
+	it("rejects a mismatched keynum even when a secret pubkey would match", () => {
+		// The secret-side pubkey matches the private key, but the config
+		// (which the build embeds) carries a different keynum: must fail.
+		expect(() =>
+			verifyUpdaterKeyPair(privkeyB64(), pubkeyB64(Buffer.from("otherkey"))),
+		).toThrow(/keynum/);
+	});
+});

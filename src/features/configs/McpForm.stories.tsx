@@ -29,11 +29,5 @@ function Example() {
 			],
 		},
 	]);
-	return (
-		<McpForm
-			servers={servers}
-			existingNames={["example"]}
-			onChange={setServers}
-		/>
-	);
+	return <McpForm servers={servers} onChange={setServers} />;
 }

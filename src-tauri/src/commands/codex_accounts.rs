@@ -17,37 +17,53 @@ pub fn get_codex_accounts<R: Runtime>(
 
 #[tauri::command]
 #[specta::specta]
-pub fn start_codex_login<R: Runtime>(
-    _app: AppHandle<R>,
-    state: State<'_, CodexAccountsState>,
+pub async fn start_codex_login<R: Runtime>(
+    app: AppHandle<R>,
+    _state: State<'_, CodexAccountsState>,
     reconnect_account_id: Option<String>,
 ) -> Result<CodexLoginAttempt, String> {
-    state.start_login(reconnect_account_id)
+    // Login spawns a process and performs RPCs; keep it off the main thread
+    // so the window/tray stay responsive (the frontend polls every second).
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<CodexAccountsState>()
+            .start_login(reconnect_account_id)
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn complete_codex_login<R: Runtime>(
-    _app: AppHandle<R>,
-    state: State<'_, CodexAccountsState>,
+pub async fn complete_codex_login<R: Runtime>(
+    app: AppHandle<R>,
+    _state: State<'_, CodexAccountsState>,
     attempt_id: String,
     confirm_identity: bool,
 ) -> Result<CodexLoginCompletion, String> {
-    let completion = state.complete_login(&attempt_id, confirm_identity)?;
-    if let Ok(accounts) = state.list() {
-        crate::tray::notify_codex_accounts(&accounts);
-    }
-    Ok(completion)
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<CodexAccountsState>();
+        let completion = state.complete_login(&attempt_id, confirm_identity)?;
+        if let Ok(accounts) = state.list() {
+            crate::tray::notify_codex_accounts(&accounts);
+        }
+        Ok(completion)
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn cancel_codex_login<R: Runtime>(
-    _app: AppHandle<R>,
-    state: State<'_, CodexAccountsState>,
+pub async fn cancel_codex_login<R: Runtime>(
+    app: AppHandle<R>,
+    _state: State<'_, CodexAccountsState>,
     attempt_id: String,
 ) -> Result<(), String> {
-    state.cancel_login(&attempt_id)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<CodexAccountsState>().cancel_login(&attempt_id)
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
 }
 
 #[tauri::command]
@@ -113,10 +129,18 @@ mod tests {
             None,
         ));
         requires_future(refresh_codex_account_quotas(
-            app,
-            state,
+            app.clone(),
+            state.clone(),
             String::new(),
             None,
         ));
+        requires_future(start_codex_login(app.clone(), state.clone(), None));
+        requires_future(complete_codex_login(
+            app.clone(),
+            state.clone(),
+            String::new(),
+            false,
+        ));
+        requires_future(cancel_codex_login(app, state, String::new()));
     }
 }

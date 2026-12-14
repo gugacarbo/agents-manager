@@ -12,6 +12,7 @@ import {
 	cancelCodexLogin,
 	codexAccountsQueryKey,
 	completeCodexLogin,
+	getCodexAccounts,
 	refreshAllCodexAccountQuotas,
 	refreshCodexAccountQuotas,
 	startCodexLogin,
@@ -38,6 +39,12 @@ function errorMessage(error: unknown, fallback: string): string {
 	return fallback;
 }
 
+// Module-level (not per-hook) background roster refresh promise: it
+// survives remounts, so unmounting and remounting the page while a
+// refresh is in flight shares the same promise instead of spawning a
+// second IPC. Cleared when the refresh settles.
+let backgroundRosterRefresh: Promise<void> | null = null;
+
 function cancelSilently(attemptId: string): void {
 	try {
 		void Promise.resolve(cancelCodexLogin(attemptId)).catch(() => undefined);
@@ -47,18 +54,50 @@ function cancelSilently(attemptId: string): void {
 }
 
 /** Loads saved Codex accounts and coordinates login, refresh, and reconnect actions. */
-export function useCodexAccounts() {
+export function useCodexAccounts(enabled = true) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const query = { queryKey: codexAccountsQueryKey };
 	const accountsQuery = useQuery({
 		...query,
-		queryFn: () => refreshAllCodexAccountQuotas(),
+		// Open with the persisted snapshot (instant disk read). The slow
+		// sequential per-account refresh runs once in the background (see
+		// below) instead of blocking the screen or racing every refetch.
+		queryFn: getCodexAccounts,
+		enabled,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		retry: false,
 	});
+
+	// Single guarded background roster refresh, promoted to module scope:
+	// concurrent triggers (mount, remount, focus-driven refetches while it
+	// runs) share the same in-flight promise instead of spawning untracked
+	// refreshes whose setQueryData writes race each other and explicit
+	// mutations. On completion the query is invalidated, so TanStack
+	// re-reads the persisted roster through the normal fetch path.
+	const startBackgroundRefresh = useCallback(() => {
+		if (backgroundRosterRefresh) return backgroundRosterRefresh;
+		const task = refreshAllCodexAccountQuotas()
+			.then(() =>
+				queryClient.invalidateQueries({
+					queryKey: codexAccountsQueryKey,
+				}),
+			)
+			.catch(() => undefined);
+		backgroundRosterRefresh = task;
+		void task.then(() => {
+			if (backgroundRosterRefresh === task) {
+				backgroundRosterRefresh = null;
+			}
+		});
+		return task;
+	}, [queryClient]);
+
+	useEffect(() => {
+		if (enabled) void startBackgroundRefresh();
+	}, [enabled, startBackgroundRefresh]);
 	const [pendingAction, setPendingAction] = useState<CodexPendingAction | null>(
 		null,
 	);

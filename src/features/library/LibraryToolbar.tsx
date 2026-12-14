@@ -31,7 +31,7 @@ export function LibraryToolbar({
 	return (
 		<ActionToolbar
 			surface="card"
-			ariaLabel="Library filters"
+			ariaLabel={t("library.libraryfilters")}
 			start={
 				<>
 					<Input
@@ -55,7 +55,7 @@ export function LibraryToolbar({
 									aria-pressed={active}
 									onClick={() => onCategoryChange(option.value)}
 								>
-									{option.label}
+									{t(option.labelKey)}
 								</Button>
 							);
 						})}
@@ -67,8 +67,11 @@ export function LibraryToolbar({
 					{sourceBadge ? <Badge variant="muted">{sourceBadge}</Badge> : null}
 					<span className="text-xs text-muted-foreground">
 						{hasFilters
-							? `${filteredCount} of ${totalCount} items`
-							: `${totalCount} ${totalCount === 1 ? "item" : "items"}`}
+							? t("library.filteredcount", {
+									filtered: filteredCount,
+									total: totalCount,
+								})
+							: t("library.itemcount", { count: totalCount })}
 					</span>
 				</>
 			}

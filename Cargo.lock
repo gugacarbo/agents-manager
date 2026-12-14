@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "agents-manager-adapters",
  "agents-manager-claude-accounts",
@@ -61,15 +61,16 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-adapters"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "agents-manager-core",
+ "serde_json",
  "tempfile",
 ]
 
 [[package]]
 name = "agents-manager-claude-accounts"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "aes",
  "agents-manager-core",
@@ -88,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-core"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "chrono",
  "regex",
@@ -105,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "agents-manager-remote"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "agents-manager-core",
  "glob",
@@ -3791,6 +3792,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap 2.14.2",
  "itoa",
  "memchr",
  "serde",

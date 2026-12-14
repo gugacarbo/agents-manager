@@ -6,16 +6,27 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 	CodeEditor: ({
 		value,
 		onChange,
+		readOnly,
+		revealSecrets,
+		secretSpans,
 		ariaLabel,
 	}: {
 		value: string;
-		onChange: (value: string) => void;
+		onChange?: (value: string) => void;
+		readOnly?: boolean;
+		revealSecrets?: boolean;
+		secretSpans?: unknown[];
 		ariaLabel: string;
 	}) => (
 		<textarea
 			aria-label={ariaLabel}
 			value={value}
-			onChange={(event) => onChange(event.target.value)}
+			readOnly={readOnly}
+			data-read-only={readOnly ? "true" : "false"}
+			data-has-on-change={onChange ? "true" : "false"}
+			data-reveal-secrets={revealSecrets ? "true" : "false"}
+			data-secret-span-count={secretSpans?.length ?? 0}
+			onChange={(event) => onChange?.(event.target.value)}
 		/>
 	),
 }));
@@ -37,37 +48,29 @@ describe("DiffDemoPage", () => {
 		setViewportWidth(originalInnerWidth);
 	});
 
-	it("renders split editor and diff in wide viewport and resets edits", () => {
+	it("renders a read-only masked sample with diff in wide viewport and no editing/reset", () => {
 		setViewportWidth(1280);
 		render(<DiffDemoPage />);
 
 		expect(screen.getByRole("heading", { name: "Diff demo" })).toBeVisible();
-		const resetButton = screen.getByRole("button", { name: "Reset sample" });
-		expect(resetButton).toBeDisabled();
-
-		const diffSection = screen.getByLabelText("Changes from original");
-		expect(diffSection).toHaveTextContent("/workspace");
-		expect(diffSection).toHaveTextContent("/home/demo");
+		// No editing affordance: the sample is read-only, so there is no
+		// Reset button and no effective onChange to mutate the draft.
+		expect(screen.queryByRole("button", { name: "Reset sample" })).toBeNull();
 
 		const editor = screen.getByLabelText("Sample editor");
-		fireEvent.change(editor, {
-			target: {
-				value: `{
-  "mcpServers": {
-    "filesystem": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
-    }
-  }
-}`,
-			},
-		});
+		expect(editor).toHaveAttribute("data-read-only", "true");
+		expect(editor).toHaveAttribute("data-has-on-change", "false");
+		expect(editor).toHaveAttribute("data-reveal-secrets", "false");
+		expect(editor).toHaveAttribute("data-secret-span-count", "0");
+		expect(editor).toHaveProperty("readOnly", true);
 
-		expect(resetButton).toBeEnabled();
-		expect(screen.getByText("No changes from the original.")).toBeVisible();
+		// Attempting to edit cannot change the displayed sample.
+		fireEvent.change(editor, { target: { value: '{"changed":true}' } });
+		expect((editor as HTMLTextAreaElement).value).toContain("/home/demo");
 
-		fireEvent.click(resetButton);
-		expect(resetButton).toBeDisabled();
+		// The masked diff is present and shows the sample difference.
+		const diffSection = screen.getByLabelText("Changes from original");
+		expect(diffSection).toHaveTextContent("/workspace");
 		expect(diffSection).toHaveTextContent("/home/demo");
 	});
 
@@ -80,8 +83,15 @@ describe("DiffDemoPage", () => {
 		expect(editorTab).toBeVisible();
 		expect(diffTab).toBeVisible();
 
+		const editor = screen.getByLabelText("Sample editor");
+		expect(editor).toHaveAttribute("data-read-only", "true");
+		expect(editor).toHaveAttribute("data-has-on-change", "false");
+
 		fireEvent.mouseDown(diffTab);
 		fireEvent.click(diffTab);
 		expect(screen.getByLabelText("Changes from original")).toBeVisible();
+		expect(screen.getByLabelText("Changes from original")).toHaveTextContent(
+			"/home/demo",
+		);
 	});
 });

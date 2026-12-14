@@ -10,6 +10,7 @@ import socket
 import stat
 import sys
 import tempfile
+import time
 
 LIMIT = 1024 * 1024
 MAX_SKILL_AUX_FILES = 64
@@ -62,25 +63,58 @@ def parent_for(parts):
         os.close(fd)
         raise
 
+ORPHAN_MAX_AGE_SECONDS = 3600
+
+def sweep_orphans(dir_fd):
+    # Remove stale `.agents-manager-*` temporaries left by a killed process or
+    # disconnected host. Fresh ones are kept: another writer may own them.
+    try:
+        names = os.listdir(dir_fd)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if not name.startswith('.agents-manager-'): continue
+        try:
+            st = os.lstat(name, dir_fd=dir_fd)
+            if stat.S_ISREG(st.st_mode) and now - st.st_mtime > ORPHAN_MAX_AGE_SECONDS:
+                os.unlink(name, dir_fd=dir_fd)
+        except OSError:
+            pass
+
+def _stat_fingerprint(st):
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
 def load(parts):
     parent = parent_for(parts)
     try:
+        sweep_orphans(parent)
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
         try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_size > LIMIT: raise ValueError('unsupported')
-            data = bytearray()
-            while len(data) <= LIMIT:
-                block = os.read(fd, min(65536, LIMIT + 1 - len(data)))
-                if not block: break
-                data.extend(block)
-            if len(data) > LIMIT: raise ValueError('unsupported')
-            text = data.decode('utf-8')
-            attrs = xattrs(fd)
-            return {"path": os.path.join(home,*parts), "content": text,
-                    "sha256": hashlib.sha256(data).hexdigest(), "device": st.st_dev,
-                    "inode": st.st_ino, "mode": st.st_mode, "uid": st.st_uid, "gid": st.st_gid,
-                    "metadata_hash": metadata(st, attrs)}
+            # Non-atomic snapshot guard: capture metadata before reading and
+            # confirm it is unchanged afterwards, so an in-place writer
+            # cannot bind an old content hash to new xattrs (or vice versa).
+            # Retry a few times; a perpetually changing file is unsupported.
+            for _attempt in range(3):
+                st_before = os.fstat(fd)
+                if not stat.S_ISREG(st_before.st_mode) or st_before.st_size > LIMIT: raise ValueError('unsupported')
+                attrs_before = xattrs(fd)
+                os.lseek(fd, 0, os.SEEK_SET)
+                data = bytearray()
+                while len(data) <= LIMIT:
+                    block = os.read(fd, min(65536, LIMIT + 1 - len(data)))
+                    if not block: break
+                    data.extend(block)
+                if len(data) > LIMIT: raise ValueError('unsupported')
+                st_after = os.fstat(fd)
+                attrs_after = xattrs(fd)
+                if _stat_fingerprint(st_before) == _stat_fingerprint(st_after) and attrs_before == attrs_after:
+                    text = data.decode('utf-8')
+                    return {"path": os.path.join(home,*parts), "content": text,
+                            "sha256": hashlib.sha256(data).hexdigest(), "device": st_before.st_dev,
+                            "inode": st_before.st_ino, "mode": st_before.st_mode, "uid": st_before.st_uid, "gid": st_before.st_gid,
+                            "metadata_hash": metadata(st_before, attrs_before)}
+            raise ValueError('unsupported')
         finally: os.close(fd)
     finally: os.close(parent)
 
@@ -90,6 +124,7 @@ def save(parts, expected, content):
     parent = parent_for(parts)
     tmpname = None
     try:
+        sweep_orphans(parent)
         source = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
         try:
             st = os.fstat(source)
@@ -106,10 +141,16 @@ def save(parts, expected, content):
             else: raise OSError('temporary file unavailable')
             try:
                 os.fchown(new, st.st_uid, st.st_gid)
-                os.fchmod(new, stat.S_IMODE(st.st_mode))
-                for name, value in attrs.items(): os.setxattr(new, name, value)
+                # The draft (possibly containing new secrets) is written while
+                # the temporary is still 0o600; the target mode and xattrs are
+                # applied only after the content is fsynced, right before the
+                # rename revalidation, so an orphaned temp never carries the
+                # target's (potentially wider) mode.
                 remaining = data
                 while remaining: remaining = remaining[os.write(new, remaining):]
+                os.fsync(new)
+                os.fchmod(new, stat.S_IMODE(st.st_mode))
+                for name, value in attrs.items(): os.setxattr(new, name, value)
                 os.fsync(new)
                 fresh = os.fstat(new)
                 if (stat.S_IMODE(fresh.st_mode),fresh.st_uid,fresh.st_gid)!=(stat.S_IMODE(st.st_mode),st.st_uid,st.st_gid) or xattrs(new)!=attrs: raise OSError('metadata cannot be preserved')
@@ -440,6 +481,7 @@ def atomic_write_at(dir_fd, filename, data, limit=LIMIT):
         mode = stat.S_IMODE(st.st_mode)
     except FileNotFoundError:
         pass
+    sweep_orphans(dir_fd)
     tmpname = None
     try:
         for _ in range(32):
@@ -458,11 +500,14 @@ def atomic_write_at(dir_fd, filename, data, limit=LIMIT):
         else:
             raise OSError('temporary file unavailable')
         try:
-            os.fchmod(new_fd, mode)
+            # Stay 0o600 while writing; apply the target mode only after the
+            # content is durable, immediately before the rename.
             remaining = data
             while remaining:
                 written = os.write(new_fd, remaining)
                 remaining = remaining[written:]
+            os.fsync(new_fd)
+            os.fchmod(new_fd, mode)
             os.fsync(new_fd)
         finally:
             os.close(new_fd)
@@ -801,6 +846,22 @@ def library_source_write(root_path, rel_path, content, aux_files=None):
         validated_aux = []
     else:
         validated_aux = validate_aux_files(aux_files)
+    if category == 'skills':
+        # Full replace of the skill directory so auxiliaries removed from
+        # the source do not survive remotely (callers always send the
+        # complete auxiliary set for skills).
+        try:
+            skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2], create=False)
+        except FileNotFoundError:
+            skills_fd = None
+        if skills_fd is not None:
+            try:
+                try:
+                    remove_dir_tree_at(skills_fd, rel_parts[-2])
+                except FileNotFoundError:
+                    pass
+            finally:
+                os.close(skills_fd)
     parent_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-1], create=True)
     try:
         if validated_aux:
@@ -1050,6 +1111,25 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
     try:
         if check_sync_target_conflict(parent_fd, parts[-1], category, expected_sha256):
             return {"error": "conflict"}
+        if category == 'skills':
+            # Remove the previous skill tree so auxiliaries absent from the
+            # previewed snapshot do not survive at the target. The conflict
+            # check above already validated the expected fingerprint.
+            os.close(parent_fd)
+            parent_fd = None
+            try:
+                skills_fd = open_dir_chain_abs(home, parts[:-2], create=False)
+            except FileNotFoundError:
+                skills_fd = None
+            if skills_fd is not None:
+                try:
+                    try:
+                        remove_dir_tree_at(skills_fd, parts[-2])
+                    except FileNotFoundError:
+                        pass
+                finally:
+                    os.close(skills_fd)
+            parent_fd = open_dir_chain_abs(home, parts[:-1], create=True)
         if validated_aux:
             write_skill_aux_at(parent_fd, validated_aux)
         new_sha = atomic_write_at(parent_fd, parts[-1], data)
@@ -1061,7 +1141,8 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
             new_fp = new_sha
         return {"path": abs_path, "sha256": new_sha, "fingerprint": new_fp}
     finally:
-        os.close(parent_fd)
+        if parent_fd is not None:
+            os.close(parent_fd)
 
 
 if __name__ == '__main__':

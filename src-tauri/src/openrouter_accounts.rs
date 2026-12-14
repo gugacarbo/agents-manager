@@ -76,6 +76,10 @@ struct StoredAccount {
     usage: Option<OpenRouterUsage>,
     #[serde(default)]
     last_checked_at: Option<String>,
+    #[serde(default)]
+    last_error: Option<String>,
+    #[serde(default)]
+    last_attempt_at: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -222,11 +226,20 @@ fn open_browser(url: &str) -> Result<(), String> {
     crate::open_url::open_external_url(url)
 }
 
-fn extract_callback_code(request_target: &str, expected_state: &str) -> Result<String, String> {
-    let parsed = url::Url::parse(&format!("http://localhost{request_target}"))
-        .map_err(|_| "OpenRouter returned an invalid sign-in response.".to_owned())?;
+#[derive(Debug, PartialEq, Eq)]
+enum CallbackOutcome {
+    Code(String),
+    Denied,
+    /// No valid state: answer 400 and keep listening until the deadline.
+    Ignored,
+}
+
+fn classify_callback(request_target: &str, expected_state: &str) -> CallbackOutcome {
+    let Ok(parsed) = url::Url::parse(&format!("http://localhost{request_target}")) else {
+        return CallbackOutcome::Ignored;
+    };
     if parsed.path() != CALLBACK_PATH {
-        return Err("OpenRouter returned an invalid sign-in response.".into());
+        return CallbackOutcome::Ignored;
     }
     let mut code = None;
     let mut state = None;
@@ -247,13 +260,16 @@ fn extract_callback_code(request_target: &str, expected_state: &str) -> Result<S
             _ => {}
         }
     }
-    if denied {
-        return Err("Sign-in was denied. Start again to retry.".into());
-    }
+    // Only a response carrying our state may end the flow — success or
+    // denial alike. Anything else (port scans, stray tabs, forged
+    // callbacks) is ignored so the real redirect can still arrive.
     if state.as_deref() != Some(expected_state) {
-        return Err("Sign-in response did not match this request. Start again.".into());
+        return CallbackOutcome::Ignored;
     }
-    code.ok_or_else(|| "Sign-in did not return an authorization code. Start again.".to_owned())
+    if denied {
+        return CallbackOutcome::Denied;
+    }
+    code.map_or(CallbackOutcome::Ignored, CallbackOutcome::Code)
 }
 
 fn respond_page(mut stream: TcpStream, status_line: &str, body: &str) {
@@ -291,22 +307,20 @@ fn read_request_target(stream: &mut TcpStream) -> Option<String> {
     (method == "GET").then(|| target.to_owned())
 }
 
-// One accepted connection per attempt: the listener never serves a second
-// request, and every response is a terminal page, never a redirect.
-fn handle_callback_connection(
-    mut stream: TcpStream,
-    expected_state: &str,
-) -> Result<String, String> {
-    let outcome = read_request_target(&mut stream)
-        .ok_or_else(|| "OpenRouter returned an invalid sign-in response.".to_owned())
-        .and_then(|target| extract_callback_code(&target, expected_state));
+// Every response is a page, never a redirect. Only a matching-state
+// success or denial is terminal; invalid connections get a 400 and the
+// listener keeps waiting (see `wait_for_code`).
+fn handle_callback_connection(mut stream: TcpStream, expected_state: &str) -> CallbackOutcome {
+    let outcome = read_request_target(&mut stream).map_or(CallbackOutcome::Ignored, |target| {
+        classify_callback(&target, expected_state)
+    });
     match &outcome {
-        Ok(_) => respond_page(
+        CallbackOutcome::Code(_) => respond_page(
             stream,
             "200 OK",
             "<html><body><h3>OpenRouter authorization received.</h3><p>You can close this tab and return to agents-manager.</p></body></html>",
         ),
-        Err(_) => respond_page(
+        CallbackOutcome::Denied | CallbackOutcome::Ignored => respond_page(
             stream,
             "400 Bad Request",
             "<html><body><h3>OpenRouter sign-in failed.</h3><p>Return to agents-manager and start again.</p></body></html>",
@@ -408,7 +422,15 @@ fn wait_for_code(
             return Err("Sign-in timed out. Start again to retry.".into());
         }
         match listener.accept() {
-            Ok((stream, _)) => return handle_callback_connection(stream, expected_state),
+            Ok((stream, _)) => match handle_callback_connection(stream, expected_state) {
+                CallbackOutcome::Code(code) => return Ok(code),
+                CallbackOutcome::Denied => {
+                    return Err("Sign-in was denied. Start again to retry.".into());
+                }
+                // Invalid connection without a valid state: the 400 was
+                // already answered; keep listening until the deadline.
+                CallbackOutcome::Ignored => {}
+            },
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL_INTERVAL);
             }
@@ -465,6 +487,7 @@ impl HttpOpenRouterApi {
 impl OpenRouterApi for HttpOpenRouterApi {
     // Key validation only: this endpoint never runs inference.
     fn fetch_key(&self, credential: &str) -> Result<KeySnapshot, String> {
+        let credential = normalize_credential(credential)?;
         let (status, value) = self.read_json(
             self.client
                 .get(format!("{API_ORIGIN}{KEY_PATH}"))
@@ -612,7 +635,9 @@ fn view_account(account: &StoredAccount, session: Option<&SessionAccount>) -> Op
         last_checked_at: session
             .and_then(|session| session.last_checked_at.clone())
             .or_else(|| account.last_checked_at.clone()),
-        error: session.and_then(|session| session.error.clone()),
+        error: session
+            .and_then(|session| session.error.clone())
+            .or_else(|| account.last_error.clone()),
     }
 }
 
@@ -625,11 +650,18 @@ fn get_account(registry: &Registry, account_id: &str) -> Result<StoredAccount, S
         .ok_or_else(|| "OpenRouter account was not found.".to_owned())
 }
 
-fn validate_credential(credential: &str) -> Result<(), String> {
-    if credential.trim().is_empty() || credential.contains(['\r', '\n']) {
+/// Trims surrounding whitespace and rejects internal whitespace/control
+/// characters, which can never appear in a valid bearer credential.
+fn normalize_credential(credential: &str) -> Result<String, String> {
+    let trimmed = credential.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
         return Err("Enter a valid OpenRouter key.".to_owned());
     }
-    Ok(())
+    Ok(trimmed.to_owned())
 }
 
 fn register_key(
@@ -639,10 +671,10 @@ fn register_key(
     snapshot: KeySnapshot,
     store: &Path,
     secrets: &dyn SecretIo,
+    connect_generation: Option<u64>,
 ) -> Result<OpenRouterAccount, String> {
-    let _guard = lock_registry()?;
-    validate_credential(credential)?;
-    let mut registry = read_registry_at(store)?;
+    let normalized = normalize_credential(credential)?;
+    let credential = normalized.as_str();
     let id = Uuid::new_v4().to_string();
     let name = sanitize_label(name, credential)
         .or_else(|| sanitize_label(snapshot.label.clone(), credential))
@@ -653,10 +685,39 @@ fn register_key(
         source,
         usage: Some(snapshot.usage.clone()),
         last_checked_at: Some(now_rfc3339()),
+        last_error: None,
+        last_attempt_at: Some(now_rfc3339()),
     };
+    // Secret Service write happens before the registry lock so list/remove
+    // are not blocked behind it; the registry write compensates on failure.
+    // A cancel landing after the last check in run_connect is rechecked
+    // here, immediately before the secret is stored — and again right
+    // after, discarding the just-stored secret if it raced in during the
+    // write, so a late cancel never leaves an account (or orphan key).
+    if let Some(generation) = connect_generation {
+        connect_gate().check(generation)?;
+    }
     secrets.store(&id, credential)?;
-    registry.accounts.push(account.clone());
-    if let Err(error) = write_registry_at(store, &registry) {
+    if let Some(generation) = connect_generation
+        && let Err(error) = connect_gate().check(generation)
+    {
+        let _ = secrets.remove(&id);
+        return Err(error);
+    }
+    // Final generation recheck under the registry lock, immediately before
+    // the push: a cancel landing while waiting for the lock (after the
+    // post-store check above) fails here, and the Err branch below
+    // compensates with `secrets.remove(&id)`.
+    let write_result = (|| {
+        let _guard = lock_registry()?;
+        let mut registry = read_registry_at(store)?;
+        if let Some(generation) = connect_generation {
+            connect_gate().check(generation)?;
+        }
+        registry.accounts.push(account.clone());
+        write_registry_at(store, &registry)
+    })();
+    if let Err(error) = write_result {
         let _ = secrets.remove(&id);
         return Err(error);
     }
@@ -675,16 +736,17 @@ fn register_key(
 }
 
 pub(crate) fn add_account(name: Option<String>, key: &str) -> Result<OpenRouterAccount, String> {
-    validate_credential(key)?;
+    let key = normalize_credential(key)?;
     let api = HttpOpenRouterApi::new()?;
-    let snapshot = api.fetch_key(key)?;
+    let snapshot = api.fetch_key(&key)?;
     register_key(
         name,
-        key,
+        &key,
         OpenRouterCredentialSource::ApiKey,
         snapshot,
         &private_store()?,
         &SecretServiceStore,
+        None,
     )
 }
 
@@ -726,8 +788,11 @@ fn run_connect(name: Option<String>, generation: u64) -> Result<OpenRouterAccoun
     drop(listener);
     connect_gate().check(generation)?;
     let api = HttpOpenRouterApi::new()?;
-    let key = api.exchange_code(&code, &verifier)?;
+    let minted = api.exchange_code(&code, &verifier)?;
     connect_gate().check(generation)?;
+    // The minted key is only used/stored after this check; a late cancel
+    // discards it here instead of leaving an orphaned credential.
+    let key = normalize_credential(&minted)?;
     let snapshot = api.fetch_key(&key)?;
     connect_gate().check(generation)?;
     register_key(
@@ -737,6 +802,7 @@ fn run_connect(name: Option<String>, generation: u64) -> Result<OpenRouterAccoun
         snapshot,
         &private_store()?,
         &SecretServiceStore,
+        Some(generation),
     )
 }
 
@@ -807,47 +873,75 @@ fn refresh_with_inner(
             .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
         return Ok(view_account(&account, cache.get(account_id)));
     }
-    let _guard = lock_registry()?;
-    let mut registry = read_registry_at(store)?;
-    let mut account = get_account(&registry, account_id)?;
+    // Short lock: resolve the account, then release it for the Secret
+    // Service lookup and network fetch so other accounts stay responsive.
+    let account = {
+        let _guard = lock_registry()?;
+        let registry = read_registry_at(store)?;
+        get_account(&registry, account_id)?
+    };
     let previous = previous_session(account_id);
+    let previous_usage = previous.usage.clone().or_else(|| account.usage.clone());
+    let previous_checked = previous
+        .last_checked_at
+        .clone()
+        .or_else(|| account.last_checked_at.clone());
     let outcome = secrets
         .lookup(&account.id)
         .and_then(|credential| api.fetch_key(&credential));
+    let attempt_at = now_rfc3339();
+    // Re-acquire only to persist, revalidating the account still exists.
+    let guard = lock_registry()?;
+    let mut registry = read_registry_at(store)?;
+    let Some(saved) = registry
+        .accounts
+        .iter_mut()
+        .find(|item| item.id == account_id)
+    else {
+        drop(guard);
+        return Err("OpenRouter account was not found.".to_owned());
+    };
+    match &outcome {
+        Ok(snapshot) => {
+            saved.usage = Some(snapshot.usage.clone());
+            saved.last_checked_at = Some(attempt_at.clone());
+            saved.last_error = None;
+            saved.last_attempt_at = Some(attempt_at.clone());
+        }
+        Err(error) => {
+            saved.last_error = Some(error.clone());
+            saved.last_attempt_at = Some(attempt_at.clone());
+        }
+    }
+    write_registry_at(store, &registry)?;
+    drop(guard);
     match outcome {
         Ok(snapshot) => {
-            account.usage = Some(snapshot.usage.clone());
-            account.last_checked_at = Some(now_rfc3339());
-            if let Some(saved) = registry
-                .accounts
-                .iter_mut()
-                .find(|item| item.id == account_id)
-            {
-                *saved = account.clone();
-            }
-            write_registry_at(store, &registry)?;
             save_session(
                 account_id,
                 SessionAccount {
                     usage: Some(snapshot.usage),
-                    last_checked_at: account.last_checked_at.clone(),
+                    last_checked_at: Some(attempt_at),
                     error: None,
                 },
             )?;
             crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
-            // The last successful snapshot stays cached next to the new error.
+            // The last successful snapshot stays cached next to the new
+            // error, and the error is persisted so it survives a restart.
             save_session(
                 account_id,
                 SessionAccount {
-                    usage: previous.usage,
-                    last_checked_at: previous.last_checked_at,
+                    usage: previous_usage,
+                    last_checked_at: previous_checked,
                     error: Some(error),
                 },
             )?;
         }
     }
+    let registry = read_registry_at(store)?;
+    let account = get_account(&registry, account_id)?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
@@ -859,14 +953,28 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
 }
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {
-    let _guard = lock_registry()?;
-    let mut registry = read_registry_at(store)?;
-    get_account(&registry, account_id)?;
+    {
+        let _guard = lock_registry()?;
+        let registry = read_registry_at(store)?;
+        get_account(&registry, account_id)?;
+    }
+    // Secret Service work happens outside the registry lock; the removal
+    // write below revalidates existence and restores the secret on failure.
     // Removing is local-only: the key stays valid on OpenRouter.
     let secret = secrets.lookup_optional(account_id)?;
     secrets.remove(account_id)?;
-    registry.accounts.retain(|saved| saved.id != account_id);
-    if let Err(error) = write_registry_at(store, &registry) {
+    let write_result = {
+        let _guard = lock_registry()?;
+        let mut registry = read_registry_at(store)?;
+        match get_account(&registry, account_id) {
+            Ok(_) => {
+                registry.accounts.retain(|saved| saved.id != account_id);
+                write_registry_at(store, &registry)
+            }
+            Err(error) => Err(error),
+        }
+    };
+    if let Err(error) = write_result {
         if let Some(secret) = secret
             && secrets.store(account_id, &secret).is_err()
         {
@@ -967,6 +1075,16 @@ mod tests {
                 .remove(account_id);
             Ok(())
         }
+    }
+
+    /// Serializes tests that drive the process-global connect gate
+    /// (`wait_for_code_*`, `late_cancel_*`): parallel runs otherwise race
+    /// on `begin()`/`cancel()` and flake.
+    fn connect_gate_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn sample_usage() -> OpenRouterUsage {
@@ -1083,31 +1201,204 @@ mod tests {
     #[test]
     fn callback_codes_are_only_accepted_with_the_expected_state() {
         assert_eq!(
-            extract_callback_code("/callback?code=abc123&state=known", "known",)
-                .expect("valid callback"),
-            "abc123"
+            classify_callback("/callback?code=abc123&state=known", "known"),
+            CallbackOutcome::Code("abc123".to_owned())
         );
-        assert!(extract_callback_code("/callback?code=abc123&state=other", "known").is_err());
-        assert!(extract_callback_code("/callback?state=known", "known").is_err());
-        assert!(extract_callback_code("/callback?code=abc123", "known").is_err());
-        assert!(extract_callback_code("/other?code=abc123&state=known", "known").is_err());
-        assert!(extract_callback_code("not-a-target", "known").is_err());
+        assert_eq!(
+            classify_callback("/callback?code=abc123&state=other", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/callback?state=known", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/callback?code=abc123", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/other?code=abc123&state=known", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("not-a-target", "known"),
+            CallbackOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn callback_classification_requires_matching_state_to_end_the_flow() {
+        assert_eq!(
+            classify_callback("/callback?code=abc&state=known", "known"),
+            CallbackOutcome::Code("abc".to_owned())
+        );
+        assert_eq!(
+            classify_callback("/callback?error=access_denied&state=known", "known"),
+            CallbackOutcome::Denied
+        );
+        // Denial/success without our state must not terminate the flow.
+        assert_eq!(
+            classify_callback("/callback?error=access_denied&state=other", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/callback?code=abc&state=other", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/favicon.ico", "known"),
+            CallbackOutcome::Ignored
+        );
+        assert_eq!(
+            classify_callback("/callback?state=known", "known"),
+            CallbackOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn wait_for_code_keeps_listening_after_invalid_connections() {
+        let _gate = connect_gate_test_lock();
+        use std::io::{Read, Write};
+
+        let generation = connect_gate().begin().expect("begin connect");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind callback listener");
+        let port = listener.local_addr().expect("listener addr").port();
+        let waiter = thread::spawn(move || {
+            let outcome = wait_for_code(
+                &listener,
+                "state-xyz",
+                Instant::now() + Duration::from_secs(10),
+                generation,
+            );
+            connect_gate().finish(generation);
+            outcome
+        });
+
+        let probe = |target: &str| -> String {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to listener");
+            stream
+                .write_all(format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+                .expect("write request");
+            let mut response = String::new();
+            stream.read_to_string(&mut response).expect("read response");
+            response
+        };
+
+        // Stray scan and wrong-state forgery: 400, flow stays alive.
+        assert!(probe("/favicon.ico").contains("400"));
+        assert!(probe("/callback?code=forged&state=wrong").contains("400"));
+        assert!(probe("/callback?error=access_denied&state=wrong").contains("400"));
+        // The real redirect ends the wait with its code.
+        assert!(probe("/callback?code=real-code&state=state-xyz").contains("200"));
+        assert_eq!(
+            waiter.join().expect("waiter thread"),
+            Ok("real-code".to_owned())
+        );
     }
 
     #[test]
     fn callback_denials_fail_without_exposing_the_query() {
-        let error = extract_callback_code("/callback?error=access_denied&state=known", "known")
-            .expect_err("denied callback fails");
-        assert!(!error.contains("access_denied"));
+        assert_eq!(
+            classify_callback("/callback?error=access_denied&state=known", "known"),
+            CallbackOutcome::Denied
+        );
     }
 
     #[test]
     fn credential_input_rejects_empty_or_multiline_keys() {
-        assert!(validate_credential("sk-or-v1-abc").is_ok());
-        assert!(validate_credential("").is_err());
-        assert!(validate_credential("   ").is_err());
-        assert!(validate_credential("sk-or-v1-abc\n").is_err());
-        assert!(validate_credential("sk-or-v1-abc\r\nsecond").is_err());
+        assert!(normalize_credential("sk-or-v1-abc").is_ok());
+        assert!(normalize_credential("").is_err());
+        assert!(normalize_credential("   ").is_err());
+        // Surrounding whitespace is trimmed away...
+        assert_eq!(
+            normalize_credential("  sk-or-v1-abc\n").expect("trimmed key"),
+            "sk-or-v1-abc"
+        );
+        // ...but internal whitespace/control chars are invalid format.
+        assert!(normalize_credential("sk-or-v1-abc\r\nsecond").is_err());
+        assert!(normalize_credential("sk-or v1-abc").is_err());
+        assert!(normalize_credential("sk-or\tv1-abc").is_err());
+        assert!(normalize_credential("sk-or\u{7f}abc").is_err());
+    }
+
+    #[test]
+    fn late_cancel_before_secret_store_adds_no_account() {
+        let _gate = connect_gate_test_lock();
+        let store = tempfile::tempdir().expect("temporary store");
+        let store_path = store.path().to_path_buf();
+        let secrets = MemorySecrets::default();
+        let generation = connect_gate().begin().expect("begin connect");
+        connect_gate().cancel();
+        let snapshot = KeySnapshot {
+            label: None,
+            usage: sample_usage(),
+        };
+        let result = register_key(
+            None,
+            "sk-or-v1-minted",
+            OpenRouterCredentialSource::OAuth,
+            snapshot,
+            &store_path,
+            &secrets,
+            Some(generation),
+        );
+        connect_gate().finish(generation);
+        assert!(result.is_err());
+        assert!(list_with_store(&store_path).expect("list").is_empty());
+        assert_eq!(secrets.0.lock().expect("secrets").len(), 0);
+    }
+
+    /// Secret store that cancels the connect gate right after writing, to
+    /// exercise the post-store/under-lock recheck compensation path.
+    #[derive(Default)]
+    struct CancelOnStoreSecrets {
+        inner: MemorySecrets,
+    }
+
+    impl SecretIo for CancelOnStoreSecrets {
+        fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
+            self.inner.store(account_id, secret)?;
+            connect_gate().cancel();
+            Ok(())
+        }
+
+        fn lookup(&self, account_id: &str) -> Result<String, String> {
+            self.inner.lookup(account_id)
+        }
+
+        fn lookup_optional(&self, account_id: &str) -> Result<Option<String>, String> {
+            self.inner.lookup_optional(account_id)
+        }
+
+        fn remove(&self, account_id: &str) -> Result<(), String> {
+            self.inner.remove(account_id)
+        }
+    }
+
+    #[test]
+    fn cancel_during_secret_store_is_compensated_without_account() {
+        let _gate = connect_gate_test_lock();
+        let store = tempfile::tempdir().expect("temporary store");
+        let store_path = store.path().to_path_buf();
+        let secrets = CancelOnStoreSecrets::default();
+        let generation = connect_gate().begin().expect("begin connect");
+        let snapshot = KeySnapshot {
+            label: None,
+            usage: sample_usage(),
+        };
+        let result = register_key(
+            None,
+            "sk-or-v1-minted",
+            OpenRouterCredentialSource::OAuth,
+            snapshot,
+            &store_path,
+            &secrets,
+            Some(generation),
+        );
+        connect_gate().finish(generation);
+        assert!(result.is_err());
+        assert!(list_with_store(&store_path).expect("list").is_empty());
+        assert_eq!(secrets.inner.0.lock().expect("secrets").len(), 0);
     }
 
     #[test]
@@ -1224,6 +1515,57 @@ mod tests {
     }
 
     #[test]
+    fn refresh_error_persists_across_restart_without_session() {
+        let store = tempfile::tempdir().expect("temporary store");
+        let store_path = store.path().to_path_buf();
+        let secrets = MemorySecrets::default();
+        let account = add_with_store(
+            None,
+            "sk-or-v1-abc",
+            OpenRouterCredentialSource::ApiKey,
+            &store_path,
+            &secrets,
+            &MockApi::ok(sample_usage()),
+        )
+        .expect("account added");
+
+        let _refreshed = refresh_with(
+            &store_path,
+            &secrets,
+            &MockApi::failing("OpenRouter rejected this key. Check the key and try again."),
+            &account.id,
+        )
+        .expect("refresh returns the cached view");
+
+        // Simulate a restart: drop the in-memory session entirely.
+        session_cache()
+            .lock()
+            .expect("session cache")
+            .remove(&account.id);
+        let listed = list_with_store(&store_path).expect("list after restart");
+        assert_eq!(
+            listed[0].error.as_deref(),
+            Some("OpenRouter rejected this key. Check the key and try again.")
+        );
+        assert_eq!(listed[0].usage, Some(sample_usage()));
+
+        // A later success clears the persisted error.
+        let _recovered = refresh_with(
+            &store_path,
+            &secrets,
+            &MockApi::ok(sample_usage()),
+            &account.id,
+        )
+        .expect("refresh succeeds");
+        session_cache()
+            .lock()
+            .expect("session cache")
+            .remove(&account.id);
+        let listed = list_with_store(&store_path).expect("list after recovery");
+        assert_eq!(listed[0].error, None);
+    }
+
+    #[test]
     fn unknown_accounts_are_rejected_sanitely() {
         let store = tempfile::tempdir().expect("temporary store");
         let secrets = MemorySecrets::default();
@@ -1255,6 +1597,7 @@ mod tests {
             snapshot,
             store,
             secrets,
+            None,
         )
     }
 

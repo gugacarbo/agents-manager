@@ -17,7 +17,7 @@ import {
 
 export interface AgentFilterValues {
 	query: string;
-	status: "all" | "detected" | "missing";
+	status: "all" | "detected" | "missing" | "unavailable";
 }
 
 interface AgentFilterFormProps {
@@ -60,7 +60,8 @@ export function AgentFilterForm({
 							if (
 								status === "all" ||
 								status === "detected" ||
-								status === "missing"
+								status === "missing" ||
+								status === "unavailable"
 							) {
 								onFilterChange({ ...values, status });
 							}
@@ -76,6 +77,9 @@ export function AgentFilterForm({
 							<SelectItem value="all">{t("agents.allstatuses")}</SelectItem>
 							<SelectItem value="detected">{t("agents.detected")}</SelectItem>
 							<SelectItem value="missing">{t("agents.notdetected")}</SelectItem>
+							<SelectItem value="unavailable">
+								{t("agents.unavailable")}
+							</SelectItem>
 						</SelectContent>
 					</Select>
 				}

@@ -23,6 +23,14 @@ import {
 	refreshAllCodexAccountQuotas,
 } from "@/lib/ipc/codex-accounts";
 import {
+	metaAccountsQueryKey,
+	refreshAllMetaAccounts,
+} from "@/lib/ipc/meta-accounts";
+import {
+	openRouterAccountsQueryKey,
+	refreshAllOpenRouterAccounts,
+} from "@/lib/ipc/openrouter-accounts-api";
+import {
 	platonAccountsQueryKey,
 	refreshAllPlatonAccounts,
 } from "@/lib/ipc/platon-accounts";
@@ -56,24 +64,61 @@ export function FavoriteSidebarAccounts({
 		refetchInterval,
 		retry: false,
 	});
+	const meta = useQuery({
+		queryKey: metaAccountsQueryKey,
+		queryFn: () => refreshAllMetaAccounts(),
+		enabled: favorites.some((id) => id.startsWith("meta:")),
+		refetchInterval,
+		retry: false,
+	});
+	const openRouter = useQuery({
+		queryKey: openRouterAccountsQueryKey,
+		queryFn: () => refreshAllOpenRouterAccounts(),
+		enabled: favorites.some((id) => id.startsWith("openrouter:")),
+		refetchInterval,
+		retry: false,
+	});
 	const entries = favoriteSidebarEntries(
 		codex.data ?? [],
 		platon.data ?? [],
 		favorites,
+		meta.data ?? [],
+		openRouter.data ?? [],
 	);
-	if (!entries.length) return null;
+	const errorByProvider = {
+		codex: codex.isError,
+		platon: platon.isError,
+		meta: meta.isError,
+		openrouter: openRouter.isError,
+	} as const;
+	if (
+		!entries.length &&
+		!(["codex", "platon", "meta", "openrouter"] as const).some(
+			(provider) => errorByProvider[provider],
+		)
+	)
+		return null;
 	return (
 		<>
-			{(["codex", "platon"] as const).map((provider) => {
+			{(["codex", "platon", "meta", "openrouter"] as const).map((provider) => {
 				const providerEntries = entries.filter(
 					(entry) => entry.provider === provider,
 				);
-				if (!providerEntries.length) return null;
-				const title = provider === "codex" ? "Codex" : "Platon";
+				const title =
+					provider === "codex"
+						? "Codex"
+						: provider === "platon"
+							? "Platon"
+							: provider === "meta"
+								? "Meta"
+								: "OpenRouter";
+				if (!providerEntries.length && !errorByProvider[provider]) return null;
 				return (
 					<section
 						key={provider}
-						aria-label={`${title} account limits`}
+						aria-label={t("codingPlans.provideraccountlimits", {
+							provider: title,
+						})}
 						className={cn(
 							"hidden shrink-0 px-2 py-1 md:block",
 							compact && "px-1 py-0",
@@ -85,9 +130,14 @@ export function FavoriteSidebarAccounts({
 								compact && "sr-only",
 							)}
 						>
-							{title} limits
+							{t("codingPlans.providerlimits", { provider: title })}
 						</SidebarGroupLabel>
 						<div className="max-h-44 overflow-y-auto">
+							{!providerEntries.length && errorByProvider[provider] ? (
+								<p className="px-2 py-1 text-xs text-muted-foreground">
+									{t("codingPlans.quotaunavailable")}
+								</p>
+							) : null}
 							<ul className={cn(compact && "flex flex-wrap gap-0.5")}>
 								{providerEntries.map((entry) => {
 									const descriptions = entry.windows.map((window) => {
@@ -96,18 +146,23 @@ export function FavoriteSidebarAccounts({
 											preference,
 											entry.provider,
 										);
-										return `${window.label}: ${shown.value === null ? "Unavailable" : `${shown.value}% ${shown.label}`}`;
+										return `${window.label}: ${shown.value === null ? t("accounts.status.unavailable") : `${shown.value}% ${shown.label}`}`;
 									});
 									const summary = descriptions.length
 										? descriptions.join(" · ")
-										: "Quota unavailable";
+										: t("codingPlans.quotaunavailable");
 									return (
 										<li key={`${entry.provider}:${entry.id}`}>
 											<Tooltip>
 												<TooltipTrigger asChild>
 													<Link
 														to="/accounts"
-														aria-label={`${entry.name}: ${summary}${entry.stale ? " · Out of date" : ""}`}
+														aria-label={t(
+															entry.stale
+																? "codingPlans.favoriteaccountsummarystale"
+																: "codingPlans.favoriteaccountsummary",
+															{ name: entry.name, summary },
+														)}
 														className={cn(
 															"flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent group-data-[state=collapsed]/sidebar:md:justify-center group-data-[state=collapsed]/sidebar:md:px-1",
 															compact && "justify-center p-0.5",
@@ -131,7 +186,7 @@ export function FavoriteSidebarAccounts({
 															className={compact ? "size-4.5" : undefined}
 															plan={entry.quotaIcon}
 															label={summary}
-															hasProblem={entry.stale}
+															hasProblem={entry.hasProblem}
 															colors={getCustomGaugeColors(
 																entry.provider,
 																gaugeColors,
@@ -146,6 +201,13 @@ export function FavoriteSidebarAccounts({
 													) : (
 														<p>{t("codingPlans.quotaunavailable")}</p>
 													)}
+													<p>
+														{entry.status === "ready"
+															? t("accounts.status.ready")
+															: entry.status === "loginRequired"
+																? t("accounts.status.loginRequired")
+																: t("accounts.status.unavailable")}
+													</p>
 													{entry.stale && <p>{t("codingPlans.outofdate")}</p>}
 												</TooltipContent>
 											</Tooltip>

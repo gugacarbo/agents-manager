@@ -1,5 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(cleanup);
+
 import { McpForm } from "./McpForm";
 
 describe("MCP form", () => {
@@ -32,5 +35,83 @@ describe("MCP form", () => {
 		).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
 		expect(value).toHaveAttribute("type", "text");
+	});
+
+	it("honors the controlled reveal shared with the editor's main toggle", () => {
+		const server = {
+			name: "demo",
+			transport: "stdio" as const,
+			command: "node",
+			env: [
+				{
+					key: "TOKEN",
+					value: "secret",
+					isSecret: true,
+					isEnvRef: false,
+				},
+			],
+			enabled: true,
+		};
+		const onRevealChange = vi.fn();
+		const { rerender } = render(
+			<McpForm
+				servers={[server]}
+				onChange={vi.fn()}
+				reveal={false}
+				onRevealChange={onRevealChange}
+			/>,
+		);
+		const value = screen.getByLabelText("Environment value 1");
+		expect(value).toHaveAttribute("type", "password");
+		fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+		expect(onRevealChange).toHaveBeenCalledWith(true);
+		rerender(
+			<McpForm
+				servers={[server]}
+				onChange={vi.fn()}
+				reveal={true}
+				onRevealChange={onRevealChange}
+			/>,
+		);
+		expect(value).toHaveAttribute("type", "text");
+	});
+
+	it("removes servers and env variables and allows renaming", () => {
+		const onChange = vi.fn();
+		render(
+			<McpForm
+				servers={[
+					{
+						name: "demo",
+						transport: "stdio",
+						command: "node",
+						env: [
+							{
+								key: "TOKEN",
+								value: "secret",
+								isSecret: true,
+								isEnvRef: false,
+							},
+						],
+						enabled: true,
+					},
+				]}
+				onChange={onChange}
+			/>,
+		);
+		const name = screen.getByDisplayValue("demo");
+		expect(name).not.toHaveAttribute("readonly");
+		fireEvent.change(name, { target: { value: "renamed" } });
+		expect(onChange).toHaveBeenLastCalledWith([
+			expect.objectContaining({ name: "renamed" }),
+		]);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Remove environment variable 1" }),
+		);
+		expect(onChange).toHaveBeenLastCalledWith([
+			expect.objectContaining({ env: [] }),
+		]);
+		fireEvent.click(screen.getByRole("button", { name: "Remove server" }));
+		expect(onChange).toHaveBeenLastCalledWith([]);
 	});
 });

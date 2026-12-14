@@ -1,3 +1,4 @@
+import { useAppHotkeyList } from "@tanstack/react-hotkeys";
 import { Keyboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +15,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
 	captureShortcutFromKeyEvent,
 	formatShortcutParts,
+	shortcutsConflict,
 } from "@/lib/utils/shortcut";
 
 interface TrayShortcutDialogProps {
@@ -37,6 +39,10 @@ export function TrayShortcutDialog({
 	);
 	const [validationError, setValidationError] = useState<string | null>(null);
 	const recorderRef = useRef<HTMLButtonElement>(null);
+	const appHotkeys = useAppHotkeyList();
+	const appHotkeyValues: string[] = appHotkeys.flatMap(({ appHotkey }) =>
+		typeof appHotkey.hotkey === "string" ? [appHotkey.hotkey] : [],
+	);
 
 	useEffect(() => {
 		if (open) {
@@ -45,14 +51,32 @@ export function TrayShortcutDialog({
 		}
 	}, [open, currentShortcut]);
 
-	// Capture at window level: WebKit (macOS) does not focus buttons on click and
-	// Radix may hand focus back to the trigger, so element-level handlers miss keys.
+	// Capture at window level, but only while the recorder button owns focus:
+	// WebKit (macOS) does not focus buttons on click, so the dialog focuses
+	// the recorder on open; once focus moves to Cancel/Save, keys belong to
+	// those controls again. Tab (any modifiers) and Escape always pass
+	// through so focus can leave and the dialog can close.
 	useEffect(() => {
 		if (!open) return;
 		const handler = (event: KeyboardEvent) => {
+			if (event.key === "Tab" || event.key === "Escape") {
+				return;
+			}
+			const recorder = recorderRef.current;
+			const target = event.target;
+			const recorderFocused =
+				recorder !== null &&
+				(target === recorder ||
+					(target instanceof Node && recorder.contains(target)) ||
+					document.activeElement === recorder);
+			if (!recorderFocused) return;
 			const noModifier =
 				!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
-			if (noModifier && (event.key === "Escape" || event.key === "Tab")) {
+			if (
+				noModifier &&
+				(event.key === " " || event.key === "Enter" || event.key === "Spacebar")
+			) {
+				// Let Space/Enter activate the recorder button natively.
 				return;
 			}
 			event.preventDefault();
@@ -63,12 +87,20 @@ export function TrayShortcutDialog({
 				setValidationError(result.error);
 				return;
 			}
+			if (
+				appHotkeyValues.some((hotkey) =>
+					shortcutsConflict(hotkey, result.shortcut),
+				)
+			) {
+				setValidationError(t("settings.shortcuts.trayShortcutConflict"));
+				return;
+			}
 			setDraftShortcut(result.shortcut);
 			setValidationError(null);
 		};
 		window.addEventListener("keydown", handler, true);
 		return () => window.removeEventListener("keydown", handler, true);
-	}, [open]);
+	}, [open, appHotkeyValues, t]);
 
 	const parts = draftShortcut ? formatShortcutParts(draftShortcut) : [];
 
@@ -100,7 +132,9 @@ export function TrayShortcutDialog({
 						<span className="flex items-center gap-2 text-sm text-muted-foreground">
 							<Keyboard className="size-4 shrink-0" aria-hidden="true" />
 							<span>
-								{parts.length > 0 ? "Shortcut" : "Press keys to record…"}
+								{parts.length > 0
+									? t("shell.shortcutLabel")
+									: t("shell.pressKeysToRecord")}
 							</span>
 						</span>
 						{parts.length > 0 ? (
@@ -154,7 +188,7 @@ export function TrayShortcutDialog({
 							disabled={isPending || Boolean(validationError)}
 							onClick={() => onSave(draftShortcut)}
 						>
-							{isPending ? "Saving…" : "Save"}
+							{isPending ? t("shell.saving") : t("shell.save")}
 						</Button>
 					</div>
 				</DialogFooter>

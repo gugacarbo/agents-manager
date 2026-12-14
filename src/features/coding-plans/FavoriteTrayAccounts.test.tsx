@@ -206,6 +206,23 @@ describe("FavoriteTrayAccounts", () => {
 		});
 	});
 
+	it("shows an unavailable message when a favorite query fails", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["codex:codex-favorite"]),
+		);
+		vi.mocked(codexApi.refreshAllCodexAccountQuotas).mockRejectedValue(
+			new Error("boom"),
+		);
+
+		renderWidget();
+
+		const codex = await screen.findByRole("region", {
+			name: "Favorite Codex accounts",
+		});
+		expect(await within(codex).findByText("Quota unavailable")).toBeVisible();
+	});
+
 	it("renders favorite Meta and OpenRouter accounts and allows pinning to the tray icon", async () => {
 		const onSelectPrimaryAccount = vi.fn();
 		localStorage.setItem(

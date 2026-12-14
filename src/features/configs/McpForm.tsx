@@ -20,16 +20,22 @@ import { McpEnvRows } from "./McpEnvRows";
 
 export function McpForm({
 	servers,
-	existingNames = [],
 	onChange,
+	reveal: revealProp,
+	onRevealChange,
 }: {
 	servers: Server[];
-	existingNames?: string[];
 	onChange: (servers: Server[]) => void;
+	/** Controlled reveal shared with the editor's main toggle; falls
+	 * back to local state when the parent does not control it. */
+	reveal?: boolean;
+	onRevealChange?: (reveal: boolean) => void;
 }) {
 	const { t } = useTranslation();
 	const formId = useId();
-	const [reveal, setReveal] = useState(false);
+	const [localReveal, setLocalReveal] = useState(false);
+	const reveal = revealProp ?? localReveal;
+	const setReveal = onRevealChange ?? setLocalReveal;
 	function update(index: number, patch: Partial<Server>) {
 		onChange(
 			servers.map((server, i) =>
@@ -79,18 +85,24 @@ export function McpForm({
 						className="gap-3 rounded-md border border-border p-3"
 					>
 						<FieldLegend className="mb-0 px-1 text-sm font-normal">
-							Server {index + 1}
+							{t("configs.serverlabel", { count: index + 1 })}
 						</FieldLegend>
 						<div className="space-y-1.5">
 							<Label htmlFor={`${prefix}-name`}>{t("configs.name")}</Label>
 							<Input
 								id={`${prefix}-name`}
 								value={server.name}
-								readOnly={existingNames.includes(server.name)}
 								onChange={(event) =>
 									update(index, { name: event.target.value })
 								}
 							/>
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => onChange(servers.filter((_, i) => i !== index))}
+							>
+								{t("configs.removeserver")}
+							</Button>
 						</div>
 						<div className="space-y-1.5">
 							<Label htmlFor={`${prefix}-transport`}>
@@ -140,7 +152,12 @@ export function McpForm({
 										id={`${prefix}-args`}
 										value={(server.args ?? []).join("\n")}
 										onChange={(event) =>
-											update(index, { args: event.target.value.split("\n") })
+											update(index, {
+												args:
+													event.target.value === ""
+														? []
+														: event.target.value.split("\n"),
+											})
 										}
 									/>
 								</div>
@@ -180,7 +197,7 @@ export function McpForm({
 									pressed={reveal}
 									onPressedChange={setReveal}
 								>
-									{reveal ? "Hide" : "Reveal"}
+									{reveal ? t("configs.hide") : t("configs.reveal")}
 								</Toggle>
 								<Button
 									variant="outline"

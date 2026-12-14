@@ -1,6 +1,8 @@
 use super::{data_dir, home, registry_lock};
 use agents_manager_core::domain::{SshEnvironment, SshEnvironmentDraft, SshInventory};
 use agents_manager_core::error::CoreError;
+use serde::Serialize;
+use specta::Type;
 use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -21,12 +23,23 @@ pub(super) fn ssh_snapshot_unchanged(
         .any(|entry| entry == *snapshot))
 }
 
+/// Alias-suggestion discovery result: the preserved partial list plus one
+/// warning per skipped/unreadable included file, surfaced non-blocking in UI.
+#[derive(Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SshAliasDiscovery {
+    aliases: Vec<String>,
+    warnings: Vec<String>,
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn list_ssh_aliases() -> Result<Vec<String>, CoreError> {
+pub async fn list_ssh_aliases() -> Result<SshAliasDiscovery, CoreError> {
     let home = home()?;
     tauri::async_runtime::spawn_blocking(move || {
-        agents_manager_remote::ssh_aliases::discover_aliases(&home)
+        let (aliases, warnings) =
+            agents_manager_remote::ssh_aliases::discover_aliases_with_warnings(&home)?;
+        Ok(SshAliasDiscovery { aliases, warnings })
     })
     .await
     .map_err(|err| CoreError::IoError {

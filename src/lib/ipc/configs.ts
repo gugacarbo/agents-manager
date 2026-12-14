@@ -1,8 +1,19 @@
 import { listen } from "@tauri-apps/api/event";
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
-import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import {
+	type ConfigDocument as ConfigDocumentBinding,
+	type ConfigFileEntry,
+	commands,
+	type SecretSpan,
+} from "@/bindings/tauri";
+import { errorCode, formatCoreError, ipcCall } from "@/lib/ipc/ipc-errors";
 import { agentKindSchema } from "@/lib/ipc/schemas";
+
+const secretSpanSchema = z.object({
+	startByte: z.number(),
+	endByte: z.number(),
+	kind: z.string(),
+}) satisfies z.ZodType<SecretSpan>;
 
 const entrySchema = z.object({
 	agent: agentKindSchema,
@@ -11,59 +22,69 @@ const entrySchema = z.object({
 	path: z.string(),
 	format: z.enum(["json", "toml", "markdown"]),
 	exists: z.boolean(),
-});
+}) satisfies z.ZodType<ConfigFileEntry>;
+
 const documentSchema = z.object({
 	entry: entrySchema,
 	content: z.string(),
 	sha256: z.string(),
-	secretSpans: z.array(
-		z.object({ startByte: z.number(), endByte: z.number(), kind: z.string() }),
-	),
-});
+	secretSpans: z.array(secretSpanSchema),
+}) satisfies z.ZodType<ConfigDocumentBinding>;
+
 export type ConfigEntry = z.infer<typeof entrySchema>;
 export type ConfigDocument = z.infer<typeof documentSchema>;
+
+/** Payload of the `config-file-changed` event (Rust `ConfigFileChanged`). */
+const configFileChangedSchema = z.object({
+	path: z.string(),
+	diskSha256: z.string().nullable(),
+});
+
 export const configs = {
 	list: async (kind: z.infer<typeof agentKindSchema>) =>
-		entrySchema.array().parse(await commands.listAgentConfigs(kind)),
+		ipcCall(async () =>
+			entrySchema.array().parse(await commands.listAgentConfigs(kind)),
+		),
 	listForScope: async (
 		projectId: string | undefined,
 		kind: z.infer<typeof agentKindSchema>,
 	) =>
-		entrySchema
-			.array()
-			.parse(
-				projectId
-					? await commands.listProjectConfigs(projectId, kind)
-					: await commands.listAgentConfigs(kind),
-			),
+		ipcCall(async () =>
+			entrySchema
+				.array()
+				.parse(
+					projectId
+						? await commands.listProjectConfigs(projectId, kind)
+						: await commands.listAgentConfigs(kind),
+				),
+		),
 	read: async (path: string, entry?: ConfigEntry) => {
-		const doc = documentSchema.parse(await commands.readConfigFile(path));
+		const doc = await ipcCall(async () =>
+			documentSchema.parse(await commands.readConfigFile(path)),
+		);
 		return entry ? { ...doc, entry } : doc;
 	},
 	save: (path: string, content: string, expectedSha256: string) =>
-		commands.saveConfigFile({ path, content, expectedSha256 }),
+		ipcCall(() => commands.saveConfigFile({ path, content, expectedSha256 })),
 	watch: async (path: string, changed: (hash: string | null) => void) => {
-		const unlisten = await listen<{ path: string; diskSha256: string | null }>(
-			"config-file-changed",
-			(event) => {
-				if (event.payload.path === path) changed(event.payload.diskSha256);
-			},
-		);
+		const unlisten = await listen<unknown>("config-file-changed", (event) => {
+			const parsed = configFileChangedSchema.safeParse(event.payload);
+			if (parsed.success && parsed.data.path === path) {
+				changed(parsed.data.diskSha256);
+			}
+		});
 		try {
-			await commands.watchConfigFile(path);
+			await ipcCall(() => commands.watchConfigFile(path));
 		} catch (error) {
 			unlisten();
-			throw error;
+			throw formatCoreError(error);
 		}
 		return unlisten;
 	},
 	message: (error: unknown) => formatCoreError(error).message,
 };
 export function isExternalConflict(error: unknown) {
-	return (
-		error === "ExternalConflict" ||
-		(typeof error === "object" && error !== null && "ExternalConflict" in error)
-	);
+	return errorCode(error) === "ExternalConflict";
 }
 
 export type StructuredRequest = {
@@ -71,10 +92,11 @@ export type StructuredRequest = {
 	expectedSha256: string;
 	mcpServers?: import("@/lib/utils/structured").Server[];
 	settingsPatch?: Record<string, unknown>;
+	settingsRemove?: string[];
 };
 export const structuredConfigs = {
 	preview: (request: StructuredRequest, draftContent: string) =>
-		commands.previewStructuredSave(request, draftContent),
+		ipcCall(() => commands.previewStructuredSave(request, draftContent)),
 	save: (request: StructuredRequest, draftContent: string) =>
-		commands.saveStructuredConfig(request, draftContent),
+		ipcCall(() => commands.saveStructuredConfig(request, draftContent)),
 };

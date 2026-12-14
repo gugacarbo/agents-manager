@@ -1,8 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-/** Repository root; guards are always run from it (`bun scripts/guards/...`). */
-export const ROOT = process.cwd();
+/**
+ * Repository root derived from this module's location (not `process.cwd()`),
+ * so guards keep working — and never silently scan an empty tree — when
+ * invoked from a different working directory.
+ */
+export const ROOT = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"..",
+	"..",
+);
+
+/** Fails the guard when it collected files but the count is zero (false-green). */
+export function failIfNoFilesChecked(guardName: string, count: number): void {
+	if (count === 0) {
+		console.error(
+			`${guardName}: no files checked (ROOT=${ROOT}); refusing to pass over an empty tree.`,
+		);
+		process.exit(1);
+	}
+}
 
 export function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join("/");

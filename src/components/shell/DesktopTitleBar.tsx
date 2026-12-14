@@ -76,7 +76,9 @@ export function DesktopTitleBar({
 	}, [syncWindowState]);
 
 	const isExpanded = frameState.maximized || frameState.fullscreen;
-	const expandLabel = isExpanded ? "Restore window" : "Maximize window";
+	const expandLabel = isExpanded
+		? t("shell.restorewindow")
+		: t("shell.maximizewindow");
 
 	const handleWindowControl = async (
 		action: "minimize" | "expand" | "close",
@@ -100,7 +102,7 @@ export function DesktopTitleBar({
 	};
 
 	return (
-		<div
+		<header
 			data-testid="desktop-title-bar"
 			className="workspace-toolbar-grid relative z-20 grid min-h-(--title-bar-height) shrink-0 select-none items-center overscroll-contain border-b border-border bg-sidebar py-1.5 text-foreground"
 		>
@@ -149,10 +151,8 @@ export function DesktopTitleBar({
 			) : (
 				<div />
 			)}
-			<fieldset
-				aria-label={t("shell.windowcontrols")}
-				className="col-start-3 col-end-5 flex min-w-0 justify-end gap-1 px-2"
-			>
+			<fieldset className="col-start-3 col-end-5 flex min-w-0 justify-end gap-1 px-2">
+				<legend className="sr-only">{t("shell.windowcontrols")}</legend>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -192,6 +192,6 @@ export function DesktopTitleBar({
 					<X className="size-3.5" aria-hidden="true" />
 				</Button>
 			</fieldset>
-		</div>
+		</header>
 	);
 }

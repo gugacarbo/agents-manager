@@ -22,7 +22,7 @@ export function RouteNotFoundFallback({
 	return (
 		<EmptyState
 			title={t("shell.pagenotfound")}
-			description="The requested route does not exist in this workspace."
+			description={t("shell.pagenotfounddescription")}
 			action={
 				<Button variant="outline" size="sm" onClick={handleGoHome}>
 					{t("shell.backtooverview")}
@@ -40,7 +40,7 @@ interface RouteErrorFallbackProps {
 export function RouteErrorFallback({ error, reset }: RouteErrorFallbackProps) {
 	const { t } = useTranslation();
 	const message =
-		error instanceof Error ? error.message : "An unexpected error occurred.";
+		error instanceof Error ? error.message : t("shell.unexpectederror");
 
 	return (
 		<ErrorState

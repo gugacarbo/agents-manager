@@ -49,6 +49,9 @@ export function ClaudeAccountsSection({
 	} = accountState;
 
 	const accounts = state?.accounts ?? [];
+	const visibleAccounts = accounts.filter(
+		(account) => !favoritesOnly || favorites.includes(`claude:${account.uuid}`),
+	);
 	const importingChats = pendingAction?.kind === "import-chats";
 
 	const formatLastSwitch = (value: string | null): string => {
@@ -140,7 +143,7 @@ export function ClaudeAccountsSection({
 					<AlertTitle>{t("accounts.claude.errorTitle")}</AlertTitle>
 					<AlertDescription className="gap-2">
 						<span>{errorMessage}</span>
-						{!overview && isError && !state ? (
+						{isError && !state ? (
 							<Button
 								variant="outline"
 								size="sm"
@@ -156,7 +159,7 @@ export function ClaudeAccountsSection({
 
 			{isLoading ? (
 				<LoadingState message={t("accounts.claude.loading")} />
-			) : state && accounts.length === 0 ? (
+			) : state && visibleAccounts.length === 0 ? (
 				<EmptyState
 					title={t("accounts.common.noAccounts")}
 					description={
@@ -168,23 +171,18 @@ export function ClaudeAccountsSection({
 					aria-label={t("accounts.claude.savedAccounts")}
 					className="grid gap-2"
 				>
-					{accounts
-						.filter(
-							(account) =>
-								!favoritesOnly || favorites.includes(`claude:${account.uuid}`),
-						)
-						.map((account) => (
-							<ClaudeAccountCard
-								key={account.uuid}
-								account={account}
-								overview={overview}
-								isBusy={isBusy}
-								pendingAction={pendingAction}
-								onSwitch={handleSwitchRequest}
-								onRefresh={(accountId) => refreshQuotas(accountId)}
-								onRemove={setRemovingId}
-							/>
-						))}
+					{visibleAccounts.map((account) => (
+						<ClaudeAccountCard
+							key={account.uuid}
+							account={account}
+							overview={overview}
+							isBusy={isBusy}
+							pendingAction={pendingAction}
+							onSwitch={handleSwitchRequest}
+							onRefresh={(accountId) => refreshQuotas(accountId)}
+							onRemove={setRemovingId}
+						/>
+					))}
 				</section>
 			) : null}
 

@@ -24,8 +24,8 @@ import type {
 import {
 	type CandidateDraft,
 	formatAgentLabel,
-	formatCategoryLabel,
-	formatSourceLabel,
+	getCategoryLabelKey,
+	getImportSourceLabel,
 } from "./library-import-utils";
 
 interface LibraryImportRowProps {
@@ -46,6 +46,11 @@ export function LibraryImportRow({
 	const [showPreview, setShowPreview] = useState(false);
 	const showConflictControls =
 		candidate.conflictStatus === "existing" || isDuplicate || draft.selected;
+	const sourceLabel = getImportSourceLabel(candidate);
+	const sourceLabelText =
+		sourceLabel.labelKey === "library.global"
+			? t(sourceLabel.labelKey)
+			: t(sourceLabel.labelKey, { name: sourceLabel.name });
 
 	return (
 		<li className="p-3">
@@ -59,7 +64,7 @@ export function LibraryImportRow({
 						<Checkbox
 							id={`${id}-select`}
 							checked={draft.selected}
-							aria-label={`Select ${candidate.name}`}
+							aria-label={t("library.selectitem", { name: candidate.name })}
 							onCheckedChange={(checked) =>
 								onChange({ ...draft, selected: checked === true })
 							}
@@ -74,7 +79,7 @@ export function LibraryImportRow({
 									{candidate.name}
 								</Label>
 								<Badge variant="muted">
-									{formatCategoryLabel(candidate.category)}
+									{t(getCategoryLabelKey(candidate.category))}
 								</Badge>
 								{candidate.conflictStatus === "new" ? (
 									<Badge variant="success">{t("library.new")}</Badge>
@@ -95,8 +100,7 @@ export function LibraryImportRow({
 								)}
 							</div>
 							<p className="text-xs text-muted-foreground">
-								{formatAgentLabel(candidate.agent)} ·{" "}
-								{formatSourceLabel(candidate)}
+								{formatAgentLabel(candidate.agent)} · {sourceLabelText}
 							</p>
 							<p className="break-all text-xs text-muted-foreground">
 								{candidate.sourcePath}
@@ -105,7 +109,7 @@ export function LibraryImportRow({
 					</div>
 					<CollapsibleTrigger asChild>
 						<Button size="sm" variant="ghost">
-							{showPreview ? "Hide preview" : "Preview"}
+							{showPreview ? t("library.hidepreview") : t("library.preview")}
 						</Button>
 					</CollapsibleTrigger>
 				</div>
@@ -128,7 +132,9 @@ export function LibraryImportRow({
 								<SelectTrigger
 									id={`${id}-action`}
 									size="sm"
-									aria-label={`Conflict action for ${candidate.name}`}
+									aria-label={t("library.conflictactionfor", {
+										name: candidate.name,
+									})}
 								>
 									<SelectValue />
 								</SelectTrigger>
@@ -148,7 +154,9 @@ export function LibraryImportRow({
 								</Label>
 								<Input
 									id={`${id}-rename`}
-									aria-label={`New name for ${candidate.name}`}
+									aria-label={t("library.newnamefor", {
+										name: candidate.name,
+									})}
 									value={draft.customName}
 									onChange={(e) =>
 										onChange({

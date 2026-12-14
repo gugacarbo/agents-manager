@@ -55,9 +55,16 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		mutationKey: appUpdateInstallMutationKey,
 		mutationFn: async (update: AvailableUpdate) => {
 			setDownloadProgress({ downloaded: 0, total: null });
+			// Only propagate changes of the integer percent: raw chunks would
+			// re-render the banner/settings (and its aria-live region) per chunk.
+			let lastPercent: number | null = null;
 			try {
 				await update.installAndRelaunch((progress) => {
-					setDownloadProgress(progress);
+					const percent = formatDownloadPercent(progress);
+					if (percent !== lastPercent) {
+						lastPercent = percent;
+						setDownloadProgress(progress);
+					}
 				});
 			} finally {
 				setDownloadProgress(null);
@@ -69,6 +76,8 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		if (!enabled) {
 			return null;
 		}
+		// A stale install failure must not survive into a fresh check cycle.
+		installMutation.reset();
 		const result = await updateQuery.refetch();
 		if (result.error) {
 			throw result.error;
@@ -81,6 +90,7 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		if (!update) {
 			return;
 		}
+		installMutation.reset();
 		await installMutation.mutateAsync(update);
 	}
 
@@ -89,11 +99,13 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		currentVersion: versionQuery.data ?? null,
 		update: updateQuery.data ?? null,
 		isChecking: updateQuery.isFetching,
-		checkError: updateQuery.error ? formatUpdateError(updateQuery.error) : null,
+		checkError: updateQuery.error
+			? formatUpdateError(updateQuery.error, "check")
+			: null,
 		isInstalling: installMutation.isPending || installsInProgress > 0,
 		downloadProgress,
 		installError: installMutation.error
-			? formatUpdateError(installMutation.error)
+			? formatUpdateError(installMutation.error, "install")
 			: null,
 		checkNow,
 		installUpdate,

@@ -14,9 +14,34 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  # Pin every job to the exact commit that triggered this run (the CI-green
+  # SHA for workflow_run, the dispatch SHA for workflow_dispatch) so a release
+  # can never be cut from a newer, untested tip of main.
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
+  # Cheap CASA gate required before anything is bumped/tagged: the release
+  # must never proceed from a tree failing docs-check, even though CI (which
+  # release waits for) also runs it. Runs on every release trigger.
+  docs-check:
+    name: Docs check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout release SHA
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate docs (CASA Standard §8)
+        run: python3 scripts/docs-check
+
   prepare:
     name: Prepare release
+    needs: docs-check
     if: >-
       github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
@@ -25,15 +50,30 @@ jobs:
       should_release: ${{ steps.compute.outputs.should_release }}
       version: ${{ steps.compute.outputs.version }}
       tag: ${{ steps.compute.outputs.tag }}
+      updater_pubkey: ${{ steps.verify-pubkey.outputs.updater_pubkey }}
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      # This job pushes the bump commit + tag, so checkout credentials are
+      # intentionally persisted here (and only here).
+      - name: Checkout release SHA
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
+      - name: Require green CI for manual dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run_id=$(gh run list --workflow CI --commit "$RELEASE_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+            echo "::error::No successful CI run found for $RELEASE_SHA; refusing to release an untested commit."
+            exit 1
+          fi
+          echo "Found successful CI run $run_id for $RELEASE_SHA."
+
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
 
@@ -44,21 +84,18 @@ jobs:
             --github-output "$GITHUB_OUTPUT" \
             --notes-file /tmp/release-notes.md
 
-      - name: Verify updater signing configuration
+      - name: Verify updater signing key pair
+        id: verify-pubkey
         if: steps.compute.outputs.should_release == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY secret."
-            exit 1
-          fi
-          PUBKEY=$(bun -e 'const c = JSON.parse(await Bun.file("src-tauri/tauri.conf.json").text()); console.log(c.plugins?.updater?.pubkey ?? "");')
-          if [ -z "$PUBKEY" ] && [ -z "$TAURI_SIGNING_PUBLIC_KEY" ]; then
-            echo "::error::Set plugins.updater.pubkey in src-tauri/tauri.conf.json or provide TAURI_SIGNING_PUBLIC_KEY secret."
-            exit 1
-          fi
+        # Extracted to scripts/release/updater-pubkey.ts (unit-tested with a
+        # synthetic fixture). Precedence is config > secret, matching the
+        # build job, which only injects the secret when the config is empty.
+        # Also emits the effective pubkey as a job output so the build job
+        # can assert the embedded pubkey matches the verified one.
+        run: bun scripts/release/updater-pubkey.ts --github-output "$GITHUB_OUTPUT"
 
       - name: Bump version, commit, and tag
         if: steps.compute.outputs.should_release == 'true'
@@ -66,21 +103,37 @@ jobs:
           bun scripts/release/compute-release.ts --apply
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json Cargo.toml src-tauri/tauri.conf.json
+          git add package.json Cargo.toml Cargo.lock src-tauri/tauri.conf.json
           git commit -m "chore(release): ${{ steps.compute.outputs.tag }} [skip ci]"
           git tag "${{ steps.compute.outputs.tag }}"
-          git push origin main "${{ steps.compute.outputs.tag }}"
+          git push --atomic origin HEAD:main "${{ steps.compute.outputs.tag }}"
 
       - name: Create draft GitHub Release
         if: steps.compute.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ steps.compute.outputs.tag }}" \
-            --draft \
-            --title "Agents Manager ${{ steps.compute.outputs.tag }}" \
-            --notes-file /tmp/release-notes.md
+          if gh release view "${{ steps.compute.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release ${{ steps.compute.outputs.tag }} already exists; reusing it."
+          else
+            gh release create "${{ steps.compute.outputs.tag }}" \
+              --repo "${{ github.repository }}" \
+              --draft \
+              --title "Agents Manager ${{ steps.compute.outputs.tag }}" \
+              --notes-file /tmp/release-notes.md
+          fi
 
+      # Manual retry (round-2 R4): no step deletes a release automatically.
+      # If prepare/build fails after the draft was created, re-running this
+      # workflow reuses the existing draft (see "Create draft GitHub
+      # Release" above) and the tag is kept. NEVER delete a public release
+      # from automation; deleting a stale draft is a manual decision.
+
+  # Manual smoke checklist after the granular-capabilities split (recorded
+  # here, not run in CI): with the built app, (1) main window: version shown,
+  # minimize/restore, maximize toggle, fullscreen toggle, close-to-tray,
+  # drag by title bar, updater check prompts; (2) tray popover: opens,
+  # quota list renders, refresh works, open-main works, event listen live.
   build:
     name: Build (${{ matrix.label }})
     needs: prepare
@@ -105,22 +158,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust_target }}
 
       - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ". -> target"
 
@@ -145,21 +199,49 @@ jobs:
         env:
           TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
         run: |
-          if [ -n "$TAURI_SIGNING_PUBLIC_KEY" ]; then
-            bun -e '
-              const path = "src-tauri/tauri.conf.json";
-              const conf = JSON.parse(await Bun.file(path).text());
-              conf.plugins ??= {};
-              conf.plugins.updater ??= {};
-              if (!conf.plugins.updater.pubkey) {
-                conf.plugins.updater.pubkey = process.env.TAURI_SIGNING_PUBLIC_KEY;
-                await Bun.write(path, JSON.stringify(conf, null, 2) + "\n");
-              }
-            '
-          fi
+          bun -e '
+            const secret = (process.env.TAURI_SIGNING_PUBLIC_KEY ?? "").trim();
+            if (!secret) {
+              console.log("No non-whitespace TAURI_SIGNING_PUBLIC_KEY secret; skipping injection.");
+              process.exit(0);
+            }
+            const path = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(await Bun.file(path).text());
+            conf.plugins ??= {};
+            conf.plugins.updater ??= {};
+            const embedded = (conf.plugins.updater.pubkey ?? "").trim();
+            if (!embedded) {
+              conf.plugins.updater.pubkey = secret;
+              await Bun.write(path, JSON.stringify(conf, null, 2) + "\n");
+              console.log("Injected trimmed TAURI_SIGNING_PUBLIC_KEY secret into tauri.conf.json.");
+            } else {
+              console.log("tauri.conf.json already carries a pubkey (config precedence); secret not injected.");
+            }
+          '
+
+      # The pubkey actually embedded by the build must equal the effective
+      # pubkey verified in prepare (same source: updater-pubkey.ts via the
+      # `updater_pubkey` job output). Whitespace-insensitive comparison:
+      # minisign pubkeys are base64 text that may be line-wrapped.
+      - name: Assert effective updater pubkey is embedded
+        env:
+          EXPECTED_UPDATER_PUBKEY: ${{ needs.prepare.outputs.updater_pubkey }}
+        run: |
+          bun -e '
+            const conf = JSON.parse(await Bun.file("src-tauri/tauri.conf.json").text());
+            const embedded = (conf.plugins?.updater?.pubkey ?? "").replace(/\s+/g, "");
+            const expected = (process.env.EXPECTED_UPDATER_PUBKEY ?? "").replace(/\s+/g, "");
+            if (!expected) { console.error("::error::Prepare did not output an effective updater pubkey."); process.exit(1); }
+            if (!embedded) { console.error("::error::No updater pubkey embedded in tauri.conf.json after injection."); process.exit(1); }
+            if (embedded !== expected) {
+              console.error("::error::Embedded updater pubkey does not match the pubkey verified in prepare.");
+              process.exit(1);
+            }
+            console.log("Embedded updater pubkey matches the pubkey verified in prepare.");
+          '
 
       - name: Build and upload Tauri release artifacts
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -169,7 +251,9 @@ jobs:
           releaseName: "Agents Manager ${{ needs.prepare.outputs.tag }}"
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          # `-- --locked` forwards --locked to cargo (tauri CLI runner args),
+          # so the release build fails if Cargo.lock drifts from the manifests.
+          args: ${{ matrix.args }} -- --locked
 
   publish:
     name: Publish GitHub Release
@@ -178,6 +262,56 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Verify release assets and latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          mkdir -p /tmp/release-assets
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --pattern latest.json --dir /tmp/release-assets
+          bun -e '
+            const { execFileSync } = await import("node:child_process");
+            const tag = process.env.RELEASE_TAG;
+            const latest = JSON.parse(await Bun.file("/tmp/release-assets/latest.json").text());
+            const expectedVersion = tag.replace(/^v/, "");
+            if (latest.version !== expectedVersion) {
+              console.error(`::error::latest.json version ${latest.version} != ${expectedVersion}.`);
+              process.exit(1);
+            }
+            const required = ["linux-x86_64", "darwin-aarch64", "darwin-x86_64"];
+            for (const platform of required) {
+              const entry = latest.platforms?.[platform];
+              if (!entry?.signature || !entry?.url) {
+                console.error(`::error::latest.json is missing signature/url for ${platform}.`);
+                process.exit(1);
+              }
+            }
+            const assetsJson = execFileSync(
+              "gh",
+              ["release", "view", tag, "--repo", process.env.GITHUB_REPOSITORY ?? "", "--json", "assets"],
+              { encoding: "utf8", env: process.env },
+            );
+            const assetNames = new Set(JSON.parse(assetsJson).assets.map((a) => a.name));
+            for (const platform of required) {
+              const url = new URL(latest.platforms[platform].url);
+              const fileName = url.pathname.split("/").pop();
+              if (!fileName || !assetNames.has(fileName)) {
+                console.error(`::error::latest.json references missing asset ${fileName} for ${platform}.`);
+                process.exit(1);
+              }
+            }
+            if (assetNames.size < 4) {
+              console.error(`::error::Release has only ${assetNames.size} assets; expected bundles, signatures, and latest.json.`);
+              process.exit(1);
+            }
+            console.log(`Verified latest.json and ${assetNames.size} assets for ${tag}.`);
+          '
+
       - name: Publish draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -185,3 +319,42 @@ jobs:
           gh release edit "${{ needs.prepare.outputs.tag }}" \
             --repo "${{ github.repository }}" \
             --draft=false
+
+      # Guarded cleanup only (round-2 R4, round-3 fix): delete ONLY when the
+      # release is still a draft AND an assets listing provably lacks
+      # latest.json. Listing (not downloading) is the evidence: a failed
+      # download must never be read as "manifest absent". If the listing
+      # fails after 1 retry, keep the draft. A public release is never
+      # deleted by automation. Manual retry: re-run the workflow (build
+      # reuses the draft) or fix assets by hand.
+      - name: Clean up incomplete draft release on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          is_draft=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft --jq '.isDraft' 2>/dev/null || echo "")
+          if [ "$is_draft" != "true" ]; then
+            echo "Release $RELEASE_TAG is not a draft (or not found); never deleting from automation."
+            exit 0
+          fi
+          assets=""
+          listed=false
+          for attempt in 1 2; do
+            if assets=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' 2>/dev/null); then
+              listed=true
+              break
+            fi
+            echo "Asset listing attempt $attempt failed for $RELEASE_TAG."
+            if [ "$attempt" = "1" ]; then sleep 5; fi
+          done
+          if [ "$listed" != "true" ]; then
+            echo "Could not list assets of $RELEASE_TAG after 1 retry; absence of latest.json is NOT proven, keeping draft."
+            exit 0
+          fi
+          if printf '%s\n' "$assets" | grep -qx 'latest.json'; then
+            echo "latest.json exists on draft $RELEASE_TAG; manifest not provably incomplete, keeping draft for manual retry."
+            exit 0
+          fi
+          echo "Draft $RELEASE_TAG provably has no latest.json asset; deleting the draft only (tag kept)."
+          gh release delete "$RELEASE_TAG" --repo "${{ github.repository }}" --yes || true

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
+import { commands, type TrayIconState_Serialize } from "@/bindings/tauri";
 import { isTauriRuntime } from "./agents";
 import { formatCoreError } from "./ipc-errors";
 
@@ -9,7 +9,7 @@ const trayIconStateSchema = z.object({
 	effectivePrimaryAccountKey: z.string().nullable(),
 	extrasExpanded: z.boolean(),
 	canExpandExtras: z.boolean(),
-});
+}) satisfies z.ZodType<TrayIconState_Serialize>;
 
 export type TrayIconState = z.infer<typeof trayIconStateSchema>;
 

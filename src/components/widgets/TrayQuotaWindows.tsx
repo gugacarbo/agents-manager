@@ -24,6 +24,11 @@ function QuotaProgressBar({
 	service: TrayService;
 }) {
 	const preference = useQuotaDisplay();
+	// Unavailable quota (null) is not 0%: render no progressbar at all so
+	// assistive tech never hears "0%" for a value that is unknown.
+	if (used === null) {
+		return <span aria-hidden="true" className="h-1.5 flex-1" />;
+	}
 	const pct = Math.max(
 		0,
 		Math.min(100, displayQuota(used, preference, service).value ?? 0),

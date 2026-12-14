@@ -83,9 +83,11 @@ export function AccountQuotaRow({
 			</span>
 			<span
 				className="col-start-2 text-right font-semibold"
-				title={percent === null ? "Unavailable" : meaning}
+				title={percent === null ? t("patterns.unavailable") : meaning}
 			>
-				<span>{percent === null ? "N/A" : `${percent}%`}</span>
+				<span>
+					{percent === null ? t("patterns.notavailable") : `${percent}%`}
+				</span>
 				{percent !== null && <span className="sr-only"> {meaning}</span>}
 			</span>
 			<span

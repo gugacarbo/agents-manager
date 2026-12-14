@@ -9,12 +9,15 @@ pub mod structured;
 
 use std::path::Path;
 
-use crate::domain::{AgentKind, AgentSummary};
+use crate::domain::{AgentDetection, AgentKind, AgentSummary};
 use crate::error::CoreError;
 
 /// Counts how many agents in the provided slice were detected on disk.
 pub fn count_detected_agents(agents: &[AgentSummary]) -> usize {
-    agents.iter().filter(|agent| agent.detected).count()
+    agents
+        .iter()
+        .filter(|agent| agent.detection.is_detected())
+        .count()
 }
 
 /// Validates that a configuration path exists and is a directory, returning a normalized UTF-8 string.
@@ -42,17 +45,16 @@ pub fn validate_config_dir(path: &Path) -> Result<String, CoreError> {
         })
 }
 
-/// Builds an [`AgentSummary`] from an agent kind, display name, and optional resolved path.
+/// Builds an [`AgentSummary`] from an agent kind, display name, and tri-state detection.
 pub fn build_agent_summary(
     kind: AgentKind,
     name: impl Into<String>,
-    config_path: Option<String>,
+    detection: AgentDetection,
 ) -> AgentSummary {
     AgentSummary {
         kind,
         name: name.into(),
-        detected: config_path.is_some(),
-        config_path,
+        detection,
     }
 }
 
@@ -69,17 +71,23 @@ mod tests {
             build_agent_summary(
                 AgentKind::ClaudeCode,
                 "Claude Code",
-                Some("/tmp/.claude".into()),
+                AgentDetection::Detected {
+                    path: "/tmp/.claude".into(),
+                },
             ),
-            build_agent_summary(AgentKind::Codex, "Codex", None),
+            build_agent_summary(AgentKind::Codex, "Codex", AgentDetection::Missing),
             build_agent_summary(
                 AgentKind::Antigravity,
                 "Antigravity",
-                Some("/tmp/.gemini/antigravity".into()),
+                AgentDetection::Unavailable {
+                    reason: "permission denied".into(),
+                },
             ),
         ];
 
-        assert_eq!(count_detected_agents(&agents), 2);
+        assert_eq!(count_detected_agents(&agents), 1);
+        assert_eq!(agents[0].detection.config_path(), Some("/tmp/.claude"));
+        assert_eq!(agents[2].detection.config_path(), None);
     }
 
     #[test]

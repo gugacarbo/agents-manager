@@ -45,6 +45,9 @@ export function MetaAccountsSection({
 		clearActiveAttempt,
 	} = accountState;
 	const loadingFailure = isError && accounts.length === 0;
+	const visibleAccounts = accounts.filter(
+		(account) => !favoritesOnly || favorites.includes(`meta:${account.id}`),
+	);
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (!nextOpen && activeAttempt) {
 			clearActiveAttempt();
@@ -83,7 +86,7 @@ export function MetaAccountsSection({
 			)}
 			{isLoading ? (
 				<LoadingState message={t("accounts.meta.loading")} />
-			) : loadingFailure ? null : accounts.length === 0 ? (
+			) : loadingFailure ? null : visibleAccounts.length === 0 ? (
 				<EmptyState
 					title={t("accounts.common.noAccounts")}
 					description={
@@ -92,29 +95,28 @@ export function MetaAccountsSection({
 				/>
 			) : (
 				<div className="grid gap-2">
-					{accounts
-						.filter(
-							(account) =>
-								!favoritesOnly || favorites.includes(`meta:${account.id}`),
-						)
-						.map((account) =>
-							overview ? (
-								<MetaAccountSummary
-									key={account.id}
-									account={account}
-									isBusy={busyIds.has(account.id)}
-									onRefresh={refreshOne}
-								/>
-							) : (
-								<MetaAccountCard
-									key={account.id}
-									account={account}
-									isBusy={busyIds.has(account.id)}
-									onRefresh={refreshOne}
-									onRemove={removeAccount}
-								/>
-							),
-						)}
+					{visibleAccounts.map((account) =>
+						overview ? (
+							<MetaAccountSummary
+								key={account.id}
+								account={account}
+								isBusy={busyIds.has(account.id)}
+								onRefresh={refreshOne}
+							/>
+						) : (
+							<MetaAccountCard
+								key={account.id}
+								account={account}
+								isBusy={busyIds.has(account.id)}
+								onRefresh={refreshOne}
+								onRemove={removeAccount}
+								onSignInAgain={() => {
+									onAddDialogOpenChange(true);
+									void beginLogin();
+								}}
+							/>
+						),
+					)}
 				</div>
 			)}
 			<MetaAccountDialog

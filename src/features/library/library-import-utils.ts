@@ -5,6 +5,7 @@ import type {
 	LibraryImportCandidate,
 	LibraryImportSelection,
 } from "@/lib/ipc/library";
+import { CATEGORY_LABEL_KEYS, type CategoryLabelKey } from "./library-utils";
 
 export type ImportCategoryFilter = "all" | Category;
 export type ImportAgentFilter = "all" | LibraryImportCandidate["agent"];
@@ -194,6 +195,7 @@ export function buildImportSelections(
 			confirmLiteralSecrets: candidate.hasLiteralSecrets
 				? confirmLiteralSecrets
 				: undefined,
+			sourceSha256: candidate.sourceSha256 ?? null,
 		});
 	}
 	return selections;
@@ -212,26 +214,30 @@ export function formatAgentLabel(
 	}
 }
 
-export function formatCategoryLabel(category: Category): string {
-	switch (category) {
-		case "mcps":
-			return "MCPs";
-		case "skills":
-			return "Skills";
-		case "rules":
-			return "Rules";
-		case "settings":
-			return "Settings";
-	}
+export function getCategoryLabelKey(category: Category): CategoryLabelKey {
+	return CATEGORY_LABEL_KEYS[category];
 }
 
-export function formatSourceLabel(candidate: LibraryImportCandidate): string {
+export type ImportSourceLabel =
+	| { labelKey: "library.global" }
+	| { labelKey: "library.importsourceproject"; name: string }
+	| { labelKey: "library.importsourceshh"; name: string };
+
+export function getImportSourceLabel(
+	candidate: LibraryImportCandidate,
+): ImportSourceLabel {
 	switch (candidate.sourceKind) {
 		case "global":
-			return "Global";
+			return { labelKey: "library.global" };
 		case "project":
-			return `Project: ${candidate.sourceLabel}`;
+			return {
+				labelKey: "library.importsourceproject",
+				name: candidate.sourceLabel,
+			};
 		case "ssh":
-			return `SSH: ${candidate.sourceLabel}`;
+			return {
+				labelKey: "library.importsourceshh",
+				name: candidate.sourceLabel,
+			};
 	}
 }

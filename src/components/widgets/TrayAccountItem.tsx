@@ -22,6 +22,9 @@ export interface TrayQuotaWindow {
 	includeDateInHover?: boolean;
 }
 
+/** Locale-independent account status; the card translates it via `accounts.status.*`. */
+type TrayPlanStatus = "ready" | "loginRequired" | "unavailable";
+
 /** Provider-neutral view model rendered by the single tray account card. */
 export interface TrayAccountData {
 	/** Stable id used for hover tracking (`data-account-id`). */
@@ -33,7 +36,7 @@ export interface TrayAccountData {
 	/** Plan badge text; omit the badge entirely when null/undefined. */
 	plan?: string | null;
 	/** Plan badge status; omit when undefined. */
-	planStatus?: "Ready" | "Login required" | "Unavailable";
+	planStatus?: TrayPlanStatus;
 	/** Active account highlight (Claude switcher). */
 	active?: boolean;
 	hasProblem?: boolean;
@@ -83,10 +86,10 @@ export function TrayAccountItem({
 	const preference = useQuotaDisplay();
 	const emailText = email?.trim() ?? "";
 	const pinLabel = isPinnedPrimary
-		? `Unpin ${label} from tray icon`
+		? t("widgets.unpinfromtray", { label })
 		: isPrimaryTray
-			? `${label} is shown in tray icon (pin to keep)`
-			: `Show ${label} in tray icon`;
+			? t("widgets.shownintray", { label })
+			: t("widgets.showintray", { label });
 
 	return (
 		<div
@@ -110,7 +113,14 @@ export function TrayAccountItem({
 						<AccountPlanBadge
 							plan={data.plan}
 							active={data.active}
-							status={data.planStatus}
+							status={
+								data.planStatus
+									? t(`accounts.status.${data.planStatus}`)
+									: undefined
+							}
+							statusReady={
+								data.planStatus ? data.planStatus === "ready" : undefined
+							}
 						/>
 					)}
 					{showSwitch && isConfirmingSwitch ? (
@@ -128,7 +138,9 @@ export function TrayAccountItem({
 								switchProps.onSwitch(data.id);
 							}}
 							aria-label={
-								data.active ? `${label} (Active)` : `Switch to ${label}`
+								data.active
+									? t("widgets.activeaccount", { label })
+									: t("widgets.switchtoaccount", { label })
 							}
 							className={cn(
 								"static h-auto min-w-0 justify-start rounded-none p-0 text-left text-xs leading-4 font-semibold text-foreground hover:bg-transparent focus-visible:ring-0 after:absolute after:inset-0 after:rounded-lg",

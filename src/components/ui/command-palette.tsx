@@ -4,7 +4,7 @@ import {
 	useFormatForDisplay,
 	useHotkey,
 } from "@tanstack/react-hotkeys";
-import { FileCode2, LayoutGrid, RefreshCw, Search } from "lucide-react";
+import { type LucideIcon, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -19,15 +19,24 @@ import {
 } from "@/components/ui/command";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 
+/** One navigation destination, derived from the shell navigation links. */
+export interface CommandPaletteNavItem {
+	to: string;
+	/** Already-resolved (translated) label, shared with the sidebar link. */
+	label: string;
+	icon: LucideIcon;
+}
+
 interface CommandPaletteProps {
-	onNavigate: (path: "/" | "/demo") => void;
-	showDemo: boolean;
+	onNavigate: (path: string) => void;
+	/** Navigation entries shown in the palette (same source as the sidebar). */
+	navigationItems: readonly CommandPaletteNavItem[];
 	onRefreshAgents: () => void;
 }
 
 export function CommandPalette({
-	showDemo,
 	onNavigate,
+	navigationItems,
 	onRefreshAgents,
 }: CommandPaletteProps) {
 	const { t } = useTranslation();
@@ -84,30 +93,22 @@ export function CommandPalette({
 				/>
 				<CommandList>
 					<CommandEmpty>{t("ui.nocommandsfound")}</CommandEmpty>
-					<CommandGroup heading="Navigation">
-						<CommandItem
-							onSelect={() => {
-								setOpen(false);
-								onNavigate("/");
-							}}
-						>
-							<LayoutGrid className="size-4" aria-hidden="true" />
-							{t("ui.gotoagents")}
-						</CommandItem>
-						{showDemo && (
+					<CommandGroup heading={t("ui.navigation")}>
+						{navigationItems.map(({ to, label, icon: Icon }) => (
 							<CommandItem
+								key={to}
 								onSelect={() => {
 									setOpen(false);
-									onNavigate("/demo");
+									onNavigate(to);
 								}}
 							>
-								<FileCode2 className="size-4" aria-hidden="true" />
-								{t("ui.opendiffdemo")}
+								<Icon className="size-4" aria-hidden="true" />
+								{label}
 							</CommandItem>
-						)}
+						))}
 					</CommandGroup>
 					<CommandSeparator />
-					<CommandGroup heading="Actions">
+					<CommandGroup heading={t("ui.actions")}>
 						<CommandItem
 							onSelect={() => {
 								setOpen(false);

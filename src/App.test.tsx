@@ -46,19 +46,20 @@ describe("agentSummarySchema", () => {
 		const validDetected = agentSummarySchema.parse({
 			kind: "claude-code",
 			name: "Claude Code",
-			detected: true,
-			configPath: "/home/user/.claude",
+			detection: { status: "detected", path: "/home/user/.claude" },
 		});
 
 		const validFallback = agentSummarySchema.parse({
 			kind: "codex",
 			name: "Codex",
-			detected: false,
-			configPath: null,
+			detection: { status: "missing" },
 		});
 
-		expect(validDetected.detected).toBe(true);
-		expect(validFallback.configPath).toBeNull();
+		expect(validDetected.detection).toEqual({
+			status: "detected",
+			path: "/home/user/.claude",
+		});
+		expect(validFallback.detection).toEqual({ status: "missing" });
 		expect(agentKindSchema.options).toEqual([
 			"claude-code",
 			"codex",
@@ -71,8 +72,7 @@ describe("agentSummarySchema", () => {
 			agentSummarySchema.parse({
 				kind: "unknown-agent",
 				name: "Unknown",
-				detected: false,
-				configPath: null,
+				detection: { status: "missing" },
 			}),
 		).toThrow();
 
@@ -80,8 +80,7 @@ describe("agentSummarySchema", () => {
 			agentSummarySchema.parse({
 				kind: "antigravity",
 				name: "",
-				detected: true,
-				configPath: null,
+				detection: { status: "detected", path: null },
 			}),
 		).toThrow();
 
@@ -89,8 +88,7 @@ describe("agentSummarySchema", () => {
 			agentSummarySchema.parse({
 				kind: "codex",
 				name: "Codex",
-				detected: "yes",
-				configPath: null,
+				detection: { status: "detected", path: "" },
 			}),
 		).toThrow();
 	});
@@ -152,6 +150,7 @@ describe("App", () => {
 						sshImport: false,
 						lastSwitchAt: null,
 						desktopRunning: false,
+						persistFailed: false,
 					};
 					if (command === "get_claude_switcher_state") return state;
 					// The canonical query also fetches via refresh-all (force
@@ -207,6 +206,7 @@ describe("App", () => {
 					sshImport: false,
 					lastSwitchAt: null,
 					desktopRunning: false,
+					persistFailed: false,
 				}),
 			);
 
@@ -349,7 +349,7 @@ describe("App", () => {
 
 	it("hides the background execution control outside the desktop runtime", async () => {
 		renderApp();
-		await screen.findByRole("table", { name: "Agent inventory" });
+		await screen.findByText("Detection unavailable outside the desktop app");
 		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 		const menu = await screen.findByRole("dialog", { name: "Settings" });
 		expect(
@@ -472,6 +472,15 @@ describe("App", () => {
 		);
 		expect(trayShortcut).toBe("Ctrl+Shift+A");
 
+		// The tray shortcut is intentionally ignored while any dialog is
+		// open (see shouldIgnoreTrayShortcut), so close Settings first.
+		fireEvent.keyDown(document, { key: "Escape" });
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Settings" }),
+			).not.toBeInTheDocument(),
+		);
+
 		fireEvent.keyDown(window, {
 			key: "a",
 			code: "KeyA",
@@ -480,6 +489,8 @@ describe("App", () => {
 		});
 		await waitFor(() => expect(toggleCalls).toEqual(["toggle_tray_menu"]));
 
+		fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+		fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
 		const updatedItem = await screen.findByRole("button", {
 			name: /Tray shortcut/i,
 		});
@@ -492,11 +503,31 @@ describe("App", () => {
 	});
 
 	it("lists each supported agent once when no configurations are detected", async () => {
+		mockIPC((cmd) => {
+			if (cmd === "list_agents") {
+				return [
+					{
+						kind: "claude-code",
+						name: "Claude Code",
+						detection: { status: "missing" },
+					},
+					{
+						kind: "codex",
+						name: "Codex",
+						detection: { status: "missing" },
+					},
+					{
+						kind: "antigravity",
+						name: "Antigravity",
+						detection: { status: "missing" },
+					},
+				];
+			}
+			return null;
+		});
+
 		renderApp();
 		const table = await screen.findByRole("table", { name: "Agent inventory" });
-		expect(
-			screen.queryByRole("group", { name: "Window controls" }),
-		).not.toBeInTheDocument();
 		expect(within(table).getAllByRole("row").slice(1)).toHaveLength(3);
 		for (const name of ["Claude Code", "Codex", "Antigravity"]) {
 			expect(screen.getAllByText(name, { exact: true })).toHaveLength(1);
@@ -508,6 +539,29 @@ describe("App", () => {
 	});
 
 	it("clears an unmatched query without changing the detection count", async () => {
+		mockIPC((cmd) => {
+			if (cmd === "list_agents") {
+				return [
+					{
+						kind: "claude-code",
+						name: "Claude Code",
+						detection: { status: "missing" },
+					},
+					{
+						kind: "codex",
+						name: "Codex",
+						detection: { status: "missing" },
+					},
+					{
+						kind: "antigravity",
+						name: "Antigravity",
+						detection: { status: "missing" },
+					},
+				];
+			}
+			return null;
+		});
+
 		renderApp();
 		const search = await screen.findByRole("searchbox", {
 			name: "Search by agent or path",
@@ -517,7 +571,7 @@ describe("App", () => {
 			screen.getByText("No agents match your filters."),
 		).toBeInTheDocument();
 		expect(
-			screen.getByText("0 of 3 configurations detected"),
+			screen.getByText("0 of 3 configurations detected · 0 matching"),
 		).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 		expect(search).toHaveValue("");
@@ -535,20 +589,20 @@ describe("App", () => {
 					{
 						kind: "claude-code",
 						name: "Claude Code",
-						detected: true,
-						configPath: "/home/dev/.claude",
+						detection: { status: "detected", path: "/home/dev/.claude" },
 					},
 					{
 						kind: "codex",
 						name: "Codex",
-						detected: false,
-						configPath: null,
+						detection: { status: "missing" },
 					},
 					{
 						kind: "antigravity",
 						name: "Antigravity",
-						detected: true,
-						configPath: "/home/dev/.gemini/antigravity",
+						detection: {
+							status: "detected",
+							path: "/home/dev/.gemini/antigravity",
+						},
 					},
 				];
 			}
@@ -582,7 +636,11 @@ describe("App", () => {
 			if (command === "get_app_preferences") return { minimizeToTray: true };
 			if (fail) throw { NotFound: { target: "user home directory" } };
 			return [
-				{ kind: "codex", name: "Codex", detected: false, configPath: null },
+				{
+					kind: "codex",
+					name: "Codex",
+					detection: { status: "missing" },
+				},
 			];
 		});
 		renderApp();
@@ -613,6 +671,7 @@ describe("App", () => {
 					sshImport: false,
 					lastSwitchAt: null,
 					desktopRunning: false,
+					persistFailed: false,
 				};
 			}
 			if (command !== "list_agents") return null;
@@ -622,8 +681,7 @@ describe("App", () => {
 				{
 					kind: "codex",
 					name: "Codex",
-					detected: true,
-					configPath: "/home/dev/.codex",
+					detection: { status: "detected", path: "/home/dev/.codex" },
 				},
 			];
 		});

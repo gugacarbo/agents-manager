@@ -54,6 +54,20 @@ export function ThemeProvider({
 		}
 	}, [storageKey, theme]);
 
+	// Propagate theme changes from other windows (e.g. the tray popover,
+	// which is created once and never reloads) via the `storage` event --
+	// the same mechanism the language preference already uses.
+	useEffect(() => {
+		const onStorage = (event: StorageEvent) => {
+			if (event.key !== storageKey) return;
+			if (event.newValue === "dark" || event.newValue === "light") {
+				setThemeState(event.newValue);
+			}
+		};
+		window.addEventListener("storage", onStorage);
+		return () => window.removeEventListener("storage", onStorage);
+	}, [storageKey]);
+
 	const setTheme = useCallback((nextTheme: Theme) => {
 		setThemeState(nextTheme);
 	}, []);

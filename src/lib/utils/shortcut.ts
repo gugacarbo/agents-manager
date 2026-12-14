@@ -1,4 +1,5 @@
 // cspell:ignore Backquote spacebar arrowup arrowdown arrowleft arrowright pageup pagedown bracketleft bracketright backquote
+import { i18n } from "@/lib/i18n";
 
 const MODIFIER_ONLY_KEYS = new Set([
 	"Control",
@@ -146,21 +147,118 @@ export function captureShortcutFromKeyEvent(
 		event.key === "Enter" ||
 		event.key === "Backspace"
 	) {
-		return { error: `${event.key} cannot be used in a global tray shortcut.` };
+		return {
+			error: i18n.t("shell.shortcuterrorkey", { key: event.key }),
+		};
 	}
 
 	const primaryKey = resolveCanonicalKey(event);
 	if (!primaryKey) {
-		return { error: "Unsupported key. Try a letter, number, or function key." };
+		return { error: i18n.t("shell.shortcuterrorunsupported") };
+	}
+
+	if (primaryKey === "Tab") {
+		return {
+			error: i18n.t("shell.shortcuterrortab"),
+		};
+	}
+	if (primaryKey === "F5" || primaryKey === "F12") {
+		return {
+			error: i18n.t("shell.shortcuterrorkeyreserved", { key: primaryKey }),
+		};
 	}
 
 	if (modifiers.length === 0 && !FUNCTION_KEY_RE.test(primaryKey)) {
 		return {
-			error: "Include a modifier key like Ctrl, Alt, Shift, or Super.",
+			error: i18n.t("shell.shortcuterrormodifier"),
 		};
 	}
 
 	return { shortcut: [...modifiers, primaryKey].join("+") };
+}
+
+const MODIFIER_ORDER = ["Ctrl", "Alt", "Shift", "Super"] as const;
+
+/**
+ * Normalizes a shortcut from either dialect (`Mod+K` app hotkeys vs.
+ * `Super+K` tray shortcuts, any modifier order/casing) into one canonical
+ * string so cross-conflicts between the two systems can be detected.
+ */
+export function canonicalizeShortcut(
+	shortcut: string | null | undefined,
+): string | null {
+	if (!shortcut || typeof shortcut !== "string") return null;
+	const rawParts = shortcut
+		.split("+")
+		.map((part) => part.trim())
+		.filter(Boolean);
+	if (rawParts.length === 0) return null;
+	const modifiers = new Set<string>();
+	let primary: string | null = null;
+	for (const part of rawParts) {
+		const lower = part.toLowerCase();
+		if (lower === "ctrl" || lower === "control") modifiers.add("Ctrl");
+		else if (lower === "alt") modifiers.add("Alt");
+		else if (lower === "shift") modifiers.add("Shift");
+		else if (
+			lower === "mod" ||
+			lower === "super" ||
+			lower === "meta" ||
+			lower === "cmd" ||
+			lower === "command" ||
+			lower === "win"
+		)
+			modifiers.add("Super");
+		else if (primary === null)
+			primary =
+				part.length === 1
+					? part.toUpperCase()
+					: part[0]?.toUpperCase() + part.slice(1);
+		else return null;
+	}
+	if (!primary) return null;
+	const ordered = MODIFIER_ORDER.filter((modifier) => modifiers.has(modifier));
+	return [...ordered, primary].join("+");
+}
+
+/** Whether two shortcuts (either dialect) denote the same key combination. */
+export function shortcutsConflict(
+	a: string | null | undefined,
+	b: string | null | undefined,
+): boolean {
+	const left = canonicalizeShortcut(a);
+	return left !== null && left === canonicalizeShortcut(b);
+}
+
+interface EventTargetLike {
+	closest?: (selector: string) => unknown;
+	isContentEditable?: boolean;
+	tagName?: string;
+}
+
+/**
+ * Whether a keydown should be left to the focused element instead of being
+ * interpreted as the global tray shortcut: editable fields (where e.g.
+ * Ctrl+Shift+T belongs to the editor) and open dialogs.
+ */
+export function shouldIgnoreTrayShortcut(
+	target: EventTargetLike | null | undefined,
+): boolean {
+	const element = target;
+	if (element?.closest?.('[data-shortcut-recorder="true"]')) return true;
+	if (
+		typeof document !== "undefined" &&
+		document.querySelector('[role="dialog"]')
+	) {
+		return true;
+	}
+	if (!element) return false;
+	if (element.isContentEditable) return true;
+	const tag = element.tagName?.toUpperCase();
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+	if (element.closest?.('input, textarea, select, [contenteditable="true"]'))
+		return true;
+	return false;
 }
 
 /** Splits a canonical shortcut string (e.g. `Ctrl+Shift+A`) into key labels. */

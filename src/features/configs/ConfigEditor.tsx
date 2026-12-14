@@ -4,17 +4,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
-import {
-	type ConfigDocument,
-	configs,
-	isExternalConflict,
-	structuredConfigs,
-} from "@/lib/ipc/configs";
+import { type ConfigDocument, configs } from "@/lib/ipc/configs";
 import { validateConfig } from "@/lib/utils/config-validation";
 import { maskedConfig } from "@/lib/utils/editor-secrets";
 import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
 import type { StructuredPatch } from "./StructuredEditor";
+import { useConfigEditorActions } from "./use-config-editor-actions";
 export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 	const { t } = useTranslation();
 	const [mode, setMode] = useState<"raw" | "structured">("raw");
@@ -33,6 +29,11 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 	const [reveal, setReveal] = useState(false);
 	const [conflict, setConflict] = useState(false);
 	const [reviewing, setReviewing] = useState(false);
+	const [needsReview, setNeedsReview] = useState(false);
+	const [reviewed, setReviewed] = useState<{
+		draft: string;
+		baseSha256: string;
+	} | null>(null);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [tab, setTab] = useState<"editor" | "diff">("editor");
@@ -48,7 +49,9 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 			.watch(initial.entry.path, (hash) => {
 				if (active && hash !== baseRef.current.sha256) {
 					setConflict(true);
+					setNeedsReview(true);
 					setReviewing(false);
+					setReviewed(null);
 				}
 			})
 			.then((unlisten) => {
@@ -56,106 +59,59 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 				else unlisten();
 			})
 			.catch((err) => {
-				if (active) setError(`Could not monitor file: ${configs.message(err)}`);
+				if (active)
+					setError(
+						t("configs.couldnotmonitorfile", {
+							message: configs.message(err),
+						}),
+					);
 			});
 		return () => {
 			active = false;
 			stop?.();
 		};
-	}, [initial.entry.path]);
-	async function reload(review: boolean) {
-		setBusy(true);
-		try {
-			const current = await configs.read(base.entry.path, base.entry);
-			baseRef.current = current;
-			setBase(current);
-			if (!review) {
-				setStructured(null);
-				setStructuredDirty(false);
-				setMode("raw");
-				setDraft(current.content);
-				setEditorSpans(current.secretSpans);
-				setMaskedDraft(maskedConfig(current.content, current.secretSpans));
-			}
-			setConflict(false);
-			setReviewing(review);
-			setError("");
-			if (review) setTab("diff");
-		} catch (err) {
-			setError(configs.message(err));
-		} finally {
-			setBusy(false);
-		}
-	}
-	async function save() {
-		setBusy(true);
-		try {
-			const result = structured
-				? await structuredConfigs.save(
-						{
-							path: base.entry.path,
-							expectedSha256: base.sha256,
-							...structured.patch,
-						},
-						structured.source,
-					)
-				: await configs.save(base.entry.path, draft, base.sha256);
-			const saved = { ...base, content: draft, sha256: result.sha256 };
-			baseRef.current = saved;
-			setBase(saved);
-			const current = await configs.read(base.entry.path, base.entry);
-			if (current.sha256 !== result.sha256) {
-				setConflict(true);
-				setReviewing(false);
-				return;
-			}
-			baseRef.current = current;
-			setBase(current);
-			setEditorSpans(current.secretSpans);
-			setMaskedDraft(maskedConfig(current.content, current.secretSpans));
-			setConflict(false);
-			setReviewing(false);
-			setStructured(null);
-			setStructuredDirty(false);
-			setMode("raw");
-			setError("");
-		} catch (err) {
-			if (isExternalConflict(err)) {
-				setConflict(true);
-				setReviewing(false);
-			} else setError(configs.message(err));
-		} finally {
-			setBusy(false);
-		}
-	}
-	async function preview(patch: StructuredPatch, toRaw: boolean) {
-		setBusy(true);
-		try {
-			const result = await structuredConfigs.preview(
-				{
-					path: base.entry.path,
-					expectedSha256: base.sha256,
-					...patch,
-				},
-				source,
-			);
-			setDraft(result.content);
-			setEditorSpans(result.secretSpans);
-			setMaskedDraft(maskedConfig(result.content, result.secretSpans));
-			setStructured({ patch, source });
-			setStructuredDirty(false);
-			setTab("diff");
-			if (toRaw) setMode("raw");
-			setError("");
-		} catch (err) {
-			if (isExternalConflict(err)) setConflict(true);
-			else setError(configs.message(err));
-		} finally {
-			setBusy(false);
-		}
-	}
+	}, [initial.entry.path, t]);
+	const { reload, save, preview } = useConfigEditorActions({
+		base,
+		baseRef,
+		draft,
+		source,
+		structured,
+		setBase,
+		setDraft,
+		setEditorSpans,
+		setMaskedDraft,
+		setStructured,
+		setStructuredDirty,
+		setMode,
+		setConflict,
+		setNeedsReview,
+		setReviewing,
+		setReviewed,
+		setError,
+		setBusy,
+		setTab,
+	});
+	const reviewConfirmed =
+		reviewing &&
+		reviewed !== null &&
+		reviewed.draft === draft &&
+		reviewed.baseSha256 === base.sha256;
 	const canSave =
-		draft !== base.content && !syntax && !conflict && !busy && !structuredDirty;
+		draft !== base.content &&
+		!syntax &&
+		!conflict &&
+		!busy &&
+		!structuredDirty &&
+		(!needsReview || reviewConfirmed);
+	function onDraftChange(value: string) {
+		setDraft(value);
+		// Editing after entering review invalidates the confirmation: the
+		// user must review the new diff before anything is overwritten.
+		if (reviewed !== null && value !== reviewed.draft) {
+			setReviewing(false);
+		}
+	}
 	return (
 		<section
 			aria-label={t("configs.configurationediting")}
@@ -180,10 +136,10 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 						pressed={reveal}
 						onPressedChange={setReveal}
 					>
-						{reveal ? "Hide secrets" : "Reveal secrets"}
+						{reveal ? t("configs.hidesecrets") : t("configs.revealsecrets")}
 					</Toggle>
 					<Button disabled={!canSave} onClick={() => void save()}>
-						{reviewing ? "Confirm overwrite" : "Save"}
+						{reviewing ? t("configs.confirmoverwrite") : t("configs.save")}
 					</Button>
 				</div>
 			</div>
@@ -193,7 +149,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 					<AlertDescription>{error}</AlertDescription>
 				</Alert>
 			)}
-			{conflict && (
+			{(conflict || (needsReview && !reviewing)) && (
 				<ConflictBanner
 					busy={busy}
 					onReload={(review) => void reload(review)}
@@ -219,7 +175,10 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 			{syntax && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						Invalid {base.entry.format}: {syntax}
+						{t("configs.invalidformat", {
+							format: base.entry.format,
+							message: syntax,
+						})}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -229,6 +188,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 				maskedDraft={maskedDraft}
 				editorSpans={editorSpans}
 				reveal={reveal}
+				setReveal={setReveal}
 				busy={busy}
 				conflict={conflict}
 				mode={mode}
@@ -237,7 +197,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 				setTab={setTab}
 				preview={preview}
 				setStructuredDirty={setStructuredDirty}
-				setDraft={setDraft}
+				setDraft={onDraftChange}
 				setStructured={setStructured}
 				setMaskedDraft={setMaskedDraft}
 			/>

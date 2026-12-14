@@ -44,6 +44,89 @@ fn registry_persists_and_rejects_invalid_before_saving() {
     assert!(ssh::list_environments(&path).unwrap().is_empty());
 }
 
+#[test]
+fn registry_rejects_duplicate_ids_invalid_entries_and_duplicate_destinations() {
+    use std::fs;
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("ssh.json");
+    let entry = |id: &str, alias: &str| serde_json::json!({"id":id,"name":"n","connection":{"mode":"alias","alias":alias}});
+    // Duplicate ids quarantine the whole registry with a visible error.
+    fs::write(
+        &path,
+        serde_json::to_string(&vec![entry("a", "one"), entry("a", "two")]).unwrap(),
+    )
+    .unwrap();
+    assert!(ssh::list_environments(&path).is_err());
+    // An entry failing backend validation is likewise refused.
+    fs::write(
+        &path,
+        serde_json::to_string(&vec![entry("a", "-bad")]).unwrap(),
+    )
+    .unwrap();
+    assert!(ssh::list_environments(&path).is_err());
+    // Empty id is invalid too.
+    fs::write(
+        &path,
+        serde_json::to_string(&vec![entry("", "one")]).unwrap(),
+    )
+    .unwrap();
+    assert!(ssh::list_environments(&path).is_err());
+}
+
+#[test]
+fn registry_edit_replaces_in_place_and_duplicate_destination_is_refused() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("ssh.json");
+    let draft = |alias: &str| SshEnvironmentDraft {
+        name: "n".into(),
+        connection: SshConnection::Alias {
+            alias: alias.into(),
+        },
+    };
+    let first = ssh::save_environment(&path, None, &draft("one")).unwrap();
+    let second = ssh::save_environment(&path, None, &draft("two")).unwrap();
+    // Same destination under a new registration is refused.
+    assert!(ssh::save_environment(&path, None, &draft("one")).is_err());
+    // Editing keeps the original position.
+    let renamed = SshEnvironmentDraft {
+        name: "renamed".into(),
+        ..draft("one")
+    };
+    ssh::save_environment(&path, Some(&first.id), &renamed).unwrap();
+    let ids: Vec<String> = ssh::list_environments(&path)
+        .unwrap()
+        .into_iter()
+        .map(|env| env.id)
+        .collect();
+    assert_eq!(ids, vec![first.id.clone(), second.id.clone()]);
+    assert_eq!(ssh::list_environments(&path).unwrap()[0].name, "renamed");
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_discards_result_when_config_port_changes_midway() {
+    use agents_manager_core::{domain::SshErrorKind, error::CoreError};
+    let tmp = tempdir().unwrap();
+    let counter = tmp.path().join("count");
+    // First `-G` reports port 22, later ones 2222: the re-resolution after
+    // connecting must discard the inventory instead of reporting 22.
+    let body = format!(
+        "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = \"-G\" ]; then \
+         n=$(cat '{c}' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{c}'; \
+         if [ $n -eq 1 ]; then printf 'port 22\\n'; else printf 'port 2222\\n'; fi; \
+         exit 0; fi; done\n{VALID_INVENTORY}\n",
+        c = counter.display()
+    );
+    let transport = fake_ssh_transport(&tmp, &body, 5_000);
+    match transport.inventory(&alias_draft()) {
+        Err(CoreError::SshError {
+            kind: SshErrorKind::Protocol,
+            message,
+        }) => assert!(message.contains("changed"), "{message}"),
+        other => panic!("expected TOCTOU discard, got {other:?}"),
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn errors_are_typed_and_timeout_does_not_wait_for_children() {
@@ -101,6 +184,155 @@ fn errors_are_typed_and_timeout_does_not_wait_for_children() {
                 ..
             })
         ));
+    }
+}
+
+#[cfg(unix)]
+fn fake_ssh_transport(tmp: &tempfile::TempDir, body: &str, timeout_ms: u64) -> ssh::SshTransport {
+    let script = tmp.path().join("ssh");
+    write_executable(&script, body);
+    ssh::SshTransport::new(script, None, std::time::Duration::from_millis(timeout_ms))
+}
+
+#[cfg(unix)]
+fn alias_draft() -> SshEnvironmentDraft {
+    SshEnvironmentDraft {
+        name: "x".into(),
+        connection: SshConnection::Alias {
+            alias: "lab".into(),
+        },
+    }
+}
+
+/// Branch helper emitted at the top of every fake `ssh`: `-G` calls print a
+/// minimal resolved config, other calls run `OTHER`.
+#[cfg(unix)]
+fn fake_ssh_script(config_output: &str, other: &str) -> String {
+    format!(
+        "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = \"-G\" ]; then printf '%s' \"{config_output}\"; exit 0; fi; done\n{other}\n"
+    )
+}
+
+#[cfg(unix)]
+const VALID_INVENTORY: &str = "printf 'AM_SSH_INVENTORY_V1\\nhost=remote\\nuser=alice\\nclaude=0\\ncodex=1\\nAM_SSH_END_V1\\n'";
+
+#[cfg(unix)]
+#[test]
+fn inventory_drains_oversized_stderr_instead_of_timing_out() {
+    use std::time::{Duration, Instant};
+    let tmp = tempdir().unwrap();
+    let body = fake_ssh_script(
+        "port 22\n",
+        &format!("head -c 200000 /dev/zero >&2\n{VALID_INVENTORY}"),
+    );
+    let transport = fake_ssh_transport(&tmp, &body, 5_000);
+    let start = Instant::now();
+    let result = transport.inventory(&alias_draft()).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(4));
+    assert_eq!(result.host, "remote");
+    assert_eq!(result.user, "alice");
+    assert_eq!(result.port, 22);
+    assert!(!result.claude && result.codex);
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_oversized_stdout_is_protocol_not_timeout() {
+    use agents_manager_core::{domain::SshErrorKind, error::CoreError};
+    use std::time::{Duration, Instant};
+    let tmp = tempdir().unwrap();
+    let body = fake_ssh_script("port 22\n", "head -c 200000 /dev/zero");
+    let transport = fake_ssh_transport(&tmp, &body, 5_000);
+    let start = Instant::now();
+    assert!(matches!(
+        transport.inventory(&alias_draft()),
+        Err(CoreError::SshError {
+            kind: SshErrorKind::Protocol,
+            ..
+        })
+    ));
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_descendant_holding_pipe_fails_fast_with_protocol() {
+    use agents_manager_core::{domain::SshErrorKind, error::CoreError};
+    use std::time::{Duration, Instant};
+    let tmp = tempdir().unwrap();
+    // Background sleeper inherits stdout/stderr and outlives the fake ssh exit,
+    // so the reader threads never see EOF until it finishes (3s).
+    let body = fake_ssh_script("port 22\n", &format!("(sleep 3) &\n{VALID_INVENTORY}"));
+    let transport = fake_ssh_transport(&tmp, &body, 500);
+    let start = Instant::now();
+    assert!(matches!(
+        transport.inventory(&alias_draft()),
+        Err(CoreError::SshError {
+            kind: SshErrorKind::Protocol,
+            ..
+        })
+    ));
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "join must be bounded by the timeout, took {:?}",
+        start.elapsed()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_rejects_proxy_and_records_hardened_args() {
+    use agents_manager_core::{domain::SshErrorKind, error::CoreError};
+    let tmp = tempdir().unwrap();
+    let record = tmp.path().join("argv.log");
+    let record_line = format!("printf '%s\\n' \"$@\" >> '{}'\n", record.display());
+    // Proxy advertised by -G: inventory must refuse before any real connection.
+    let body = fake_ssh_script(
+        "port 22\nproxyjump bastion\n",
+        &format!("{record_line}{VALID_INVENTORY}"),
+    );
+    let transport = fake_ssh_transport(&tmp, &body, 5_000);
+    match transport.inventory(&alias_draft()) {
+        Err(CoreError::SshError {
+            kind: SshErrorKind::Protocol,
+            message,
+        }) => assert!(
+            message.contains("ProxyJump"),
+            "proxy rejection must be actionable in the Environments UI: {message}"
+        ),
+        other => panic!("expected proxy rejection, got {other:?}"),
+    }
+    assert!(
+        !record.exists(),
+        "no non-config ssh invocation may run for a proxy destination"
+    );
+
+    // Clean destination: the non-config call carries hardened args, -G does not.
+    let body = fake_ssh_script(
+        "port 22\n",
+        &format!(
+            "printf 'CALL\\n%s\\n' \"$@\" >> '{}'\n{VALID_INVENTORY}",
+            record.display()
+        ),
+    );
+    // The -G branch exits before recording, so this asserts the real
+    // (non-config) invocation argv; the absence of overrides under -G is
+    // covered by the hardened_args unit test in ssh.rs.
+    let transport = fake_ssh_transport(&tmp, &body, 5_000);
+    transport.inventory(&alias_draft()).unwrap();
+    let logged = std::fs::read_to_string(&record).unwrap();
+    for expected in [
+        "ProxyJump=none",
+        "ProxyCommand=none",
+        "ControlMaster=no",
+        "ControlPath=none",
+        "BatchMode=yes",
+        "StrictHostKeyChecking=yes",
+    ] {
+        assert!(
+            logged.contains(expected),
+            "argv missing {expected}: {logged}"
+        );
     }
 }
 

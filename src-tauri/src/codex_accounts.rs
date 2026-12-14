@@ -12,7 +12,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Condvar, Mutex, Weak, mpsc},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
@@ -63,7 +63,7 @@ pub struct CodexQuotaSnapshot {
     pub groups: Vec<CodexQuotaGroup>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum CodexAccountStatus {
     Ready,
@@ -186,6 +186,18 @@ impl RpcClient {
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.request_with_timeout(method, params, Duration::from_secs(30))
+    }
+
+    fn request_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        // One total deadline for the whole response: interleaved
+        // notifications are discarded, never extend the budget.
+        let deadline = Instant::now() + timeout;
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({"id": id, "method": method, "params": params});
@@ -198,9 +210,13 @@ impl RpcClient {
             .flush()
             .map_err(|_| "Could not communicate with the Codex account service.".to_owned())?;
         loop {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(|| "The Codex account service did not respond.".to_owned())?;
             let message = self
                 .receiver
-                .recv_timeout(Duration::from_secs(30))
+                .recv_timeout(remaining)
                 .map_err(|_| "The Codex account service did not respond.".to_owned())?
                 .ok_or_else(|| "The Codex account service stopped unexpectedly.".to_owned())?;
             if message.get("id") == Some(&json!(id)) {
@@ -211,6 +227,13 @@ impl RpcClient {
                         .unwrap_or_default()
                         .to_ascii_lowercase();
                     let code = message.pointer("/error/code").and_then(Value::as_i64);
+                    // Authentication errors can mention "rateLimits" (the
+                    // method name), so classify them before rate limiting.
+                    if is_auth_required_error(&detail, code) {
+                        return Err(
+                            "This account needs a new login. Reconnect to continue.".to_owned()
+                        );
+                    }
                     if code == Some(429)
                         || detail.contains("rate limit")
                         || detail.contains("too many requests")
@@ -245,24 +268,38 @@ impl RpcClient {
     }
 
     fn wait_notification(&mut self, method: &str, login_id: &str) -> Result<bool, String> {
-        match self.receiver.recv_timeout(Duration::from_millis(250)) {
-            Ok(Some(value)) => {
-                let matches = value.get("method").and_then(Value::as_str) == Some(method)
-                    && value.pointer("/params/loginId").and_then(Value::as_str) == Some(login_id);
-                if matches
-                    && value.pointer("/params/success").and_then(Value::as_bool) == Some(false)
-                {
-                    return Err(
-                        "Sign-in was canceled or could not be completed. Start again to retry."
-                            .to_owned(),
-                    );
+        // Drain until the poll budget expires: non-matching notifications
+        // are discarded, but one queued ahead of the expected notification
+        // must not make us report "not yet" and lose the match behind it.
+        let deadline = Instant::now() + Duration::from_millis(250);
+        loop {
+            let remaining = match deadline.checked_duration_since(Instant::now()) {
+                Some(remaining) if !remaining.is_zero() => remaining,
+                _ => return Ok(false),
+            };
+            match self.receiver.recv_timeout(remaining) {
+                Ok(Some(value)) => {
+                    let matches = value.get("method").and_then(Value::as_str) == Some(method)
+                        && value.pointer("/params/loginId").and_then(Value::as_str)
+                            == Some(login_id);
+                    if !matches {
+                        continue;
+                    }
+                    if value.pointer("/params/success").and_then(Value::as_bool) == Some(false) {
+                        return Err(
+                            "Sign-in was canceled or could not be completed. Start again to retry."
+                                .to_owned(),
+                        );
+                    }
+                    return Ok(true);
                 }
-                Ok(matches)
-            }
-            Ok(None) => Err("The Codex login process stopped. Start again to retry.".to_owned()),
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(false),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err("The Codex login process stopped. Start again to retry.".to_owned())
+                Ok(None) => {
+                    return Err("The Codex login process stopped. Start again to retry.".to_owned());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(false),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("The Codex login process stopped. Start again to retry.".to_owned());
+                }
             }
         }
     }
@@ -387,6 +424,21 @@ fn now_iso() -> String {
     // UTC timestamp formatted without a new runtime dependency.
     let now = chrono::Utc::now();
     now.to_rfc3339()
+}
+
+/// Whether an RPC error detail/code means the account must log in again.
+/// Checked before rate-limit classification: the rate-limits endpoint's
+/// auth error (-32600 "codex account authentication required to read rate
+/// limits") contains the substring "rate limit".
+fn is_auth_required_error(detail: &str, code: Option<i64>) -> bool {
+    code == Some(401)
+        || detail.contains("authentication required")
+        || detail.contains("requires authentication")
+        || detail.contains("not authenticated")
+        || detail.contains("unauthorized")
+        || detail.contains("needs a new login")
+        || detail.contains("sign-in required")
+        || detail.contains("login required")
 }
 
 fn cooldown_until(message: &str) -> Option<i64> {
@@ -543,7 +595,7 @@ fn account_view(account: &StoredAccount) -> CodexAccount {
         id: account.id.clone(),
         email: account.identity.email.clone(),
         plan: account.identity.plan.clone(),
-        status: account.status.clone(),
+        status: account.status,
         quota_icon: quota_icon::from_snapshot(
             account.quota.as_ref(),
             codex_weekly_bottleneck_enabled(),
@@ -643,8 +695,13 @@ fn quota_snapshot(client: &mut RpcClient) -> Result<(CodexQuotaSnapshot, CodexId
 
 fn parse_window(value: Option<&Value>) -> Option<CodexQuotaWindow> {
     let value = value?;
+    // usedPercent may arrive fractional (12.5): accept f64, round, clamp.
+    let used = value.get("usedPercent")?.as_f64()?;
+    if !used.is_finite() {
+        return None;
+    }
     Some(CodexQuotaWindow {
-        used_percent: i32::try_from(value.get("usedPercent")?.as_i64()?).ok()?,
+        used_percent: used.round().clamp(0.0, 100.0) as i32,
         window_duration_mins: value.get("windowDurationMins").and_then(Value::as_u64),
         resets_at: value.get("resetsAt").and_then(Value::as_i64),
     })
@@ -682,10 +739,9 @@ impl CodexAccountsState {
     }
 
     pub fn start_login(&self, reconnect_id: Option<String>) -> Result<CodexLoginAttempt, String> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "Codex account service is unavailable.".to_owned())?;
+        // The global lock is only taken to validate/insert; profile spawn,
+        // RPCs and browser launch below run without holding it so refreshes
+        // and other login attempts are not blocked behind the network.
         let root = self.root()?;
         create_private_dir(&root)
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
@@ -732,6 +788,10 @@ impl CodexAccountsState {
             }
         };
         let deadline = SystemTime::now() + LOGIN_TIMEOUT;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "Codex account service is unavailable.".to_owned())?;
         inner.attempts.insert(
             attempt_id.clone(),
             LoginState {
@@ -757,14 +817,24 @@ impl CodexAccountsState {
         attempt_id: &str,
         confirm_identity: bool,
     ) -> Result<CodexLoginCompletion, String> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "Codex account service is unavailable.".to_owned())?;
-        let Some(mut attempt) = inner.attempts.remove(attempt_id) else {
-            return Ok(CodexLoginCompletion::Failed {
-                message: "This sign-in attempt has expired. Start again to retry.".to_owned(),
-            });
+        // Take the attempt out of the map and release the global lock before
+        // any RPC: holding it across network/process work froze refreshes,
+        // cancel and other attempts for up to two minutes. The attempt is
+        // re-inserted for Pending/ConfirmationRequired outcomes.
+        let mut attempt = {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|_| "Codex account service is unavailable.".to_owned())?;
+            match inner.attempts.remove(attempt_id) {
+                Some(attempt) => attempt,
+                None => {
+                    return Ok(CodexLoginCompletion::Failed {
+                        message: "This sign-in attempt has expired. Start again to retry."
+                            .to_owned(),
+                    });
+                }
+            }
         };
         if SystemTime::now() > attempt.deadline {
             return Ok(CodexLoginCompletion::Failed {
@@ -777,7 +847,7 @@ impl CodexAccountsState {
                 .wait_notification("account/login/completed", &attempt.login_id)
             {
                 Ok(false) => {
-                    inner.attempts.insert(attempt_id.to_owned(), attempt);
+                    self.reinsert_attempt(attempt_id, attempt);
                     return Ok(CodexLoginCompletion::Pending);
                 }
                 Err(message) => {
@@ -793,6 +863,7 @@ impl CodexAccountsState {
             }
         }
         let Some(candidate) = attempt.candidate.clone() else {
+            self.reinsert_attempt(attempt_id, attempt);
             return Ok(CodexLoginCompletion::Pending);
         };
         let root = self.root()?;
@@ -813,7 +884,7 @@ impl CodexAccountsState {
                 return Ok(CodexLoginCompletion::Failed { message: "This login belongs to a different account or workspace. The saved session was preserved.".to_owned() });
             }
             if identity_match == IdentityMatch::Unknown && !confirm_identity {
-                inner.attempts.insert(attempt_id.to_owned(), attempt);
+                self.reinsert_attempt(attempt_id, attempt);
                 return Ok(CodexLoginCompletion::ConfirmationRequired { candidate });
             }
             let quota_result = quota_snapshot(&mut attempt.client);
@@ -828,11 +899,29 @@ impl CodexAccountsState {
                 .iter_mut()
                 .find(|account| &account.id == existing_id)
                 .ok_or_else(|| "The selected Codex account no longer exists.".to_owned())?;
-            entry.identity = candidate;
+            // Merge only fields the refresh actually reported; a failed
+            // quota read must not erase the saved identity.
+            if candidate.email.is_some() {
+                entry.identity.email = candidate.email.clone();
+            }
+            if candidate.plan.is_some() {
+                entry.identity.plan = candidate.plan.clone();
+            }
+            if candidate.workspace_id.is_some() {
+                entry.identity.workspace_id = candidate.workspace_id.clone();
+            }
             entry.profile_id = attempt.profile_id.clone();
             match quota_result {
                 Ok((quota, refreshed_identity)) => {
-                    entry.identity = refreshed_identity;
+                    if refreshed_identity.email.is_some() {
+                        entry.identity.email = refreshed_identity.email;
+                    }
+                    if refreshed_identity.plan.is_some() {
+                        entry.identity.plan = refreshed_identity.plan;
+                    }
+                    if refreshed_identity.workspace_id.is_some() {
+                        entry.identity.workspace_id = refreshed_identity.workspace_id;
+                    }
                     entry.status = CodexAccountStatus::Ready;
                     entry.quota = Some(quota);
                     entry.stale = false;
@@ -855,12 +944,26 @@ impl CodexAccountsState {
             save_registry(&root, &registry)?;
             attempt.profile_committed = true;
             if existing.profile_id != attempt.profile_id {
+                // Outside any lock: retire spawns a process and deletes files.
                 retire_profile(&root, &existing.profile_id, &self.executable);
             }
             return Ok(CodexLoginCompletion::Completed { account: result });
         }
-        let account_id = make_id();
         let quota_result = quota_snapshot(&mut attempt.client);
+        let candidate_identity = match &quota_result {
+            Ok((_, refreshed_identity)) => refreshed_identity.clone(),
+            Err(_) => candidate.clone(),
+        };
+        // Adding the same ChatGPT account twice used to create a duplicate
+        // registry entry with an independent profile/session.
+        if registry.accounts.iter().any(|saved| {
+            compare_identity(&saved.identity, &candidate_identity) == IdentityMatch::Match
+        }) {
+            return Ok(CodexLoginCompletion::Failed {
+                message: "This Codex account is already added.".to_owned(),
+            });
+        }
+        let account_id = make_id();
         let (quota, identity, status, stale, error, retry_after) = match quota_result {
             Ok((quota, identity)) => (
                 Some(quota),
@@ -901,6 +1004,12 @@ impl CodexAccountsState {
         attempt.profile_committed = true;
         let result = account_view(&account);
         Ok(CodexLoginCompletion::Completed { account: result })
+    }
+
+    fn reinsert_attempt(&self, attempt_id: &str, attempt: LoginState) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.attempts.insert(attempt_id.to_owned(), attempt);
+        }
     }
 
     pub fn cancel_login(&self, attempt_id: &str) -> Result<(), String> {
@@ -1058,7 +1167,7 @@ impl CodexAccountsState {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -1089,6 +1198,26 @@ mod tests {
             Some(77)
         );
         assert!(group.secondary.is_none());
+    }
+
+    #[test]
+    fn auth_required_is_classified_before_rate_limit_substrings() {
+        // Real app-server wording: the auth error mentions "rate limits".
+        assert!(is_auth_required_error(
+            "codex account authentication required to read rate limits",
+            Some(-32600)
+        ));
+        assert!(is_auth_required_error("", Some(401)));
+        assert!(!is_auth_required_error(
+            "rate limit exceeded, retry later",
+            Some(429)
+        ));
+        assert!(!is_auth_required_error("too many requests", None));
+        // And it must not arm the rate-limit cooldown.
+        assert_eq!(
+            cooldown_until("This account needs a new login. Reconnect to continue."),
+            None
+        );
     }
 
     #[test]
@@ -1166,6 +1295,61 @@ mod tests {
     }
 
     #[test]
+    fn parse_window_accepts_fractional_used_percent_with_clamp() {
+        let fractional = parse_window(Some(&json!({"usedPercent": 12.5}))).expect("window");
+        assert_eq!(fractional.used_percent, 13);
+        let fractional_down = parse_window(Some(&json!({"usedPercent": 12.4}))).expect("window");
+        assert_eq!(fractional_down.used_percent, 12);
+        let over = parse_window(Some(&json!({"usedPercent": 150.7}))).expect("window");
+        assert_eq!(over.used_percent, 100);
+        let under = parse_window(Some(&json!({"usedPercent": -3.2}))).expect("window");
+        assert_eq!(under.used_percent, 0);
+        let integer = parse_window(Some(&json!({"usedPercent": 25}))).expect("window");
+        assert_eq!(integer.used_percent, 25);
+        assert!(parse_window(Some(&json!({"usedPercent": "12.5"}))).is_none());
+        assert!(parse_window(None).is_none());
+    }
+
+    #[test]
+    fn request_deadline_is_total_across_interleaved_notifications() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("fake-codex-slow");
+        let script = r##"#!/usr/bin/python3
+import json, sys, time
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get("method")
+    request_id = request.get("id")
+    if request_id is None:
+        continue
+    if method == "slow":
+        for _ in range(20):
+            print(json.dumps({"method": "account/updated", "params": {}}), flush=True)
+            time.sleep(0.1)
+        print(json.dumps({"id": request_id, "result": {}}), flush=True)
+    else:
+        print(json.dumps({"id": request_id, "result": {}}), flush=True)
+"##;
+        fs::write(&executable, script).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let profile = directory.path().join("private-profile");
+        let mut client = RpcClient::spawn_with(&profile, executable.as_os_str()).unwrap();
+        client.initialize().unwrap();
+        // Notifications arrive every 100ms, but the 400ms total deadline
+        // must expire long before the response at ~2s: the old per-message
+        // timeout would have waited for the result.
+        let started = Instant::now();
+        let error = client
+            .request_with_timeout("slow", json!({}), Duration::from_millis(400))
+            .expect_err("total deadline expires despite notifications");
+        assert!(error.contains("did not respond"));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
     fn login_url_is_limited_to_official_auth_origin() {
         assert!(validate_auth_url("https://auth.openai.com/codex/authorize").is_ok());
         assert!(validate_auth_url("https://evil.example/auth.openai.com").is_err());
@@ -1187,7 +1371,10 @@ for line in sys.stdin:
     if request_id is None:
         continue
     if method == "account/login/start":
+        print(json.dumps({"method": "account/updated", "params": {"loginId": "login-1"}}), flush=True)
         print(json.dumps({"id": request_id, "result": {"type": "chatgpt", "authUrl": "https://auth.openai.com/authorize", "loginId": "login-1"}}), flush=True)
+        print(json.dumps({"method": "account/rateLimits/updated", "params": {"loginId": "login-1"}}), flush=True)
+        print(json.dumps({"method": "account/login/completed", "params": {"loginId": "other-login", "success": True}}), flush=True)
         print(json.dumps({"method": "account/login/completed", "params": {"loginId": "login-1", "success": True}}), flush=True)
     elif method == "account/read":
         print(json.dumps({"id": request_id, "result": {"requiresOpenaiAuth": True, "account": {"type": "chatgpt", "email": "person@example.com", "planType": "plus"}}}), flush=True)

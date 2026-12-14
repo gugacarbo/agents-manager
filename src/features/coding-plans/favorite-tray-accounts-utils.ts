@@ -31,10 +31,10 @@ export function favoriteCodexEntries(
 			plan: account.plan?.trim() || null,
 			planStatus:
 				account.status === "ready"
-					? "Ready"
+					? "ready"
 					: account.status === "loginRequired"
-						? "Login required"
-						: "Unavailable",
+						? "loginRequired"
+						: "unavailable",
 			stale: account.stale,
 			hasProblem: account.status !== "ready" || Boolean(account.error),
 			windows: (account.quota?.groups ?? []).flatMap((group) =>
@@ -56,10 +56,58 @@ export function favoriteCodexEntries(
 export interface FavoriteSidebarEntry {
 	id: string;
 	name: string;
-	provider: "codex" | "platon";
+	provider: FavoriteProvider;
 	stale: boolean;
-	quotaIcon: CodexAccountView["quotaIcon"] | PlatonAccount["quotaIcon"];
+	status: string;
+	hasProblem: boolean;
+	quotaIcon:
+		| CodexAccountView["quotaIcon"]
+		| PlatonAccount["quotaIcon"]
+		| {
+				outerPct: number | null;
+				outerTone: "normal" | "warning" | "critical" | "offline";
+				outerTrackTone:
+					| "neutral"
+					| "warning"
+					| "critical"
+					| "bottleneck"
+					| "offline";
+				innerPct: number | null;
+				innerTone: "normal" | "warning" | "critical" | "offline";
+				innerTrackTone:
+					| "neutral"
+					| "warning"
+					| "critical"
+					| "bottleneck"
+					| "offline";
+				showExclamation: boolean;
+				offline: boolean;
+		  };
 	windows: { label: string; value: number | null }[];
+}
+
+type SidebarPlan = {
+	outerPct: number | null;
+	outerTone: "normal" | "warning" | "critical" | "offline";
+	outerTrackTone: "neutral" | "warning" | "critical" | "bottleneck" | "offline";
+	innerPct: number | null;
+	innerTone: "normal" | "warning" | "critical" | "offline";
+	innerTrackTone: "neutral" | "warning" | "critical" | "bottleneck" | "offline";
+	showExclamation: boolean;
+	offline: boolean;
+};
+
+function sidebarPlan(pct: number | null, hasProblem: boolean): SidebarPlan {
+	return {
+		outerPct: pct,
+		outerTone: hasProblem ? "offline" : "normal",
+		outerTrackTone: hasProblem ? "offline" : "neutral",
+		innerPct: null,
+		innerTone: hasProblem ? "offline" : "normal",
+		innerTrackTone: hasProblem ? "offline" : "neutral",
+		showExclamation: hasProblem,
+		offline: hasProblem || pct === null,
+	};
 }
 
 /**
@@ -70,6 +118,8 @@ export function favoriteSidebarEntries(
 	codexAccounts: CodexAccountView[],
 	platonAccounts: PlatonAccount[],
 	favorites: string[],
+	metaAccounts: MetaAccount[] = [],
+	openRouterAccounts: OpenRouterAccount[] = [],
 ): FavoriteSidebarEntry[] {
 	return [
 		...codexAccounts
@@ -79,6 +129,9 @@ export function favoriteSidebarEntries(
 				name: account.email || "Codex",
 				provider: "codex" as const,
 				stale: account.stale,
+				status: account.status,
+				hasProblem:
+					account.status !== "ready" || Boolean(account.error) || account.stale,
 				quotaIcon: account.quotaIcon,
 				windows: (account.quota?.groups ?? []).flatMap((group) =>
 					[group.primary, group.secondary]
@@ -98,6 +151,11 @@ export function favoriteSidebarEntries(
 				name: account.keyAlias || account.name,
 				provider: "platon" as const,
 				stale: account.stale,
+				status: account.status,
+				hasProblem:
+					account.status !== "ready" ||
+					Boolean(account.error) ||
+					Boolean(account.usage?.blocked),
 				quotaIcon: account.quotaIcon,
 				windows: account.usage?.pools
 					? [
@@ -115,6 +173,72 @@ export function favoriteSidebarEntries(
 							value: w.pct,
 						})),
 			})),
+		...metaAccounts
+			.filter((account) => favorites.includes(`meta:${account.id}`))
+			.map((account) => {
+				const hasProblem =
+					account.status !== "ready" || Boolean(account.error) || account.stale;
+				const windows = [
+					account.usage?.fiveHour
+						? { label: "5h", value: account.usage.fiveHour.usedPercent }
+						: null,
+					account.usage?.weekly
+						? { label: "7d", value: account.usage.weekly.usedPercent }
+						: null,
+				].filter((w) => w !== null);
+				return {
+					id: account.id,
+					name: account.name.trim() || account.email?.trim() || "Meta",
+					provider: "meta" as const,
+					stale: account.stale,
+					status: account.status,
+					hasProblem,
+					quotaIcon: sidebarPlan(windows[0]?.value ?? null, hasProblem),
+					windows,
+				};
+			}),
+		...openRouterAccounts
+			.filter((account) => favorites.includes(`openrouter:${account.id}`))
+			.map((account) => {
+				const hasProblem = Boolean(account.error);
+				const usage = account.usage;
+				const limit = usage?.limitUsd ?? null;
+				const pct =
+					usage && limit !== null && Number.isFinite(limit) && limit > 0
+						? Math.max(
+								0,
+								Math.min(
+									100,
+									((usage.remainingUsd !== null &&
+									Number.isFinite(usage.remainingUsd)
+										? Math.max(0, limit - usage.remainingUsd)
+										: usage.monthlyUsd) /
+										limit) *
+										100,
+								),
+							)
+						: null;
+				return {
+					id: account.id,
+					name: account.name.trim() || "OpenRouter",
+					provider: "openrouter" as const,
+					stale: hasProblem && usage !== null,
+					status: account.error ? "unavailable" : "ready",
+					hasProblem,
+					quotaIcon: sidebarPlan(pct, hasProblem),
+					windows:
+						pct === null
+							? []
+							: [
+									{
+										label: usage?.limitReset
+											? `Limit (${usage.limitReset})`
+											: "Limit",
+										value: pct,
+									},
+								],
+				};
+			}),
 	];
 }
 
@@ -155,7 +279,7 @@ export function favoritePlatonEntries(
 					: account.usage
 						? "Plan"
 						: null,
-				planStatus: account.status === "ready" ? "Ready" : "Unavailable",
+				planStatus: account.status === "ready" ? "ready" : "unavailable",
 				stale: account.stale,
 				hasProblem:
 					account.status !== "ready" ||
@@ -200,10 +324,10 @@ export function favoriteMetaEntries(
 					(account.credentialSource === "oAuth" ? "OAuth" : "API key"),
 				planStatus:
 					account.status === "ready"
-						? "Ready"
+						? "ready"
 						: account.status === "loginRequired"
-							? "Login required"
-							: "Unavailable",
+							? "loginRequired"
+							: "unavailable",
 				stale: account.stale,
 				hasProblem: account.status !== "ready" || Boolean(account.error),
 				windows,
@@ -248,7 +372,7 @@ export function favoriteOpenRouterEntries(
 				id: account.id,
 				label: account.name.trim() || "OpenRouter",
 				plan: account.source === "oauth" ? "OAuth" : "API key",
-				planStatus: account.error ? "Unavailable" : "Ready",
+				planStatus: account.error ? "unavailable" : "ready",
 				stale: Boolean(account.error && account.usage),
 				hasProblem: Boolean(account.error),
 				windows,

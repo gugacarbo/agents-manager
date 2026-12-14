@@ -104,8 +104,39 @@ describe("LibraryImportPanel", () => {
 
 	beforeEach(() => {
 		listMock.mockReset().mockResolvedValue([]);
-		discoverMock.mockReset().mockResolvedValue(sampleCandidates);
+		discoverMock
+			.mockReset()
+			.mockResolvedValue({ candidates: sampleCandidates, warnings: [] });
 		importMock.mockReset();
+	});
+
+	it("shows discovery warnings as non-blocking notices", async () => {
+		discoverMock.mockResolvedValue({
+			candidates: sampleCandidates,
+			warnings: [
+				{
+					sourceLabel: "prod-box",
+					sourcePath: "",
+					message: "SSH host skipped; discovery failed: timeout",
+				},
+				{
+					sourceLabel: "Global",
+					sourcePath: "/home/user/.claude.json",
+					message: "Invalid configuration; source skipped: boom",
+				},
+			],
+		});
+		render(
+			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
+		);
+		expect(await screen.findByText("deploy")).toBeInTheDocument();
+		expect(
+			screen.getByText(/Some sources were skipped during discovery/),
+		).toBeInTheDocument();
+		expect(screen.getByText(/SSH host skipped.*timeout/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Invalid configuration; source skipped: boom/),
+		).toBeInTheDocument();
 	});
 
 	it("discovers and renders candidates across categories, agents, and sources", async () => {
@@ -141,7 +172,7 @@ describe("LibraryImportPanel", () => {
 	});
 
 	it("renders empty state when no candidates are discovered at all", async () => {
-		discoverMock.mockResolvedValueOnce([]);
+		discoverMock.mockResolvedValueOnce({ candidates: [], warnings: [] });
 		render(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);

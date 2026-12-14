@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { commands } from "@/bindings/tauri";
+import {
+	commands,
+	type OpenRouterAccount_Serialize,
+	type OpenRouterUsage_Serialize,
+} from "@/bindings/tauri";
 import { formatCoreError } from "./ipc-errors";
 
 const usageSchema = z.object({
@@ -10,7 +14,7 @@ const usageSchema = z.object({
 	remainingUsd: z.number().nullable(),
 	limitReset: z.string().nullable(),
 	expiresAt: z.string().nullable(),
-});
+}) satisfies z.ZodType<OpenRouterUsage_Serialize>;
 const accountSchema = z.object({
 	id: z.string(),
 	name: z.string(),
@@ -18,7 +22,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	lastCheckedAt: z.string().nullable(),
 	error: z.string().nullable(),
-});
+}) satisfies z.ZodType<OpenRouterAccount_Serialize>;
 export type OpenRouterAccount = z.infer<typeof accountSchema>;
 
 /** Canonical query key for the OpenRouter accounts + usage query. */

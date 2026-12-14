@@ -15,12 +15,13 @@ import type {
 import { formatResetClock } from "@/lib/utils/quota-reset";
 import { formatCodexTimestamp } from "./codex-format";
 
-type Translate = ReturnType<typeof useTranslation>["t"];
+// Shallow alias: deriving from `useTranslation`'s overloads triggers TS2589.
+type TranslateFn = (key: string, opts?: Record<string, unknown>) => string;
 
 function formatDuration(
 	minutes: number | null | undefined,
 	fallback: string,
-	t: Translate,
+	t: TranslateFn,
 ) {
 	if (minutes == null || minutes < 1) return fallback;
 	if (minutes % 1440 === 0)
@@ -73,7 +74,7 @@ function QuotaGroup({
 								kind === "primary"
 									? t("accounts.codex.quota.first")
 									: t("accounts.codex.quota.second"),
-								t,
+								t as unknown as TranslateFn,
 							)}
 							percent={shown.value}
 							meaning={shown.label}
@@ -178,6 +179,7 @@ export function CodexAccountCard({
 				title,
 				plan: account.plan?.trim(),
 				planStatus: statusLabel,
+				planStatusReady: account.status === "ready",
 				stale: account.stale,
 				quotas,
 				error: account.error,

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import {
+	AlertCircle,
 	ArrowUpRight,
 	Asterisk,
 	Circle,
@@ -8,6 +9,7 @@ import {
 	SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import {
 	Table,
@@ -17,6 +19,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { isTauriRuntime } from "@/lib/ipc/agents";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 
 const agentIcons = {
@@ -27,6 +30,19 @@ const agentIcons = {
 
 export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
 	const { t } = useTranslation();
+	if (!isTauriRuntime()) {
+		return (
+			<EmptyState
+				title={t("agents.detectionunavailableoutsidedesktop")}
+				description={t("agents.configurationfolderunavailable")}
+				action={
+					<Badge variant="muted" className="gap-1.5 whitespace-nowrap">
+						{t("agents.unknown")}
+					</Badge>
+				}
+			/>
+		);
+	}
 	return (
 		<div className="border-t border-border">
 			<Table aria-label={t("agents.agentinventory")} className="table-fixed">
@@ -46,7 +62,13 @@ export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
 				<TableBody>
 					{agents.map((agent) => {
 						const AgentIcon = agentIcons[agent.kind];
-						const StatusIcon = agent.detected ? CircleCheck : Circle;
+						const detection = agent.detection;
+						const StatusIcon =
+							detection.status === "detected"
+								? CircleCheck
+								: detection.status === "unavailable"
+									? AlertCircle
+									: Circle;
 
 						return (
 							<TableRow key={agent.kind}>
@@ -56,7 +78,7 @@ export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
 											<AgentIcon className="size-4" aria-hidden="true" />
 										</span>
 										<div className="min-w-0 space-y-1">
-											{agent.detected ? (
+											{detection.status === "detected" ? (
 												<Link
 													to="/agents/$agentKind"
 													params={{ agentKind: agent.kind }}
@@ -77,21 +99,33 @@ export function AgentInventory({ agents }: { agents: AgentSummary[] }) {
 									</div>
 								</TableCell>
 								<TableCell className="px-4 py-4 align-middle whitespace-normal text-xs text-muted-foreground sm:px-6">
-									{agent.configPath ? (
+									{detection.status === "detected" ? (
 										<code className="font-mono leading-relaxed select-text wrap-anywhere">
-											{agent.configPath}
+											{detection.path}
 										</code>
+									) : detection.status === "unavailable" ? (
+										<span className="wrap-anywhere">{detection.reason}</span>
 									) : (
-										"Configuration folder unavailable"
+										t("agents.configurationfolderunavailable")
 									)}
 								</TableCell>
 								<TableCell className="px-4 py-4 align-middle sm:px-6">
 									<Badge
-										variant={agent.detected ? "success" : "muted"}
+										variant={
+											detection.status === "detected"
+												? "success"
+												: detection.status === "unavailable"
+													? "default"
+													: "muted"
+										}
 										className="gap-1.5 whitespace-nowrap"
 									>
 										<StatusIcon className="size-3" aria-hidden="true" />
-										{agent.detected ? "Detected" : "Not detected"}
+										{detection.status === "detected"
+											? t("agents.detected")
+											: detection.status === "unavailable"
+												? t("agents.unavailable")
+												: t("agents.notdetected")}
 									</Badge>
 								</TableCell>
 							</TableRow>

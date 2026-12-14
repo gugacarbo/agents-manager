@@ -21,7 +21,7 @@ import {
 import { editorHighlighting, editorTheme } from "@/lib/utils/editor-theme";
 import { cn } from "@/lib/utils/utils";
 
-type EditorLanguage = "json" | "toml" | "markdown";
+export type EditorLanguage = "json" | "toml" | "markdown";
 const EMPTY_SPANS: SecretSpan[] = [];
 const externalUpdate = Annotation.define<boolean>();
 

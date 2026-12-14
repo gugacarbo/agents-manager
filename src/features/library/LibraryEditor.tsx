@@ -17,6 +17,7 @@ import {
 import { Toggle } from "@/components/ui/toggle";
 import { CodeEditor } from "@/components/widgets/CodeEditor";
 import { i18n } from "@/lib/i18n";
+import { errorCode } from "@/lib/ipc/ipc-errors";
 import {
 	type AgentKind,
 	type Category,
@@ -76,7 +77,7 @@ export function LibraryEditor({
 			toast.success(i18n.t("library.libraryitemsaved"));
 			await onSaved();
 		} catch (err) {
-			if (err === "SecretConfirmationRequired") {
+			if (errorCode(err) === "SecretConfirmationRequired") {
 				setNeedsConfirmation(true);
 				setError("");
 			} else {

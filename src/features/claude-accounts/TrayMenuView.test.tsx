@@ -119,6 +119,7 @@ function makeState(
 		sshImport: false,
 		lastSwitchAt: null,
 		desktopRunning: true,
+		persistFailed: false,
 	};
 }
 

@@ -77,7 +77,8 @@ export function AppPreferencesMenu({
 	const minimizeToTray = data?.minimizeToTray ?? true;
 	const trayShortcut = data?.trayShortcut ?? null;
 	const launchOnStartup = data?.launchOnStartup ?? true;
-	const quotaRefreshIntervalMins = data?.quotaRefreshIntervalMins ?? 3;
+	// `null` (polling off) must survive: `?? 3` would resurrect the default.
+	const quotaRefreshIntervalMins = data ? data.quotaRefreshIntervalMins : 3;
 	return (
 		<>
 			<Button
@@ -174,7 +175,9 @@ export function AppPreferencesMenu({
 											</div>
 										</div>
 									) : null}
-									<HotkeySettings />
+									<HotkeySettings
+										trayShortcut={showTrayOption ? trayShortcut : null}
+									/>
 								</>
 							) : null}
 							{desktopMatches && (query || section === "desktop-heading") ? (

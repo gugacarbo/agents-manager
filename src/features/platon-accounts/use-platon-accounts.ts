@@ -26,12 +26,13 @@ function toMessage(error: unknown, fallback: string) {
 }
 
 /** Loads local Platon accounts and keeps successful readings during failed refreshes. */
-export function usePlatonAccounts() {
+export function usePlatonAccounts(enabled = true) {
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const accountsQuery = useQuery({
 		queryKey: platonAccountsQueryKey,
 		queryFn: () => refreshAllPlatonAccounts(),
+		enabled,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		retry: false,
 	});
@@ -156,7 +157,14 @@ export function usePlatonAccounts() {
 			try {
 				const rateLimits = await testPlatonRateLimits(accountId);
 				updateAccount(accountId, (account) => ({ ...account, rateLimits }));
-				toast.success(i18n.t("accounts.platon.ratelimitschecked"));
+				if (rateLimits.inferenceAttempted && rateLimits.inferenceSucceeded) {
+					toast.success(i18n.t("accounts.platon.ratelimitschecked"));
+				} else if (!rateLimits.inferenceAttempted) {
+					setRateTestErrors((current) => ({
+						...current,
+						[accountId]: i18n.t("accounts.platon.unavailableuntilyouruna"),
+					}));
+				}
 			} catch (error) {
 				const message = toMessage(error, "Could not test rate limits.");
 				setRateTestErrors((current) => ({ ...current, [accountId]: message }));

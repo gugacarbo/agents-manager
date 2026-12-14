@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, toPosix, walkFiles } from "./lib";
+import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 const INLINE_STYLE_RE = /\bstyle=\{\{/;
 const ARBITRARY_TAILWIND_RE =
@@ -77,6 +77,7 @@ function main(): void {
 		files.push(routerPath);
 	}
 
+	failIfNoFilesChecked("check-style-drift", files.length);
 	const violations: string[] = [];
 	for (const absPath of files) {
 		const relPath = toPosix(path.relative(ROOT, absPath));

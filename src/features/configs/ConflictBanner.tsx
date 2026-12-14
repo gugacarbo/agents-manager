@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 export function ConflictBanner({
@@ -7,27 +8,26 @@ export function ConflictBanner({
 	busy: boolean;
 	onReload: (review: boolean) => void;
 }) {
+	const { t } = useTranslation();
 	return (
 		<Alert variant="destructive">
-			<AlertTitle>File changed on disk</AlertTitle>
+			<AlertTitle>{t("configs.filechangedondisk")}</AlertTitle>
 			<AlertDescription className="w-full space-y-2">
-				<p>
-					This file changed on disk. Review the latest version before saving.
-				</p>
+				<p>{t("configs.filechangedondiskdescription")}</p>
 				<div className="flex flex-wrap gap-2">
 					<Button
 						variant="outline"
 						disabled={busy}
 						onClick={() => onReload(false)}
 					>
-						Reload from disk
+						{t("configs.reloadfromdisk")}
 					</Button>
 					<Button
 						variant="outline"
 						disabled={busy}
 						onClick={() => onReload(true)}
 					>
-						Overwrite (review diff)
+						{t("configs.overwritereviewdiff")}
 					</Button>
 				</div>
 			</AlertDescription>

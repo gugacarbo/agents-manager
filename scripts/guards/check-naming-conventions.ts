@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { ROOT } from "./lib";
+import { failIfNoFilesChecked, ROOT, walkFiles } from "./lib";
 
 const SCOPES = ["src/components", "src/features", "src/lib"];
 const SHADCN_DIR = "src/components/ui";
@@ -109,6 +109,10 @@ function collectViolations(dir: string): string[] {
 }
 
 function main(): void {
+	failIfNoFilesChecked(
+		"check-naming-conventions",
+		SCOPES.flatMap((dir) => walkFiles(path.join(ROOT, dir))).length,
+	);
 	const violations = SCOPES.flatMap(collectViolations).sort();
 	if (violations.length > 0) {
 		for (const violation of violations) {

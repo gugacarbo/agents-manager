@@ -88,8 +88,6 @@ export function OpenRouterAccountsSection({
 				message={t("accounts.openrouter.loadingopenrouteraccounts")}
 			/>
 		);
-	if (favoritesOnly && !query.isError && visibleAccounts.length === 0)
-		return null;
 	return (
 		<section
 			aria-label={t("accounts.openrouter.openrouteraccounts")}

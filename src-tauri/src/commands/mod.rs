@@ -81,9 +81,45 @@ pub(crate) fn home() -> Result<PathBuf, CoreError> {
         })
 }
 
+/// Resolves the Claude config dir once at the edge: an absolute
+/// `CLAUDE_CONFIG_DIR` wins; missing/empty/relative values fall back to
+/// `home/.claude`.
+fn resolve_claude_config_dir(value: Option<std::ffi::OsString>, home: &Path) -> PathBuf {
+    value
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".claude"))
+}
+
+pub(crate) fn claude_config_dir() -> Result<PathBuf, CoreError> {
+    Ok(resolve_claude_config_dir(
+        std::env::var_os("CLAUDE_CONFIG_DIR"),
+        &home()?,
+    ))
+}
+
+/// Resolves the Codex home once at the edge: an absolute `CODEX_HOME`
+/// wins; missing/empty/relative values fall back to `home/.codex`.
+fn resolve_codex_home(value: Option<std::ffi::OsString>, home: &Path) -> PathBuf {
+    value
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".codex"))
+}
+
+pub(crate) fn codex_home() -> Result<PathBuf, CoreError> {
+    Ok(resolve_codex_home(std::env::var_os("CODEX_HOME"), &home()?))
+}
+
 pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
     let _guard = registry_lock()?;
-    authorized_in(&home()?, &registry()?, Path::new(path))
+    authorized_in_with_config_dirs(
+        &home()?,
+        &registry()?,
+        Path::new(path),
+        Some(&claude_config_dir()?),
+        Some(&codex_home()?),
+    )
 }
 
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
@@ -140,11 +176,35 @@ pub(crate) fn authorized_in(
     registry: &Path,
     path: &Path,
 ) -> Result<ConfigFileEntry, CoreError> {
+    authorized_in_with_claude_config_dir(home, registry, path, None)
+}
+
+pub(crate) fn authorized_in_with_claude_config_dir(
+    home: &Path,
+    registry: &Path,
+    path: &Path,
+    claude_config_dir: Option<&Path>,
+) -> Result<ConfigFileEntry, CoreError> {
+    authorized_in_with_config_dirs(home, registry, path, claude_config_dir, None)
+}
+
+pub(crate) fn authorized_in_with_config_dirs(
+    home: &Path,
+    registry: &Path,
+    path: &Path,
+    claude_config_dir: Option<&Path>,
+    codex_home: Option<&Path>,
+) -> Result<ConfigFileEntry, CoreError> {
     reject_account_path(path)?;
-    if let Some(entry) = agents_manager_adapters::allowed_config(home, path) {
+    if let Some(entry) = agents_manager_adapters::allowed_config_with_config_dirs(
+        home,
+        path,
+        claude_config_dir,
+        codex_home,
+    ) {
         return Ok(entry);
     }
-    let roots = agents_manager_core::projects::list_projects(registry)?
+    let roots = agents_manager_core::projects::list_projects(registry, home)?
         .into_iter()
         .filter(|project| project.available)
         .map(|project| PathBuf::from(project.root_path))
@@ -180,7 +240,12 @@ pub(crate) fn authorized_in(
                 AgentKind::Antigravity,
             ] {
                 let entries = if root == home {
-                    agents_manager_adapters::list_agent_configs(agent, &root)
+                    agents_manager_adapters::list_agent_configs_with_config_dirs(
+                        agent,
+                        &root,
+                        claude_config_dir,
+                        codex_home,
+                    )
                 } else {
                     agents_manager_adapters::list_project_configs(agent, &root)
                 };
@@ -224,6 +289,86 @@ mod tests {
             &temp.path().join("config.toml"),
             &stores
         ));
+    }
+
+    #[test]
+    fn claude_config_dir_resolves_absolute_and_falls_back_when_relative() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            resolve_claude_config_dir(Some(std::ffi::OsString::from("/opt/claude-config")), home),
+            PathBuf::from("/opt/claude-config")
+        );
+        for value in [None, Some("relative/dir"), Some("")].map(|v| v.map(std::ffi::OsString::from))
+        {
+            assert_eq!(resolve_claude_config_dir(value, home), home.join(".claude"));
+        }
+    }
+
+    #[test]
+    fn custom_claude_config_dir_is_authorized_without_opening_siblings() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let custom = temp.path().join("custom-claude");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&custom).unwrap();
+        let registry = temp.path().join("data/projects.json");
+        let file = custom.join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+        let secret = custom.join("secret.json");
+        std::fs::write(&secret, "{}").unwrap();
+
+        assert!(
+            authorized_in_with_claude_config_dir(&home, &registry, &file, Some(custom.as_path()))
+                .is_ok()
+        );
+        assert!(
+            authorized_in(&home, &registry, &file).is_err(),
+            "custom file must stay unauthorized without the dir override"
+        );
+        assert!(
+            authorized_in_with_claude_config_dir(&home, &registry, &secret, Some(custom.as_path()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn codex_home_resolves_absolute_and_falls_back_when_relative() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            resolve_codex_home(Some(std::ffi::OsString::from("/opt/codex-home")), home),
+            PathBuf::from("/opt/codex-home")
+        );
+        for value in [None, Some("relative/dir"), Some("")].map(|v| v.map(std::ffi::OsString::from))
+        {
+            assert_eq!(resolve_codex_home(value, home), home.join(".codex"));
+        }
+    }
+
+    #[test]
+    fn custom_codex_home_is_authorized_without_opening_siblings() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let custom = temp.path().join("custom-codex");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&custom).unwrap();
+        let registry = temp.path().join("data/projects.json");
+        let file = custom.join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let secret = custom.join("secret.toml");
+        std::fs::write(&secret, "").unwrap();
+
+        assert!(
+            authorized_in_with_config_dirs(&home, &registry, &file, None, Some(custom.as_path()))
+                .is_ok()
+        );
+        assert!(
+            authorized_in(&home, &registry, &file).is_err(),
+            "custom file must stay unauthorized without the dir override"
+        );
+        assert!(
+            authorized_in_with_config_dirs(&home, &registry, &secret, None, Some(custom.as_path()))
+                .is_err()
+        );
     }
 
     #[test]
