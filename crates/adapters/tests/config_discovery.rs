@@ -455,7 +455,12 @@ fn claude_as_regular_file_denies_but_legit_absent_entry_still_authorizes() {
     let missing = clean.path().join(".claude/settings.json");
     let entry = allowed_project_config(&[clean.path().to_path_buf()], &missing).unwrap();
     assert!(!entry.exists);
-    assert_eq!(entry.path, missing.to_string_lossy());
+    // Resolved paths are canonicalized (macOS tempdirs live under
+    // /var -> /private/var), so compare against the canonical ancestor.
+    let expected = fs::canonicalize(clean.path())
+        .unwrap()
+        .join(".claude/settings.json");
+    assert_eq!(entry.path, expected.to_string_lossy());
 }
 
 #[cfg(unix)]

@@ -205,6 +205,18 @@ mod tests {
             write_until_event(&b, &rx, "b3").as_deref(),
             Some(b.as_path())
         );
+        // Drain any events already queued from before the unwatch, so
+        // only events generated after this point count below.
+        let drain_deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        while std::time::Instant::now() < drain_deadline {
+            if rx
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_ok()
+            {
+                continue;
+            }
+            break;
+        }
         // A is unwatched: a bounded wait yields no event for it.
         fs::write(&a, "a-after-unwatch").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(700);
