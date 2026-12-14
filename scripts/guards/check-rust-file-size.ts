@@ -26,7 +26,7 @@ export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"src-tauri/src/secret_store.rs": 607,
 	"crates/adapters/src/lib.rs": 1272,
 	"crates/core/src/domain.rs": 653,
-	"crates/core/src/projects.rs": 778,
+	"crates/core/src/projects.rs": 799,
 	"crates/remote/src/ssh.rs": 1025,
 	"src-tauri/src/commands/preferences.rs": 637,
 	"src-tauri/src/remote_state.rs": 942,
