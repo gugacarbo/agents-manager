@@ -176,10 +176,13 @@ int getpwuid_r(uid_t id, struct passwd *pwd, char *buf, size_t len, struct passw
     let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    assert!(
-        sshd.is_file(),
-        "install openssh-server or set AGENTS_MANAGER_SSHD"
-    );
+    if !sshd.is_file() {
+        eprintln!(
+            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
+            sshd.display()
+        );
+        return;
+    }
     let mut extra = String::new();
     if let Some(base) = sshd.parent().and_then(std::path::Path::parent) {
         let session = base.join("lib/openssh/sshd-session");
