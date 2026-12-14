@@ -334,6 +334,21 @@ mod backend_tests {
     }
 }
 
+fn desktop_builder<R: tauri::Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
+    let app = app
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    // Dev and installed builds share the same OS autostart entry.
+    if tauri::is_dev() {
+        app
+    } else {
+        app.plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+    }
+}
+
 /// Launches the Tauri desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
@@ -348,23 +363,13 @@ pub fn run() {
         eprintln!("failed to export TypeScript bindings: {err}");
     }
 
-    configure_app(
-        tauri::Builder::default()
-            .plugin(tauri_plugin_process::init())
-            .plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                None,
-            ))
-            .plugin(tauri_plugin_updater::Builder::new().build()),
-        &builder,
-        true,
-    )
-    .build(tauri::generate_context!())
-    .expect("error while building tauri application")
-    .run(|_app, _event| {
-        #[cfg(target_os = "linux")]
-        appimage_restart::handle_run_event(_app, &_event);
-    });
+    configure_app(desktop_builder(tauri::Builder::default()), &builder, true)
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "linux")]
+            appimage_restart::handle_run_event(_app, &_event);
+        });
 }
 
 #[cfg(test)]
@@ -373,6 +378,30 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn desktop_builder_does_not_register_autostart_in_dev_mode() {
+        use tauri::Manager as _;
+
+        if !tauri::is_dev() {
+            return;
+        }
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), serde_json::json!({ "pubkey": "" }));
+        let app = desktop_builder(tauri::test::mock_builder())
+            .build(context)
+            .unwrap();
+
+        assert!(
+            app.try_state::<tauri_plugin_autostart::AutoLaunchManager>()
+                .is_none(),
+            "development runs must not be able to update OS autostart"
+        );
+    }
 
     #[test]
     fn exports_typescript_bindings_to_temp_file() {

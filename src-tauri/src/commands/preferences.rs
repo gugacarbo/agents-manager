@@ -10,7 +10,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 
 /// Syncs the OS autostart entry (Linux `.desktop`, macOS LaunchAgent,
 /// Windows registry) with the persisted `launch_on_startup` preference.
-/// A no-op when the autostart plugin is not registered (e.g. IPC tests).
+/// A no-op when the autostart plugin is not registered (dev mode and IPC tests).
 pub(crate) fn sync_autostart_with_preferences<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<(), CoreError> {
