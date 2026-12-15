@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import {
 	getTrayIconState,
 	listenTrayIconState,
@@ -6,6 +7,7 @@ import {
 	syncTrayFavorites,
 	type TrayIconState,
 	toggleExtraTrayIcons,
+	trayIconStateQueryKey,
 } from "@/lib/ipc/tray";
 
 const initialState: TrayIconState = {
@@ -15,23 +17,65 @@ const initialState: TrayIconState = {
 	canExpandExtras: false,
 };
 
+function useTrayMutation<TArg>(
+	mutationFn: (arg: TArg) => Promise<TrayIconState>,
+	optimisticUpdate: (prev: TrayIconState, arg: TArg) => TrayIconState,
+) {
+	const queryClient = useQueryClient();
+	const { mutate } = useMutation({
+		mutationFn,
+		onMutate: async (arg) => {
+			await queryClient.cancelQueries({ queryKey: trayIconStateQueryKey });
+			const previous = queryClient.getQueryData<TrayIconState>(
+				trayIconStateQueryKey,
+			);
+			if (previous !== undefined) {
+				queryClient.setQueryData<TrayIconState>(
+					trayIconStateQueryKey,
+					optimisticUpdate(previous, arg),
+				);
+			}
+			return { previous };
+		},
+		onError: (_err, _arg, context) => {
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData<TrayIconState>(
+					trayIconStateQueryKey,
+					context.previous,
+				);
+			} else {
+				void queryClient.invalidateQueries({ queryKey: trayIconStateQueryKey });
+			}
+		},
+		onSuccess: (next) => {
+			queryClient.setQueryData<TrayIconState>(trayIconStateQueryKey, next);
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: trayIconStateQueryKey });
+		},
+	});
+	return mutate;
+}
+
 /** Keeps the tray popover synchronized with backend primary-icon selection and extra-icon toggle state. */
 export function useTrayIconState(favorites: string[]) {
-	const [trayIconState, setTrayIconState] =
-		useState<TrayIconState>(initialState);
+	const queryClient = useQueryClient();
+	const trayQuery = useQuery({
+		queryKey: trayIconStateQueryKey,
+		queryFn: getTrayIconState,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+	});
+	const trayIconState = trayQuery.data ?? initialState;
 	const favoritesSignature = favorites.join("\0");
 
 	useEffect(() => {
 		let cancelled = false;
-		void getTrayIconState()
-			.then((next) => {
-				if (!cancelled) setTrayIconState(next);
-			})
-			.catch(() => {});
-
 		let unlisten: (() => void) | undefined;
 		void listenTrayIconState((next) => {
-			if (!cancelled) setTrayIconState(next);
+			if (!cancelled) {
+				queryClient.setQueryData<TrayIconState>(trayIconStateQueryKey, next);
+			}
 		})
 			.then((dispose) => {
 				if (cancelled) {
@@ -46,37 +90,48 @@ export function useTrayIconState(favorites: string[]) {
 			cancelled = true;
 			unlisten?.();
 		};
-	}, []);
+	}, [queryClient]);
+
+	const syncFavorites = useTrayMutation<string[]>(
+		(keys) => syncTrayFavorites(keys),
+		(prev, keys) =>
+			keys.length > 1 ? prev : { ...prev, canExpandExtras: false },
+	);
+
+	const mutatePrimaryAccount = useTrayMutation<string | null>(
+		(nextKey) => setPrimaryTrayAccount(nextKey),
+		(prev, nextKey) => ({
+			...prev,
+			primaryAccountKey: nextKey,
+			effectivePrimaryAccountKey: nextKey ?? prev.effectivePrimaryAccountKey,
+		}),
+	);
+
+	const mutateToggleExtras = useTrayMutation<void>(
+		() => toggleExtraTrayIcons(),
+		(prev) => ({
+			...prev,
+			extrasExpanded: !prev.extrasExpanded,
+		}),
+	);
 
 	useEffect(() => {
-		let cancelled = false;
 		const keys = favoritesSignature ? favoritesSignature.split("\0") : [];
-		void syncTrayFavorites(keys)
-			.then((next) => {
-				if (!cancelled) setTrayIconState(next);
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [favoritesSignature]);
+		syncFavorites(keys);
+	}, [favoritesSignature, syncFavorites]);
 
 	const selectPrimaryAccount = useCallback(
 		(accountKey: string) => {
 			const nextKey =
 				trayIconState.primaryAccountKey === accountKey ? null : accountKey;
-			void setPrimaryTrayAccount(nextKey)
-				.then((next) => setTrayIconState(next))
-				.catch(() => {});
+			mutatePrimaryAccount(nextKey);
 		},
-		[trayIconState.primaryAccountKey],
+		[mutatePrimaryAccount, trayIconState.primaryAccountKey],
 	);
 
 	const toggleExtras = useCallback(() => {
-		void toggleExtraTrayIcons()
-			.then((next) => setTrayIconState(next))
-			.catch(() => {});
-	}, []);
+		mutateToggleExtras(undefined);
+	}, [mutateToggleExtras]);
 
 	return {
 		trayIconState,

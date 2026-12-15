@@ -1,10 +1,13 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	type ConfigDocument,
+	configDocumentQueryKey,
 	configs,
 	isExternalConflict,
+	type StructuredRequest,
 	structuredConfigs,
 } from "@/lib/ipc/configs";
 import { maskedConfig } from "@/lib/utils/editor-secrets";
@@ -48,6 +51,7 @@ export function useConfigEditorActions(args: {
 	setTab: Dispatch<SetStateAction<"editor" | "diff">>;
 }) {
 	const { t } = useTranslation();
+	const queryClient = useQueryClient();
 	const {
 		base,
 		baseRef,
@@ -70,12 +74,69 @@ export function useConfigEditorActions(args: {
 		setTab,
 	} = args;
 
+	const reloadMutation = useMutation({
+		mutationFn: () =>
+			configs.read(baseRef.current.entry.path, baseRef.current.entry),
+	});
+
+	const rawSaveMutation = useMutation({
+		mutationFn: ({
+			path,
+			content,
+			expectedSha256,
+		}: {
+			path: string;
+			content: string;
+			expectedSha256: string;
+		}) => configs.save(path, content, expectedSha256),
+		onMutate: async () => {
+			await queryClient.cancelQueries({ queryKey: ["configs"] });
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+		},
+	});
+
+	const structuredSaveMutation = useMutation({
+		mutationFn: ({
+			request,
+			draftContent,
+		}: {
+			request: StructuredRequest;
+			draftContent: string;
+		}) => structuredConfigs.save(request, draftContent),
+		onMutate: async () => {
+			await queryClient.cancelQueries({ queryKey: ["configs"] });
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+		},
+	});
+
+	const previewMutation = useMutation({
+		mutationFn: ({
+			request,
+			draftContent,
+		}: {
+			request: StructuredRequest;
+			draftContent: string;
+		}) => structuredConfigs.preview(request, draftContent),
+	});
+
+	function syncCachedDocument(document: ConfigDocument) {
+		const key = configDocumentQueryKey(document.entry.path);
+		if (queryClient.getQueryData(key) !== undefined) {
+			queryClient.setQueryData(key, document);
+		}
+	}
+
 	async function reload(review: boolean) {
 		setBusy(true);
 		try {
-			const current = await configs.read(base.entry.path, base.entry);
+			const current = await reloadMutation.mutateAsync();
 			baseRef.current = current;
 			setBase(current);
+			syncCachedDocument(current);
 			if (!review) {
 				setStructured(null);
 				setStructuredDirty(false);
@@ -106,19 +167,23 @@ export function useConfigEditorActions(args: {
 		setBusy(true);
 		try {
 			const result = structured
-				? await structuredConfigs.save(
-						{
+				? await structuredSaveMutation.mutateAsync({
+						request: {
 							path: base.entry.path,
 							expectedSha256: base.sha256,
 							...structured.patch,
 						},
-						structured.source,
-					)
-				: await configs.save(base.entry.path, draft, base.sha256);
+						draftContent: structured.source,
+					})
+				: await rawSaveMutation.mutateAsync({
+						path: base.entry.path,
+						content: draft,
+						expectedSha256: base.sha256,
+					});
 			const saved = { ...base, content: draft, sha256: result.sha256 };
 			baseRef.current = saved;
 			setBase(saved);
-			const current = await configs.read(base.entry.path, base.entry);
+			const current = await reloadMutation.mutateAsync();
 			if (current.sha256 !== result.sha256) {
 				setConflict(true);
 				setNeedsReview(true);
@@ -128,6 +193,7 @@ export function useConfigEditorActions(args: {
 			}
 			baseRef.current = current;
 			setBase(current);
+			syncCachedDocument(current);
 			setEditorSpans(current.secretSpans);
 			setMaskedDraft(maskedConfig(current.content, current.secretSpans));
 			setConflict(false);
@@ -156,14 +222,14 @@ export function useConfigEditorActions(args: {
 	async function preview(patch: StructuredPatch, toRaw: boolean) {
 		setBusy(true);
 		try {
-			const result = await structuredConfigs.preview(
-				{
+			const result = await previewMutation.mutateAsync({
+				request: {
 					path: base.entry.path,
 					expectedSha256: base.sha256,
 					...patch,
 				},
-				source,
-			);
+				draftContent: source,
+			});
 			setDraft(result.content);
 			setEditorSpans(result.secretSpans);
 			setMaskedDraft(maskedConfig(result.content, result.secretSpans));

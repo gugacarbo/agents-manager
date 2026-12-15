@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
 	Combobox,
@@ -9,7 +9,7 @@ import {
 	ComboboxList,
 } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
-import { environments } from "@/lib/ipc/environments";
+import { environments, sshAliasesQueryKey } from "@/lib/ipc/environments";
 
 export function SshAliasField({
 	id,
@@ -23,26 +23,14 @@ export function SshAliasField({
 	onChange: (value: string) => void;
 }) {
 	const { t } = useTranslation();
-	const [aliases, setAliases] = useState<string[]>([]);
-	const [warnings, setWarnings] = useState<string[]>([]);
-	const [error, setError] = useState("");
-	useEffect(() => {
-		let live = true;
-		environments
-			.listAliases()
-			.then((discovery) => {
-				if (live) {
-					setAliases(discovery.aliases);
-					setWarnings(discovery.warnings);
-				}
-			})
-			.catch((err) => {
-				if (live) setError(environments.message(err));
-			});
-		return () => {
-			live = false;
-		};
-	}, []);
+	const { data, error: queryError } = useQuery({
+		queryKey: sshAliasesQueryKey,
+		queryFn: environments.listAliases,
+		staleTime: 60_000,
+	});
+	const aliases = data?.aliases ?? [];
+	const warnings = data?.warnings ?? [];
+	const error = queryError ? environments.message(queryError) : "";
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id}>{t("environments.sshalias")}</Label>

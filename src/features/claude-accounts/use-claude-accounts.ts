@@ -42,6 +42,7 @@ export function useClaudeSwitcherState(enabled = true) {
 		queryKey: claudeSwitcherQueryKey,
 		queryFn: () => refreshAllClaudeSwitcherQuotas(),
 		enabled,
+		staleTime: 30_000,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		refetchOnReconnect: false,
@@ -61,9 +62,10 @@ export function useClaudeSwitcherSync() {
 			if (!disposed) await queryClient.invalidateQueries(query);
 		};
 
-		void listenClaudeSwitcherStateChanged((state) => {
+		void listenClaudeSwitcherStateChanged(async (state) => {
+			if (disposed) return;
+			await queryClient.cancelQueries(query);
 			if (!disposed) {
-				void queryClient.cancelQueries(query);
 				queryClient.setQueryData(claudeSwitcherQueryKey, state);
 			}
 		})
@@ -74,7 +76,10 @@ export function useClaudeSwitcherSync() {
 				} else {
 					unlisten = stopListening;
 					// Catch updates that landed before the asynchronous subscription was ready.
-					if (queryClient.getQueryState(claudeSwitcherQueryKey)) void refresh();
+					const queryState = queryClient.getQueryState(claudeSwitcherQueryKey);
+					if (queryState && queryState.fetchStatus !== "fetching") {
+						void refresh();
+					}
 				}
 			})
 			.catch(() => {
@@ -97,10 +102,20 @@ export type PendingAction =
 	| { kind: "refresh"; accountId: string }
 	| { kind: "remove"; accountId: string };
 
+interface SwitcherActionContext {
+	dataUpdateCount: number | undefined;
+	previous: SwitcherStateView_Serialize | undefined;
+}
+
 interface SwitcherActionConfig<TArg> {
 	mutationFn: (arg: TArg) => Promise<SwitcherStateView_Serialize>;
 	describe: (arg: TArg) => PendingAction;
 	fallback: string;
+	optimisticUpdate?: (
+		prev: SwitcherStateView_Serialize,
+		arg: TArg,
+	) => SwitcherStateView_Serialize;
+	onAfterSuccess?: () => void;
 }
 
 function useSwitcherAction<TArg>(
@@ -113,16 +128,31 @@ function useSwitcherAction<TArg>(
 	const query = { queryKey: claudeSwitcherQueryKey };
 	const { mutate } = useMutation({
 		mutationFn: config.mutationFn,
-		onMutate: async (arg) => {
+		onMutate: async (arg): Promise<SwitcherActionContext> => {
 			setActionError(null);
 			setPendingAction(config.describe(arg));
 			await queryClient.cancelQueries(query);
-			return queryClient.getQueryState(claudeSwitcherQueryKey)?.dataUpdateCount;
+			const previous =
+				config.optimisticUpdate !== undefined
+					? queryClient.getQueryData<SwitcherStateView_Serialize>(
+							claudeSwitcherQueryKey,
+						)
+					: undefined;
+			if (config.optimisticUpdate && previous !== undefined) {
+				queryClient.setQueryData<SwitcherStateView_Serialize>(
+					claudeSwitcherQueryKey,
+					config.optimisticUpdate(previous, arg),
+				);
+			}
+			const dataUpdateCount = queryClient.getQueryState(
+				claudeSwitcherQueryKey,
+			)?.dataUpdateCount;
+			return { dataUpdateCount, previous };
 		},
-		onSuccess: (nextState, _arg, dataUpdateCount) => {
+		onSuccess: (nextState, _arg, context) => {
 			setActionError(null);
 			const current = queryClient.getQueryState(claudeSwitcherQueryKey);
-			if (current?.dataUpdateCount !== dataUpdateCount) {
+			if (current?.dataUpdateCount !== context?.dataUpdateCount) {
 				// A read completed while this action was pending. Reconcile with the shared state.
 				return queryClient.invalidateQueries(query);
 			}
@@ -130,8 +160,15 @@ function useSwitcherAction<TArg>(
 				claudeSwitcherQueryKey,
 				nextState,
 			);
+			config.onAfterSuccess?.();
 		},
-		onError: (err) => {
+		onError: (err, _arg, context) => {
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData<SwitcherStateView_Serialize>(
+					claudeSwitcherQueryKey,
+					context.previous,
+				);
+			}
 			setActionError(switcherErrorMessage(err, config.fallback));
 		},
 		onSettled: () => {
@@ -174,6 +211,13 @@ export function useClaudeAccounts(enabled = true) {
 			mutationFn: () => addClaudeDesktopAccount(),
 			describe: () => ({ kind: "add" }),
 			fallback: "Could not add a Claude Desktop account.",
+			// Add prepares external sign-in in Claude Desktop; mark stale so returning focus reloads it.
+			onAfterSuccess: () => {
+				void queryClient.invalidateQueries({
+					queryKey: claudeSwitcherQueryKey,
+					refetchType: "none",
+				});
+			},
 		},
 	);
 
@@ -186,6 +230,14 @@ export function useClaudeAccounts(enabled = true) {
 			mutationFn: (accountId) => switchClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "switch", accountId }),
 			fallback: "Could not switch Claude Desktop account.",
+			optimisticUpdate: (prev, accountId) => ({
+				...prev,
+				activeAccountId: accountId,
+				accounts: prev.accounts.map((account) => ({
+					...account,
+					active: account.uuid === accountId,
+				})),
+			}),
 		},
 	);
 
@@ -225,6 +277,10 @@ export function useClaudeAccounts(enabled = true) {
 			mutationFn: (enabled) => setClaudeSshImport(enabled),
 			describe: () => ({ kind: "ssh-import" }),
 			fallback: "Could not update SSH chat import preference.",
+			optimisticUpdate: (prev, sshImport) => ({
+				...prev,
+				sshImport,
+			}),
 		},
 	);
 
@@ -237,6 +293,12 @@ export function useClaudeAccounts(enabled = true) {
 			mutationFn: (accountId) => removeClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "remove", accountId }),
 			fallback: "Could not remove Claude Desktop account.",
+			optimisticUpdate: (prev, accountId) => ({
+				...prev,
+				accounts: prev.accounts.filter((account) => account.uuid !== accountId),
+				activeAccountId:
+					prev.activeAccountId === accountId ? null : prev.activeAccountId,
+			}),
 		},
 	);
 

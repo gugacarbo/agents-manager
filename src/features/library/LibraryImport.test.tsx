@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -5,6 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	LibraryImportCandidate,
@@ -13,20 +15,37 @@ import type {
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryPage } from "./LibraryPage";
 
+function renderWithQuery(ui: ReactNode) {
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+}
+
 async function chooseSelectOption(trigger: HTMLElement, optionName: string) {
 	fireEvent.keyDown(trigger, { key: "Enter" });
 	fireEvent.click(await screen.findByRole("option", { name: optionName }));
 }
 
-const { listMock, discoverMock, importMock } = vi.hoisted(() => ({
-	listMock: vi.fn(),
-	discoverMock: vi.fn(),
-	importMock: vi.fn(),
-}));
+const { listMock, getSourceMock, discoverMock, importMock } = vi.hoisted(
+	() => ({
+		listMock: vi.fn(),
+		getSourceMock: vi.fn(),
+		discoverMock: vi.fn(),
+		importMock: vi.fn(),
+	}),
+);
 
 vi.mock("@/lib/ipc/library", () => ({
+	libraryItemsQueryKey: ["library-items"] as const,
+	librarySourceQueryKey: ["library-source"] as const,
+	libraryItemContentQueryKey: (id: string) => ["library-item", id] as const,
+	libraryImportCandidatesQueryKey: ["library-import-candidates"] as const,
 	library: {
 		list: listMock,
+		getSource: getSourceMock,
 		discoverImportCandidates: discoverMock,
 		importItems: importMock,
 		message: (err: unknown) =>
@@ -104,6 +123,12 @@ describe("LibraryImportPanel", () => {
 
 	beforeEach(() => {
 		listMock.mockReset().mockResolvedValue([]);
+		getSourceMock.mockReset().mockResolvedValue({
+			kind: "local",
+			localPath: null,
+			sshEnvId: null,
+			remotePath: null,
+		});
 		discoverMock
 			.mockReset()
 			.mockResolvedValue({ candidates: sampleCandidates, warnings: [] });
@@ -126,7 +151,7 @@ describe("LibraryImportPanel", () => {
 				},
 			],
 		});
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		expect(await screen.findByText("deploy")).toBeInTheDocument();
@@ -140,7 +165,7 @@ describe("LibraryImportPanel", () => {
 	});
 
 	it("discovers and renders candidates across categories, agents, and sources", async () => {
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		expect(await screen.findByText("deploy")).toBeInTheDocument();
@@ -155,7 +180,7 @@ describe("LibraryImportPanel", () => {
 	});
 
 	it("filters by category, agent, source and renders empty state when none match", async () => {
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		await screen.findByText("deploy");
@@ -173,7 +198,7 @@ describe("LibraryImportPanel", () => {
 
 	it("renders empty state when no candidates are discovered at all", async () => {
 		discoverMock.mockResolvedValueOnce({ candidates: [], warnings: [] });
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		expect(
@@ -201,7 +226,9 @@ describe("LibraryImportPanel", () => {
 		importMock.mockResolvedValueOnce(summary);
 		const onImported = vi.fn().mockResolvedValue(undefined);
 
-		render(<LibraryImportPanel onClose={vi.fn()} onImported={onImported} />);
+		renderWithQuery(
+			<LibraryImportPanel onClose={vi.fn()} onImported={onImported} />,
+		);
 		await screen.findByText("deploy");
 
 		const actionSelect = screen.getByLabelText("Conflict action for deploy");
@@ -230,7 +257,7 @@ describe("LibraryImportPanel", () => {
 	});
 
 	it("blocks submit on duplicate target in selection until renamed or deselected", async () => {
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		await screen.findByText("deploy");
@@ -277,7 +304,7 @@ describe("LibraryImportPanel", () => {
 			failedCount: 0,
 		});
 
-		render(
+		renderWithQuery(
 			<LibraryImportPanel onClose={vi.fn()} onImported={async () => {}} />,
 		);
 		await screen.findByText("claude-settings");
@@ -320,7 +347,7 @@ describe("LibraryImportPanel", () => {
 			failedCount: 0,
 		});
 
-		render(<LibraryPage />);
+		renderWithQuery(<LibraryPage />);
 		const openButton = await screen.findByRole("button", {
 			name: /pull from agents/i,
 		});

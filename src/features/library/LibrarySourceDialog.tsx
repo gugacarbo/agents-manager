@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -27,6 +28,9 @@ import {
 	type LibrarySourceConfig,
 	type LibrarySourceKind,
 	library,
+	libraryImportCandidatesQueryKey,
+	libraryItemsQueryKey,
+	librarySourceQueryKey,
 } from "@/lib/ipc/library";
 
 interface LibrarySourceDialogProps {
@@ -46,23 +50,63 @@ export function LibrarySourceDialog({
 }: LibrarySourceDialogProps) {
 	const { t } = useTranslation();
 	const id = useId();
+	const queryClient = useQueryClient();
 	const [kind, setKind] = useState<LibrarySourceKind>("local");
 	const [localPath, setLocalPath] = useState("");
 	const [sshEnvId, setSshEnvId] = useState("");
 	const [remotePath, setRemotePath] = useState("");
-	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
+	const wasOpen = useRef(false);
 
 	useEffect(() => {
-		if (!open) return;
-		setKind(source?.kind ?? "local");
-		setLocalPath(source?.localPath ?? "");
-		setSshEnvId(source?.sshEnvId ?? sshEnvs[0]?.id ?? "");
-		setRemotePath(source?.remotePath ?? "");
-		setError("");
+		if (open && !wasOpen.current) {
+			setKind(source?.kind ?? "local");
+			setLocalPath(source?.localPath ?? "");
+			setSshEnvId(source?.sshEnvId ?? sshEnvs[0]?.id ?? "");
+			setRemotePath(source?.remotePath ?? "");
+			setError("");
+		}
+		wasOpen.current = open;
 	}, [open, source, sshEnvs]);
 
-	async function handleSave() {
+	const saveMutation = useMutation({
+		mutationFn: (nextConfig: LibrarySourceConfig) =>
+			library.setSource(nextConfig),
+		onMutate: async (nextConfig) => {
+			await queryClient.cancelQueries({ queryKey: librarySourceQueryKey });
+			const previous = queryClient.getQueryData<LibrarySourceConfig>(
+				librarySourceQueryKey,
+			);
+			queryClient.setQueryData<LibrarySourceConfig>(
+				librarySourceQueryKey,
+				nextConfig,
+			);
+			return { previous };
+		},
+		onError: (err, _variables, context) => {
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData(librarySourceQueryKey, context.previous);
+			}
+			setError(library.message(err));
+		},
+		onSuccess: async () => {
+			await onSaved();
+			toast.success(i18n.t("library.librarysourceupdated"));
+			onOpenChange(false);
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: librarySourceQueryKey });
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+			void queryClient.invalidateQueries({ queryKey: ["library-item"] });
+			void queryClient.invalidateQueries({
+				queryKey: libraryImportCandidatesQueryKey,
+			});
+		},
+	});
+
+	const saving = saveMutation.isPending;
+
+	function handleSave() {
 		if (kind === "ssh") {
 			if (!sshEnvId) {
 				setError(t("library.selectansshenvironmentrequired"));
@@ -74,29 +118,19 @@ export function LibrarySourceDialog({
 			}
 		}
 
-		setSaving(true);
 		setError("");
-		try {
-			await library.setSource(
-				kind === "local"
-					? {
-							kind: "local",
-							localPath: localPath.trim() || null,
-						}
-					: {
-							kind: "ssh",
-							sshEnvId,
-							remotePath: remotePath.trim(),
-						},
-			);
-			await onSaved();
-			toast.success(i18n.t("library.librarysourceupdated"));
-			onOpenChange(false);
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setSaving(false);
-		}
+		saveMutation.mutate(
+			kind === "local"
+				? {
+						kind: "local",
+						localPath: localPath.trim() || null,
+					}
+				: {
+						kind: "ssh",
+						sshEnvId,
+						remotePath: remotePath.trim(),
+					},
+		);
 	}
 
 	return (

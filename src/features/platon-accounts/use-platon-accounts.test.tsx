@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
@@ -110,5 +110,36 @@ describe("usePlatonAccounts", () => {
 			result.current.accounts.find((account) => account.id === "key-two")
 				?.usage,
 		).toEqual(second.usage);
+	});
+
+	it("optimistically removes an account and rolls back if removal fails", async () => {
+		const saved = makeAccount("key-one");
+		vi.mocked(api.refreshAllPlatonAccounts).mockResolvedValue([saved]);
+		let rejectRemove: (reason: Error) => void = () => {};
+		vi.mocked(api.removePlatonAccount).mockImplementationOnce(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					rejectRemove = reject;
+				}),
+		);
+		const { result } = renderHook(() => usePlatonAccounts(), { wrapper });
+		await waitFor(() => {
+			expect(result.current.accounts).toHaveLength(1);
+		});
+
+		let removePromise: Promise<void> | undefined;
+		act(() => {
+			removePromise = result.current.removeAccount("key-one");
+		});
+		await waitFor(() => {
+			expect(result.current.accounts).toHaveLength(0);
+		});
+
+		await act(async () => {
+			rejectRemove(new Error("Delete failed"));
+			await removePromise;
+		});
+		expect(result.current.accounts).toHaveLength(1);
+		expect(result.current.actionError).toBe("Delete failed");
 	});
 });

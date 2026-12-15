@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,68 +30,89 @@ import {
 	setQuotaRefreshInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
-import { i18n } from "@/lib/i18n";
-import { appPreferencesQueryKey } from "@/lib/ipc/preferences";
+import {
+	type AppPreferences,
+	appPreferencesQueryKey,
+} from "@/lib/ipc/preferences";
 import { QuotaGaugePreview } from "./QuotaGaugePreview";
 
-function isValidIntervalInput(value: string): boolean {
-	const minutes = Number(value);
-	return (
-		value.trim() !== "" &&
-		Number.isInteger(minutes) &&
-		minutes >= QUOTA_REFRESH_MIN_MINUTES &&
-		minutes <= QUOTA_REFRESH_MAX_MINUTES
-	);
-}
+const [MIN, MAX] = [QUOTA_REFRESH_MIN_MINUTES, QUOTA_REFRESH_MAX_MINUTES];
+
+const isValidIntervalInput = (raw: string) => {
+	const n = Number(raw);
+	return raw.trim() !== "" && Number.isInteger(n) && n >= MIN && n <= MAX;
+};
 
 export function QuotaDisplaySetting() {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const quotaDisplay = useQuotaDisplay();
+	const prefsKey = appPreferencesQueryKey;
 
-	/** Persists the interval; cache updates on success, toast + rollback (inside the hook) on failure. */
-	function saveRefreshInterval(next: QuotaRefreshIntervalMinutes) {
-		void setQuotaRefreshInterval(next, (saved) => {
-			queryClient.setQueryData(appPreferencesQueryKey, saved);
-		}).catch(() => {
-			toast.error(i18n.t("settings.couldnotsavequotarefreshinterval"));
-		});
-	}
+	/** Persists the interval with optimistic AppPreferences cache update + rollback on failure. */
+	const refreshIntervalMutation = useMutation({
+		mutationFn: async (next: QuotaRefreshIntervalMinutes) => {
+			let saved: AppPreferences | undefined;
+			await setQuotaRefreshInterval(next, (prefs) => {
+				saved = prefs;
+			});
+			return saved;
+		},
+		onMutate: async (next) => {
+			await queryClient.cancelQueries({ queryKey: prefsKey });
+			const prev = queryClient.getQueryData<AppPreferences>(prefsKey);
+			if (prev)
+				queryClient.setQueryData<AppPreferences>(prefsKey, {
+					...prev,
+					quotaRefreshIntervalMins: next,
+				});
+			return { previous: prev };
+		},
+		onError: (_err, _next, context) => {
+			if (context?.previous !== undefined)
+				queryClient.setQueryData(prefsKey, context.previous);
+			toast.error(t("settings.couldnotsavequotarefreshinterval"));
+		},
+		onSuccess: (saved) => saved && queryClient.setQueryData(prefsKey, saved),
+		onSettled: () => void queryClient.invalidateQueries({ queryKey: prefsKey }),
+	});
 	const refreshInterval = useQuotaRefreshInterval();
 	const pollingEnabled = refreshInterval !== null;
-	const [minutesInput, setMinutesInput] = useState(() =>
-		String(refreshInterval ?? 3),
-	);
+	const defaultMinutes = String(refreshInterval ?? 3);
+	const [minutesInput, setMinutesInput] = useState(defaultMinutes);
 	const [intervalTouched, setIntervalTouched] = useState(false);
 	const [intervalError, setIntervalError] = useState<string | null>(null);
+	const inputValid = isValidIntervalInput(minutesInput);
+	const currentMinutes = inputValid ? Number(minutesInput) : 3;
+	const pending = refreshIntervalMutation.isPending;
+	const errorId = intervalError ? "quota-refresh-interval-error" : undefined;
 
 	useEffect(() => {
-		setMinutesInput(String(refreshInterval ?? 3));
+		setMinutesInput(defaultMinutes);
 		setIntervalError(null);
-	}, [refreshInterval]);
+	}, [defaultMinutes]);
+
+	function commitInterval(next: QuotaRefreshIntervalMinutes) {
+		if (refreshIntervalMutation.isPending) return;
+		setIntervalError(null);
+		refreshIntervalMutation.mutate(next);
+	}
 
 	function saveInterval(raw: string) {
-		if (!isValidIntervalInput(raw)) {
-			setIntervalError(t("settings.quotarefreshintervalinvalid"));
-			return;
-		}
-		setIntervalError(null);
-		saveRefreshInterval(Number(raw));
+		if (refreshIntervalMutation.isPending) return;
+		if (isValidIntervalInput(raw)) commitInterval(Number(raw));
+		else setIntervalError(t("settings.quotarefreshintervalinvalid"));
 	}
 
 	function stepInterval(delta: number) {
-		const current = isValidIntervalInput(minutesInput)
-			? Number(minutesInput)
-			: 3;
-		const next = Math.min(
-			QUOTA_REFRESH_MAX_MINUTES,
-			Math.max(QUOTA_REFRESH_MIN_MINUTES, current + delta),
-		);
+		if (refreshIntervalMutation.isPending) return;
+		const next = Math.min(MAX, Math.max(MIN, currentMinutes + delta));
 		setIntervalTouched(true);
 		setMinutesInput(String(next));
-		setIntervalError(null);
-		saveRefreshInterval(next);
+		commitInterval(next);
 	}
+
+	const onToggle = (c: boolean) => commitInterval(c ? currentMinutes : null);
 	return (
 		<section aria-labelledby="quota-heading" className="space-y-3">
 			<h2
@@ -113,7 +134,7 @@ export function QuotaDisplaySetting() {
 						try {
 							setQuotaDisplay(value as QuotaDisplay);
 						} catch {
-							toast.error(i18n.t("settings.couldnotsavequotadisplay"));
+							toast.error(t("settings.couldnotsavequotadisplay"));
 						}
 					}}
 				>
@@ -155,10 +176,7 @@ export function QuotaDisplaySetting() {
 									<InputGroupButton
 										size="icon-xs"
 										aria-label={t("settings.decreasequotarefreshinterval")}
-										disabled={
-											!isValidIntervalInput(minutesInput) ||
-											Number(minutesInput) <= QUOTA_REFRESH_MIN_MINUTES
-										}
+										disabled={pending || !inputValid || currentMinutes <= MIN}
 										onClick={() => stepInterval(-1)}
 									>
 										<Minus aria-hidden="true" />
@@ -170,26 +188,22 @@ export function QuotaDisplaySetting() {
 									pattern="[0-9]*"
 									aria-label={t("settings.quotarefreshintervalminutes")}
 									aria-invalid={intervalError !== null}
-									aria-describedby={
-										intervalError ? "quota-refresh-interval-error" : undefined
-									}
+									aria-describedby={errorId}
+									disabled={pending}
 									className="text-center tabular-nums"
 									value={minutesInput}
-									onChange={(event) => {
+									onChange={(e) => {
 										setIntervalTouched(true);
-										setMinutesInput(event.target.value);
+										setMinutesInput(e.target.value);
 										setIntervalError(null);
 									}}
-									onBlur={(event) => {
-										if (intervalTouched) saveInterval(event.target.value);
+									onBlur={(e) => {
+										if (intervalTouched) saveInterval(e.target.value);
 									}}
-									onKeyDown={(event) => {
-										if (event.key === "ArrowUp") {
-											event.preventDefault();
-											stepInterval(1);
-										} else if (event.key === "ArrowDown") {
-											event.preventDefault();
-											stepInterval(-1);
+									onKeyDown={(e) => {
+										if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+											e.preventDefault();
+											stepInterval(e.key === "ArrowUp" ? 1 : -1);
 										}
 									}}
 								/>
@@ -197,10 +211,7 @@ export function QuotaDisplaySetting() {
 									<InputGroupButton
 										size="icon-xs"
 										aria-label={t("settings.increasequotarefreshinterval")}
-										disabled={
-											!isValidIntervalInput(minutesInput) ||
-											Number(minutesInput) >= QUOTA_REFRESH_MAX_MINUTES
-										}
+										disabled={pending || !inputValid || currentMinutes >= MAX}
 										onClick={() => stepInterval(1)}
 									>
 										<Plus aria-hidden="true" />
@@ -212,15 +223,8 @@ export function QuotaDisplaySetting() {
 						<Switch
 							aria-label={t("settings.automaticquotaupdates")}
 							checked={pollingEnabled}
-							onCheckedChange={(checked) => {
-								saveRefreshInterval(
-									checked
-										? isValidIntervalInput(minutesInput)
-											? Number(minutesInput)
-											: 3
-										: null,
-								);
-							}}
+							disabled={pending}
+							onCheckedChange={onToggle}
 						/>
 					</div>
 				</div>

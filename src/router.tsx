@@ -22,6 +22,7 @@ import {
 	RouteErrorFallback,
 	RouteNotFoundFallback,
 } from "@/components/shell/GlobalRouteFallback";
+import { SidebarSystemMonitor } from "@/components/shell/SidebarSystemMonitor";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import {
 	Breadcrumb,
@@ -63,6 +64,7 @@ import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { LibraryPage } from "@/features/library";
 import { ProjectsPage } from "@/features/projects";
+import { SystemMonitorPage } from "@/features/system-monitor";
 import { useAppUpdater } from "@/lib/hooks/use-app-updater";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
@@ -95,15 +97,13 @@ function RootLayout() {
 			return false;
 		}
 	});
-	function toggleFavoriteLimits() {
+	const toggleFavoriteLimits = () => {
 		const next = !compactFavorites;
 		setCompactFavorites(next);
 		try {
 			localStorage.setItem("favorite-limits-compact", String(next));
-		} catch {
-			/* Session state remains available. */
-		}
-	}
+		} catch {}
+	};
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const pathname = useLocation({ select: (location) => location.pathname });
@@ -123,6 +123,8 @@ function RootLayout() {
 		queryKey: appPreferencesQueryKey,
 		queryFn: getAppPreferences,
 		enabled: desktop,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
 	});
 	const trayShortcut = preferences?.trayShortcut ?? null;
 
@@ -160,26 +162,26 @@ function RootLayout() {
 		...link,
 		label: t(labelKey),
 	}));
-	const currentSection = links.find(({ to }) => to === activeSection);
+	const currentSection =
+		links.find(({ to }) => to === activeSection) ??
+		(section === "system-monitor"
+			? { label: t("routes.systemmonitor") }
+			: undefined);
 	const isConfiguration =
 		section === "agents" || pathname.startsWith("/projects/");
 
 	const toolbarActions = (
-		<>
-			<CommandPalette
-				navigationItems={links}
-				onNavigate={(path) => {
-					void navigate({ to: path });
-				}}
-				onRefreshAgents={() => {
-					void queryClient.invalidateQueries(
-						{ queryKey: agentsQueryKey },
-						{ cancelRefetch: false },
-					);
-					void navigate({ to: "/" });
-				}}
-			/>
-		</>
+		<CommandPalette
+			navigationItems={links}
+			onNavigate={(path) => void navigate({ to: path })}
+			onRefreshAgents={() => {
+				void queryClient.invalidateQueries(
+					{ queryKey: agentsQueryKey },
+					{ cancelRefetch: false },
+				);
+				void navigate({ to: "/" });
+			}}
+		/>
 	);
 
 	const breadcrumb = (
@@ -224,9 +226,7 @@ function RootLayout() {
 					<Button
 						type="button"
 						className="sr-only z-20 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-						onClick={() => {
-							document.getElementById("main-content")?.focus();
-						}}
+						onClick={() => document.getElementById("main-content")?.focus()}
 					>
 						{t("routes.skiptocontent")}
 					</Button>
@@ -294,6 +294,11 @@ function RootLayout() {
 								<FavoriteSidebarAccounts compact={compactFavorites} />
 							</div>
 						) : null}
+						{desktop ? (
+							<SidebarSystemMonitor
+								onOpenHistory={() => void navigate({ to: "/system-monitor" })}
+							/>
+						) : null}
 						<SidebarFooter className="flex p-2">
 							<AppPreferencesMenu showTrayOption={desktop} />
 						</SidebarFooter>
@@ -316,14 +321,16 @@ function RootLayout() {
 								isInstalling={appUpdater.isInstalling}
 								downloadProgress={appUpdater.downloadProgress}
 								onInstall={() => {
-									void appUpdater.installUpdate().catch((error: unknown) => {
-										toast.error(formatUpdateError(error, "install"));
-									});
+									void appUpdater
+										.installUpdate()
+										.catch((err: unknown) =>
+											toast.error(formatUpdateError(err, "install")),
+										);
 								}}
 								onDismiss={() => {
-									const version = appUpdater.update?.version ?? null;
-									setDismissedUpdateVersion(version);
-									dismissUpdateVersion(version);
+									const v = appUpdater.update?.version ?? null;
+									setDismissedUpdateVersion(v);
+									dismissUpdateVersion(v);
 								}}
 							/>
 						) : null}
@@ -376,7 +383,6 @@ const demoRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/demo",
 	beforeLoad: () => {
-		// Mirror /accounts: the diff demo is a web-only preview surface.
 		if (isTauriRuntime()) throw redirect({ to: "/", replace: true });
 	},
 	component: DiffDemoPage,
@@ -384,17 +390,15 @@ const demoRoute = createRoute({
 const agentRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/agents/$agentKind",
-	component: AgentRoute,
+	component: () => {
+		const kind = agentKindSchema.safeParse(agentRoute.useParams().agentKind);
+		return kind.success ? (
+			<AgentConfigsPage agentKind={kind.data} />
+		) : (
+			<DefaultNotFound />
+		);
+	},
 });
-function AgentRoute() {
-	const { agentKind } = agentRoute.useParams();
-	const kind = agentKindSchema.safeParse(agentKind);
-	return kind.success ? (
-		<AgentConfigsPage agentKind={kind.data} />
-	) : (
-		<DefaultNotFound />
-	);
-}
 const projectsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/projects",
@@ -403,50 +407,54 @@ const projectsRoute = createRoute({
 const projectAgentRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/projects/$projectId/agents/$agentKind",
-	component: ProjectAgentRoute,
+	component: () => {
+		const { projectId, agentKind } = projectAgentRoute.useParams();
+		const kind = agentKindSchema.safeParse(agentKind);
+		return kind.success ? (
+			<AgentConfigsPage agentKind={kind.data} projectId={projectId} />
+		) : (
+			<DefaultNotFound />
+		);
+	},
 });
-function ProjectAgentRoute() {
-	const { projectId, agentKind } = projectAgentRoute.useParams();
-	const kind = agentKindSchema.safeParse(agentKind);
-	return kind.success ? (
-		<AgentConfigsPage agentKind={kind.data} projectId={projectId} />
-	) : (
-		<DefaultNotFound />
-	);
-}
 const libraryRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/library",
 	component: LibraryPage,
 });
+function requireDesktop() {
+	if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
+}
+
 const accountsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/accounts",
-	beforeLoad: () => {
-		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
-	},
+	beforeLoad: requireDesktop,
 	component: CodingPlansPage,
 });
 const claudeAccountsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/accounts/claude",
-	beforeLoad: () => {
-		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
-	},
+	beforeLoad: requireDesktop,
 	component: () => <CodingPlansPage initialProvider="claude" />,
 });
 const codexAccountsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/accounts/codex",
-	beforeLoad: () => {
-		if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
-	},
+	beforeLoad: requireDesktop,
 	component: () => <CodingPlansPage initialProvider="codex" />,
+});
+const systemMonitorRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/system-monitor",
+	beforeLoad: requireDesktop,
+	component: SystemMonitorPage,
 });
 const routeTree = rootRoute.addChildren([
 	accountsRoute,
 	claudeAccountsRoute,
 	codexAccountsRoute,
+	systemMonitorRoute,
 	indexRoute,
 	editorRoute,
 	demoRoute,
@@ -458,13 +466,7 @@ const routeTree = rootRoute.addChildren([
 
 function DefaultNotFound() {
 	const navigate = useNavigate();
-	return (
-		<RouteNotFoundFallback
-			onGoHome={() => {
-				void navigate({ to: "/" });
-			}}
-		/>
-	);
+	return <RouteNotFoundFallback onGoHome={() => void navigate({ to: "/" })} />;
 }
 
 export function createAppRouter(history?: RouterHistory) {
@@ -476,8 +478,4 @@ export function createAppRouter(history?: RouterHistory) {
 	});
 }
 
-if (import.meta.hot) {
-	import.meta.hot.accept(() => {
-		window.location.reload();
-	});
-}
+import.meta.hot?.accept(() => window.location.reload());

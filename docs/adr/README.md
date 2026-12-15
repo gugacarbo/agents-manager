@@ -24,3 +24,4 @@
 | [ADR-0018](0018-armazenar-credenciais-da-platon-para-monitoramento-de-cotas.md) | Armazenar credenciais da Platon para monitoramento de cotas | accepted |
 | [ADR-0019](0019-armazenar-coding-plans-em-cofre-ssh-criptografado-sem-clone-local.md) | Armazenar coding plans em cofre SSH criptografado sem clone local | proposed |
 | [ADR-0020](0020-adotar-i18next-com-catalogos-empacotados-para-a-interface-react.md) | Adotar i18next com catálogos empacotados para a interface React | accepted |
+| [ADR-0021](0021-persistir-historico-de-telemetria-do-sistema-em-sqlite-embarcado.md) | Persistir histórico de telemetria do sistema em SQLite embarcado | accepted |

@@ -15,6 +15,7 @@ mod preferences;
 mod projects;
 pub mod remote;
 mod ssh;
+pub mod system_monitor;
 mod tray;
 
 pub use agents::*;
@@ -33,6 +34,7 @@ pub(crate) use preferences::load_initial_preferences;
 pub use preferences::*;
 pub use projects::*;
 pub use ssh::*;
+pub use system_monitor::*;
 pub use tray::*;
 
 use agents_manager_core::domain::{

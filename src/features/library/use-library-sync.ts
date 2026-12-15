@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { i18n } from "@/lib/i18n";
-import { environments, type SshEnvironment } from "@/lib/ipc/environments";
+import {
+	environments,
+	environmentsQueryKey,
+	type SshEnvironment,
+} from "@/lib/ipc/environments";
 import {
 	type LibraryItem,
 	library,
+	libraryImportCandidatesQueryKey,
+	libraryItemContentQueryKey,
+	libraryItemsQueryKey,
 	type SyncPreview,
 	type SyncSelection,
 } from "@/lib/ipc/library";
-import { type Project, projects } from "@/lib/ipc/projects";
+import { projects, projectsQueryKey } from "@/lib/ipc/projects";
 import { selectionKey } from "./SyncDestinations";
 
 /**
@@ -63,14 +71,33 @@ interface UseLibrarySyncArgs {
 	onClose: () => void;
 }
 
+interface PreviewVariables {
+	itemId: string;
+	requestedTargets: SyncSelection[];
+	generation: number;
+}
+
+interface ApplyVariables {
+	itemId: string;
+	targets: {
+		selection: SyncSelection;
+		expectedSha256: string | null | undefined;
+	}[];
+}
+
+interface UnlinkVariables {
+	itemId: string;
+	path: string;
+	sshEnvId?: string | null;
+}
+
 export function useLibrarySync({
 	item,
 	sshEnvs,
 	onRefresh,
 	onClose,
 }: UseLibrarySyncArgs) {
-	const [projectList, setProjectList] = useState<Project[]>([]);
-	const [loadedSshEnvs, setLoadedSshEnvs] = useState<SshEnvironment[]>([]);
+	const queryClient = useQueryClient();
 	const [targetsState, setTargetsState] = useState<SyncSelection[]>([]);
 	const inspectGeneration = useRef(0);
 	function setTargets(next: SyncSelection[]) {
@@ -81,28 +108,21 @@ export function useLibrarySync({
 	const [error, setError] = useState("");
 	const [results, setResults] = useState<string[]>([]);
 	const [deleting, setDeleting] = useState(false);
-	const [busy, setBusy] = useState(false);
 
-	const resolvedSshEnvs = sshEnvs ?? loadedSshEnvs;
+	const projectsQuery = useQuery({
+		queryKey: projectsQueryKey,
+		queryFn: projects.list,
+		staleTime: 30_000,
+	});
+	const envsQuery = useQuery({
+		queryKey: environmentsQueryKey,
+		queryFn: environments.list,
+		enabled: sshEnvs === undefined,
+		staleTime: 30_000,
+	});
 
-	useEffect(() => {
-		let active = true;
-		Promise.all([
-			projects.list().catch(() => [] as Project[]),
-			sshEnvs !== undefined
-				? Promise.resolve(sshEnvs)
-				: environments.list().catch(() => [] as SshEnvironment[]),
-		]).then(([nextProjects, nextEnvs]) => {
-			if (!active) return;
-			setProjectList(nextProjects);
-			if (sshEnvs === undefined) {
-				setLoadedSshEnvs(nextEnvs);
-			}
-		});
-		return () => {
-			active = false;
-		};
-	}, [sshEnvs]);
+	const projectList = projectsQuery.data ?? [];
+	const resolvedSshEnvs = sshEnvs ?? envsQuery.data ?? [];
 
 	function toggle(option: SyncSelection) {
 		inspectGeneration.current += 1;
@@ -127,46 +147,31 @@ export function useLibrarySync({
 		setPreview(null);
 	}
 
-	async function inspect() {
-		const generation = ++inspectGeneration.current;
-		const requestedTargets = targetsState;
-		setBusy(true);
-		try {
-			const result = await library.preview(item.id, requestedTargets);
-			if (generation !== inspectGeneration.current) {
+	const previewMutation = useMutation({
+		mutationFn: ({ itemId, requestedTargets }: PreviewVariables) =>
+			library.preview(itemId, requestedTargets),
+		onSuccess: (result, variables) => {
+			if (variables.generation !== inspectGeneration.current) {
 				return;
 			}
-			if (!matchPreviewToSelections(requestedTargets, result)) {
-				throw new Error(i18n.t("library.previewmismatch"));
+			if (!matchPreviewToSelections(variables.requestedTargets, result)) {
+				setError(i18n.t("library.previewmismatch"));
+				return;
 			}
 			setPreview(result);
 			setError("");
-		} catch (err) {
-			if (generation === inspectGeneration.current) {
+		},
+		onError: (err, variables) => {
+			if (variables.generation === inspectGeneration.current) {
 				setError(library.message(err));
 			}
-		} finally {
-			if (generation === inspectGeneration.current) {
-				setBusy(false);
-			}
-		}
-	}
+		},
+	});
 
-	async function apply() {
-		if (!preview) return;
-		setBusy(true);
-		try {
-			const matched = matchPreviewToSelections(targetsState, preview);
-			if (!matched) {
-				throw new Error(i18n.t("library.previewmismatch"));
-			}
-			const output = await library.apply(
-				item.id,
-				matched.map((selection, index) => ({
-					selection,
-					expectedSha256: preview[index]?.expectedSha256,
-				})),
-			);
+	const applyMutation = useMutation({
+		mutationFn: ({ itemId, targets }: ApplyVariables) =>
+			library.apply(itemId, targets),
+		onSuccess: async (output) => {
 			setResults(
 				output.map((result) =>
 					result.applied
@@ -189,41 +194,141 @@ export function useLibrarySync({
 			}
 			setPreview(null);
 			await onRefresh();
-		} catch (err) {
+		},
+		onError: (err) => {
 			const message = library.message(err);
 			setError(message);
 			toast.error(message);
 			setPreview(null);
 			void onRefresh();
-		} finally {
-			setBusy(false);
-		}
-	}
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+		},
+	});
 
-	async function unlink(path: string, sshEnvId?: string | null) {
-		try {
-			await library.unlink(item.id, path, sshEnvId);
-			toast.success(i18n.t("library.targetunlinked"));
-			await onRefresh();
-		} catch (err) {
+	const unlinkMutation = useMutation({
+		mutationFn: ({ itemId, path, sshEnvId }: UnlinkVariables) =>
+			library.unlink(itemId, path, sshEnvId),
+		onMutate: async (variables) => {
+			await queryClient.cancelQueries({ queryKey: libraryItemsQueryKey });
+			const previous =
+				queryClient.getQueryData<LibraryItem[]>(libraryItemsQueryKey);
+			if (previous !== undefined) {
+				queryClient.setQueryData<LibraryItem[]>(
+					libraryItemsQueryKey,
+					previous.map((entry) =>
+						entry.id === variables.itemId
+							? {
+									...entry,
+									targets: entry.targets.filter(
+										(target) =>
+											!(
+												target.path === variables.path &&
+												(target.sshEnvId ?? null) ===
+													(variables.sshEnvId ?? null)
+											),
+									),
+								}
+							: entry,
+					),
+				);
+			}
+			return { previous };
+		},
+		onError: (err, _variables, context) => {
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData(libraryItemsQueryKey, context.previous);
+			}
 			const message = library.message(err);
 			setError(message);
 			toast.error(message);
-		}
-	}
+		},
+		onSuccess: async () => {
+			toast.success(i18n.t("library.targetunlinked"));
+			await onRefresh();
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+		},
+	});
 
-	async function remove() {
-		try {
-			await library.delete(item.id);
+	const deleteMutation = useMutation({
+		mutationFn: (itemId: string) => library.delete(itemId),
+		onMutate: async (itemId) => {
+			await queryClient.cancelQueries({ queryKey: libraryItemsQueryKey });
+			const previous =
+				queryClient.getQueryData<LibraryItem[]>(libraryItemsQueryKey);
+			if (previous !== undefined) {
+				queryClient.setQueryData<LibraryItem[]>(
+					libraryItemsQueryKey,
+					previous.filter((entry) => entry.id !== itemId),
+				);
+			}
+			return { previous };
+		},
+		onError: (err, _itemId, context) => {
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData(libraryItemsQueryKey, context.previous);
+			}
+			const message = library.message(err);
+			setError(message);
+			toast.error(message);
+		},
+		onSuccess: async () => {
 			toast.success(i18n.t("library.libraryitemdeleted"));
 			await onRefresh();
 			onClose();
-		} catch (err) {
-			const message = library.message(err);
+		},
+		onSettled: (_data, _error, itemId) => {
+			queryClient.removeQueries({
+				queryKey: libraryItemContentQueryKey(itemId),
+			});
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+			void queryClient.invalidateQueries({
+				queryKey: libraryImportCandidatesQueryKey,
+			});
+		},
+	});
+
+	function inspect() {
+		const generation = ++inspectGeneration.current;
+		previewMutation.mutate({
+			itemId: item.id,
+			requestedTargets: targetsState,
+			generation,
+		});
+	}
+
+	function apply() {
+		if (!preview) return;
+		const matched = matchPreviewToSelections(targetsState, preview);
+		if (!matched) {
+			const message = i18n.t("library.previewmismatch");
 			setError(message);
 			toast.error(message);
+			setPreview(null);
+			void onRefresh();
+			return;
 		}
+		applyMutation.mutate({
+			itemId: item.id,
+			targets: matched.map((selection, index) => ({
+				selection,
+				expectedSha256: preview[index]?.expectedSha256,
+			})),
+		});
 	}
+
+	function unlink(path: string, sshEnvId?: string | null) {
+		unlinkMutation.mutate({ itemId: item.id, path, sshEnvId });
+	}
+
+	function remove() {
+		deleteMutation.mutate(item.id);
+	}
+
+	const busy = previewMutation.isPending || applyMutation.isPending;
 
 	return {
 		projectList,

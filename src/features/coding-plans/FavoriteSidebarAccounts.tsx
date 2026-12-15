@@ -8,6 +8,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { QuotaHexGauge } from "@/components/widgets/QuotaHexGauge";
+import { useCodexAccounts } from "@/features/codex-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
 import {
@@ -18,10 +19,6 @@ import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
-import {
-	codexAccountsQueryKey,
-	refreshAllCodexAccountQuotas,
-} from "@/lib/ipc/codex-accounts";
 import {
 	metaAccountsQueryKey,
 	refreshAllMetaAccounts,
@@ -50,17 +47,14 @@ export function FavoriteSidebarAccounts({
 	const refetchInterval = quotaRefetchInterval(refreshInterval);
 	// Canonical queries shared with the Coding Plans page: mounting the
 	// sidebar keeps Codex/Platon quotas fresh even outside the page.
-	const codex = useQuery({
-		queryKey: codexAccountsQueryKey,
-		queryFn: () => refreshAllCodexAccountQuotas(),
-		enabled: favorites.some((id) => id.startsWith("codex:")),
-		refetchInterval,
-		retry: false,
-	});
+	const codex = useCodexAccounts(
+		favorites.some((id) => id.startsWith("codex:")),
+	);
 	const platon = useQuery({
 		queryKey: platonAccountsQueryKey,
 		queryFn: () => refreshAllPlatonAccounts(),
 		enabled: favorites.some((id) => id.startsWith("platon:")),
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
@@ -68,6 +62,7 @@ export function FavoriteSidebarAccounts({
 		queryKey: metaAccountsQueryKey,
 		queryFn: () => refreshAllMetaAccounts(),
 		enabled: favorites.some((id) => id.startsWith("meta:")),
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
@@ -75,11 +70,12 @@ export function FavoriteSidebarAccounts({
 		queryKey: openRouterAccountsQueryKey,
 		queryFn: () => refreshAllOpenRouterAccounts(),
 		enabled: favorites.some((id) => id.startsWith("openrouter:")),
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
 	const entries = favoriteSidebarEntries(
-		codex.data ?? [],
+		codex.accounts,
 		platon.data ?? [],
 		favorites,
 		meta.data ?? [],

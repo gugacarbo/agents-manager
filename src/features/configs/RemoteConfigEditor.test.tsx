@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	act,
 	cleanup,
@@ -8,6 +9,27 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RemoteConfigEditor } from "./RemoteConfigEditor";
+
+function renderWithQueryClient(ui: React.ReactElement) {
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false },
+			mutations: { retry: false },
+		},
+	});
+	const view = render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+	return {
+		...view,
+		rerender: (nextUi: React.ReactElement) =>
+			view.rerender(
+				<QueryClientProvider client={queryClient}>
+					{nextUi}
+				</QueryClientProvider>,
+			),
+	};
+}
 
 const { api } = vi.hoisted(() => ({
 	api: {
@@ -88,7 +110,9 @@ async function prepare() {
 	api.list.mockResolvedValue([entry]);
 	api.read.mockResolvedValue(doc);
 	api.review.mockResolvedValue(review);
-	render(<RemoteConfigEditor environmentId="env" agent="codex" />);
+	renderWithQueryClient(
+		<RemoteConfigEditor environmentId="env" agent="codex" />,
+	);
 	fireEvent.click(await screen.findByRole("button", { name: "Codex config" }));
 	const editor = await screen.findByRole("textbox", {
 		name: "Remote configuration editor",
@@ -134,7 +158,9 @@ describe("remote config editor", () => {
 			originalSecretSpans: [],
 			proposedSecretSpans: [],
 		});
-		render(<RemoteConfigEditor environmentId="env" agent="codex" />);
+		renderWithQueryClient(
+			<RemoteConfigEditor environmentId="env" agent="codex" />,
+		);
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Codex config" }),
 		);
@@ -157,7 +183,9 @@ describe("remote config editor", () => {
 	it("reports unreadable files without opening or enabling a save", async () => {
 		api.list.mockResolvedValue([entry]);
 		api.read.mockRejectedValue("Permission denied");
-		render(<RemoteConfigEditor environmentId="env" agent="codex" />);
+		renderWithQueryClient(
+			<RemoteConfigEditor environmentId="env" agent="codex" />,
+		);
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Codex config" }),
 		);
@@ -275,7 +303,7 @@ describe("remote config editor", () => {
 				resolve = done;
 			}),
 		);
-		const view = render(
+		const view = renderWithQueryClient(
 			<RemoteConfigEditor environmentId="old" agent="codex" />,
 		);
 		fireEvent.click(
@@ -300,7 +328,9 @@ describe("remote config editor", () => {
 			entry: item,
 			content: '{"projects":{"x":1},"other":1}',
 		});
-		render(<RemoteConfigEditor environmentId="env" agent="claude-code" />);
+		renderWithQueryClient(
+			<RemoteConfigEditor environmentId="env" agent="claude-code" />,
+		);
 		fireEvent.click(
 			await screen.findByRole("button", { name: ".claude.json" }),
 		);

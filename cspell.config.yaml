@@ -165,3 +165,16 @@ words:
   - targetstatusnotlinked
   - targetstatusnotverified
   - targetstatusunlinked
+  - amdgpu
+  - celsius
+  - diskstats
+  - hwmon
+  - libsqlite
+  - loadavg
+  - nvidia
+  - rapl
+  - rusqlite
+  - sparklines
+  - statvfs
+  - sysfs
+  - vram

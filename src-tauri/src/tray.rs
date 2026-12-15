@@ -1151,6 +1151,16 @@ impl TrayController {
                 format_tray_tooltip(&TrayUsageSnapshot::Offline),
             ),
         };
+        let has_usage_data = primary_snapshot.has_usage_data();
+        let prev_has_usage_data = HAS_PRIMARY_USAGE_DATA.swap(has_usage_data, Ordering::SeqCst);
+        if has_usage_data
+            && !prev_has_usage_data
+            && SWITCHING_COUNT.load(Ordering::SeqCst) == 0
+            && LOADING_COUNT.load(Ordering::SeqCst) > 0
+        {
+            // Stop any active loading spinner immediately now that usage data is available.
+            ANIM_GEN.fetch_add(1, Ordering::SeqCst);
+        }
         let bottleneck =
             resolve_weekly_bottleneck(&primary_snapshot, self.primary_weekly_bottleneck);
         self.primary_weekly_bottleneck = bottleneck;
@@ -1235,6 +1245,8 @@ static SWITCHING_COUNT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(unix)]
 static LOADING_COUNT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(unix)]
+static HAS_PRIMARY_USAGE_DATA: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
 static ANIM_GEN: AtomicU64 = AtomicU64::new(0);
 #[cfg(unix)]
 static SWITCHING_FRAMES: OnceLock<Vec<TrayFrame>> = OnceLock::new();
@@ -1244,21 +1256,34 @@ static LOADING_FRAMES: OnceLock<Vec<TrayFrame>> = OnceLock::new();
 const ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(83);
 
 #[cfg(unix)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrayAnimKind {
     Loading,
     Switching,
 }
 
 #[cfg(unix)]
-fn active_anim_kind() -> Option<TrayAnimKind> {
-    if SWITCHING_COUNT.load(Ordering::SeqCst) > 0 {
+fn resolve_anim_kind(
+    switching_count: usize,
+    loading_count: usize,
+    has_primary_usage_data: bool,
+) -> Option<TrayAnimKind> {
+    if switching_count > 0 {
         Some(TrayAnimKind::Switching)
-    } else if LOADING_COUNT.load(Ordering::SeqCst) > 0 {
+    } else if loading_count > 0 && !has_primary_usage_data {
         Some(TrayAnimKind::Loading)
     } else {
         None
     }
+}
+
+#[cfg(unix)]
+fn active_anim_kind() -> Option<TrayAnimKind> {
+    resolve_anim_kind(
+        SWITCHING_COUNT.load(Ordering::SeqCst),
+        LOADING_COUNT.load(Ordering::SeqCst),
+        HAS_PRIMARY_USAGE_DATA.load(Ordering::SeqCst),
+    )
 }
 
 #[cfg(unix)]
@@ -1337,13 +1362,16 @@ fn sync_tray_animation() {
 #[cfg_attr(not(unix), allow(dead_code))]
 pub struct TrayActivityGuard {
     #[cfg(unix)]
-    kind: TrayAnimKind,
+    kind: Option<TrayAnimKind>,
 }
 
 #[cfg(unix)]
 impl Drop for TrayActivityGuard {
     fn drop(&mut self) {
-        match self.kind {
+        let Some(kind) = self.kind else {
+            return;
+        };
+        match kind {
             TrayAnimKind::Switching => {
                 SWITCHING_COUNT.fetch_sub(1, Ordering::SeqCst);
             }
@@ -1361,17 +1389,21 @@ pub fn begin_account_switch() -> TrayActivityGuard {
     SWITCHING_COUNT.fetch_add(1, Ordering::SeqCst);
     sync_tray_animation();
     TrayActivityGuard {
-        kind: TrayAnimKind::Switching,
+        kind: Some(TrayAnimKind::Switching),
     }
 }
 
-/// Starts the hexagonal loading spinner for the guard's lifetime.
+/// Starts the hexagonal loading spinner for the guard's lifetime only when
+/// there is no prior usage data for the primary tray account.
 #[cfg(unix)]
 pub fn begin_loading() -> TrayActivityGuard {
+    if HAS_PRIMARY_USAGE_DATA.load(Ordering::SeqCst) {
+        return TrayActivityGuard { kind: None };
+    }
     LOADING_COUNT.fetch_add(1, Ordering::SeqCst);
     sync_tray_animation();
     TrayActivityGuard {
-        kind: TrayAnimKind::Loading,
+        kind: Some(TrayAnimKind::Loading),
     }
 }
 
@@ -2245,6 +2277,47 @@ mod snapshot_tests {
         assert_eq!(extras[1].1, "Work");
         assert_eq!(extras[1].2, TrayUsageSnapshot::Offline);
         assert_eq!(extras[1].3, "Agents Manager — Work");
+    }
+
+    #[test]
+    fn loading_animation_is_only_active_without_prior_usage_data() {
+        assert_eq!(resolve_anim_kind(0, 0, false), None);
+        assert_eq!(resolve_anim_kind(0, 0, true), None);
+        assert_eq!(resolve_anim_kind(0, 1, false), Some(TrayAnimKind::Loading));
+        assert_eq!(resolve_anim_kind(0, 1, true), None);
+        assert_eq!(resolve_anim_kind(1, 0, true), Some(TrayAnimKind::Switching));
+        assert_eq!(resolve_anim_kind(1, 1, true), Some(TrayAnimKind::Switching));
+        assert_eq!(
+            resolve_anim_kind(1, 1, false),
+            Some(TrayAnimKind::Switching)
+        );
+    }
+
+    #[test]
+    fn tray_usage_snapshot_reports_whether_usage_data_exists() {
+        assert!(!TrayUsageSnapshot::Offline.has_usage_data());
+        assert!(!TrayUsageSnapshot::claude("Work", None, None).has_usage_data());
+        assert!(TrayUsageSnapshot::claude("Work", Some(12.0), None).has_usage_data());
+        assert!(TrayUsageSnapshot::claude("Work", None, Some(44.0)).has_usage_data());
+        assert!(TrayUsageSnapshot::claude("Work", Some(12.0), Some(44.0)).has_usage_data());
+    }
+
+    #[test]
+    fn begin_loading_skips_animation_when_primary_usage_data_exists() {
+        let prev = HAS_PRIMARY_USAGE_DATA.swap(true, Ordering::SeqCst);
+        let guard = begin_loading();
+        assert_eq!(guard.kind, None);
+        assert_eq!(LOADING_COUNT.load(Ordering::SeqCst), 0);
+        drop(guard);
+
+        HAS_PRIMARY_USAGE_DATA.store(false, Ordering::SeqCst);
+        let guard = begin_loading();
+        assert_eq!(guard.kind, Some(TrayAnimKind::Loading));
+        assert_eq!(LOADING_COUNT.load(Ordering::SeqCst), 1);
+        drop(guard);
+        assert_eq!(LOADING_COUNT.load(Ordering::SeqCst), 0);
+
+        HAS_PRIMARY_USAGE_DATA.store(prev, Ordering::SeqCst);
     }
 
     #[cfg(not(target_os = "linux"))]

@@ -5,20 +5,15 @@ import {
 	Puzzle,
 	SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	type ConfigDocument,
-	type ConfigEntry,
-	configs,
-} from "@/lib/ipc/configs";
-import { type Project, projects } from "@/lib/ipc/projects";
+import type { ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { ConfigEditor } from "./ConfigEditor";
 import { PromoteButton } from "./PromoteButton";
+import { useAgentConfigs } from "./use-agent-configs";
 
 const names = {
 	"claude-code": "Claude Code",
@@ -47,50 +42,16 @@ export function AgentConfigsPage({
 	projectId?: string;
 }) {
 	const { t } = useTranslation();
-	const [project, setProject] = useState<Project | null>(null);
-	const [entries, setEntries] = useState<ConfigEntry[]>([]);
-	const [doc, setDoc] = useState<ConfigDocument | null>(null);
-	const [error, setError] = useState("");
-	const [loading, setLoading] = useState(true);
-	useEffect(() => {
-		let active = true;
-		setLoading(true);
-		setDoc(null);
-		setProject(null);
-		if (projectId)
-			projects
-				.list()
-				.then((items) => {
-					if (active)
-						setProject(items.find((item) => item.id === projectId) ?? null);
-				})
-				.catch((err) => {
-					if (active) setError(projects.message(err));
-				});
-		configs
-			.listForScope(projectId, agentKind)
-			.then((result) => {
-				if (active) setEntries(result);
-			})
-			.catch((err) => {
-				if (active) setError(configs.message(err));
-			})
-			.finally(() => {
-				if (active) setLoading(false);
-			});
-		return () => {
-			active = false;
-		};
-	}, [agentKind, projectId]);
-	async function open(entry: ConfigEntry) {
-		try {
-			setError("");
-			const document = await configs.read(entry.path);
-			setDoc({ ...document, entry });
-		} catch (err) {
-			setError(configs.message(err));
-		}
-	}
+	const {
+		project,
+		entries,
+		doc,
+		error,
+		loading,
+		open,
+		removeProject,
+		removingProject,
+	} = useAgentConfigs(agentKind, projectId);
 	return (
 		<PageShell
 			title={t("configs.agenttitle", {
@@ -121,15 +82,8 @@ export function AgentConfigsPage({
 					</p>
 					<Button
 						variant="outline"
-						onClick={() => {
-							void projects
-								.remove(project.id)
-								.then(() => {
-									setProject(null);
-									setEntries([]);
-								})
-								.catch((err) => setError(projects.message(err)));
-						}}
+						disabled={removingProject}
+						onClick={() => removeProject(project.id)}
 					>
 						{t("projects.removefromlist")}
 					</Button>
@@ -168,7 +122,7 @@ export function AgentConfigsPage({
 												key={entry.path}
 												entry={entry}
 												selected={entry.path === doc?.entry.path}
-												onOpen={() => void open(entry)}
+												onOpen={() => open(entry)}
 											/>
 										))}
 									</ul>

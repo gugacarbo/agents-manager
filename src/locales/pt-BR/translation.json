@@ -119,6 +119,18 @@
 			"checkerrorfallback": "Não foi possível concluir a verificação de atualização.",
 			"installerrorfallback": "Não foi possível concluir a instalação da atualização."
 		},
+		"systemMonitor": {
+			"heading": "Monitor do sistema",
+			"description": "Configure a telemetria de recursos exibida no rodapé da sidebar.",
+			"enabledLabel": "Mostrar monitor do sistema",
+			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na sidebar.",
+			"intervalLabel": "Intervalo de atualização",
+			"intervalDescription": "Frequência com que o backend desktop coleta a telemetria local.",
+			"metricsLabel": "Métricas visíveis",
+			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da sidebar.",
+			"historyLabel": "Histórico de telemetria",
+			"historyDescription": "Visualize gráficos básicos do histórico salvo em SQLite."
+		},
 		"help": {
 			"heading": "Ajuda"
 		},
@@ -135,6 +147,8 @@
 			"shortcutsEn": "keyboard shortcuts hotkeys command palette sidebar toggle open tray shortcut menu anywhere",
 			"desktop": "desktop executar em segundo plano bandeja do sistema fechado iniciar automaticamente inicialização login entrar iniciar ao iniciar",
 			"desktopEn": "desktop run in background system tray closed start automatically startup login sign in launch on startup",
+			"systemMonitor": "monitor sistema cpu ram swap gpu rede disco armazenamento energia",
+			"systemMonitorEn": "system monitor cpu ram swap gpu network storage power telemetry",
 			"updates": "atualizações atualização versão verificar atualizações lançamento instalar",
 			"updatesEn": "updates update version check for updates release install",
 			"help": "ajuda ícone indicador da bandeja cota hexágono anel gargalo offline guia de leitura",
@@ -932,9 +946,96 @@
 		"codingplans": "Planos de codificação",
 		"diffdemo": "Demo de diff",
 		"expandfavoritelimits": "Expandir limites favoritos",
-		"collapsefavoritelimits": "Recolher limites favoritos"
+		"collapsefavoritelimits": "Recolher limites favoritos",
+		"systemmonitor": "Monitor do sistema"
 	},
 	"ipc": {
 		"invaliddata": "Dados inválidos recebidos do backend do app."
+	},
+	"systemMonitor": {
+		"title": "Monitor do sistema",
+		"configure": "Configurar monitor do sistema",
+		"enabled": "Mostrar na sidebar",
+		"interval": "Intervalo de atualização",
+		"intervalSeconds": "{{seconds}}s",
+		"metricsHeading": "Métricas visíveis",
+		"unavailable": "Indisponível",
+		"error": "Telemetria indisponível",
+		"noSwap": "Sem swap configurado",
+		"noPowerSensors": "Nenhum sensor legível sem root",
+		"powerSources": "Sensores: {{sources}}",
+		"metrics": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWAP",
+			"gpu": "GPU",
+			"network": "REDE",
+			"storage": "DISCO",
+			"power": "ENERGIA"
+		},
+		"metricNames": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWAP",
+			"gpu": "GPU",
+			"network": "Rede",
+			"storage": "Armazenamento",
+			"power": "Energia"
+		},
+		"tooltip": {
+			"cpuCores": "{{count}} núcleos",
+			"loadAvg": "Carga: {{l1}}, {{l5}}, {{l15}}",
+			"usedOfTotal": "{{used}} / {{total}}",
+			"vram": "VRAM: {{used}} / {{total}}",
+			"temperature": "Temp.: {{temp}}",
+			"netDownload": "Download: {{rate}}",
+			"netUpload": "Upload: {{rate}}",
+			"diskIo": "I/O: L {{read}} · E {{write}}"
+		},
+		"openHistory": "Abrir gráficos do monitor do sistema",
+		"page": {
+			"title": "Monitor do sistema",
+			"description": "Acompanhe o histórico de CPU, memória, GPU, rede, armazenamento e energia.",
+			"refresh": "Atualizar",
+			"rangeLabel": "Período",
+			"ranges": {
+				"15m": "15m",
+				"1h": "1h",
+				"6h": "6h",
+				"24h": "24h",
+				"7d": "7d"
+			},
+			"loading": "Carregando histórico de telemetria…",
+			"errorTitle": "Não foi possível carregar o histórico",
+			"emptyTitle": "Nenhuma telemetria registrada ainda",
+			"emptyDescription": "As amostras são gravadas automaticamente a cada poucos segundos enquanto o app roda.",
+			"sensorUnavailable": "Sem leituras disponíveis neste período."
+		},
+		"charts": {
+			"cpuTitle": "Uso de CPU",
+			"memoryTitle": "Memória e SWAP",
+			"gpuTitle": "Uso de GPU",
+			"networkTitle": "Tráfego de rede",
+			"storageTitle": "Armazenamento e I/O",
+			"powerTitle": "Consumo de energia",
+			"download": "Download",
+			"upload": "Upload",
+			"read": "Leitura",
+			"write": "Escrita",
+			"temperature": "Temperatura"
+		},
+		"storage": {
+			"retentionLabel": "Retenção do histórico",
+			"retentionDescription": "Amostras mais antigas que este período são removidas automaticamente do SQLite.",
+			"days_one": "{{count}} dia",
+			"days_other": "{{count}} dias",
+			"summary": "{{samples}} amostras · {{size}}",
+			"clearButton": "Limpar histórico",
+			"clearTitle": "Limpar histórico de telemetria?",
+			"clearDescription": "Isso apaga permanentemente todas as amostras salvas do monitor no banco SQLite local.",
+			"clearConfirm": "Limpar histórico",
+			"clearSuccess": "Histórico de telemetria limpo.",
+			"retentionUpdated": "Retenção do histórico atualizada."
+		}
 	}
 }

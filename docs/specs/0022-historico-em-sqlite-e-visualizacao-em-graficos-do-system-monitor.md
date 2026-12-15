@@ -1,0 +1,155 @@
+---
+status: accepted
+date: 2026-12-15
+builds-on: [ADR-0001, ADR-0020, ADR-0021]
+implemented-by: []
+---
+
+# Histórico em SQLite e visualização em gráficos do System Monitor
+
+## Goal
+
+Persistir continuamente as leituras do System Monitor em SQLite embarcado
+(`data_dir()/system-monitor.db`) enquanto o aplicativo desktop estiver rodando, e oferecer uma tela
+dedicada (`/system-monitor`) aberta a partir do widget da sidebar com gráficos interativos por
+métrica, seletor de período (`15m`, `1h`, `6h`, `24h`, `7d`), retenção configurável (padrão 7 dias)
+e ação para limpar o histórico.
+
+## Flow
+
+1. Ao iniciar o aplicativo desktop, um coletor em segundo plano no backend Rust grava periodicamente
+   amostras do System Monitor no banco SQLite em `data_dir()/system-monitor.db` (inclusive quando a
+   janela principal está minimizada na bandeja) e expurga amostras mais antigas que a retenção
+   configurada (padrão `7` dias).
+2. Na sidebar desktop, o usuário clica no cabeçalho, em qualquer linha de métrica ou no ícone
+   compacto (quando a sidebar está recolhida) do System Monitor para navegar até `/system-monitor`.
+3. A tela `/system-monitor` exibe os cartões com gráficos de séries temporais (CPU, RAM & SWAP, GPU,
+   Network, Storage e Consumo de energia) filtrados pelo período selecionado (`15m`, `1h`, `6h`,
+   `24h`, `7d`) e atualizados automaticamente enquanto aberta.
+4. O usuário pode ajustar o período de visualização, alterar a retenção (`1`, `7` ou `30` dias) —
+   tanto na tela quanto na seção System Monitor de Configurações — ou limpar o histórico completo
+   mediante confirmação em `ConfirmDialog`.
+
+## Contract
+
+### Persistência SQLite e coleta contínua no backend Rust
+
+- O módulo `src-tauri/src/system_monitor/storage.rs` gerencia `<data_dir>/system-monitor.db` via
+  `rusqlite` (`bundled`), inicializando `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL` e
+  o schema versionado:
+  - Tabela `samples`: `timestamp_ms INTEGER PRIMARY KEY` (epoch UTC em ms) e colunas numéricas
+    anuláveis para `cpu_percent`, `ram_percent`, `ram_used_bytes`, `ram_total_bytes`,
+    `swap_percent`, `swap_used_bytes`, `swap_total_bytes`, `gpu_percent`, `gpu_vram_used_bytes`,
+    `gpu_vram_total_bytes`, `gpu_temp_celsius`, `net_rx_bytes_per_sec`, `net_tx_bytes_per_sec`,
+    `storage_percent`, `storage_used_bytes`, `storage_total_bytes`, `storage_read_bytes_per_sec`,
+    `storage_write_bytes_per_sec`, `power_watts` e `power_sources_json`.
+  - Tabela `meta`: chave-valor persistindo `retention_days` (padrão `7`, valores aceitos `1`, `7`,
+    `30`).
+- Um gravador em background iniciado em `configure_app` (`src-tauri/src/lib.rs`) coleta e persiste
+  amostras continuamente (intervalo padrão de gravação de 5 segundos para equilibrar granularidade e
+  tamanho do banco) enquanto o processo desktop estiver ativo, executando expurgo de amostras
+  anteriores a `now - retention_days` periodicamente e na inicialização.
+- Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
+  encapsulados em `src/lib/ipc/system-monitor.ts` com validação `zod`:
+  - `get_system_metrics_history(range_secs: u32, max_points: u32) -> SystemMetricsHistoryResponse`:
+    retorna `points: Vec<SystemMetricsHistoryPoint>` ordenados por `timestampMs` crescente dentro de
+    `[now - range_secs, now]`. Quando há mais registros brutos do que `max_points`, agrega em
+    buckets de tempo uniformes (média por bucket) garantindo `points.len() <= max_points`.
+  - `get_system_monitor_storage_info() -> SystemMonitorStorageInfo`: retorna `sampleCount`,
+    `dbSizeBytes`, `retentionDays` e `oldestTimestampMs` (`Option<f64>`).
+  - `set_system_monitor_retention(retention_days: u32) -> SystemMonitorStorageInfo`: valida
+    `retention_days` (`1`, `7` ou `30`), persiste em `meta`, expurga imediatamente amostras fora da
+    nova janela e retorna o resumo atualizado.
+  - `clear_system_monitor_history() -> SystemMonitorStorageInfo`: remove todas as linhas de
+    `samples`, executa checkpoint/compactação segura e retorna o resumo atualizado
+    (`sampleCount: 0`).
+- Nenhum campo `specta::Type` usa `u64`/`i64` (usando `f64` para timestamps/bytes e `u32` para
+  contagens/configurações) para compatibilidade com `Typescript::default()`.
+
+### Tela `/system-monitor`, gráficos e navegação
+
+- Nova rota `/system-monitor` em `src/router.tsx` (restrita ao runtime desktop; fora do desktop
+  redireciona para `/`), acessível ao clicar no cabeçalho, em qualquer linha ou no indicador
+  recolhido do `SidebarSystemMonitor`.
+- `src/features/system-monitor/SystemMonitorPage.tsx` segue o arquétipo **Lista / Inventário** de
+  `docs/context/ui-guidelines.md`:
+  - `PageShell` (`width="wide"`) com título curto (`1–3` palavras), subtítulo <= 110 caracteres e
+    ação primária única de atualizar no slot `actions`.
+  - `ActionToolbar` com seletor de janela (`15m`, `1h`, `6h`, `24h`, `7d`), seletor de retenção
+    (`1d`, `7d`, `30d`), indicador discreto de amostras/tamanho do banco e botão secundário para
+    limpar histórico que abre `ConfirmDialog`.
+  - Grade responsiva de `SectionCard` com gráficos construídos via `ChartContainer`, `ChartTooltip`
+    e `ChartTooltipContent` (`src/components/ui/chart.tsx` + `recharts`) usando exclusivamente
+    tokens semânticos do design system (`--chart-1`..`--chart-5` via `ChartConfig` — zero cores
+    literais):
+    1. **CPU** (`%`)
+    2. **RAM & SWAP** (`%` em duas séries)
+    3. **GPU** (`%` e temperatura quando presente)
+    4. **Network** (`Download` e `Upload` em bytes/s)
+    5. **Storage** (uso `%` e I/O leitura/escrita)
+    6. **Consumo de energia** (`W`)
+  - Trata explicitamente os 4 estados (`LoadingState`, `ErrorState` com tentativa de recuperação,
+    `EmptyState` quando não há amostras no período e estado populado).
+  - Quando uma métrica específica não possui leituras válidas no período (ex.: sem GPU, sem SWAP ou
+    sem sensores de energia), o cartão exibe indicação limpa de indisponibilidade sem inventar
+    zeros.
+- A seção `SystemMonitorSetting.tsx` em Configurações também exibe o resumo de armazenamento,
+  seletor de retenção e botão de limpar histórico com `ConfirmDialog`.
+- Todas as strings visíveis existem simultaneamente em `en` e `pt-BR`, e timestamps/números usam
+  `Intl.DateTimeFormat` e `Intl.NumberFormat` com `i18n.resolvedLanguage`.
+
+## Edge cases
+
+| #   | WHEN                                                                               | THE SYSTEM SHALL                                                                                                            |
+| --- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1   | O aplicativo desktop inicia pela primeira vez sem banco SQLite existente           | Criar `data_dir()/system-monitor.db` em modo WAL com retenção padrão de 7 dias e iniciar a gravação contínua.               |
+| 2   | O usuário clica no widget do System Monitor (expandido ou recolhido) na sidebar    | Navegar para `/system-monitor` mantendo o estado da sidebar intacto.                                                        |
+| 3   | O usuário alterna a janela de tempo (`15m`, `1h`, `6h`, `24h`, `7d`)               | Consultar o histórico para o novo intervalo e atualizar todos os gráficos e eixos de tempo formatados pelo locale.          |
+| 4   | O intervalo selecionado possui mais amostras brutas que `max_points`               | Agregar em buckets uniformes no backend retornando no máximo `max_points` pontos ordenados sem travar a interface.          |
+| 5   | Não há amostras salvas no período selecionado (ou logo após limpar o histórico)    | Exibir `EmptyState` claro na tela de gráficos sem erro nem gráficos quebrados.                                              |
+| 6   | Uma métrica não possui leituras válidas no período (ex.: sem SWAP, GPU ou energia) | Mostrar indicação de sensor indisponível no cartão correspondente sem plotar zeros artificiais.                             |
+| 7   | O usuário altera a retenção (ex.: de `7` para `1` dia)                             | Persistir o novo valor no SQLite, expurgar imediatamente amostras mais antigas que a nova janela e atualizar os contadores. |
+| 8   | O usuário solicita limpar o histórico                                              | Exigir confirmação em `ConfirmDialog`; ao confirmar, remover todas as amostras, exibir toast de sucesso e zerar a contagem. |
+| 9   | O usuário cancela a limpeza no `ConfirmDialog`                                     | Manter todas as amostras no SQLite sem alteração.                                                                           |
+| 10  | A leitura ou limpeza do histórico falha no backend                                 | Exibir `ErrorState` (em leitura) ou `toast.error` (em ação) sem apresentar a operação como concluída.                       |
+| 11  | A rota `/system-monitor` é acessada fora do runtime desktop (preview web)          | Redirecionar para `/` sem disparar chamadas IPC de SQLite.                                                                  |
+| 12  | O idioma alterna entre `en` e `pt-BR`                                              | Atualizar títulos, rótulos de gráficos, legendas, tooltips, diálogos e formatação de horários/números via `Intl.*`.         |
+
+## Out of scope
+
+- Exportação de histórico em CSV/JSON (pode ser avaliada em spec futura no `docs/BACKLOG.md`).
+- Alertas/notificações de limiar (ex.: aviso de CPU > 90% ou disco cheio).
+- Coleta e persistência histórica de máquinas remotas via SSH.
+- Sparklines embutidos dentro da sidebar (a sidebar permanece compacta com barras conforme
+  `SPEC-0021`).
+
+## Open questions
+
+Nenhuma para o escopo proposto (escolhas de tela dedicada `/system-monitor`, gravação contínua em
+SQLite com retenção padrão de 7 dias e limpeza confirmada definidas com o proprietário em
+2026-12-15).
+
+## Definition of Done
+
+```bash
+cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8: schema SQLite WAL, inserção, bucketing/downsampling, retenção e limpeza
+bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12: gráficos, períodos, retenção, ConfirmDialog, estados e i18n
+bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx     # exit 0 — caso 2: navegação para /system-monitor pelo widget expandido e recolhido
+bun run check:guards                                                      # exit 0 — guardrails de arquitetura, UI, tokens, tamanho, stories e i18n
+bun run check                                                             # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
+bun run test:e2e                                                          # exit 0 — regressão visual e acessibilidade (axe-core) em temas claro/escuro
+python3 scripts/docs-check                                                # exit 0 — integridade CASA (ADR-0021 + SPEC-0022)
+```
+
+## Human review
+
+- Inspecionar `/system-monitor` nos temas claro e escuro, em viewport desktop padrão e estreito,
+  validando legibilidade dos 6 gráficos, tooltips e seletor de período.
+- Validar no desktop Linux real a gravação contínua no `system-monitor.db`, a navegação a partir da
+  sidebar e a limpeza confirmada via `ConfirmDialog`.
+
+## Verification
+
+```text
+(fill in on close)
+```

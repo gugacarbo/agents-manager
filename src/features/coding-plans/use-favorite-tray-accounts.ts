@@ -53,6 +53,7 @@ export function useFavoriteTrayAccounts(
 		queryKey: codexAccountsQueryKey,
 		queryFn: () => refreshAllCodexAccountQuotas(),
 		enabled: codexFavorites.length > 0,
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
@@ -61,6 +62,7 @@ export function useFavoriteTrayAccounts(
 		queryKey: platonAccountsQueryKey,
 		queryFn: () => refreshAllPlatonAccounts(),
 		enabled: platonFavorites.length > 0,
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
@@ -69,6 +71,7 @@ export function useFavoriteTrayAccounts(
 		queryKey: metaAccountsQueryKey,
 		queryFn: () => refreshAllMetaAccounts(),
 		enabled: metaFavorites.length > 0,
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});
@@ -77,6 +80,7 @@ export function useFavoriteTrayAccounts(
 		queryKey: openRouterAccountsQueryKey,
 		queryFn: () => refreshAllOpenRouterAccounts(),
 		enabled: openRouterFavorites.length > 0,
+		staleTime: 30_000,
 		refetchInterval,
 		retry: false,
 	});

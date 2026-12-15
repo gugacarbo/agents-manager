@@ -1,5 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
 	quotaRefetchInterval,
@@ -21,12 +20,13 @@ export function useOpenRouterAccounts(enabled: boolean) {
 	const query = useQuery({
 		queryKey: openRouterAccountsQueryKey,
 		queryFn: () => refreshAllOpenRouterAccounts(),
+		staleTime: 30_000,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		enabled,
 		retry: false,
 	});
-	const [busy, setBusy] = useState(false);
 	const accounts = query.data ?? [];
+
 	function save(account: OpenRouterAccount) {
 		client.setQueryData<OpenRouterAccount[]>(
 			openRouterAccountsQueryKey,
@@ -40,52 +40,92 @@ export function useOpenRouterAccounts(enabled: boolean) {
 		);
 		void client.invalidateQueries({ queryKey: openRouterAccountsQueryKey });
 	}
-	async function refresh(ids: string[]) {
-		setBusy(true);
-		try {
+
+	const refreshMutation = useMutation({
+		mutationFn: async (ids: string[]) => {
+			const updates: Array<{
+				id: string;
+				next?: OpenRouterAccount;
+				error?: unknown;
+			}> = [];
 			for (const id of ids) {
 				try {
-					const next = await refreshOpenRouterAccount(id, true);
-					client.setQueryData<OpenRouterAccount[]>(
-						openRouterAccountsQueryKey,
-						(current = []) =>
-							current.map((entry) => (entry.id === id ? next : entry)),
-					);
+					updates.push({
+						id,
+						next: await refreshOpenRouterAccount(id, true),
+					});
 				} catch (error) {
-					client.setQueryData<OpenRouterAccount[]>(
-						openRouterAccountsQueryKey,
-						(current = []) =>
-							current.map((entry) =>
-								entry.id === id ? openRouterRefreshError(entry, error) : entry,
-							),
-					);
+					updates.push({ id, error });
 				}
 			}
-		} finally {
-			setBusy(false);
-		}
-	}
-	async function disconnect(id: string) {
-		setBusy(true);
-		try {
-			await removeOpenRouterAccount(id);
+			return updates;
+		},
+		onMutate: async () => {
 			await client.cancelQueries({ queryKey: openRouterAccountsQueryKey });
+		},
+		onSuccess: (updates) => {
+			client.setQueryData<OpenRouterAccount[]>(
+				openRouterAccountsQueryKey,
+				(current = []) =>
+					current.map((entry) => {
+						const match = updates.find((item) => item.id === entry.id);
+						if (!match) return entry;
+						return match.next ?? openRouterRefreshError(entry, match.error);
+					}),
+			);
+		},
+	});
+
+	const disconnectMutation = useMutation({
+		mutationFn: (id: string) => removeOpenRouterAccount(id),
+		onMutate: async (id) => {
+			await client.cancelQueries({ queryKey: openRouterAccountsQueryKey });
+			const previous = client.getQueryData<OpenRouterAccount[]>(
+				openRouterAccountsQueryKey,
+			);
 			client.setQueryData<OpenRouterAccount[]>(
 				openRouterAccountsQueryKey,
 				(current = []) => current.filter((entry) => entry.id !== id),
 			);
+			return { previous };
+		},
+		onSuccess: () => {
 			toast.success(
 				i18n.t("accounts.openrouter.openrouteraccountdisconnected"),
 			);
-		} catch (error) {
+		},
+		onError: (error, _id, context) => {
+			if (context?.previous !== undefined) {
+				client.setQueryData(openRouterAccountsQueryKey, context.previous);
+			}
 			toast.error(
 				error instanceof Error
 					? error.message
 					: i18n.t("accounts.openrouter.couldnotdisconnecttheaccount"),
 			);
-		} finally {
-			setBusy(false);
+		},
+		onSettled: () => {
+			void client.invalidateQueries({ queryKey: openRouterAccountsQueryKey });
+		},
+	});
+
+	async function refresh(ids: string[]) {
+		try {
+			await refreshMutation.mutateAsync(ids);
+		} catch {
+			// Per-account errors are captured inside mutationFn and stored on each account.
 		}
 	}
+
+	async function disconnect(id: string) {
+		try {
+			await disconnectMutation.mutateAsync(id);
+		} catch {
+			// Error toast and rollback are handled in onError.
+		}
+	}
+
+	const busy = refreshMutation.isPending || disconnectMutation.isPending;
+
 	return { accounts, query, busy, save, refresh, disconnect };
 }

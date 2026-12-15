@@ -1,9 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConnectionForm } from "./ConnectionForm";
+
+const queryClient = new QueryClient();
 
 const meta: Meta<typeof ConnectionForm> = {
 	title: "Features/SSH environment",
 	component: ConnectionForm,
+	decorators: [
+		(Story) => (
+			<QueryClientProvider client={queryClient}>
+				<Story />
+			</QueryClientProvider>
+		),
+	],
 };
 export default meta;
 export const NewEnvironment: StoryObj<typeof ConnectionForm> = {

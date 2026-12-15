@@ -121,4 +121,34 @@ describe("useMetaAccounts", () => {
 			result.current.accounts.some((account) => account.id === "meta-oauth"),
 		).toBe(true);
 	});
+
+	it("optimistically removes an account and rolls back if removal fails", async () => {
+		let rejectRemove: (reason: Error) => void = () => {};
+		ipc.removeMetaAccount.mockImplementationOnce(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					rejectRemove = reject;
+				}),
+		);
+		const { result } = renderHook(() => useMetaAccounts(), { wrapper });
+		await waitFor(() => {
+			expect(result.current.accounts).toHaveLength(1);
+		});
+
+		let removePromise: Promise<void> | undefined;
+		act(() => {
+			removePromise = result.current.removeAccount("meta-1");
+		});
+		await waitFor(() => {
+			expect(result.current.accounts).toHaveLength(0);
+		});
+
+		ipc.refreshAllMetaAccounts.mockResolvedValueOnce([paygAccount]);
+		await act(async () => {
+			rejectRemove(new Error("Could not remove"));
+			await removePromise;
+		});
+		expect(result.current.accounts).toHaveLength(1);
+		expect(result.current.actionError).toBe("Could not remove");
+	});
 });

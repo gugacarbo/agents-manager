@@ -268,6 +268,19 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0021",
+    "path": "docs/adr/0021-persistir-historico-de-telemetria-do-sistema-em-sqlite-embarcado.md",
+    "layer": "adr",
+    "title": "Persistir histórico de telemetria do sistema em SQLite embarcado",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0005"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -536,6 +549,33 @@
     "status": "accepted",
     "builds-on": [
       "ADR-0020"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0021",
+    "path": "docs/specs/0021-monitor-de-sistema-configuravel-no-footer-da-sidebar.md",
+    "layer": "specs",
+    "title": "Monitor de sistema configurável no footer da sidebar",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0020"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
+    "id": "SPEC-0022",
+    "path": "docs/specs/0022-historico-em-sqlite-e-visualizacao-em-graficos-do-system-monitor.md",
+    "layer": "specs",
+    "title": "Histórico em SQLite e visualização em gráficos do System Monitor",
+    "status": "accepted",
+    "builds-on": [
+      "ADR-0001",
+      "ADR-0020",
+      "ADR-0021"
     ],
     "superseded-by": null,
     "implemented-by": []

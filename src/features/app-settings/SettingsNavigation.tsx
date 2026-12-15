@@ -1,4 +1,5 @@
 import {
+	Activity,
 	ChartPie,
 	CircleHelp,
 	Download,
@@ -26,6 +27,8 @@ export type SettingsSearchKey =
 	| "settings.search.shortcutsEn"
 	| "settings.search.desktop"
 	| "settings.search.desktopEn"
+	| "settings.search.systemMonitor"
+	| "settings.search.systemMonitorEn"
 	| "settings.search.updates"
 	| "settings.search.updatesEn"
 	| "settings.search.help"
@@ -37,6 +40,7 @@ export type SettingsSection =
 	| "quota-heading"
 	| "shortcuts-heading"
 	| "desktop-heading"
+	| "system-monitor-heading"
 	| "updates-heading"
 	| "environments-heading"
 	| "help-heading";
@@ -89,6 +93,11 @@ export function SettingsNavigation({
 									id: "desktop-heading",
 									label: t("settings.desktop.heading"),
 									icon: Monitor,
+								},
+								{
+									id: "system-monitor-heading",
+									label: t("settings.systemMonitor.heading"),
+									icon: Activity,
 								},
 								{
 									id: "updates-heading",

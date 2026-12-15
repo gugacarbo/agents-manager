@@ -10,4 +10,5 @@ export {
 	type SettingsSearchKey,
 	type SettingsSection,
 } from "./SettingsNavigation";
+export { SystemMonitorSetting } from "./SystemMonitorSetting";
 export { UpdatesSetting } from "./UpdatesSetting";

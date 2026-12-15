@@ -43,15 +43,10 @@ function errorMessage(error: unknown, fallback: string): string {
 // survives remounts, so unmounting and remounting the page while a
 // refresh is in flight shares the same promise instead of spawning a
 // second IPC. Cleared when the refresh settles.
-let backgroundRosterRefresh: Promise<void> | null = null;
-
-function cancelSilently(attemptId: string): void {
-	try {
-		void Promise.resolve(cancelCodexLogin(attemptId)).catch(() => undefined);
-	} catch {
-		// Cleanup must not interrupt navigation or unmounting.
-	}
-}
+let backgroundRosterRefresh: Promise<CodexAccountView[]> | null = null;
+// Monotonically incremented whenever a user-triggered mutation starts or
+// completes so a slower background refresh skips invalidation if superseded.
+let userMutationEpoch = 0;
 
 /** Loads saved Codex accounts and coordinates login, refresh, and reconnect actions. */
 export function useCodexAccounts(enabled = true) {
@@ -66,6 +61,7 @@ export function useCodexAccounts(enabled = true) {
 		// below) instead of blocking the screen or racing every refetch.
 		queryFn: getCodexAccounts,
 		enabled,
+		staleTime: 30_000,
 		refetchInterval: quotaRefetchInterval(refreshInterval),
 		refetchOnWindowFocus: true,
 		retry: false,
@@ -75,28 +71,31 @@ export function useCodexAccounts(enabled = true) {
 	// concurrent triggers (mount, remount, focus-driven refetches while it
 	// runs) share the same in-flight promise instead of spawning untracked
 	// refreshes whose setQueryData writes race each other and explicit
-	// mutations. On completion the query is invalidated, so TanStack
-	// re-reads the persisted roster through the normal fetch path.
-	const startBackgroundRefresh = useCallback(() => {
-		if (backgroundRosterRefresh) return backgroundRosterRefresh;
-		const task = refreshAllCodexAccountQuotas()
-			.then(() =>
-				queryClient.invalidateQueries({
-					queryKey: codexAccountsQueryKey,
-				}),
-			)
-			.catch(() => undefined);
-		backgroundRosterRefresh = task;
-		void task.then(() => {
-			if (backgroundRosterRefresh === task) {
-				backgroundRosterRefresh = null;
+	// mutations. On completion the query is invalidated (unless superseded by
+	// a user mutation), so TanStack re-reads the persisted roster cleanly.
+	const { mutate: startBackgroundRefresh } = useMutation({
+		mutationFn: async () => {
+			if (!backgroundRosterRefresh) {
+				const task = refreshAllCodexAccountQuotas().finally(() => {
+					if (backgroundRosterRefresh === task) {
+						backgroundRosterRefresh = null;
+					}
+				});
+				backgroundRosterRefresh = task;
 			}
-		});
-		return task;
-	}, [queryClient]);
+			return backgroundRosterRefresh;
+		},
+		onMutate: () => ({ epoch: userMutationEpoch }),
+		onSuccess: async (_data, _vars, context) => {
+			if (context?.epoch !== userMutationEpoch) return;
+			await queryClient.cancelQueries(query);
+			if (context?.epoch !== userMutationEpoch) return;
+			await queryClient.invalidateQueries(query);
+		},
+	});
 
 	useEffect(() => {
-		if (enabled) void startBackgroundRefresh();
+		if (enabled) startBackgroundRefresh();
 	}, [enabled, startBackgroundRefresh]);
 	const [pendingAction, setPendingAction] = useState<CodexPendingAction | null>(
 		null,
@@ -109,214 +108,251 @@ export function useCodexAccounts(enabled = true) {
 		useState<LoginConfirmationState | null>(null);
 	const [isConfirmingIdentity, setIsConfirmingIdentity] = useState(false);
 	const polling = useRef(false);
+	const busyRef = useRef(false);
 	const activeLoginAttemptId = useRef<string | null>(null);
 	const mounted = useRef(false);
 	const busy = pendingAction !== null;
+
+	const { mutate: runCancelLogin, mutateAsync: runCancelLoginAsync } =
+		useMutation({
+			mutationFn: (attemptId: string) =>
+				Promise.resolve(cancelCodexLogin(attemptId)),
+		});
 
 	useEffect(() => {
 		mounted.current = true;
 		return () => {
 			mounted.current = false;
+			busyRef.current = false;
 			const attemptId = activeLoginAttemptId.current;
 			activeLoginAttemptId.current = null;
-			if (attemptId) cancelSilently(attemptId);
+			if (attemptId) runCancelLogin(attemptId);
 		};
-	}, []);
+	}, [runCancelLogin]);
 
 	const writeAccounts = useCallback(
-		(next: CodexAccountView[]) => {
-			queryClient.setQueryData<CodexAccountView[]>(codexAccountsQueryKey, next);
+		(
+			updater:
+				| CodexAccountView[]
+				| ((current: CodexAccountView[]) => CodexAccountView[]),
+		) => {
+			queryClient.setQueryData<CodexAccountView[]>(
+				codexAccountsQueryKey,
+				(current = []) =>
+					typeof updater === "function" ? updater(current) : updater,
+			);
 		},
 		[queryClient],
 	);
 
-	const refreshAllMutation = useMutation({
-		mutationFn: () => refreshAllCodexAccountQuotas(true),
-		onMutate: () => {
-			setActionError(null);
-			setPendingAction({ kind: "refresh-all" });
+	const beginUserMutation = useCallback(
+		async (action?: CodexPendingAction) => {
+			userMutationEpoch += 1;
+			if (action) {
+				setActionError(null);
+				setPendingAction(action);
+			}
+			await queryClient.cancelQueries({ queryKey: codexAccountsQueryKey });
 		},
-		onSuccess: writeAccounts,
-		onError: (error) =>
-			setActionError(
-				errorMessage(error, t("accounts.codex.errors.refreshAll")),
-			),
-		onSettled: () => setPendingAction(null),
-	});
-	const refreshAll = refreshAllMutation.mutate;
+		[queryClient],
+	);
 
-	const refreshOneMutation = useMutation({
-		mutationFn: (accountId: string) =>
-			refreshCodexAccountQuotas(accountId, true),
-		onMutate: (accountId) => {
-			setActionError(null);
-			setPendingAction({ kind: "refresh", accountId });
-		},
-		onSuccess: (nextAccount) => {
-			const current =
-				queryClient.getQueryData<CodexAccountView[]>(codexAccountsQueryKey) ??
-				[];
-			writeAccounts(
-				current.map((account) =>
-					account.id === nextAccount.id ? nextAccount : account,
-				),
-			);
-		},
-		onError: (error) =>
-			setActionError(
-				errorMessage(error, t("accounts.codex.errors.refreshOne")),
+	const clearPending = useCallback(() => {
+		busyRef.current = false;
+		setPendingAction(null);
+	}, []);
+
+	const acquireBusy = useCallback(() => {
+		if (busyRef.current || busy) return false;
+		busyRef.current = true;
+		return true;
+	}, [busy]);
+
+	const { mutate: refreshAll } = useMutation({
+		mutationFn: () => refreshAllCodexAccountQuotas(true),
+		onMutate: () => beginUserMutation({ kind: "refresh-all" }),
+		onSuccess: writeAccounts,
+		onError: (err) =>
+			setActionError(errorMessage(err, t("accounts.codex.errors.refreshAll"))),
+		onSettled: clearPending,
+	});
+
+	const { mutate: mutateRefreshOne } = useMutation({
+		mutationFn: (id: string) => refreshCodexAccountQuotas(id, true),
+		onMutate: (accountId) => beginUserMutation({ kind: "refresh", accountId }),
+		onSuccess: (next) =>
+			writeAccounts((list) =>
+				list.map((account) => (account.id === next.id ? next : account)),
 			),
-		onSettled: () => setPendingAction(null),
+		onError: (err) =>
+			setActionError(errorMessage(err, t("accounts.codex.errors.refreshOne"))),
+		onSettled: clearPending,
 	});
 
 	const runRefreshAll = useCallback(() => {
-		if (busy) return;
-		refreshAll();
-	}, [busy, refreshAll]);
+		if (acquireBusy()) refreshAll();
+	}, [acquireBusy, refreshAll]);
+
+	const runRefreshOne = useCallback(
+		(accountId: string) => {
+			if (acquireBusy()) mutateRefreshOne(accountId);
+		},
+		[acquireBusy, mutateRefreshOne],
+	);
+
+	const resetLoginState = useCallback(() => {
+		activeLoginAttemptId.current = null;
+		setLoginAttempt(null);
+		setLoginConfirmation(null);
+		clearPending();
+	}, [clearPending]);
 
 	const finishLogin = useCallback(
-		(account: CodexAccountView, reconnectAccountId: string | null) => {
-			const current =
-				queryClient.getQueryData<CodexAccountView[]>(codexAccountsQueryKey) ??
-				[];
-			writeAccounts(
-				reconnectAccountId
-					? current.map((saved) =>
-							saved.id === reconnectAccountId ? account : saved,
-						)
-					: [...current.filter((saved) => saved.id !== account.id), account],
+		(account: CodexAccountView, reconnectId: string | null) => {
+			userMutationEpoch += 1;
+			writeAccounts((list) =>
+				reconnectId
+					? list.map((saved) => (saved.id === reconnectId ? account : saved))
+					: [...list.filter((saved) => saved.id !== account.id), account],
 			);
-			setLoginAttempt(null);
-			setLoginConfirmation(null);
-			setPendingAction(null);
-			activeLoginAttemptId.current = null;
+			resetLoginState();
 			toast.success(
-				reconnectAccountId
+				reconnectId
 					? t("accounts.codex.toasts.reconnected")
 					: t("accounts.codex.toasts.added"),
 			);
 		},
-		[queryClient, t, writeAccounts],
+		[resetLoginState, t, writeAccounts],
 	);
+
+	const { mutateAsync: runStartLogin } = useMutation({
+		mutationFn: (reconnectId: string | null) => startCodexLogin(reconnectId),
+		onMutate: (reconnectId) =>
+			beginUserMutation(
+				reconnectId
+					? { kind: "reconnect", accountId: reconnectId }
+					: { kind: "add" },
+			),
+	});
+
+	const { mutateAsync: runCompleteLogin } = useMutation({
+		mutationFn: (params: { attemptId: string; confirmIdentity: boolean }) =>
+			completeCodexLogin(params.attemptId, params.confirmIdentity),
+		onMutate: () => beginUserMutation(),
+	});
 
 	const beginLogin = useCallback(
 		async (reconnectAccountId: string | null = null) => {
-			if (busy) return;
-			setActionError(null);
-			setPendingAction(
-				reconnectAccountId
-					? { kind: "reconnect", accountId: reconnectAccountId }
-					: { kind: "add" },
-			);
+			if (!acquireBusy()) return;
 			try {
-				const attempt = await startCodexLogin(reconnectAccountId);
+				const attempt = await runStartLogin(reconnectAccountId);
 				if (!mounted.current) {
-					await Promise.resolve(cancelCodexLogin(attempt.attemptId)).catch(
-						() => undefined,
-					);
+					busyRef.current = false;
+					await runCancelLoginAsync(attempt.attemptId).catch(() => undefined);
 					return;
 				}
 				activeLoginAttemptId.current = attempt.attemptId;
 				setLoginAttempt({ attemptId: attempt.attemptId, reconnectAccountId });
 			} catch (error) {
+				busyRef.current = false;
+				if (!mounted.current) return;
 				setPendingAction(null);
 				setActionError(
 					errorMessage(error, t("accounts.codex.errors.startSignIn")),
 				);
 			}
 		},
-		[busy, t],
+		[acquireBusy, runCancelLoginAsync, runStartLogin, t],
 	);
 
-	const handleCompletion = useCallback(
-		(
-			result: Awaited<ReturnType<typeof completeCodexLogin>>,
+	const completeAttempt = useCallback(
+		async (
 			attempt: LoginAttemptState,
+			confirmIdentity: boolean,
+			fallback: string,
+			isCancelled?: () => boolean,
 		) => {
-			if (result.status === "completed") {
-				finishLogin(result.account, attempt.reconnectAccountId);
-			} else if (result.status === "confirmationRequired") {
-				setLoginConfirmation({ ...attempt, candidate: result.candidate });
-			} else if (result.status === "failed") {
-				activeLoginAttemptId.current = null;
-				setActionError(result.message);
-				setLoginAttempt(null);
-				setLoginConfirmation(null);
-				setPendingAction(null);
+			const isStale = () =>
+				Boolean(isCancelled?.()) ||
+				!mounted.current ||
+				activeLoginAttemptId.current !== attempt.attemptId;
+			try {
+				const result = await runCompleteLogin({
+					attemptId: attempt.attemptId,
+					confirmIdentity,
+				});
+				if (isStale()) return;
+				if (result.status === "completed") {
+					finishLogin(result.account, attempt.reconnectAccountId);
+				} else if (result.status === "confirmationRequired") {
+					setLoginConfirmation({ ...attempt, candidate: result.candidate });
+				} else if (result.status === "failed") {
+					resetLoginState();
+					setActionError(result.message);
+				}
+			} catch (error) {
+				if (isStale()) return;
+				// Keep the normalized completion error visible if cleanup also fails.
+				await runCancelLoginAsync(attempt.attemptId).catch(() => undefined);
+				resetLoginState();
+				setActionError(errorMessage(error, fallback));
 			}
 		},
-		[finishLogin],
+		[finishLogin, resetLoginState, runCancelLoginAsync, runCompleteLogin],
 	);
 
 	useEffect(() => {
 		if (!loginAttempt || loginConfirmation || polling.current) return;
+		let cancelled = false;
+		const currentAttempt = loginAttempt;
 		const poll = async () => {
-			if (polling.current) return;
+			if (cancelled || polling.current) return;
 			polling.current = true;
 			try {
-				const result = await completeCodexLogin(loginAttempt.attemptId, false);
-				handleCompletion(result, loginAttempt);
-			} catch (error) {
-				try {
-					await cancelCodexLogin(loginAttempt.attemptId);
-				} catch {
-					// Keep the normalized polling error visible if cleanup also fails.
-				}
-				activeLoginAttemptId.current = null;
-				setActionError(
-					errorMessage(error, t("accounts.codex.errors.finishSignIn")),
+				await completeAttempt(
+					currentAttempt,
+					false,
+					t("accounts.codex.errors.finishSignIn"),
+					() => cancelled,
 				);
-				setLoginAttempt(null);
-				setPendingAction(null);
 			} finally {
 				polling.current = false;
 			}
 		};
 		const interval = window.setInterval(() => void poll(), 1000);
-		return () => window.clearInterval(interval);
-	}, [handleCompletion, loginAttempt, loginConfirmation, t]);
+		return () => {
+			cancelled = true;
+			window.clearInterval(interval);
+		};
+	}, [completeAttempt, loginAttempt, loginConfirmation, t]);
 
 	const confirmLoginIdentity = useCallback(async () => {
 		if (!loginConfirmation) return;
 		setIsConfirmingIdentity(true);
 		try {
-			const result = await completeCodexLogin(
-				loginConfirmation.attemptId,
+			await completeAttempt(
+				loginConfirmation,
 				true,
+				t("accounts.codex.errors.confirmAccount"),
 			);
-			handleCompletion(result, loginConfirmation);
-		} catch (error) {
-			try {
-				await cancelCodexLogin(loginConfirmation.attemptId);
-			} catch {
-				// Keep the normalized confirmation error visible if cleanup also fails.
-			}
-			activeLoginAttemptId.current = null;
-			setActionError(
-				errorMessage(error, t("accounts.codex.errors.confirmAccount")),
-			);
-			setLoginConfirmation(null);
-			setLoginAttempt(null);
-			setPendingAction(null);
 		} finally {
-			setIsConfirmingIdentity(false);
+			if (mounted.current) setIsConfirmingIdentity(false);
 		}
-	}, [handleCompletion, loginConfirmation, t]);
+	}, [completeAttempt, loginConfirmation, t]);
 
 	const cancelLogin = useCallback(async () => {
 		if (!loginAttempt) return;
+		const attemptId = loginAttempt.attemptId;
+		activeLoginAttemptId.current = null;
 		try {
-			await cancelCodexLogin(loginAttempt.attemptId);
+			await runCancelLoginAsync(attemptId);
 		} catch (error) {
 			setActionError(
 				errorMessage(error, t("accounts.codex.errors.cancelSignIn")),
 			);
 		}
-		activeLoginAttemptId.current = null;
-		setLoginAttempt(null);
-		setLoginConfirmation(null);
-		setPendingAction(null);
-	}, [loginAttempt, t]);
+		resetLoginState();
+	}, [loginAttempt, resetLoginState, runCancelLoginAsync, t]);
 
 	const retry = useCallback(() => {
 		setActionError(null);
@@ -340,7 +376,7 @@ export function useCodexAccounts(enabled = true) {
 		retry,
 		beginLogin,
 		refreshAll: runRefreshAll,
-		refreshOne: (accountId: string) => refreshOneMutation.mutate(accountId),
+		refreshOne: runRefreshOne,
 		cancelLogin,
 		confirmLoginIdentity,
 	};

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/ipc/projects", () => ({
+	projectsQueryKey: ["projects"] as const,
 	projects: {
 		list: () => mocks.list(),
 		register: (path: string) => mocks.register(path),
@@ -31,6 +33,19 @@ const existing = {
 	available: false,
 };
 
+function renderPage() {
+	const client = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false },
+		},
+	});
+	return render(
+		<QueryClientProvider client={client}>
+			<ProjectsPage />
+		</QueryClientProvider>,
+	);
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.list.mockResolvedValue([existing]);
@@ -41,7 +56,7 @@ afterEach(cleanup);
 
 describe("projects", () => {
 	it("shows unavailable projects and offers removal", async () => {
-		render(<ProjectsPage />);
+		renderPage();
 		expect(await screen.findByText("Unavailable")).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: /Remove from list/ }),
@@ -55,14 +70,18 @@ describe("projects", () => {
 				resolveRegister = resolve;
 			}),
 		);
-		render(<ProjectsPage />);
+		renderPage();
 		const input = await screen.findByLabelText("Project folder path");
 		fireEvent.change(input, { target: { value: "/new" } });
 		const submit = screen.getByRole("button", { name: /Add project/ });
 		fireEvent.click(submit);
 		fireEvent.click(submit);
-		expect(mocks.register).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(mocks.register).toHaveBeenCalledTimes(1));
 		expect(submit).toBeDisabled();
+		mocks.list.mockResolvedValue([
+			existing,
+			{ ...existing, id: "2", name: "New" },
+		]);
 		resolveRegister({ ...existing, id: "2", name: "New" });
 		await waitFor(() => expect(submit).not.toBeDisabled());
 		expect(
@@ -77,7 +96,7 @@ describe("projects", () => {
 				duplicateId: "1",
 			}),
 		);
-		render(<ProjectsPage />);
+		renderPage();
 		const input = await screen.findByLabelText("Project folder path");
 		fireEvent.change(input, { target: { value: "/missing" } });
 		fireEvent.click(screen.getByRole("button", { name: /Add project/ }));
@@ -103,7 +122,7 @@ describe("projects", () => {
 				duplicateRootPath: "/other",
 			}),
 		);
-		render(<ProjectsPage />);
+		renderPage();
 		const input = await screen.findByLabelText("Project folder path");
 		fireEvent.change(input, { target: { value: "/missing" } });
 		fireEvent.click(screen.getByRole("button", { name: /Add project/ }));
@@ -116,10 +135,11 @@ describe("projects", () => {
 	});
 
 	it("treats NotFound on remove as idempotent success", async () => {
+		mocks.list.mockResolvedValueOnce([existing]).mockResolvedValue([]);
 		mocks.remove.mockRejectedValue(
 			Object.assign(new Error("Not found: 1"), { code: "NotFound" }),
 		);
-		render(<ProjectsPage />);
+		renderPage();
 		fireEvent.click(
 			await screen.findByRole("button", { name: /Remove from list/ }),
 		);
@@ -127,5 +147,15 @@ describe("projects", () => {
 		expect(
 			screen.queryByText("Could not complete project operation"),
 		).toBeNull();
+	});
+
+	it("rolls back optimistic removal and displays error when remove fails", async () => {
+		mocks.remove.mockRejectedValue(new Error("Disk busy"));
+		renderPage();
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Remove from list/ }),
+		);
+		expect(await screen.findByText("Disk busy")).toBeInTheDocument();
+		expect(screen.getByText("Missing")).toBeInTheDocument();
 	});
 });

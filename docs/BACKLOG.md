@@ -27,6 +27,7 @@ never ignored in silence.
 | 0018 | Armazenar credenciais da Platon para monitoramento de cotas | 2026-12-04 | in use |
 | 0019 | Armazenar coding plans em cofre SSH criptografado sem clone local | 2026-12-10 | in use |
 | 0020 | Adotar i18next com catálogos empacotados para a interface React | 2026-12-10 | in use |
+| 0021 | Persistir historico de telemetria do sistema em SQLite embarcado | 2026-12-15 | in use |
 
 ## Spec Reservations
 
@@ -51,3 +52,5 @@ never ignored in silence.
 | 0017 | Monitorar consumo e limites da Platon em Coding plans | 2026-12-04 | in use |
 | 0019 | Configurar fonte SSH para coding plans sem clone local | 2026-12-10 | in use |
 | 0020 | Internacionalizar a interface React com inglês e português brasileiro | 2026-12-10 | in use |
+| 0021 | Monitor de sistema configuravel no footer da sidebar | 2026-12-15 | in use |
+| 0022 | Historico em SQLite e visualizacao em graficos do System Monitor | 2026-12-15 | in use |

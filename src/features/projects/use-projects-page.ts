@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { i18n } from "@/lib/i18n";
 import { errorCode } from "@/lib/ipc/ipc-errors";
-import { type Project, projects } from "@/lib/ipc/projects";
+import { type Project, projects, projectsQueryKey } from "@/lib/ipc/projects";
 
 /**
  * State and actions for `ProjectsPage`: listing, add (with idempotent
@@ -11,33 +12,19 @@ import { type Project, projects } from "@/lib/ipc/projects";
  * guard; behaviour is unchanged.
  */
 export function useProjectsPage(preview: boolean) {
-	const [items, setItems] = useState<Project[]>([]);
+	const queryClient = useQueryClient();
+	const listQuery = useQuery({
+		queryKey: projectsQueryKey,
+		queryFn: projects.list,
+		enabled: !preview,
+		staleTime: 30_000,
+	});
 	const [path, setPath] = useState("");
-	const [error, setError] = useState("");
-	const [loading, setLoading] = useState(true);
-	useEffect(() => {
-		if (preview) return;
-		let active = true;
-		projects
-			.list()
-			.then((data) => {
-				if (active) setItems(data);
-			})
-			.catch((err) => {
-				if (active) setError(projects.message(err));
-			})
-			.finally(() => {
-				if (active) setLoading(false);
-			});
-		return () => {
-			active = false;
-		};
-	}, [preview]);
+	const [actionError, setActionError] = useState("");
 	// Synchronous guards: state updates alone cannot stop a double
 	// submit/remove fired twice in the same tick, which used to surface
 	// as a spurious error after the first (successful) operation.
 	const pendingRef = useRef(false);
-	const [pending, setPending] = useState(false);
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
 	function duplicateRootPathOf(err: unknown): string | null {
@@ -46,7 +33,7 @@ export function useProjectsPage(preview: boolean) {
 		return typeof value === "string" && value.length > 0 ? value : null;
 	}
 
-	async function handleDuplicate(err: unknown) {
+	async function handleDuplicate(err: unknown, attemptedPath: string) {
 		// Idempotent success: the project is already registered. Point at
 		// the existing entry instead of showing an error, preferring the
 		// authoritative `duplicateRootPath` carried by the error (set by
@@ -57,14 +44,8 @@ export function useProjectsPage(preview: boolean) {
 				? (err as { duplicateId?: unknown }).duplicateId
 				: undefined;
 		const duplicateRootPath = duplicateRootPathOf(err);
-		let current = items;
-		try {
-			current = await projects.list();
-			setItems(current);
-		} catch {
-			// Fall through with the stale list; highlight by id/path below.
-			current = items;
-		}
+		await queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+		const current = queryClient.getQueryData<Project[]>(projectsQueryKey) ?? [];
 		const existing =
 			(duplicateRootPath !== null
 				? current.find((project) => project.rootPath === duplicateRootPath)
@@ -73,66 +54,100 @@ export function useProjectsPage(preview: boolean) {
 				(project) =>
 					typeof duplicateId === "string" && project.id === duplicateId,
 			) ??
-			current.find((project) => project.rootPath === path.trim());
+			current.find((project) => project.rootPath === attemptedPath);
 		if (existing) {
 			setHighlightedId(existing.id);
-			setError("");
+			setActionError("");
 			toast.success(
 				i18n.t("projects.alreadyregistered", { name: existing.name }),
 			);
 		} else {
-			setError(projects.message(err));
+			setActionError(projects.message(err));
 		}
 	}
 
-	async function add(event: React.FormEvent) {
-		event.preventDefault();
-		if (pendingRef.current) return;
-		pendingRef.current = true;
-		setPending(true);
-		try {
-			const item = await projects.register(path.trim());
-			setItems((old) => [
+	const registerMutation = useMutation({
+		mutationFn: (rootPath: string) => projects.register(rootPath),
+		onMutate: async () => {
+			await queryClient.cancelQueries({ queryKey: projectsQueryKey });
+		},
+		onSuccess: (item) => {
+			queryClient.setQueryData<Project[]>(projectsQueryKey, (old = []) => [
 				...old.filter((project) => project.id !== item.id),
 				item,
 			]);
+			void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
 			setHighlightedId(item.id);
 			setPath("");
-			setError("");
+			setActionError("");
 			toast.success(i18n.t("projects.projectadded"));
-		} catch (err) {
-			if (errorCode(err) === "DuplicateProject") await handleDuplicate(err);
-			else setError(projects.message(err));
-		} finally {
+		},
+		onError: async (err, attemptedPath) => {
+			if (errorCode(err) === "DuplicateProject") {
+				await handleDuplicate(err, attemptedPath);
+			} else {
+				setActionError(projects.message(err));
+			}
+		},
+		onSettled: () => {
 			pendingRef.current = false;
-			setPending(false);
-		}
-	}
+		},
+	});
 
-	async function remove(id: string) {
-		if (pendingRef.current) return;
-		pendingRef.current = true;
-		setPending(true);
-		try {
-			await projects.remove(id);
-			setItems((old) => old.filter((project) => project.id !== id));
+	const removeMutation = useMutation({
+		mutationFn: (id: string) => projects.remove(id),
+		onMutate: async (id: string) => {
+			await queryClient.cancelQueries({ queryKey: projectsQueryKey });
+			const previous = queryClient.getQueryData<Project[]>(projectsQueryKey);
+			queryClient.setQueryData<Project[]>(projectsQueryKey, (old = []) =>
+				old.filter((project) => project.id !== id),
+			);
+			return { previous };
+		},
+		onSuccess: (_data, id) => {
 			setHighlightedId((current) => (current === id ? null : current));
-			setError("");
+			setActionError("");
 			toast.success(i18n.t("projects.projectremoved"));
-		} catch (err) {
+		},
+		onError: (err, id, context) => {
 			// Idempotent success: already removed (e.g. a duplicate remove
 			// raced the first one) — drop it locally without an error.
 			if (errorCode(err) === "NotFound") {
-				setItems((old) => old.filter((project) => project.id !== id));
 				setHighlightedId((current) => (current === id ? null : current));
-				setError("");
+				setActionError("");
 				toast.success(i18n.t("projects.projectremoved"));
-			} else setError(projects.message(err));
-		} finally {
+				return;
+			}
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData(projectsQueryKey, context.previous);
+			}
+			setActionError(projects.message(err));
+		},
+		onSettled: () => {
 			pendingRef.current = false;
-			setPending(false);
-		}
+			void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+		},
+	});
+
+	function add(event: React.FormEvent) {
+		event.preventDefault();
+		if (pendingRef.current) return;
+		pendingRef.current = true;
+		registerMutation.mutate(path.trim());
 	}
+
+	function remove(id: string) {
+		if (pendingRef.current) return;
+		pendingRef.current = true;
+		removeMutation.mutate(id);
+	}
+
+	const items = preview ? [] : (listQuery.data ?? []);
+	const loading = !preview && listQuery.isPending;
+	const pending = registerMutation.isPending || removeMutation.isPending;
+	const error =
+		actionError ||
+		(!preview && listQuery.isError ? projects.message(listQuery.error) : "");
 
 	return {
 		items,

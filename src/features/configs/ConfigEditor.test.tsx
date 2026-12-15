@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	act,
 	cleanup,
@@ -8,6 +9,18 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfigEditor } from "./ConfigEditor";
+
+function renderWithQueryClient(ui: React.ReactElement) {
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false },
+			mutations: { retry: false },
+		},
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+}
 
 const { state, toastMocks } = vi.hoisted(() => ({
 	state: {
@@ -48,6 +61,7 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 	),
 }));
 vi.mock("@/lib/ipc/configs", () => ({
+	configDocumentQueryKey: (path: string) => ["config-document", path] as const,
 	configs: {
 		watch: async (_path: string, changed: (hash: string | null) => void) => {
 			state.changed = changed;
@@ -85,7 +99,7 @@ afterEach(cleanup);
 describe("external changes", () => {
 	it("requires reviewing the latest disk version and saves against its hash", async () => {
 		state.save.mockResolvedValue({ sha256: "saved", backupPath: "/backup" });
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {
@@ -130,7 +144,7 @@ describe("external changes", () => {
 describe("review invalidation", () => {
 	it("editing the draft after review requires reviewing again before saving", async () => {
 		state.save.mockResolvedValue({ sha256: "saved", backupPath: "/backup" });
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {
@@ -184,7 +198,7 @@ describe("review invalidation", () => {
 	});
 
 	it("masks a secret typed into the raw draft in the diff", async () => {
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {
@@ -217,7 +231,7 @@ describe("structured editing", () => {
 			content: '{"old":2,"other":true}',
 			secretSpans: [],
 		});
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {
@@ -270,7 +284,7 @@ describe("structured editing", () => {
 		);
 	});
 	it("blocks structured mode when raw syntax is invalid", () => {
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {
@@ -307,7 +321,7 @@ describe("save feedback", () => {
 			sha256: "saved",
 			backupPath: "/backup",
 		});
-		render(
+		renderWithQueryClient(
 			<ConfigEditor
 				initial={{
 					entry: {

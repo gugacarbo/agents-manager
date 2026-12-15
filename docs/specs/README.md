@@ -24,3 +24,5 @@
 | [SPEC-0018](0018-cadastrar-e-monitorar-contas-meta-em-coding-plans.md) | Cadastrar e monitorar contas Meta em Coding plans | accepted |
 | [SPEC-0019](0019-configurar-fonte-ssh-para-coding-plans-sem-clone-local.md) | Configurar fonte SSH para coding plans sem clone local | draft |
 | [SPEC-0020](0020-internacionalizar-a-interface-react-com-ingles-e-portugues-brasileiro.md) | Internacionalizar a interface React com inglês e português brasileiro | accepted |
+| [SPEC-0021](0021-monitor-de-sistema-configuravel-no-footer-da-sidebar.md) | Monitor de sistema configurável no footer da sidebar | accepted |
+| [SPEC-0022](0022-historico-em-sqlite-e-visualizacao-em-graficos-do-system-monitor.md) | Histórico em SQLite e visualização em gráficos do System Monitor | accepted |

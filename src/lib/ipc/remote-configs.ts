@@ -51,6 +51,10 @@ const review = z.object({
 export type RemoteEntry = z.infer<typeof entry>;
 export type RemoteDocument = z.infer<typeof document>;
 export type RemoteReview = z.infer<typeof review>;
+export const remoteConfigsListQueryKey = (
+	environmentId: string,
+	agent: AgentKind,
+) => ["remote-configs", environmentId, agent] as const;
 export const remoteConfigs = {
 	list: async (environmentId: string, agent: AgentKind) =>
 		ipcCall(async () =>

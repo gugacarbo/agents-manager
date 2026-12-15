@@ -45,6 +45,7 @@ vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
 });
 
 vi.mock("@/lib/ipc/tray", () => ({
+	trayIconStateQueryKey: ["tray-icon-state"] as const,
 	openMainWindow: vi.fn(async () => {}),
 	hideTrayMenu: vi.fn(async () => {}),
 	resizeTrayMenu: vi.fn(async () => {}),

@@ -119,6 +119,18 @@
 			"checkerrorfallback": "Could not complete the update check.",
 			"installerrorfallback": "Could not complete the update installation."
 		},
+		"systemMonitor": {
+			"heading": "System monitor",
+			"description": "Configure the resource telemetry shown in the sidebar footer.",
+			"enabledLabel": "Show system monitor",
+			"enabledDescription": "Display live CPU, memory, GPU, network, storage, and power usage in the sidebar.",
+			"intervalLabel": "Refresh interval",
+			"intervalDescription": "How often the desktop backend samples local system telemetry.",
+			"metricsLabel": "Visible metrics",
+			"metricsDescription": "Choose which resource rows appear in the sidebar monitor.",
+			"historyLabel": "Telemetry history",
+			"historyDescription": "Preview recent resource usage charts saved in SQLite."
+		},
 		"help": {
 			"heading": "Help"
 		},
@@ -135,6 +147,8 @@
 			"shortcutsEn": "keyboard shortcuts hotkeys command palette sidebar toggle open tray shortcut menu anywhere",
 			"desktop": "desktop executar em segundo plano bandeja do sistema fechado iniciar automaticamente inicialização login entrar iniciar ao iniciar",
 			"desktopEn": "desktop run in background system tray closed start automatically startup login sign in launch on startup",
+			"systemMonitor": "monitor sistema cpu ram swap gpu rede disco armazenamento energia",
+			"systemMonitorEn": "system monitor cpu ram swap gpu network storage power telemetry",
 			"updates": "atualizações atualização versão verificar atualizações lançamento instalar",
 			"updatesEn": "updates update version check for updates release install",
 			"help": "ajuda ícone indicador da bandeja cota hexágono anel gargalo offline guia de leitura",
@@ -932,9 +946,96 @@
 		"codingplans": "Coding plans",
 		"diffdemo": "Diff demo",
 		"expandfavoritelimits": "Expand favorite limits",
-		"collapsefavoritelimits": "Collapse favorite limits"
+		"collapsefavoritelimits": "Collapse favorite limits",
+		"systemmonitor": "System monitor"
 	},
 	"ipc": {
 		"invaliddata": "Invalid data received from the app backend."
+	},
+	"systemMonitor": {
+		"title": "System monitor",
+		"configure": "Configure system monitor",
+		"enabled": "Show in sidebar",
+		"interval": "Refresh interval",
+		"intervalSeconds": "{{seconds}}s",
+		"metricsHeading": "Visible metrics",
+		"unavailable": "Unavailable",
+		"error": "Telemetry unavailable",
+		"noSwap": "No swap configured",
+		"noPowerSensors": "No readable sensors without root",
+		"powerSources": "Sensors: {{sources}}",
+		"metrics": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWAP",
+			"gpu": "GPU",
+			"network": "NET",
+			"storage": "DISK",
+			"power": "PWR"
+		},
+		"metricNames": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWAP",
+			"gpu": "GPU",
+			"network": "Network",
+			"storage": "Storage",
+			"power": "Power"
+		},
+		"tooltip": {
+			"cpuCores": "{{count}} cores",
+			"loadAvg": "Load: {{l1}}, {{l5}}, {{l15}}",
+			"usedOfTotal": "{{used}} / {{total}}",
+			"vram": "VRAM: {{used}} / {{total}}",
+			"temperature": "Temp: {{temp}}",
+			"netDownload": "Down: {{rate}}",
+			"netUpload": "Up: {{rate}}",
+			"diskIo": "I/O: R {{read}} · W {{write}}"
+		},
+		"openHistory": "Open system monitor charts",
+		"page": {
+			"title": "System monitor",
+			"description": "Inspect historical CPU, memory, GPU, network, storage, and power telemetry.",
+			"refresh": "Refresh",
+			"rangeLabel": "Time range",
+			"ranges": {
+				"15m": "15m",
+				"1h": "1h",
+				"6h": "6h",
+				"24h": "24h",
+				"7d": "7d"
+			},
+			"loading": "Loading telemetry history…",
+			"errorTitle": "Could not load telemetry history",
+			"emptyTitle": "No telemetry recorded yet",
+			"emptyDescription": "Samples are recorded automatically every few seconds while the desktop app runs.",
+			"sensorUnavailable": "No readings available in this range."
+		},
+		"charts": {
+			"cpuTitle": "CPU usage",
+			"memoryTitle": "Memory & SWAP",
+			"gpuTitle": "GPU usage",
+			"networkTitle": "Network throughput",
+			"storageTitle": "Storage usage & I/O",
+			"powerTitle": "Power consumption",
+			"download": "Download",
+			"upload": "Upload",
+			"read": "Read",
+			"write": "Write",
+			"temperature": "Temperature"
+		},
+		"storage": {
+			"retentionLabel": "History retention",
+			"retentionDescription": "Samples older than this period are removed automatically from SQLite.",
+			"days_one": "{{count}} day",
+			"days_other": "{{count}} days",
+			"summary": "{{samples}} samples · {{size}}",
+			"clearButton": "Clear history",
+			"clearTitle": "Clear telemetry history?",
+			"clearDescription": "This permanently deletes all saved system monitor samples from the local SQLite database.",
+			"clearConfirm": "Clear history",
+			"clearSuccess": "Telemetry history cleared.",
+			"retentionUpdated": "History retention updated."
+		}
 	}
 }

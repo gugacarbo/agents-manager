@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	act,
 	cleanup,
@@ -6,8 +7,18 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EnvironmentSwitcher } from "./EnvironmentSwitcher";
+
+function renderSwitcher(ui: ReactElement) {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	return render(
+		<QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+	);
+}
 
 async function selectByLabel(label: string, optionName: string) {
 	const trigger = screen.getByLabelText(label);
@@ -44,7 +55,7 @@ describe("environment switcher", () => {
 			aliases: ["dev-server", "staging"],
 			warnings: [],
 		});
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Add SSH environment" }),
 		);
@@ -62,7 +73,7 @@ describe("environment switcher", () => {
 			aliases: ["dev-server"],
 			warnings: ["Skipped ~/.ssh/big.conf: discovery limit"],
 		});
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Add SSH environment" }),
 		);
@@ -81,7 +92,7 @@ describe("environment switcher", () => {
 	it("allows manual alias entry when discovery fails", async () => {
 		api.list.mockResolvedValue([]);
 		api.listAliases.mockRejectedValue(new Error("Cannot read SSH config"));
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Add SSH environment" }),
 		);
@@ -101,14 +112,14 @@ describe("environment switcher", () => {
 				resolve = done;
 			}),
 		);
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		expect(screen.getByText("Loading environments…")).toBeInTheDocument();
 		expect(
 			screen.queryByText("No SSH environments added yet."),
 		).not.toBeInTheDocument();
 		await act(async () => resolve([]));
 		expect(
-			screen.getByText("No SSH environments added yet."),
+			await screen.findByText("No SSH environments added yet."),
 		).toBeInTheDocument();
 	});
 	it("keeps another inventory visible when one connection fails", async () => {
@@ -126,16 +137,22 @@ describe("environment switcher", () => {
 				codex: false,
 			};
 		});
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Connection refused",
 		);
 		expect(await screen.findByText("user@beta:22")).toBeInTheDocument();
 	});
 	it("discards an inventory response after its environment is removed", async () => {
-		api.list.mockResolvedValue([
-			{ id: "a", name: "Alpha", connection: { mode: "alias", alias: "alpha" } },
-		]);
+		api.list
+			.mockResolvedValueOnce([
+				{
+					id: "a",
+					name: "Alpha",
+					connection: { mode: "alias", alias: "alpha" },
+				},
+			])
+			.mockResolvedValue([]);
 		api.remove.mockResolvedValue(undefined);
 		let resolve: (value: unknown) => void = () => {};
 		api.inspect.mockReturnValue(
@@ -143,7 +160,7 @@ describe("environment switcher", () => {
 				resolve = done;
 			}),
 		);
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Remove environment" }),
 		);
@@ -174,7 +191,7 @@ describe("environment switcher", () => {
 			claude: true,
 			codex: false,
 		}));
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		expect(await screen.findByText("user@a.example:22")).toBeInTheDocument();
 		expect(await screen.findByText("user@b.example:22")).toBeInTheDocument();
 		expect(
@@ -188,7 +205,7 @@ describe("environment switcher", () => {
 
 	it("opens and dismisses the SSH form as a dialog", async () => {
 		api.list.mockResolvedValue([]);
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local content</p>
 			</EnvironmentSwitcher>,
@@ -213,7 +230,7 @@ describe("environment switcher", () => {
 
 	it("rejects option-like aliases before testing a connection", async () => {
 		api.list.mockResolvedValue([]);
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local content</p>
 			</EnvironmentSwitcher>,
@@ -240,7 +257,7 @@ describe("environment switcher", () => {
 			claude: true,
 			codex: false,
 		});
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local</p>
 			</EnvironmentSwitcher>,
@@ -297,7 +314,7 @@ describe("environment switcher", () => {
 				resolve = done;
 			}),
 		);
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local</p>
 			</EnvironmentSwitcher>,
@@ -327,12 +344,12 @@ describe("environment switcher", () => {
 		expect(screen.queryByText(/stale-host/)).not.toBeInTheDocument();
 	});
 	it("locks the form while saving so a persisted save is never discarded", async () => {
-		api.list.mockResolvedValue([]);
 		const record = {
 			id: "ssh1",
 			name: "Server",
 			connection: { mode: "alias", alias: "server" },
 		};
+		api.list.mockResolvedValueOnce([]).mockResolvedValue([record]);
 		let resolveSave: (value: unknown) => void = () => {};
 		api.save.mockReturnValue(
 			new Promise((done) => {
@@ -346,7 +363,7 @@ describe("environment switcher", () => {
 			claude: true,
 			codex: false,
 		});
-		render(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
 		fireEvent.click(
 			screen.getByRole("button", { name: "Add SSH environment" }),
 		);
@@ -357,7 +374,7 @@ describe("environment switcher", () => {
 			target: { value: "server" },
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
-		expect(api.save).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 		// Inputs, mode selector, Cancel and the dialog itself are locked in busy.
 		expect(screen.getByLabelText("Display name")).toBeDisabled();
 		expect(screen.getByLabelText("SSH alias")).toBeDisabled();
@@ -374,7 +391,7 @@ describe("environment switcher", () => {
 	});
 	it("rejects an invalid manual port before testing", async () => {
 		api.list.mockResolvedValue([]);
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local</p>
 			</EnvironmentSwitcher>,
@@ -400,12 +417,15 @@ describe("environment switcher", () => {
 		expect(api.test).not.toHaveBeenCalled();
 	});
 	it("saves, selects, and removes an SSH registration without affecting the server", async () => {
-		api.list.mockResolvedValue([]);
 		const record = {
 			id: "ssh1",
 			name: "Server",
 			connection: { mode: "alias", alias: "server" },
 		};
+		api.list
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([record])
+			.mockResolvedValue([]);
 		api.save.mockResolvedValue(record);
 		api.remove.mockResolvedValue(undefined);
 		api.inspect.mockResolvedValue({
@@ -415,7 +435,7 @@ describe("environment switcher", () => {
 			claude: true,
 			codex: false,
 		});
-		render(
+		renderSwitcher(
 			<EnvironmentSwitcher>
 				<p>Local content</p>
 			</EnvironmentSwitcher>,
@@ -436,7 +456,58 @@ describe("environment switcher", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Remove environment" }));
 		expect(screen.getByText(/server will not be changed/i)).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
-		expect(await screen.findByText("Local content")).toBeInTheDocument();
+		expect(
+			await screen.findByText("No SSH environments added yet."),
+		).toBeInTheDocument();
+		expect(screen.getByText("Local content")).toBeInTheDocument();
 		expect(api.remove).toHaveBeenCalledWith("ssh1");
+	});
+	it("rolls back optimistic environment removal when remove fails", async () => {
+		const alpha = {
+			id: "a",
+			name: "Alpha",
+			connection: { mode: "alias", alias: "alpha" },
+		};
+		api.list.mockResolvedValue([alpha]);
+		api.inspect.mockResolvedValue({
+			host: "alpha.example",
+			user: "user",
+			port: 22,
+			claude: true,
+			codex: false,
+		});
+		api.remove.mockRejectedValue(new Error("Permission denied"));
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		expect(await screen.findByText("Alpha")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Remove environment" }));
+		fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+		expect(await screen.findByText(/Permission denied/)).toBeInTheDocument();
+		expect(await screen.findByText("Alpha")).toBeInTheDocument();
+	});
+	it("rolls back optimistic environment edit when save fails", async () => {
+		const alpha = {
+			id: "a",
+			name: "Alpha",
+			connection: { mode: "alias", alias: "alpha" },
+		};
+		api.list.mockResolvedValue([alpha]);
+		api.inspect.mockResolvedValue({
+			host: "alpha.example",
+			user: "user",
+			port: 22,
+			claude: true,
+			codex: false,
+		});
+		api.save.mockRejectedValue(new Error("Save failed"));
+		renderSwitcher(<EnvironmentSwitcher>{null}</EnvironmentSwitcher>);
+		expect(await screen.findByText("Alpha")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Edit environment" }));
+		fireEvent.change(screen.getByLabelText("Display name"), {
+			target: { value: "Alpha Renamed" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+		expect(await screen.findByText(/Save failed/)).toBeInTheDocument();
+		expect(screen.getByText("Alpha")).toBeInTheDocument();
+		expect(screen.queryByText("Alpha Renamed")).not.toBeInTheDocument();
 	});
 });

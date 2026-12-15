@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import {
+	type AppPreferences,
 	appPreferencesQueryKey,
 	getAppPreferences,
 	setAppPreferences,
@@ -37,13 +38,17 @@ function setup(desktop: boolean) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
-	vi.mocked(getAppPreferences).mockResolvedValue({
+	let stored: AppPreferences = {
 		minimizeToTray: true,
 		trayShortcut: "Ctrl+Shift+A",
 		launchOnStartup: true,
 		quotaRefreshIntervalMins: 3,
+	};
+	vi.mocked(getAppPreferences).mockImplementation(async () => stored);
+	vi.mocked(setAppPreferences).mockImplementation(async (value) => {
+		stored = value;
+		return value;
 	});
-	vi.mocked(setAppPreferences).mockImplementation(async (value) => value);
 	vi.mocked(updateAppPreferences).mockImplementation(async (mutate) => {
 		const current = await vi.mocked(getAppPreferences)();
 		return vi.mocked(setAppPreferences)(mutate(current));
@@ -248,4 +253,27 @@ it("opens environment configuration from settings", async () => {
 	expect(
 		await screen.findByText("Add SSH environment", { selector: "h2" }),
 	).toBeInTheDocument();
+});
+
+it("shows and persists System monitor settings only in desktop mode", async () => {
+	localStorage.clear();
+	setup(false);
+	expect(
+		screen.queryByRole("button", { name: "System monitor" }),
+	).not.toBeInTheDocument();
+
+	setup(true);
+	fireEvent.click(screen.getByRole("button", { name: "System monitor" }));
+	expect(
+		await screen.findByRole("heading", { name: "System monitor" }),
+	).toBeInTheDocument();
+	const gpuSwitch = screen.getByRole("switch", { name: "GPU" });
+	expect(gpuSwitch).toHaveAttribute("aria-checked", "true");
+	fireEvent.click(gpuSwitch);
+	expect(gpuSwitch).toHaveAttribute("aria-checked", "false");
+	expect(
+		JSON.parse(
+			localStorage.getItem("agents-manager-system-monitor-preferences") ?? "{}",
+		).metrics.gpu,
+	).toBe(false);
 });

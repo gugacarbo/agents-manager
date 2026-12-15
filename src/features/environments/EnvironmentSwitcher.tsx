@@ -1,13 +1,16 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
+	environmentInventoryQueryKey,
 	environments,
+	environmentsQueryKey,
 	type SshEnvironment,
-	type SshInventory,
 } from "@/lib/ipc/environments";
+import { errorCode } from "@/lib/ipc/ipc-errors";
 import { ConnectionForm } from "./ConnectionForm";
 import { RemoteInventoryPanel } from "./RemoteInventoryPanel";
 
@@ -22,36 +25,18 @@ function EnvironmentItem({
 	onEdit: () => void;
 	onRemove: () => void;
 }) {
-	const [inventory, setInventory] = useState<SshInventory | null>(null);
-	const [error, setError] = useState("");
-	const [loading, setLoading] = useState(false);
-	const [version, setVersion] = useState(0);
-	useEffect(() => {
-		void version;
-		if (paused) {
-			setInventory(null);
-			setLoading(false);
-			return;
-		}
-		let live = true;
-		setInventory(null);
-		setError("");
-		setLoading(true);
-		environments
-			.inspect(item.id)
-			.then((value) => {
-				if (live) setInventory(value);
-			})
-			.catch((err) => {
-				if (live) setError(environments.message(err));
-			})
-			.finally(() => {
-				if (live) setLoading(false);
-			});
-		return () => {
-			live = false;
-		};
-	}, [item, paused, version]);
+	const inspectQuery = useQuery({
+		queryKey: environmentInventoryQueryKey(item.id),
+		queryFn: () => environments.inspect(item.id),
+		enabled: !paused,
+		staleTime: 30_000,
+	});
+	const inventory = paused ? null : (inspectQuery.data ?? null);
+	const loading = !paused && inspectQuery.isFetching;
+	const error =
+		!paused && !inspectQuery.isFetching && inspectQuery.isError
+			? environments.message(inspectQuery.error)
+			: "";
 	return (
 		<li>
 			<RemoteInventoryPanel
@@ -62,7 +47,7 @@ function EnvironmentItem({
 				formOpen={paused}
 				onEdit={onEdit}
 				onRemove={onRemove}
-				onRefresh={() => setVersion((value) => value + 1)}
+				onRefresh={() => void inspectQuery.refetch()}
 			/>
 		</li>
 	);
@@ -70,47 +55,64 @@ function EnvironmentItem({
 
 export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 	const { t } = useTranslation();
-	const [items, setItems] = useState<SshEnvironment[]>([]);
-	const [listLoading, setListLoading] = useState(true);
+	const queryClient = useQueryClient();
 	const [form, setForm] = useState<SshEnvironment | "new" | null>(null);
 	const [removing, setRemoving] = useState<SshEnvironment | null>(null);
-	const [error, setError] = useState("");
-	const listSequence = useRef(0);
-	useEffect(() => {
-		let live = true;
-		const token = listSequence.current;
-		environments
-			.list()
-			.then((value) => {
-				if (live && token === listSequence.current) {
-					setItems(value);
-					setListLoading(false);
-				}
-			})
-			.catch((err) => {
-				if (live && token === listSequence.current) {
-					setError(environments.message(err));
-					setListLoading(false);
-				}
+	const [actionError, setActionError] = useState("");
+	const listQuery = useQuery({
+		queryKey: environmentsQueryKey,
+		queryFn: environments.list,
+		staleTime: 30_000,
+	});
+	const removeMutation = useMutation({
+		mutationFn: (id: string) => environments.remove(id),
+		onMutate: async (id: string) => {
+			await queryClient.cancelQueries({ queryKey: environmentsQueryKey });
+			await queryClient.cancelQueries({
+				queryKey: environmentInventoryQueryKey(id),
 			});
-		return () => {
-			live = false;
-		};
-	}, []);
-	async function remove() {
+			const previous =
+				queryClient.getQueryData<SshEnvironment[]>(environmentsQueryKey);
+			queryClient.setQueryData<SshEnvironment[]>(
+				environmentsQueryKey,
+				(old = []) => old.filter((item) => item.id !== id),
+			);
+			setRemoving(null);
+			setActionError("");
+			return { previous };
+		},
+		onSuccess: (_data, id) => {
+			queryClient.removeQueries({
+				queryKey: environmentInventoryQueryKey(id),
+			});
+		},
+		onError: (err, id, context) => {
+			if (errorCode(err) === "NotFound") {
+				queryClient.removeQueries({
+					queryKey: environmentInventoryQueryKey(id),
+				});
+				return;
+			}
+			if (context?.previous !== undefined) {
+				queryClient.setQueryData(environmentsQueryKey, context.previous);
+			}
+			setActionError(environments.message(err));
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: environmentsQueryKey });
+		},
+	});
+	const items = listQuery.data ?? [];
+	const listLoading = listQuery.isPending;
+	const error =
+		actionError ||
+		(listQuery.isError ? environments.message(listQuery.error) : "");
+
+	function remove() {
 		if (!removing) return;
-		const id = removing.id;
-		listSequence.current++;
-		try {
-			await environments.remove(id);
-			setItems((old) => old.filter((item) => item.id !== id));
-			setRemoving(null);
-			setError("");
-		} catch (err) {
-			setError(environments.message(err));
-			setRemoving(null);
-		}
+		removeMutation.mutate(removing.id);
 	}
+
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
@@ -166,7 +168,7 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 					description={`Remove ${removing.name} from this app? The server will not be changed.`}
 					confirmLabel="Confirm removal"
 					variant="destructive"
-					onConfirm={() => void remove()}
+					onConfirm={remove}
 				/>
 			)}
 			{form && (
@@ -175,15 +177,9 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 					initial={form === "new" ? null : form}
 					onClose={() => setForm(null)}
 					onChange={() => {}}
-					onSaved={(item) => {
-						listSequence.current++;
-						setListLoading(false);
-						setItems((old) => [
-							...old.filter((value) => value.id !== item.id),
-							item,
-						]);
+					onSaved={() => {
 						setForm(null);
-						setError("");
+						setActionError("");
 					}}
 				/>
 			)}

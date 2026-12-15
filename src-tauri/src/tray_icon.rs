@@ -98,6 +98,20 @@ pub enum TrayUsageSnapshot {
 }
 
 impl TrayUsageSnapshot {
+    /// Returns `true` when this snapshot carries at least one populated usage window.
+    pub fn has_usage_data(&self) -> bool {
+        matches!(
+            self,
+            Self::Active {
+                five_hour: Some(_),
+                ..
+            } | Self::Active {
+                seven_day: Some(_),
+                ..
+            }
+        )
+    }
+
     /// Builds an active snapshot for a Claude account (`5h` + `7d` with weekly bottleneck).
     #[cfg(test)]
     pub fn claude(

@@ -19,6 +19,14 @@ import {
 import { formatCoreError, ipcCall } from "@/lib/ipc/ipc-errors";
 import { agentKindSchema } from "@/lib/ipc/schemas";
 
+export const libraryItemsQueryKey = ["library-items"] as const;
+export const librarySourceQueryKey = ["library-source"] as const;
+export const libraryItemContentQueryKey = (id: string) =>
+	["library-item", id] as const;
+export const libraryImportCandidatesQueryKey = [
+	"library-import-candidates",
+] as const;
+
 const category = z.enum([
 	"mcps",
 	"skills",
@@ -212,7 +220,6 @@ export type Category = z.infer<typeof category>;
 export type ImportSourceKind = z.infer<typeof importSourceKind>;
 export type ImportConflictAction = z.infer<typeof importConflictAction>;
 export type LibraryImportCandidate = z.infer<typeof importCandidate>;
-export type LibraryImportWarning = z.infer<typeof importWarning>;
 export type LibraryImportResult = z.infer<typeof importResult>;
 export interface LibraryImportSelection {
 	candidateId: string;

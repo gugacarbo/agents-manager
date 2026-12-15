@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import type { ConfigDocument } from "@/lib/ipc/configs";
 import { errorCode } from "@/lib/ipc/ipc-errors";
-import { library } from "@/lib/ipc/library";
+import { library, libraryItemsQueryKey } from "@/lib/ipc/library";
 import { parseStructured } from "@/lib/utils/structured";
 
 const ALL_MCP_SERVERS = "__all__";
@@ -42,6 +43,7 @@ function extractMcpServerNames(document: ConfigDocument): string[] {
 
 export function PromoteButton({ document }: { document: ConfigDocument }) {
 	const { t } = useTranslation();
+	const queryClient = useQueryClient();
 	const id = useId();
 	const mcpServerNames = useMemo(
 		() => extractMcpServerNames(document),
@@ -67,28 +69,42 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 		}
 	}
 
-	async function promote() {
-		try {
-			const mcpServerName =
-				mcpServerNames.length > 0 && selectedServer !== ALL_MCP_SERVERS
-					? selectedServer
-					: undefined;
-			await library.promote({
-				path: document.entry.path,
-				category: document.entry.category,
-				name,
-				confirmLiteralSecrets: confirmed,
-				...(mcpServerName ? { mcpServerName } : {}),
-			});
+	const promoteMutation = useMutation({
+		mutationFn: (payload: Parameters<typeof library.promote>[0]) =>
+			library.promote(payload),
+		onMutate: () => {
+			setError("");
+		},
+		onSuccess: () => {
 			setDone(true);
 			setOpen(false);
 			setError("");
-		} catch (err) {
+		},
+		onError: (err) => {
 			if (errorCode(err) === "SecretConfirmationRequired") {
 				setNeedsConfirmation(true);
 				setConfirmed(false);
+				setError("");
 			} else setError(library.message(err));
-		}
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+		},
+	});
+
+	function promote() {
+		setError("");
+		const mcpServerName =
+			mcpServerNames.length > 0 && selectedServer !== ALL_MCP_SERVERS
+				? selectedServer
+				: undefined;
+		promoteMutation.mutate({
+			path: document.entry.path,
+			category: document.entry.category,
+			name,
+			confirmLiteralSecrets: confirmed,
+			...(mcpServerName ? { mcpServerName } : {}),
+		});
 	}
 	return (
 		<Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
@@ -153,8 +169,12 @@ export function PromoteButton({ document }: { document: ConfigDocument }) {
 					</Alert>
 				)}
 				<Button
-					disabled={!name.trim() || (needsConfirmation && !confirmed)}
-					onClick={() => void promote()}
+					disabled={
+						!name.trim() ||
+						(needsConfirmation && !confirmed) ||
+						promoteMutation.isPending
+					}
+					onClick={promote}
 				>
 					{t("configs.confirmpromotion")}
 				</Button>

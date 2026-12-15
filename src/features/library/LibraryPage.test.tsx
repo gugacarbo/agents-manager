@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -5,8 +6,18 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryPage } from "./LibraryPage";
+
+function renderWithQuery(ui: ReactNode) {
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+}
 
 const { listMock, getSourceMock, listEnvsMock } = vi.hoisted(() => ({
 	listMock: vi.fn(),
@@ -15,6 +26,10 @@ const { listMock, getSourceMock, listEnvsMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/ipc/library", () => ({
+	libraryItemsQueryKey: ["library-items"] as const,
+	librarySourceQueryKey: ["library-source"] as const,
+	libraryItemContentQueryKey: (id: string) => ["library-item", id] as const,
+	libraryImportCandidatesQueryKey: ["library-import-candidates"] as const,
 	library: {
 		list: listMock,
 		getSource: getSourceMock,
@@ -25,12 +40,14 @@ vi.mock("@/lib/ipc/library", () => ({
 }));
 
 vi.mock("@/lib/ipc/environments", () => ({
+	environmentsQueryKey: ["ssh-environments"] as const,
 	environments: {
 		list: listEnvsMock,
 	},
 }));
 
 vi.mock("@/lib/ipc/projects", () => ({
+	projectsQueryKey: ["projects"] as const,
 	projects: {
 		list: async () => [],
 	},
@@ -51,7 +68,7 @@ describe("LibraryPage", () => {
 	});
 
 	it("invites optional creation with New item and displays active local source badge when empty", async () => {
-		render(<LibraryPage />);
+		renderWithQuery(<LibraryPage />);
 		expect(await screen.findByText(/no library items/i)).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: "New item" }),
@@ -109,7 +126,7 @@ describe("LibraryPage", () => {
 			},
 		]);
 
-		render(<LibraryPage />);
+		renderWithQuery(<LibraryPage />);
 
 		expect(await screen.findByText("github")).toBeInTheDocument();
 		expect(
@@ -134,12 +151,23 @@ describe("LibraryPage", () => {
 		expect(screen.queryByText("coding-style")).not.toBeInTheDocument();
 	});
 
-	it("shows an error state when reading the library source fails", async () => {
-		getSourceMock.mockRejectedValue(new Error("source config corrupted"));
-		render(<LibraryPage />);
+	it("shows an error state when reading the library source fails and retries on Try again", async () => {
+		getSourceMock.mockRejectedValueOnce(new Error("source config corrupted"));
+		renderWithQuery(<LibraryPage />);
 		expect(
 			await screen.findByText(/could not load library/i),
 		).toBeInTheDocument();
 		expect(screen.getByText(/source config corrupted/i)).toBeInTheDocument();
+
+		getSourceMock.mockResolvedValue({
+			kind: "local",
+			localPath: "/home/user/recovered",
+			sshEnvId: null,
+			remotePath: null,
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+		expect(
+			await screen.findByText("Local: /home/user/recovered"),
+		).toBeInTheDocument();
 	});
 });

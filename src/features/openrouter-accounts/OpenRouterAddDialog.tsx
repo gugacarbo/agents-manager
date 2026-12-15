@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
 	cancelOpenRouterConnection,
 	connectOpenRouterAccount,
 	type OpenRouterAccount,
+	openRouterAccountsQueryKey,
 } from "@/lib/ipc/openrouter-accounts-api";
 
 export function OpenRouterAddDialog({
@@ -30,11 +32,13 @@ export function OpenRouterAddDialog({
 	onAdded: (account: OpenRouterAccount) => void;
 }) {
 	const { t } = useTranslation();
+	const queryClient = useQueryClient();
 	const [name, setName] = useState("");
 	const [manual, setManual] = useState(false);
 	const [pending, setPending] = useState<"manual" | "oauth" | null>(null);
-	const [canceling, setCanceling] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const pendingRef = useRef<"manual" | "oauth" | null>(null);
+	const cancelingRef = useRef(false);
 
 	function close() {
 		setName("");
@@ -43,38 +47,81 @@ export function OpenRouterAddDialog({
 		onOpenChange(false);
 	}
 
-	async function add(key?: string) {
-		setPending(key === undefined ? "oauth" : "manual");
-		setError(null);
-		try {
-			const label = name.trim() || "OpenRouter";
-			const account =
-				key === undefined
-					? await connectOpenRouterAccount(label)
-					: await addOpenRouterAccount(label, key);
-			onAdded(account);
-			toast.success(i18n.t("accounts.openrouter.openrouteraccountadded"));
-			close();
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: "Could not add the OpenRouter account.",
-			);
-		} finally {
+	const onMutationSuccess = (account: OpenRouterAccount) => {
+		onAdded(account);
+		toast.success(i18n.t("accounts.openrouter.openrouteraccountadded"));
+		close();
+	};
+
+	const onMutationError = (cause: unknown) => {
+		setError(
+			cause instanceof Error
+				? cause.message
+				: "Could not add the OpenRouter account.",
+		);
+	};
+
+	const connectMutation = useMutation({
+		mutationFn: (label: string) => connectOpenRouterAccount(label),
+		onMutate: async () => {
+			setError(null);
+			await queryClient.cancelQueries({ queryKey: openRouterAccountsQueryKey });
+		},
+		onSuccess: onMutationSuccess,
+		onError: onMutationError,
+		onSettled: () => {
+			pendingRef.current = null;
 			setPending(null);
+		},
+	});
+
+	const addKeyMutation = useMutation({
+		mutationFn: ({ label, key }: { label: string; key: string }) =>
+			addOpenRouterAccount(label, key),
+		onMutate: async () => {
+			setError(null);
+			await queryClient.cancelQueries({ queryKey: openRouterAccountsQueryKey });
+		},
+		onSuccess: onMutationSuccess,
+		onError: onMutationError,
+		onSettled: () => {
+			pendingRef.current = null;
+			setPending(null);
+		},
+	});
+
+	const cancelMutation = useMutation({
+		mutationFn: () => cancelOpenRouterConnection(),
+		onError: () => {
+			pendingRef.current = null;
+			setPending(null);
+			setError("Could not cancel OpenRouter authorization.");
+		},
+		onSettled: () => {
+			cancelingRef.current = false;
+		},
+	});
+
+	const canceling = cancelMutation.isPending;
+
+	function add(key?: string) {
+		if (pendingRef.current || cancelingRef.current) return;
+		const label = name.trim() || "OpenRouter";
+		if (key === undefined) {
+			pendingRef.current = "oauth";
+			setPending("oauth");
+			connectMutation.mutate(label);
+		} else {
+			pendingRef.current = "manual";
+			setPending("manual");
+			addKeyMutation.mutate({ label, key });
 		}
 	}
 
-	async function cancel() {
-		setCanceling(true);
-		try {
-			await cancelOpenRouterConnection();
-		} catch {
-			setError("Could not cancel OpenRouter authorization.");
-		} finally {
-			setCanceling(false);
-		}
+	function cancel() {
+		if (cancelingRef.current || pendingRef.current !== "oauth") return;
+		cancelingRef.current = true;
+		cancelMutation.mutate();
 	}
 
 	return (
@@ -97,7 +144,7 @@ export function OpenRouterAddDialog({
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (pending || !manual) return;
+						if (pendingRef.current || pending || !manual) return;
 						const key = new FormData(event.currentTarget).get("apiKey");
 						event.currentTarget.reset();
 						if (typeof key === "string" && key.trim()) void add(key.trim());

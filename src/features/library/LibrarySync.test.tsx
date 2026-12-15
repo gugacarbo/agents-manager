@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -5,9 +6,22 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibrarySync } from "./LibrarySync";
 import { matchPreviewToSelections } from "./use-library-sync";
+
+function createTestQueryClient() {
+	return new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+}
+
+function renderWithQuery(ui: ReactNode, queryClient = createTestQueryClient()) {
+	return render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+}
 
 const { state } = vi.hoisted(() => ({
 	state: {
@@ -21,6 +35,9 @@ const { state } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/ipc/library", () => ({
+	libraryItemsQueryKey: ["library-items"] as const,
+	libraryItemContentQueryKey: (id: string) => ["library-item", id] as const,
+	libraryImportCandidatesQueryKey: ["library-import-candidates"] as const,
 	library: {
 		preview: state.preview,
 		apply: state.apply,
@@ -30,9 +47,11 @@ vi.mock("@/lib/ipc/library", () => ({
 	},
 }));
 vi.mock("@/lib/ipc/projects", () => ({
+	projectsQueryKey: ["projects"] as const,
 	projects: { list: state.listProjects },
 }));
 vi.mock("@/lib/ipc/environments", () => ({
+	environmentsQueryKey: ["ssh-environments"] as const,
 	environments: { list: state.listEnvs },
 }));
 vi.mock("@/components/widgets/CodeEditor", () => ({
@@ -82,7 +101,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "1",
@@ -132,7 +151,7 @@ describe("sync review", () => {
 				warnings: ["Target exists; choose copy explicitly to replace it"],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "1",
@@ -187,7 +206,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "rule",
@@ -249,7 +268,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "skills--deploy",
@@ -297,7 +316,7 @@ describe("sync review", () => {
 	});
 
 	it("filters destinations to matching agent for per-agent settings items", async () => {
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "settings--claude-code--defaults",
@@ -342,7 +361,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "mcps--demo",
@@ -380,7 +399,7 @@ describe("sync review", () => {
 
 	it("shows a ghost item as missing-source, omits sync/preview, and deletes it", async () => {
 		const onClose = vi.fn();
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "rules--ghost",
@@ -430,7 +449,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "skills--demo",
@@ -489,7 +508,7 @@ describe("sync review", () => {
 				warnings: [],
 			},
 		]);
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "rules--demo",
@@ -561,7 +580,7 @@ describe("sync review", () => {
 	});
 
 	it("unlinks an SSH target passing its sshEnvId", async () => {
-		render(
+		renderWithQuery(
 			<LibrarySync
 				item={{
 					id: "rules--demo",
@@ -593,5 +612,100 @@ describe("sync review", () => {
 				"ssh-1",
 			),
 		);
+	});
+
+	it("optimistically unlinks a target from cached items and rolls back on error", async () => {
+		const queryClient = createTestQueryClient();
+		const cachedItem = {
+			id: "rules--demo",
+			name: "demo",
+			category: "rules" as const,
+			sourcePath: "/lib/rules/demo.md",
+			hasLiteralSecrets: false,
+			targets: [
+				{
+					agent: "codex" as const,
+					scope: "global" as const,
+					projectId: null,
+					sshEnvId: "ssh-1",
+					path: "/remote/.codex/AGENTS.md",
+					status: "in-sync" as const,
+				},
+			],
+		};
+		queryClient.setQueryData(["library-items"], [cachedItem]);
+
+		let rejectUnlink: (err: Error) => void = () => {};
+		state.unlink.mockImplementationOnce(
+			() =>
+				new Promise((_resolve, reject) => {
+					rejectUnlink = reject;
+				}),
+		);
+
+		renderWithQuery(
+			<LibrarySync
+				item={cachedItem}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+			queryClient,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Unlink" }));
+		await waitFor(() =>
+			expect(queryClient.getQueryData(["library-items"])).toEqual([
+				{ ...cachedItem, targets: [] },
+			]),
+		);
+
+		rejectUnlink(new Error("unlink failed"));
+		expect(await screen.findByText(/unlink failed/)).toBeInTheDocument();
+		expect(queryClient.getQueryData(["library-items"])).toEqual([cachedItem]);
+	});
+
+	it("optimistically deletes item from cached items and rolls back on error", async () => {
+		const queryClient = createTestQueryClient();
+		const cachedItem = {
+			id: "rules--demo",
+			name: "demo",
+			category: "rules" as const,
+			sourcePath: "/lib/rules/demo.md",
+			hasLiteralSecrets: false,
+			targets: [],
+		};
+		queryClient.setQueryData(["library-items"], [cachedItem]);
+
+		let rejectDelete: (err: Error) => void = () => {};
+		state.deleteItem.mockImplementationOnce(
+			() =>
+				new Promise((_resolve, reject) => {
+					rejectDelete = reject;
+				}),
+		);
+
+		renderWithQuery(
+			<LibrarySync
+				item={cachedItem}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+			queryClient,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Delete item/i }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Confirm delete" }),
+		);
+
+		await waitFor(() =>
+			expect(queryClient.getQueryData(["library-items"])).toEqual([]),
+		);
+
+		rejectDelete(new Error("delete failed"));
+		expect(await screen.findByText(/delete failed/)).toBeInTheDocument();
+		expect(queryClient.getQueryData(["library-items"])).toEqual([cachedItem]);
 	});
 });

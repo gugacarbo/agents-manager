@@ -13,6 +13,8 @@ const trayIconStateSchema = z.object({
 
 export type TrayIconState = z.infer<typeof trayIconStateSchema>;
 
+export const trayIconStateQueryKey = ["tray-icon-state"] as const;
+
 const defaultTrayIconState: TrayIconState = {
 	primaryAccountKey: null,
 	effectivePrimaryAccountKey: null,

@@ -48,6 +48,16 @@ export const commands = {
 	verifyRemoteConfig: (handle: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteOpenResult>("verify_remote_config", { handle }, options),
 	/**  Reads persisted desktop preferences and refreshes the in-memory tray state. */
 	getAppPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("get_app_preferences", undefined, options),
+	/**  Returns a point-in-time snapshot of local host system telemetry. */
+	getSystemMetrics: (options?: InvokeOptions) => __TAURI_INVOKE<SystemMetricsSnapshot_Serialize>("get_system_metrics", undefined, options),
+	/**  Returns historical system telemetry samples within `range_secs`, downsampled to `max_points`. */
+	getSystemMetricsHistory: (rangeSecs: number, maxPoints: number, options?: InvokeOptions) => __TAURI_INVOKE<SystemMetricsHistoryResponse_Serialize>("get_system_metrics_history", { rangeSecs, maxPoints }, options),
+	/**  Returns SQLite storage summary information for the system monitor history. */
+	getSystemMonitorStorageInfo: (options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("get_system_monitor_storage_info", undefined, options),
+	/**  Updates the telemetry history retention period (1, 7, or 30 days) and prunes expired samples. */
+	setSystemMonitorRetention: (retentionDays: number, options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("set_system_monitor_retention", { retentionDays }, options),
+	/**  Clears all recorded system monitor telemetry samples and compacts the SQLite database. */
+	clearSystemMonitorHistory: (options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("clear_system_monitor_history", undefined, options),
 	/**  Persists desktop preferences and updates the in-memory tray state immediately. */
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
 	/**  Hides the tray popover and restores focus to the main application window. */
@@ -352,6 +362,42 @@ export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "Prot
 	target: string,
 } }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
 
+export type CpuMetrics = CpuMetrics_Serialize | CpuMetrics_Deserialize;
+
+export type CpuMetrics_Deserialize = {
+	usagePercent?: number | null,
+	coreCount: number,
+	loadAvg1m?: number | null,
+	loadAvg5m?: number | null,
+	loadAvg15m?: number | null,
+};
+
+export type CpuMetrics_Serialize = {
+	usagePercent: number | null,
+	coreCount: number,
+	loadAvg1m: number | null,
+	loadAvg5m: number | null,
+	loadAvg15m: number | null,
+};
+
+export type GpuMetrics = GpuMetrics_Serialize | GpuMetrics_Deserialize;
+
+export type GpuMetrics_Deserialize = {
+	name?: string | null,
+	usagePercent?: number | null,
+	vramUsedBytes?: number | null,
+	vramTotalBytes?: number | null,
+	temperatureCelsius?: number | null,
+};
+
+export type GpuMetrics_Serialize = {
+	name: string | null,
+	usagePercent: number | null,
+	vramUsedBytes: number | null,
+	vramTotalBytes: number | null,
+	temperatureCelsius: number | null,
+};
+
 export type ImportConflictAction = "skip" | "overwrite" | "rename";
 
 export type ImportConflictStatus = "new" | "existing";
@@ -579,6 +625,12 @@ export type McpServerConfig_Serialize = {
 
 export type McpTransport = "stdio" | "http";
 
+export type MemoryMetrics = {
+	usedBytes: number | null,
+	totalBytes: number | null,
+	usagePercent: number | null,
+};
+
 export type MetaAccount = MetaAccount_Serialize | MetaAccount_Deserialize;
 
 export type MetaAccountStatus = "ready" | "loginRequired" | "unavailable";
@@ -659,6 +711,18 @@ export type MetaUsageSnapshot_Serialize = {
 	billingKind: string,
 	fiveHour: MetaQuotaWindow_Serialize | null,
 	weekly: MetaQuotaWindow_Serialize | null,
+};
+
+export type NetworkMetrics = NetworkMetrics_Serialize | NetworkMetrics_Deserialize;
+
+export type NetworkMetrics_Deserialize = {
+	rxBytesPerSec?: number | null,
+	txBytesPerSec?: number | null,
+};
+
+export type NetworkMetrics_Serialize = {
+	rxBytesPerSec: number | null,
+	txBytesPerSec: number | null,
 };
 
 export type OpenRouterAccount = OpenRouterAccount_Serialize | OpenRouterAccount_Deserialize;
@@ -879,6 +943,16 @@ export type PlatonUsageSnapshot_Serialize = {
 	payg: PlatonPaygBalance_Serialize | null,
 };
 
+export type PowerMetrics = {
+	totalWatts: number | null,
+	sources: PowerSensorReading[],
+};
+
+export type PowerSensorReading = {
+	label: string,
+	watts: number | null,
+};
+
 export type ProjectSummary = {
 	id: string,
 	name: string,
@@ -1064,6 +1138,24 @@ export type SshInventory = {
 	port: number,
 	claude: boolean,
 	codex: boolean,
+};
+
+export type StorageMetrics = StorageMetrics_Serialize | StorageMetrics_Deserialize;
+
+export type StorageMetrics_Deserialize = {
+	usedBytes: number | null,
+	totalBytes: number | null,
+	usagePercent: number | null,
+	readBytesPerSec?: number | null,
+	writeBytesPerSec?: number | null,
+};
+
+export type StorageMetrics_Serialize = {
+	usedBytes: number | null,
+	totalBytes: number | null,
+	usagePercent: number | null,
+	readBytesPerSec: number | null,
+	writeBytesPerSec: number | null,
 };
 
 export type StructuredPreviewResult = {
@@ -1297,6 +1389,104 @@ export type SyncTarget_Serialize = {
 	path: string,
 	status: SyncTargetStatus,
 	strategy: SyncStrategy | null,
+};
+
+export type SystemMetricsHistoryPoint = SystemMetricsHistoryPoint_Serialize | SystemMetricsHistoryPoint_Deserialize;
+
+export type SystemMetricsHistoryPoint_Deserialize = {
+	timestampMs: number | null,
+	cpuPercent?: number | null,
+	ramPercent?: number | null,
+	ramUsedBytes?: number | null,
+	ramTotalBytes?: number | null,
+	swapPercent?: number | null,
+	swapUsedBytes?: number | null,
+	swapTotalBytes?: number | null,
+	gpuPercent?: number | null,
+	gpuVramUsedBytes?: number | null,
+	gpuVramTotalBytes?: number | null,
+	gpuTempCelsius?: number | null,
+	netRxBytesPerSec?: number | null,
+	netTxBytesPerSec?: number | null,
+	storagePercent?: number | null,
+	storageUsedBytes?: number | null,
+	storageTotalBytes?: number | null,
+	storageReadBytesPerSec?: number | null,
+	storageWriteBytesPerSec?: number | null,
+	powerWatts?: number | null,
+};
+
+export type SystemMetricsHistoryPoint_Serialize = {
+	timestampMs: number | null,
+	cpuPercent: number | null,
+	ramPercent: number | null,
+	ramUsedBytes: number | null,
+	ramTotalBytes: number | null,
+	swapPercent: number | null,
+	swapUsedBytes: number | null,
+	swapTotalBytes: number | null,
+	gpuPercent: number | null,
+	gpuVramUsedBytes: number | null,
+	gpuVramTotalBytes: number | null,
+	gpuTempCelsius: number | null,
+	netRxBytesPerSec: number | null,
+	netTxBytesPerSec: number | null,
+	storagePercent: number | null,
+	storageUsedBytes: number | null,
+	storageTotalBytes: number | null,
+	storageReadBytesPerSec: number | null,
+	storageWriteBytesPerSec: number | null,
+	powerWatts: number | null,
+};
+
+export type SystemMetricsHistoryResponse = SystemMetricsHistoryResponse_Serialize | SystemMetricsHistoryResponse_Deserialize;
+
+export type SystemMetricsHistoryResponse_Deserialize = {
+	points: SystemMetricsHistoryPoint_Deserialize[],
+	rangeSecs: number,
+};
+
+export type SystemMetricsHistoryResponse_Serialize = {
+	points: SystemMetricsHistoryPoint_Serialize[],
+	rangeSecs: number,
+};
+
+export type SystemMetricsSnapshot = SystemMetricsSnapshot_Serialize | SystemMetricsSnapshot_Deserialize;
+
+export type SystemMetricsSnapshot_Deserialize = {
+	cpu?: CpuMetrics_Deserialize | null,
+	ram?: MemoryMetrics | null,
+	swap?: MemoryMetrics | null,
+	gpu?: GpuMetrics_Deserialize | null,
+	network?: NetworkMetrics_Deserialize | null,
+	storage?: StorageMetrics_Deserialize | null,
+	power?: PowerMetrics | null,
+};
+
+export type SystemMetricsSnapshot_Serialize = {
+	cpu: CpuMetrics_Serialize | null,
+	ram: MemoryMetrics | null,
+	swap: MemoryMetrics | null,
+	gpu: GpuMetrics_Serialize | null,
+	network: NetworkMetrics_Serialize | null,
+	storage: StorageMetrics_Serialize | null,
+	power: PowerMetrics | null,
+};
+
+export type SystemMonitorStorageInfo = SystemMonitorStorageInfo_Serialize | SystemMonitorStorageInfo_Deserialize;
+
+export type SystemMonitorStorageInfo_Deserialize = {
+	sampleCount: number,
+	dbSizeBytes: number | null,
+	retentionDays: number,
+	oldestTimestampMs?: number | null,
+};
+
+export type SystemMonitorStorageInfo_Serialize = {
+	sampleCount: number,
+	dbSizeBytes: number | null,
+	retentionDays: number,
+	oldestTimestampMs: number | null,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */

@@ -40,6 +40,10 @@ export type EnvironmentDraft = z.infer<typeof draft>;
 export type SshEnvironment = z.infer<typeof environment>;
 export type SshInventory = z.infer<typeof inventory>;
 export type SshAliasDiscovery = z.infer<typeof aliasDiscovery>;
+export const environmentsQueryKey = ["ssh-environments"] as const;
+export const sshAliasesQueryKey = ["ssh-aliases"] as const;
+export const environmentInventoryQueryKey = (id: string) =>
+	["ssh-environment-inventory", id] as const;
 export const environments = {
 	listAliases: async (): Promise<SshAliasDiscovery> =>
 		isTauriRuntime()

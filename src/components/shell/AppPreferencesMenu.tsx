@@ -18,6 +18,7 @@ import {
 	SettingsNavigation,
 	type SettingsSearchKey,
 	type SettingsSection,
+	SystemMonitorSetting,
 	UpdatesSetting,
 } from "@/features/app-settings";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -37,38 +38,45 @@ export function AppPreferencesMenu({
 	const query = settingsSearch.trim().toLowerCase();
 	const matches = (searchKeys: readonly SettingsSearchKey[]) =>
 		!query || searchKeys.some((key) => t(key).toLowerCase().includes(query));
-	const appearanceMatches = matches([
-		"settings.search.appearance",
-		"settings.search.appearanceEn",
-	]);
-	const languageMatches = matches([
-		"settings.search.language",
-		"settings.search.languageEn",
-		"settings.language.heading",
-		"settings.language.label",
-	]);
-	const environmentsMatches = matches([
-		"settings.search.environments",
-		"settings.search.environmentsEn",
-	]);
-	const quotaMatches = matches([
-		"settings.search.quota",
-		"settings.search.quotaEn",
-	]);
-	const shortcutsMatches = matches([
-		"settings.search.shortcuts",
-		"settings.search.shortcutsEn",
-	]);
-	const desktopMatches =
-		showTrayOption &&
-		matches(["settings.search.desktop", "settings.search.desktopEn"]);
-	const updatesMatches =
-		showTrayOption &&
-		matches(["settings.search.updates", "settings.search.updatesEn"]);
-	const helpMatches = matches([
-		"settings.search.help",
-		"settings.search.helpEn",
-	]);
+	const visible: Record<SettingsSection, boolean> = {
+		"appearance-heading": matches([
+			"settings.search.appearance",
+			"settings.search.appearanceEn",
+		]),
+		"language-heading": matches([
+			"settings.search.language",
+			"settings.search.languageEn",
+			"settings.language.heading",
+			"settings.language.label",
+		]),
+		"environments-heading": matches([
+			"settings.search.environments",
+			"settings.search.environmentsEn",
+		]),
+		"quota-heading": matches([
+			"settings.search.quota",
+			"settings.search.quotaEn",
+		]),
+		"shortcuts-heading": matches([
+			"settings.search.shortcuts",
+			"settings.search.shortcutsEn",
+		]),
+		"desktop-heading":
+			showTrayOption &&
+			matches(["settings.search.desktop", "settings.search.desktopEn"]),
+		"system-monitor-heading":
+			showTrayOption &&
+			matches([
+				"settings.search.systemMonitor",
+				"settings.search.systemMonitorEn",
+			]),
+		"updates-heading":
+			showTrayOption &&
+			matches(["settings.search.updates", "settings.search.updatesEn"]),
+		"help-heading": matches(["settings.search.help", "settings.search.helpEn"]),
+	};
+	const show = (id: SettingsSection) =>
+		visible[id] && (Boolean(query) || section === id);
 	const [shortcutDialogOpen, setShortcutDialogOpen] = useState(false);
 	const { data, isPending, isError, refetch, mutation } = useTrayPreferences(
 		showTrayOption,
@@ -79,6 +87,12 @@ export function AppPreferencesMenu({
 	const launchOnStartup = data?.launchOnStartup ?? true;
 	// `null` (polling off) must survive: `?? 3` would resurrect the default.
 	const quotaRefreshIntervalMins = data ? data.quotaRefreshIntervalMins : 3;
+	const desktopPreferences = {
+		minimizeToTray,
+		trayShortcut,
+		launchOnStartup,
+		quotaRefreshIntervalMins,
+	};
 	return (
 		<>
 			<Button
@@ -122,24 +136,17 @@ export function AppPreferencesMenu({
 							/>
 						</aside>
 						<div className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-6 sm:p-8">
-							{appearanceMatches &&
-							(query || section === "appearance-heading") ? (
+							{show("appearance-heading") ? (
 								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
 							) : null}
-							{languageMatches && (query || section === "language-heading") ? (
-								<LanguageSetting />
-							) : null}
-							{environmentsMatches &&
-							(query || section === "environments-heading") ? (
+							{show("language-heading") ? <LanguageSetting /> : null}
+							{show("environments-heading") ? (
 								<section aria-labelledby="environments-heading">
 									<EnvironmentSwitcher>{null}</EnvironmentSwitcher>
 								</section>
 							) : null}
-							{quotaMatches && (query || section === "quota-heading") ? (
-								<QuotaDisplaySetting />
-							) : null}
-							{shortcutsMatches &&
-							(query || section === "shortcuts-heading") ? (
+							{show("quota-heading") ? <QuotaDisplaySetting /> : null}
+							{show("shortcuts-heading") ? (
 								<>
 									{showTrayOption && !isPending && !isError ? (
 										<div className="rounded-lg border border-border bg-card">
@@ -180,34 +187,19 @@ export function AppPreferencesMenu({
 									/>
 								</>
 							) : null}
-							{desktopMatches && (query || section === "desktop-heading") ? (
+							{show("desktop-heading") ? (
 								<DesktopSetting
 									isError={isError}
 									isPending={isPending}
 									refetch={refetch}
-									preferences={{
-										minimizeToTray,
-										trayShortcut,
-										launchOnStartup,
-										quotaRefreshIntervalMins,
-									}}
+									preferences={desktopPreferences}
 									mutation={mutation}
 								/>
 							) : null}
-							{updatesMatches && (query || section === "updates-heading") ? (
-								<UpdatesSetting />
-							) : null}
-							{helpMatches && (query || section === "help-heading") ? (
-								<HelpSetting />
-							) : null}
-							{!appearanceMatches &&
-							!languageMatches &&
-							!environmentsMatches &&
-							!quotaMatches &&
-							!shortcutsMatches &&
-							!desktopMatches &&
-							!updatesMatches &&
-							!helpMatches ? (
+							{show("system-monitor-heading") ? <SystemMonitorSetting /> : null}
+							{show("updates-heading") ? <UpdatesSetting /> : null}
+							{show("help-heading") ? <HelpSetting /> : null}
+							{!Object.values(visible).some(Boolean) ? (
 								<p className="text-sm text-muted-foreground" role="status">
 									{t("settings.notFound")}
 								</p>
@@ -225,10 +217,8 @@ export function AppPreferencesMenu({
 					onSave={(nextShortcut) =>
 						mutation.mutate({
 							preferences: {
-								minimizeToTray,
+								...desktopPreferences,
 								trayShortcut: nextShortcut,
-								launchOnStartup,
-								quotaRefreshIntervalMins,
 							},
 							reason: "tray-shortcut",
 						})

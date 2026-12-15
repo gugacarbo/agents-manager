@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	EmptyState,
@@ -8,11 +9,11 @@ import {
 	SplitWorkspace,
 } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
-import { environments, type SshEnvironment } from "@/lib/ipc/environments";
+import { environments, environmentsQueryKey } from "@/lib/ipc/environments";
 import {
-	type LibraryItem,
-	type LibrarySourceConfig,
 	library,
+	libraryItemsQueryKey,
+	librarySourceQueryKey,
 } from "@/lib/ipc/library";
 import { LibraryEditor } from "./LibraryEditor";
 import { LibraryImportPanel } from "./LibraryImportPanel";
@@ -29,12 +30,8 @@ import {
 
 export function LibraryPage() {
 	const { t } = useTranslation();
-	const [items, setItems] = useState<LibraryItem[]>([]);
-	const [source, setSource] = useState<LibrarySourceConfig | null>(null);
-	const [sshEnvs, setSshEnvs] = useState<SshEnvironment[]>([]);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState("");
-	const [selected, setSelected] = useState<LibraryItem | null>(null);
+	const queryClient = useQueryClient();
+	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [editing, setEditing] = useState(false);
 	const [importing, setImporting] = useState(false);
 	const [sourceOpen, setSourceOpen] = useState(false);
@@ -42,32 +39,45 @@ export function LibraryPage() {
 	const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
 	const isDesktop = useIsDesktopWorkspace();
 
-	const refresh = useCallback(async () => {
-		try {
-			const [nextItems, nextSource, nextEnvs] = await Promise.all([
-				library.list(),
-				typeof library.getSource === "function"
-					? library.getSource()
-					: Promise.resolve(null),
-				environments.list().catch(() => []),
-			]);
-			setItems(nextItems);
-			setSource(nextSource);
-			setSshEnvs(nextEnvs);
-			setSelected((old) =>
-				old ? (nextItems.find((item) => item.id === old.id) ?? null) : null,
-			);
-			setError("");
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setLoading(false);
-		}
-	}, []);
+	const itemsQuery = useQuery({
+		queryKey: libraryItemsQueryKey,
+		queryFn: library.list,
+		staleTime: 30_000,
+	});
+	const sourceQuery = useQuery({
+		queryKey: librarySourceQueryKey,
+		queryFn: library.getSource,
+		staleTime: 30_000,
+	});
+	const envsQuery = useQuery({
+		queryKey: environmentsQueryKey,
+		queryFn: environments.list,
+		staleTime: 30_000,
+	});
 
-	useEffect(() => {
-		void refresh();
-	}, [refresh]);
+	const items = itemsQuery.data ?? [];
+	const source = sourceQuery.data ?? null;
+	const sshEnvs = envsQuery.data ?? [];
+	const loading =
+		itemsQuery.isPending || sourceQuery.isPending || envsQuery.isPending;
+	const queryError = itemsQuery.error ?? sourceQuery.error;
+	const error = queryError ? library.message(queryError) : "";
+
+	const selected = useMemo(
+		() =>
+			selectedId
+				? (items.find((item) => item.id === selectedId) ?? null)
+				: null,
+		[items, selectedId],
+	);
+
+	const refresh = useCallback(async () => {
+		await Promise.all([
+			queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey }),
+			queryClient.invalidateQueries({ queryKey: librarySourceQueryKey }),
+			queryClient.invalidateQueries({ queryKey: environmentsQueryKey }),
+		]);
+	}, [queryClient]);
 
 	const filteredItems = useMemo(
 		() => filterLibraryItems(items, categoryFilter, searchQuery),
@@ -96,7 +106,7 @@ export function LibraryPage() {
 			hasFilters={hasFilters}
 			embedded={isDesktop}
 			onSelect={(item) => {
-				setSelected(item);
+				setSelectedId(item.id);
 				setEditing(false);
 				setImporting(false);
 			}}
@@ -111,7 +121,7 @@ export function LibraryPage() {
 		<LibraryImportPanel
 			key={sourceKey}
 			onClose={() => setImporting(false)}
-			onImported={refresh}
+			onImported={async () => {}}
 		/>
 	) : editing ? (
 		<LibraryEditor
@@ -121,7 +131,6 @@ export function LibraryPage() {
 			onClose={() => setEditing(false)}
 			onSaved={async () => {
 				setEditing(false);
-				await refresh();
 			}}
 		/>
 	) : selected ? (
@@ -131,8 +140,8 @@ export function LibraryPage() {
 			sourceIsSsh={source?.kind !== "local"}
 			sshEnvs={sshEnvs}
 			onEdit={() => setEditing(true)}
-			onRefresh={refresh}
-			onClose={() => setSelected(null)}
+			onRefresh={async () => {}}
+			onClose={() => setSelectedId(null)}
 		/>
 	) : (
 		<div className={isDesktop ? "p-4" : undefined}>
@@ -162,7 +171,7 @@ export function LibraryPage() {
 						variant="outline"
 						size="sm"
 						onClick={() => {
-							setSelected(null);
+							setSelectedId(null);
 							setEditing(false);
 							setImporting(true);
 						}}
@@ -172,7 +181,7 @@ export function LibraryPage() {
 					<Button
 						size="sm"
 						onClick={() => {
-							setSelected(null);
+							setSelectedId(null);
 							setImporting(false);
 							setEditing(true);
 						}}
@@ -230,7 +239,7 @@ export function LibraryPage() {
 				onOpenChange={setSourceOpen}
 				source={source}
 				sshEnvs={sshEnvs}
-				onSaved={refresh}
+				onSaved={async () => {}}
 			/>
 		</PageShell>
 	);

@@ -1,11 +1,12 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
-	type LibraryImportCandidate,
 	type LibraryImportResult,
-	type LibraryImportWarning,
 	library,
+	libraryImportCandidatesQueryKey,
+	libraryItemsQueryKey,
 } from "@/lib/ipc/library";
 import {
 	buildImportSelections,
@@ -27,37 +28,73 @@ import {
  */
 export function useLibraryImportPanel(onImported: () => Promise<void>) {
 	const { t } = useTranslation();
-	const [candidates, setCandidates] = useState<LibraryImportCandidate[]>([]);
-	const [warnings, setWarnings] = useState<LibraryImportWarning[]>([]);
+	const queryClient = useQueryClient();
 	const [drafts, setDrafts] = useState<Record<string, CandidateDraft>>({});
 	const [filters, setFilters] = useState<ImportFilters>(DEFAULT_IMPORT_FILTERS);
-	const [loading, setLoading] = useState(true);
-	const [importing, setImporting] = useState(false);
+	const [manualScanning, setManualScanning] = useState(false);
 	const [error, setError] = useState("");
 	const [confirmSecrets, setConfirmSecrets] = useState(false);
 	const [result, setResult] = useState<LibraryImportResult | null>(null);
 
+	const discoverQuery = useQuery({
+		queryKey: libraryImportCandidatesQueryKey,
+		queryFn: library.discoverImportCandidates,
+		staleTime: 30_000,
+	});
+
+	const candidates = discoverQuery.data?.candidates ?? [];
+	const warnings = discoverQuery.data?.warnings ?? [];
+	const loading = discoverQuery.isPending || manualScanning;
+	const displayError =
+		error || (discoverQuery.error ? library.message(discoverQuery.error) : "");
+
+	useEffect(() => {
+		if (discoverQuery.data) {
+			setDrafts(createInitialDrafts(discoverQuery.data.candidates));
+		}
+	}, [discoverQuery.data]);
+
+	const { refetch } = discoverQuery;
+
 	const scan = useCallback(async () => {
-		setLoading(true);
-		setWarnings([]);
+		setManualScanning(true);
 		setError("");
 		setResult(null);
 		setConfirmSecrets(false);
 		try {
-			const discovered = await library.discoverImportCandidates();
-			setCandidates(discovered.candidates);
-			setWarnings(discovered.warnings);
-			setDrafts(createInitialDrafts(discovered.candidates));
-		} catch (err) {
-			setError(library.message(err));
+			await refetch();
 		} finally {
-			setLoading(false);
+			setManualScanning(false);
 		}
-	}, []);
+	}, [refetch]);
 
-	useEffect(() => {
-		void scan();
-	}, [scan]);
+	const importMutation = useMutation({
+		mutationFn: (selections: Parameters<typeof library.importItems>[0]) =>
+			library.importItems(selections),
+		onSuccess: async (summary) => {
+			setResult(summary);
+			const savedCount = summary.importedCount + summary.overwrittenCount;
+			if (savedCount > 0) {
+				toast.success(t("library.importpulled", { count: savedCount }));
+				await onImported();
+			} else if (summary.failedCount > 0) {
+				toast.error(
+					t("library.importpullfailed", { count: summary.failedCount }),
+				);
+			}
+		},
+		onError: (err) => {
+			setError(library.message(err));
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+			void queryClient.invalidateQueries({
+				queryKey: libraryImportCandidatesQueryKey,
+			});
+		},
+	});
+
+	const importing = importMutation.isPending;
 
 	const visibleCandidates = useMemo(
 		() => filterCandidates(candidates, filters),
@@ -119,31 +156,14 @@ export function useLibraryImportPanel(onImported: () => Promise<void>) {
 		setConfirmSecrets(false);
 	}
 
-	async function runImport() {
-		setImporting(true);
+	function runImport() {
 		setError("");
-		try {
-			const selections = buildImportSelections(
-				candidates,
-				drafts,
-				confirmSecrets,
-			);
-			const summary = await library.importItems(selections);
-			setResult(summary);
-			const savedCount = summary.importedCount + summary.overwrittenCount;
-			if (savedCount > 0) {
-				toast.success(t("library.importpulled", { count: savedCount }));
-				await onImported();
-			} else if (summary.failedCount > 0) {
-				toast.error(
-					t("library.importpullfailed", { count: summary.failedCount }),
-				);
-			}
-		} catch (err) {
-			setError(library.message(err));
-		} finally {
-			setImporting(false);
-		}
+		const selections = buildImportSelections(
+			candidates,
+			drafts,
+			confirmSecrets,
+		);
+		importMutation.mutate(selections);
 	}
 
 	const canSubmit =
@@ -162,7 +182,7 @@ export function useLibraryImportPanel(onImported: () => Promise<void>) {
 		setFilters,
 		loading,
 		importing,
-		error,
+		error: displayError,
 		confirmSecrets,
 		setConfirmSecrets,
 		result,

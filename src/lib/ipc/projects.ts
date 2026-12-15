@@ -10,6 +10,7 @@ const projectSchema = z.object({
 	available: z.boolean(),
 }) satisfies z.ZodType<ProjectSummary>;
 export type Project = z.infer<typeof projectSchema>;
+export const projectsQueryKey = ["projects"] as const;
 export const projects = {
 	list: async () =>
 		ipcCall(async () =>

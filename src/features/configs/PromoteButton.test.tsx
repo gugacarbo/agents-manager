@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	cleanup,
 	fireEvent,
@@ -11,8 +12,21 @@ import { library } from "@/lib/ipc/library";
 import { PromoteButton } from "./PromoteButton";
 
 vi.mock("@/lib/ipc/library", () => ({
+	libraryItemsQueryKey: ["library-items"] as const,
 	library: { promote: vi.fn(), message: () => "Error" },
 }));
+
+function renderWithQueryClient(ui: React.ReactElement) {
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false },
+			mutations: { retry: false },
+		},
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+	);
+}
 
 describe("promotion", () => {
 	afterEach(() => {
@@ -24,7 +38,7 @@ describe("promotion", () => {
 	});
 
 	it("requires confirmation before promoting literal secrets", () => {
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {
@@ -60,7 +74,7 @@ describe("promotion", () => {
 			hasLiteralSecrets: false,
 			targets: [],
 		});
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {
@@ -112,7 +126,7 @@ describe("promotion", () => {
 			hasLiteralSecrets: false,
 			targets: [],
 		});
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {
@@ -161,7 +175,7 @@ describe("promotion", () => {
 			hasLiteralSecrets: false,
 			targets: [],
 		});
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {
@@ -204,7 +218,7 @@ describe("promotion", () => {
 		vi.mocked(library.promote).mockRejectedValueOnce(
 			formatCoreError("SecretConfirmationRequired"),
 		);
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {
@@ -241,7 +255,7 @@ describe("promotion", () => {
 				code: "SecretConfirmationRequired",
 			}),
 		);
-		render(
+		renderWithQueryClient(
 			<PromoteButton
 				document={{
 					entry: {

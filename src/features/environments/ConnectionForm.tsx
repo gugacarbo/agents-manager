@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,15 +18,10 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import {
-	type EnvironmentDraft,
-	environments,
-	type SshEnvironment,
-	type SshInventory,
-	validateEnvironment,
-} from "@/lib/ipc/environments";
+import type { SshEnvironment } from "@/lib/ipc/environments";
 import { ManualConnectionFields } from "./ManualConnectionFields";
 import { SshAliasField } from "./SshAliasField";
+import { useConnectionForm } from "./use-connection-form";
 
 export function ConnectionForm({
 	initial,
@@ -46,79 +41,26 @@ export function ConnectionForm({
 			? document.activeElement
 			: null,
 	);
-	const [name, setName] = useState(initial?.name ?? "");
-	const [mode, setMode] = useState<"alias" | "manual">(
-		initial?.connection.mode ?? "alias",
-	);
-	const [alias, setAlias] = useState(
-		initial?.connection.mode === "alias" ? initial.connection.alias : "",
-	);
-	const [host, setHost] = useState(
-		initial?.connection.mode === "manual" ? initial.connection.host : "",
-	);
-	const [user, setUser] = useState(
-		initial?.connection.mode === "manual" ? initial.connection.user : "",
-	);
-	const [port, setPort] = useState(
-		initial?.connection.mode === "manual"
-			? String(initial.connection.port)
-			: "22",
-	);
-	const [error, setError] = useState("");
-	const [result, setResult] = useState<SshInventory | null>(null);
-	const [busy, setBusy] = useState(false);
-	const token = useRef(0);
-	useEffect(
-		() => () => {
-			token.current++;
-		},
-		[],
-	);
-	function changed() {
-		token.current++;
-		setResult(null);
-		setError("");
-		setBusy(false);
-		onChange();
-	}
-	function value(): EnvironmentDraft {
-		return {
-			name,
-			connection:
-				mode === "alias"
-					? { mode, alias }
-					: { mode, host, user, port: Number(port) },
-		};
-	}
-	function requestClose() {
-		if (busy) return;
-		onClose();
-	}
-	async function run(save: boolean) {
-		if (busy) return;
-		const draft = value();
-		const invalid = validateEnvironment(draft);
-		if (invalid) {
-			setError(invalid);
-			return;
-		}
-		const current = ++token.current;
-		setBusy(true);
-		setError("");
-		try {
-			if (save) {
-				const item = await environments.save(initial?.id ?? null, draft);
-				if (current === token.current) onSaved(item);
-			} else {
-				const found = await environments.test(draft);
-				if (current === token.current) setResult(found);
-			}
-		} catch (err) {
-			if (current === token.current) setError(environments.message(err));
-		} finally {
-			if (current === token.current) setBusy(false);
-		}
-	}
+	const {
+		name,
+		setName,
+		mode,
+		setMode,
+		alias,
+		setAlias,
+		host,
+		setHost,
+		user,
+		setUser,
+		port,
+		setPort,
+		error,
+		result,
+		busy,
+		changed,
+		requestClose,
+		run,
+	} = useConnectionForm({ initial, onClose, onSaved, onChange });
 	const preventWhileBusy = (event: { preventDefault: () => void }) => {
 		if (busy) event.preventDefault();
 	};
@@ -232,11 +174,11 @@ export function ConnectionForm({
 						<Button
 							variant="outline"
 							disabled={busy}
-							onClick={() => void run(false)}
+							onClick={() => run(false)}
 						>
 							{t("environments.testconnection")}
 						</Button>
-						<Button disabled={busy} onClick={() => void run(true)}>
+						<Button disabled={busy} onClick={() => run(true)}>
 							{t("environments.saveenvironment")}
 						</Button>
 						<Button variant="ghost" disabled={busy} onClick={requestClose}>
