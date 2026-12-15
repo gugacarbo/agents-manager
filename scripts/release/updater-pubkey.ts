@@ -6,6 +6,7 @@
  * the config has no pubkey. Verifying the secret first (the old inline
  * YAML order) could approve a pair whose pubkey is never embedded.
  */
+import { scryptSync } from "node:crypto";
 
 export function effectiveUpdaterPubkey(
 	confPubkey: string | undefined | null,
@@ -76,6 +77,54 @@ function decodeMinisignEd25519Pubkey(configured: string): Buffer {
 }
 
 /**
+ * Decrypts an rsign/minisign encrypted secret key ("EdScB2" header, 32-byte
+ * scrypt salt, ops/memlimit u64 fields, then the XOR-encrypted
+ * keynum||secret||pubkey blob) and returns the plaintext only when its
+ * embedded pubkey matches the configured one. Candidate `N` values derive
+ * from the stored limits (libsodium-style: `limit / (128 * r)`), with the
+ * interactive default as a fallback.
+ */
+function decryptEncryptedSecretKey(
+	privRaw: Buffer,
+	password: string,
+	pubRaw: Buffer,
+): Buffer | null {
+	const salt = privRaw.subarray(6, 38);
+	const opsLimit = Number(privRaw.readBigUInt64LE(38));
+	const memLimit = Number(privRaw.readBigUInt64LE(46));
+	const encrypted = privRaw.subarray(54);
+	const candidates = [
+		...new Set([memLimit / 1024, 32768, opsLimit / 1024, 1048576]),
+	].filter((n) => Number.isInteger(n) && n >= 1024 && (n & (n - 1)) === 0);
+	for (const N of candidates) {
+		let stream: Buffer;
+		try {
+			stream = scryptSync(password, salt, encrypted.length, {
+				N,
+				r: 8,
+				p: 1,
+				maxmem: 1536 * 1024 * 1024,
+			});
+		} catch {
+			continue;
+		}
+		const decrypted = Buffer.from(
+			encrypted.map((byte, index) => byte ^ (stream[index] ?? 0)),
+		);
+		// Blob layout: keynum(8) || seed(32) || pubkey(32) || checksum(32).
+		const derivedPub = Buffer.concat([
+			Buffer.from("Ed"),
+			decrypted.subarray(0, 8),
+			decrypted.subarray(40, 72),
+		]);
+		if (derivedPub.equals(pubRaw)) {
+			return decrypted;
+		}
+	}
+	return null;
+}
+
+/**
  * Verifies a minisign secret key matches the configured public key.
  * Unencrypted keys are compared byte-for-byte against the derived pubkey;
  * password-encrypted keys can only be matched by key number.
@@ -83,6 +132,7 @@ function decodeMinisignEd25519Pubkey(configured: string): Buffer {
 export function verifyUpdaterKeyPair(
 	privB64: string | undefined | null,
 	configuredPubkey: string,
+	password = "",
 ): { source: "derived" | "keynum" } {
 	const privText = (privB64 ?? "").replace(/\s+/g, "");
 	if (!privText) {
@@ -92,6 +142,16 @@ export function verifyUpdaterKeyPair(
 	const privRaw = decodeMinisignSecretKey(privText);
 	if (privRaw.length < 76 || privRaw.subarray(0, 2).toString() !== "Ed") {
 		throw new Error("TAURI_SIGNING_PRIVATE_KEY is not a minisign secret key.");
+	}
+	// Password-encrypted keys ("Ed" + "Sc" KDF): the keynum only exists
+	// inside the scrypt-decrypted blob, so decrypt and match the pubkey.
+	if (privRaw[2] === 0x53 && privRaw[3] === 0x63) {
+		if (!decryptEncryptedSecretKey(privRaw, password, pubRaw)) {
+			throw new Error(
+				"Updater key pair mismatch: encrypted secret key does not decrypt to the configured pubkey (check TAURI_SIGNING_PRIVATE_KEY_PASSWORD).",
+			);
+		}
+		return { source: "keynum" };
 	}
 	const privKeynum = privRaw.subarray(4, 12);
 	const pubKeynum = pubRaw.subarray(2, 10);
@@ -137,6 +197,7 @@ if (import.meta.main) {
 		const result = verifyUpdaterKeyPair(
 			process.env.TAURI_SIGNING_PRIVATE_KEY,
 			effective.pubkey,
+			process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "",
 		);
 		console.log(
 			`Updater key pair verified (${result.source}) against pubkey from ${effective.source} — the source the build embeds.`,

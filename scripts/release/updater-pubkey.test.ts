@@ -1,3 +1,4 @@
+import { scryptSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
 	effectiveUpdaterPubkey,
@@ -15,6 +16,39 @@ function pubkeyB64(keynum = KEYNUM, pubkey = PUBKEY32): string {
 	const text = Buffer.from(raw).toString("base64");
 	return Buffer.from(`untrusted comment: test\n${text}\n`).toString("base64");
 }
+function encryptedPrivkeyB64(password = "test1234"): string {
+	const salt = Buffer.alloc(32, 5);
+	// Encrypted blob layout: keynum(8) || seed(32) || pubkey(32) || checksum(32).
+	const plain = Buffer.concat([
+		KEYNUM,
+		Buffer.alloc(32, 3),
+		PUBKEY32,
+		Buffer.alloc(32, 9),
+	]);
+	const stream = scryptSync(password, salt, plain.length, {
+		N: 32768,
+		r: 8,
+		p: 1,
+		maxmem: 1536 * 1024 * 1024,
+	});
+	const encrypted = Buffer.from(
+		plain.map((byte, index) => byte ^ (stream[index] ?? 0)),
+	);
+	const opsLimit = Buffer.alloc(8);
+	opsLimit.writeBigUInt64LE(1048576n);
+	const memLimit = Buffer.alloc(8);
+	memLimit.writeBigUInt64LE(33554432n);
+	const raw = Buffer.concat([
+		Buffer.from("EdScB2"),
+		salt,
+		opsLimit,
+		memLimit,
+		encrypted,
+	]);
+	const inner = `untrusted comment: rsign encrypted secret key: test\n${Buffer.from(raw).toString("base64")}\n`;
+	return Buffer.from(inner).toString("base64");
+}
+
 function privkeyB64(keynum = KEYNUM, pubkey = PUBKEY32): string {
 	const raw = Buffer.concat([
 		Buffer.from("Ed"),
@@ -62,6 +96,15 @@ describe("verifyUpdaterKeyPair", () => {
 		expect(verifyUpdaterKeyPair(wrapped, pubkeyB64())).toEqual({
 			source: "derived",
 		});
+	});
+
+	it("verifies a password-encrypted Tauri signer key by decryption", () => {
+		expect(
+			verifyUpdaterKeyPair(encryptedPrivkeyB64(), pubkeyB64(), "test1234"),
+		).toEqual({ source: "keynum" });
+		expect(() =>
+			verifyUpdaterKeyPair(encryptedPrivkeyB64(), pubkeyB64(), "wrong"),
+		).toThrow(/encrypted secret key/);
 	});
 
 	it("verifies a synthetic matching pair by derivation", () => {
