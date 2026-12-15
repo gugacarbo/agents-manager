@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity } from "lucide-react";
+import { Activity, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
 import {
 	hasAnyEnabledMetric,
 	SYSTEM_MONITOR_METRICS,
+	setSystemMonitorCollapsed,
 	useSystemMonitorPreferences,
 } from "@/lib/hooks/system-monitor-preferences";
 import { isTauriRuntime } from "@/lib/ipc/agents";
@@ -19,6 +20,7 @@ import {
 	systemMetricsQueryKey,
 } from "@/lib/ipc/system-monitor-schema";
 import { buildSystemMonitorRow } from "@/lib/utils/system-monitor-rows";
+import { cn } from "@/lib/utils/utils";
 import { SidebarSystemMonitorRow } from "./SidebarSystemMonitorRow";
 import { SystemMonitorPopover } from "./SystemMonitorPopover";
 
@@ -68,24 +70,43 @@ export function SidebarSystemMonitor({
 					<Button
 						variant="ghost"
 						size="xs"
-						aria-label={t("systemMonitor.openHistory")}
+						aria-label={
+							preferences.collapsed
+								? t("systemMonitor.expand")
+								: t("systemMonitor.collapse")
+						}
+						aria-expanded={!preferences.collapsed}
 						className="h-5 px-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-						onClick={onOpenHistory}
+						onClick={() => setSystemMonitorCollapsed(!preferences.collapsed)}
 					>
+						<ChevronDown
+							className={cn(
+								"size-3 shrink-0 transition-transform",
+								preferences.collapsed && "-rotate-90",
+							)}
+							aria-hidden="true"
+						/>
 						{t("systemMonitor.title")}
 					</Button>
 					<SystemMonitorPopover />
 				</div>
-				{isError && !data ? (
+				{isError && !data && !preferences.collapsed ? (
 					<p className="px-1.5 py-1 text-xs text-muted-foreground">
 						{t("systemMonitor.error")}
 					</p>
 				) : (
-					<div className="space-y-0.5">
+					<div
+						className={
+							preferences.collapsed
+								? "grid grid-cols-4 gap-x-1 gap-y-2.5"
+								: "space-y-0.5"
+						}
+					>
 						{rows.map((row) => (
 							<SidebarSystemMonitorRow
 								key={row.metric}
 								{...row}
+								compact={preferences.collapsed}
 								onClick={onOpenHistory}
 							/>
 						))}

@@ -993,9 +993,10 @@
 			"diskIo": "I/O: R {{read}} · W {{write}}"
 		},
 		"openHistory": "Open system monitor charts",
+		"collapse": "Collapse system monitor",
+		"expand": "Expand system monitor",
 		"page": {
 			"title": "System monitor",
-			"description": "Inspect historical CPU, memory, GPU, network, storage, and power telemetry.",
 			"refresh": "Refresh",
 			"rangeLabel": "Time range",
 			"ranges": {
@@ -1019,6 +1020,8 @@
 			"storageTitle": "Storage usage & I/O",
 			"powerTitle": "Power consumption",
 			"download": "Download",
+			"currentValue": "{{label}}: {{value}}",
+			"maxInRange": "Max: {{value}}",
 			"upload": "Upload",
 			"read": "Read",
 			"write": "Write",

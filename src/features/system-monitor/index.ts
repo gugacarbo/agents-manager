@@ -1,4 +1,5 @@
 export { SystemMonitorChartCard } from "./SystemMonitorChartCard";
+export { SystemMonitorKpiStrip } from "./SystemMonitorKpiStrip";
 export { SystemMonitorPage } from "./SystemMonitorPage";
 export {
 	buildSystemMonitorCharts,

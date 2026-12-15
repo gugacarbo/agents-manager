@@ -61,6 +61,21 @@ export const WithToolbar: Story = {
 	},
 };
 
+export const Compact: Story = {
+	args: {
+		title: "System monitor",
+		compact: true,
+		actions: <Button size="sm">Refresh</Button>,
+		children: (
+			<SectionCard title="CPU usage" meta="CPU: 42%">
+				<p className="text-sm text-muted-foreground">
+					Title-only header: no subtitle, no divider, tighter rhythm.
+				</p>
+			</SectionCard>
+		),
+	},
+};
+
 export const Narrow: Story = {
 	args: {
 		title: "Application settings",

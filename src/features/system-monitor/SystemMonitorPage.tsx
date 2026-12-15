@@ -25,6 +25,7 @@ import {
 	systemMonitorStorageQueryKey,
 } from "@/lib/ipc/system-monitor-schema";
 import { SystemMonitorChartCard } from "./SystemMonitorChartCard";
+import { SystemMonitorKpiStrip } from "./SystemMonitorKpiStrip";
 import { SystemMonitorToolbar } from "./SystemMonitorToolbar";
 import {
 	buildSystemMonitorCharts,
@@ -146,8 +147,8 @@ export function SystemMonitorPage({
 	return (
 		<PageShell
 			width="wide"
+			compact
 			title={t("systemMonitor.page.title")}
-			description={t("systemMonitor.page.description")}
 			actions={
 				<Button disabled={historyQuery.isFetching} onClick={handleRefresh}>
 					{historyQuery.data && historyQuery.isFetching ? (
@@ -203,6 +204,10 @@ export function SystemMonitorPage({
 					title={t("systemMonitor.page.emptyTitle")}
 					description={t("systemMonitor.page.emptyDescription")}
 				/>
+			) : null}
+
+			{!historyQuery.isError && points.length > 0 ? (
+				<SystemMonitorKpiStrip points={points} locale={locale} />
 			) : null}
 
 			{!historyQuery.isError && points.length > 0 ? (

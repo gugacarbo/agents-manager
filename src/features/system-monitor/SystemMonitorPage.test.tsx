@@ -210,10 +210,39 @@ describe("SystemMonitorPage", () => {
 		expect(screen.getByText("Network throughput")).toBeVisible();
 		expect(screen.getByText("Storage usage & I/O")).toBeVisible();
 		expect(screen.getByText("Power consumption")).toBeVisible();
+		// 2 chart cards + 2 KPI captions (GPU and power have no readings).
 		expect(
 			screen.getAllByText("No readings available in this range."),
-		).toHaveLength(2);
+		).toHaveLength(4);
 		expect(screen.getByText("120 samples · 64 KiB")).toBeVisible();
+	});
+
+	it("exposes the latest values as the chart accessible label", async () => {
+		renderPage();
+
+		expect(await screen.findByText("CPU usage")).toBeVisible();
+		expect(
+			screen.getByRole("img", { name: "CPU usage: CPU: 55%" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("img", {
+				name: "Memory & SWAP: RAM: 63%, SWAP: 12%",
+			}),
+		).toBeVisible();
+	});
+
+	it("renders KPI strip with latest values and range maximums", async () => {
+		renderPage();
+
+		expect(await screen.findByText("CPU usage")).toBeVisible();
+		expect(
+			screen.queryByText(
+				"Inspect historical CPU, memory, GPU, network, storage, and power telemetry.",
+			),
+		).toBeNull();
+		expect(screen.getByText("Max: 55%")).toBeVisible();
+		expect(screen.getByText("Max: 63%")).toBeVisible();
+		expect(screen.getByText("Power: 18.4 W")).toBeVisible();
 	});
 
 	it("re-queries history when switching time range from 15m to 24h", async () => {

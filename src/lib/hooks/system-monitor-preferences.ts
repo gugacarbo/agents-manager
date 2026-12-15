@@ -27,12 +27,14 @@ export const SYSTEM_MONITOR_INTERVALS: readonly SystemMonitorIntervalMs[] = [
 
 export interface SystemMonitorPreferences {
 	enabled: boolean;
+	collapsed: boolean;
 	intervalMs: SystemMonitorIntervalMs;
 	metrics: Record<SystemMonitorMetricKey, boolean>;
 }
 
 export const DEFAULT_SYSTEM_MONITOR_PREFERENCES: SystemMonitorPreferences = {
 	enabled: true,
+	collapsed: false,
 	intervalMs: 2000,
 	metrics: {
 		cpu: true,
@@ -88,6 +90,10 @@ function parsePreferences(raw: string | null): SystemMonitorPreferences {
 				typeof parsed.enabled === "boolean"
 					? parsed.enabled
 					: DEFAULT_SYSTEM_MONITOR_PREFERENCES.enabled,
+			collapsed:
+				typeof parsed.collapsed === "boolean"
+					? parsed.collapsed
+					: DEFAULT_SYSTEM_MONITOR_PREFERENCES.collapsed,
 			intervalMs: isSystemMonitorIntervalMs(parsed.intervalMs)
 				? parsed.intervalMs
 				: DEFAULT_SYSTEM_MONITOR_PREFERENCES.intervalMs,
@@ -162,6 +168,15 @@ export function setSystemMonitorEnabled(enabled: boolean): void {
 	writePreferences({
 		...current,
 		enabled,
+	});
+}
+
+/** Collapses or expands the sidebar monitor block (icon-and-bar compact mode). */
+export function setSystemMonitorCollapsed(collapsed: boolean): void {
+	const current = getSnapshot();
+	writePreferences({
+		...current,
+		collapsed,
 	});
 }
 

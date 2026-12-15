@@ -37,6 +37,26 @@ export const ThroughputMetric: Story = {
 	},
 };
 
+export const CompactPercentageMetric: Story = {
+	args: {
+		metric: "cpu",
+		percent: 42.5,
+		valueText: "42.5%",
+		compact: true,
+		tooltipLines: ["16 cores", "Load: 1.42, 1.18, 0.96"],
+	},
+};
+
+export const CompactIconOnlyMetric: Story = {
+	args: {
+		metric: "power",
+		percent: null,
+		valueText: "46.2 W",
+		compact: true,
+		tooltipLines: ["Sensors: amdgpu (28.4 W), BAT0 (17.8 W)"],
+	},
+};
+
 export const UnavailableMetric: Story = {
 	args: {
 		metric: "gpu",

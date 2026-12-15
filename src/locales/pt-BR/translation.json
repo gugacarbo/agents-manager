@@ -993,9 +993,10 @@
 			"diskIo": "I/O: L {{read}} · E {{write}}"
 		},
 		"openHistory": "Abrir gráficos do monitor do sistema",
+		"collapse": "Recolher monitor do sistema",
+		"expand": "Expandir monitor do sistema",
 		"page": {
 			"title": "Monitor do sistema",
-			"description": "Acompanhe o histórico de CPU, memória, GPU, rede, armazenamento e energia.",
 			"refresh": "Atualizar",
 			"rangeLabel": "Período",
 			"ranges": {
@@ -1019,6 +1020,8 @@
 			"storageTitle": "Armazenamento e I/O",
 			"powerTitle": "Consumo de energia",
 			"download": "Download",
+			"currentValue": "{{label}}: {{value}}",
+			"maxInRange": "Máx.: {{value}}",
 			"upload": "Upload",
 			"read": "Leitura",
 			"write": "Escrita",

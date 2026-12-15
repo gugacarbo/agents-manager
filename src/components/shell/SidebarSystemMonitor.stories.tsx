@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setSystemMonitorCollapsed } from "@/lib/hooks/system-monitor-preferences";
 import type { SystemMetricsSnapshot } from "@/lib/ipc/system-monitor-schema";
 import { SidebarSystemMonitor } from "./SidebarSystemMonitor";
 
@@ -58,6 +59,14 @@ function LightTheme({ children }: { children: ReactNode }) {
 		return () => {
 			if (hadDark) root.classList.add("dark");
 		};
+	}, []);
+	return <>{children}</>;
+}
+
+function CollapsedPreference({ children }: { children: ReactNode }) {
+	useEffect(() => {
+		setSystemMonitorCollapsed(true);
+		return () => setSystemMonitorCollapsed(false);
 	}, []);
 	return <>{children}</>;
 }
@@ -133,6 +142,22 @@ export const PartialSensors: Story = {
 			gpu: null,
 			power: null,
 		}),
+	},
+};
+
+export const CollapsedBlock: Story = {
+	name: "Collapsed block (side by side)",
+	decorators: [
+		(Story) => (
+			<CollapsedPreference>
+				<Story />
+			</CollapsedPreference>
+		),
+	],
+	args: {
+		enabled: true,
+		initialData: sampleSnapshot,
+		fetchMetrics: async () => sampleSnapshot,
 	},
 };
 

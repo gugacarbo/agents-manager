@@ -5,6 +5,7 @@ import {
 	hasAnyEnabledMetric,
 	SYSTEM_MONITOR_METRICS,
 	type SystemMonitorIntervalMs,
+	setSystemMonitorCollapsed,
 	setSystemMonitorEnabled,
 	setSystemMonitorInterval,
 	setSystemMonitorMetric,
@@ -74,6 +75,7 @@ describe("system-monitor-preferences", () => {
 		const { result } = renderHook(() => useSystemMonitorPreferences());
 		expect(result.current).toEqual({
 			enabled: true,
+			collapsed: false,
 			intervalMs: 2000,
 			metrics: {
 				cpu: false,
@@ -107,6 +109,31 @@ describe("system-monitor-preferences", () => {
 		expect(result.current.enabled).toBe(true);
 		expect(result.current.intervalMs).toBe(5000);
 		expect(result.current.metrics.gpu).toBe(false);
+	});
+
+	it("persists collapsed state and falls back to expanded for invalid values", () => {
+		localStorage.setItem(
+			STORAGE_KEY,
+			JSON.stringify({
+				...DEFAULT_SYSTEM_MONITOR_PREFERENCES,
+				collapsed: "yes",
+			}),
+		);
+		const invalid = renderHook(() => useSystemMonitorPreferences());
+		expect(invalid.result.current.collapsed).toBe(false);
+		invalid.unmount();
+
+		const { result } = renderHook(() => useSystemMonitorPreferences());
+		act(() => {
+			setSystemMonitorCollapsed(true);
+		});
+		expect(result.current.collapsed).toBe(true);
+		expect(result.current.enabled).toBe(true);
+
+		act(() => {
+			setSystemMonitorCollapsed(false);
+		});
+		expect(result.current.collapsed).toBe(false);
 	});
 
 	it("toggles individual metrics and detects when all metrics are disabled", () => {

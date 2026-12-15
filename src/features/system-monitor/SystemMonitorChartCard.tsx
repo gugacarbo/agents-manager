@@ -16,6 +16,7 @@ export interface ChartSeriesConfig {
 	label: string;
 	strokeClassName: string;
 	dotClassName?: string;
+	strokeDasharray?: string;
 }
 
 export interface SystemMonitorChartCardProps {
@@ -81,6 +82,20 @@ export function SystemMonitorChartCard({
 
 	const chartData = [...points];
 
+	const latestSummary = series
+		.map((entry) => {
+			for (let i = points.length - 1; i >= 0; i--) {
+				const value = points[i]?.[entry.dataKey];
+				if (typeof value === "number" && Number.isFinite(value)) {
+					return `${entry.label}: ${valueFormatter(value)}`;
+				}
+			}
+			return null;
+		})
+		.filter((entry): entry is string => entry !== null)
+		.join(", ");
+	const accessibleLabel = latestSummary ? `${title}: ${latestSummary}` : title;
+
 	return (
 		<SectionCard title={title} meta={meta}>
 			{!hasData ? (
@@ -96,6 +111,8 @@ export function SystemMonitorChartCard({
 				<div>
 					<ChartContainer
 						config={chartConfig}
+						role="img"
+						aria-label={accessibleLabel}
 						className={cn("w-full", compact && "aspect-auto h-36")}
 					>
 						<AreaChart data={chartData} margin={{ left: 4, right: 8, top: 8 }}>
@@ -117,7 +134,9 @@ export function SystemMonitorChartCard({
 								tickLine={false}
 								axisLine={false}
 								width={64}
-								tickFormatter={(value) => valueFormatter(Number(value))}
+								tickFormatter={(value) =>
+									valueFormatter(Number(value)).replace(/ /g, " ")
+								}
 							/>
 							<ChartTooltip
 								content={
@@ -165,6 +184,7 @@ export function SystemMonitorChartCard({
 									stroke="currentColor"
 									fill="currentColor"
 									strokeWidth={2}
+									strokeDasharray={entry.strokeDasharray}
 									dot={false}
 									connectNulls={false}
 									isAnimationActive={false}

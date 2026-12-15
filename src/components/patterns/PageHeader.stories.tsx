@@ -17,6 +17,15 @@ export const Default: Story = {
 	},
 };
 
+export const Compact: Story = {
+	args: {
+		title: "System monitor",
+		description: "Hidden in compact mode.",
+		compact: true,
+		actions: <Button size="sm">Refresh</Button>,
+	},
+};
+
 export const WithActions: Story = {
 	args: {
 		title: "Config & Diff Preview",

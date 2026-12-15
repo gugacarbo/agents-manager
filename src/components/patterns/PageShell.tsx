@@ -9,6 +9,8 @@ export interface PageShellProps {
 	toolbar?: ReactNode;
 	titleId?: string;
 	headingLevel?: "h1" | "h2";
+	/** Title-only compact header (see `PageHeader`) with tighter section rhythm. */
+	compact?: boolean;
 	width?: "standard" | "narrow" | "wide";
 	className?: string;
 	headerClassName?: string;
@@ -22,6 +24,7 @@ export function PageShell({
 	toolbar,
 	titleId,
 	headingLevel = "h1",
+	compact = false,
 	width = "standard",
 	className,
 	headerClassName,
@@ -33,7 +36,11 @@ export function PageShell({
 	return (
 		<section
 			aria-labelledby={resolvedTitleId}
-			className={cn("space-y-6", width === "narrow" && "max-w-4xl", className)}
+			className={cn(
+				compact ? "space-y-4" : "space-y-6",
+				width === "narrow" && "max-w-4xl",
+				className,
+			)}
 		>
 			<PageHeader
 				className={headerClassName}
@@ -42,6 +49,7 @@ export function PageShell({
 				actions={actions}
 				titleId={resolvedTitleId}
 				headingLevel={headingLevel}
+				compact={compact}
 			/>
 			{toolbar}
 			{children}

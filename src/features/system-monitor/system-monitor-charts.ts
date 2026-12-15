@@ -29,7 +29,7 @@ export interface SystemMonitorChartDefinition {
 	meta?: string;
 }
 
-function latestNumeric(
+export function latestNumeric(
 	points: readonly SystemMetricsHistoryPoint[],
 	key: keyof SystemMetricsHistoryPoint,
 ): number | null {
@@ -40,6 +40,24 @@ function latestNumeric(
 		}
 	}
 	return null;
+}
+
+export function maxNumeric(
+	points: readonly SystemMetricsHistoryPoint[],
+	key: keyof SystemMetricsHistoryPoint,
+): number | null {
+	let max: number | null = null;
+	for (const point of points) {
+		const value = point[key];
+		if (
+			typeof value === "number" &&
+			Number.isFinite(value) &&
+			(max === null || value > max)
+		) {
+			max = value;
+		}
+	}
+	return max;
 }
 
 /** Builds the 6 chart card specifications for the `/system-monitor` grid. */
@@ -55,6 +73,23 @@ export function buildSystemMonitorCharts(
 	const latestGpuTemp = latestNumeric(points, "gpuTempCelsius");
 	const latestDiskRead = latestNumeric(points, "storageReadBytesPerSec");
 	const latestDiskWrite = latestNumeric(points, "storageWriteBytesPerSec");
+	const latestCpu = latestNumeric(points, "cpuPercent");
+	const latestRam = latestNumeric(points, "ramPercent");
+	const latestGpu = latestNumeric(points, "gpuPercent");
+	const latestDownload = latestNumeric(points, "netRxBytesPerSec");
+	const latestPower = latestNumeric(points, "powerWatts");
+
+	const currentMeta = (
+		label: string,
+		value: number | null,
+		formatter: (value: number) => string,
+	): string | undefined =>
+		value !== null
+			? t("systemMonitor.charts.currentValue", {
+					label,
+					value: formatter(value),
+				})
+			: undefined;
 
 	return [
 		{
@@ -64,12 +99,17 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "cpuPercent",
 					label: t("systemMonitor.metricNames.cpu"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 			],
 			valueFormatter: percentFormatter,
 			yDomain: [0, 100],
+			meta: currentMeta(
+				t("systemMonitor.metricNames.cpu"),
+				latestCpu,
+				percentFormatter,
+			),
 		},
 		{
 			id: "memory",
@@ -78,19 +118,25 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "ramPercent",
 					label: t("systemMonitor.metricNames.ram"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 				{
 					dataKey: "swapPercent",
 					label: t("systemMonitor.metricNames.swap"),
 					strokeClassName:
-						"stroke-success-foreground fill-success-foreground/15",
+						"stroke-success-foreground fill-success-foreground/20",
 					dotClassName: "bg-success-foreground",
+					strokeDasharray: "6 4",
 				},
 			],
 			valueFormatter: percentFormatter,
 			yDomain: [0, 100],
+			meta: currentMeta(
+				t("systemMonitor.metricNames.ram"),
+				latestRam,
+				percentFormatter,
+			),
 		},
 		{
 			id: "gpu",
@@ -99,18 +145,26 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "gpuPercent",
 					label: t("systemMonitor.metricNames.gpu"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 			],
 			valueFormatter: percentFormatter,
 			yDomain: [0, 100],
-			meta:
+			meta: [
+				currentMeta(
+					t("systemMonitor.metricNames.gpu"),
+					latestGpu,
+					percentFormatter,
+				),
 				latestGpuTemp !== null
 					? t("systemMonitor.tooltip.temperature", {
 							temp: formatTemperature(latestGpuTemp, locale),
 						})
 					: undefined,
+			]
+				.filter((entry): entry is string => Boolean(entry))
+				.join(" · "),
 		},
 		{
 			id: "network",
@@ -119,18 +173,24 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "netRxBytesPerSec",
 					label: t("systemMonitor.charts.download"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 				{
 					dataKey: "netTxBytesPerSec",
 					label: t("systemMonitor.charts.upload"),
 					strokeClassName:
-						"stroke-success-foreground fill-success-foreground/15",
+						"stroke-success-foreground fill-success-foreground/20",
 					dotClassName: "bg-success-foreground",
+					strokeDasharray: "6 4",
 				},
 			],
 			valueFormatter: rateFormatter,
+			meta: currentMeta(
+				t("systemMonitor.charts.download"),
+				latestDownload,
+				rateFormatter,
+			),
 		},
 		{
 			id: "storage",
@@ -139,7 +199,7 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "storagePercent",
 					label: t("systemMonitor.metricNames.storage"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 			],
@@ -160,11 +220,16 @@ export function buildSystemMonitorCharts(
 				{
 					dataKey: "powerWatts",
 					label: t("systemMonitor.metricNames.power"),
-					strokeClassName: "stroke-primary fill-primary/15",
+					strokeClassName: "stroke-primary fill-primary/25",
 					dotClassName: "bg-primary",
 				},
 			],
 			valueFormatter: wattsFormatter,
+			meta: currentMeta(
+				t("systemMonitor.metricNames.power"),
+				latestPower,
+				wattsFormatter,
+			),
 		},
 	];
 }

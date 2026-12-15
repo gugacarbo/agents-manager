@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
 	SYSTEM_MONITOR_METRICS,
+	setSystemMonitorCollapsed,
 	setSystemMonitorEnabled,
 	setSystemMonitorInterval,
 	setSystemMonitorMetric,
@@ -79,6 +80,7 @@ function renderMonitor(
 describe("SidebarSystemMonitor", () => {
 	beforeEach(async () => {
 		localStorage.clear();
+		setSystemMonitorCollapsed(false);
 		setSystemMonitorEnabled(true);
 		setSystemMonitorInterval(2000);
 		for (const metric of SYSTEM_MONITOR_METRICS) {
@@ -189,16 +191,64 @@ describe("SidebarSystemMonitor", () => {
 		expect(screen.getByText("24,5 W")).toBeInTheDocument();
 	});
 
-	it("invokes onOpenHistory when clicking the header, a metric row, or the collapsed indicator (SPEC-0022 case 2)", () => {
+	it("invokes onOpenHistory when clicking a metric row or the collapsed indicator (SPEC-0022 case 2)", () => {
 		const onOpenHistory = vi.fn();
 		renderMonitor({ initialData: FULL_SNAPSHOT, onOpenHistory });
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "Open system monitor charts" }),
-		);
 		fireEvent.click(screen.getByRole("button", { name: /^CPU:/ }));
 		fireEvent.click(screen.getByRole("button", { name: "System monitor" }));
 
-		expect(onOpenHistory).toHaveBeenCalledTimes(3);
+		expect(onOpenHistory).toHaveBeenCalledTimes(2);
+	});
+
+	it("collapses to side-by-side icon-and-bar/value items when clicking the header line and expands again", async () => {
+		const onOpenHistory = vi.fn();
+		const fetchMetrics = vi.fn().mockResolvedValue(FULL_SNAPSHOT);
+		renderMonitor({ fetchMetrics, initialData: FULL_SNAPSHOT, onOpenHistory });
+
+		const collapseButton = screen.getByRole("button", {
+			name: "Collapse system monitor",
+		});
+		expect(collapseButton).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByText("24.5 W")).toBeInTheDocument();
+
+		fireEvent.click(collapseButton);
+
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Expand system monitor" }),
+			).toHaveAttribute("aria-expanded", "false");
+		});
+		// Compact side-by-side mode: percent metrics show only icon + mini bar
+		// (no label/value), metrics without a bar show their current value.
+		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
+		expect(screen.queryByText("42.3%")).not.toBeInTheDocument();
+		expect(screen.getByText("24.5 W")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /Power:/ })).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "CPU: 42.3%" }),
+		).toBeInTheDocument();
+		expect(onOpenHistory).not.toHaveBeenCalled();
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Expand system monitor" }),
+		);
+
+		await waitFor(() => {
+			expect(screen.getByText("24.5 W")).toBeInTheDocument();
+		});
+		expect(screen.getByText("CPU")).toBeInTheDocument();
+	});
+
+	it("starts collapsed when the preference was persisted collapsed", () => {
+		setSystemMonitorCollapsed(true);
+		renderMonitor({ initialData: FULL_SNAPSHOT });
+
+		expect(
+			screen.getByRole("button", { name: "Expand system monitor" }),
+		).toHaveAttribute("aria-expanded", "false");
+		// Power has no percent bar, so its current value stays visible.
+		expect(screen.getByText("24.5 W")).toBeInTheDocument();
+		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
 	});
 });
