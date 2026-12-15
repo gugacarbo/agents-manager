@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ChevronDown } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,6 @@ import {
 	systemMetricsQueryKey,
 } from "@/lib/ipc/system-monitor-schema";
 import { buildSystemMonitorRow } from "@/lib/utils/system-monitor-rows";
-import { cn } from "@/lib/utils/utils";
 import { SidebarSystemMonitorRow } from "./SidebarSystemMonitorRow";
 import { SystemMonitorPopover } from "./SystemMonitorPopover";
 
@@ -61,35 +60,28 @@ export function SidebarSystemMonitor({
 	);
 
 	return (
-		<section
-			aria-label={t("systemMonitor.title")}
-			className="shrink-0 border-t border-border px-2 py-2"
-		>
-			<div className="space-y-1 group-data-[state=collapsed]/sidebar:md:hidden">
-				<div className="flex items-center justify-between gap-2">
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-label={
-							preferences.collapsed
-								? t("systemMonitor.expand")
-								: t("systemMonitor.collapse")
-						}
-						aria-expanded={!preferences.collapsed}
-						className="h-5 px-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-						onClick={() => setSystemMonitorCollapsed(!preferences.collapsed)}
-					>
-						<ChevronDown
-							className={cn(
-								"size-3 shrink-0 transition-transform",
-								preferences.collapsed && "-rotate-90",
-							)}
-							aria-hidden="true"
-						/>
-						{t("systemMonitor.title")}
-					</Button>
-					<SystemMonitorPopover />
-				</div>
+		<section aria-label={t("systemMonitor.title")} className="shrink-0">
+			<Button
+				variant="ghost"
+				size="sm"
+				aria-label={
+					preferences.collapsed
+						? t("systemMonitor.expand")
+						: t("systemMonitor.collapse")
+				}
+				aria-expanded={!preferences.collapsed}
+				className="h-3 w-full rounded-none border-t border-border p-0"
+				onClick={() => setSystemMonitorCollapsed(!preferences.collapsed)}
+			/>
+			<div className="space-y-0.5 px-2 pt-1 pb-1 group-data-[state=collapsed]/sidebar:md:hidden">
+				{!preferences.collapsed ? (
+					<div className="flex items-center justify-between gap-2">
+						<span className="flex h-5 items-center px-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+							{t("systemMonitor.title")}
+						</span>
+						<SystemMonitorPopover />
+					</div>
+				) : null}
 				{isError && !data && !preferences.collapsed ? (
 					<p className="px-1.5 py-1 text-xs text-muted-foreground">
 						{t("systemMonitor.error")}
@@ -114,7 +106,7 @@ export function SidebarSystemMonitor({
 				)}
 			</div>
 
-			<div className="hidden items-center justify-center group-data-[state=collapsed]/sidebar:md:flex">
+			<div className="hidden items-center justify-center py-2 group-data-[state=collapsed]/sidebar:md:flex">
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button

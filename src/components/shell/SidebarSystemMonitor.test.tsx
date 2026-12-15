@@ -201,7 +201,7 @@ describe("SidebarSystemMonitor", () => {
 		expect(onOpenHistory).toHaveBeenCalledTimes(2);
 	});
 
-	it("collapses to side-by-side icon-and-bar/value items when clicking the header line and expands again", async () => {
+	it("collapses to side-by-side icon-and-bar/value items when clicking the top trigger line and expands again", async () => {
 		const onOpenHistory = vi.fn();
 		const fetchMetrics = vi.fn().mockResolvedValue(FULL_SNAPSHOT);
 		renderMonitor({ fetchMetrics, initialData: FULL_SNAPSHOT, onOpenHistory });
@@ -219,8 +219,14 @@ describe("SidebarSystemMonitor", () => {
 				screen.getByRole("button", { name: "Expand system monitor" }),
 			).toHaveAttribute("aria-expanded", "false");
 		});
-		// Compact side-by-side mode: percent metrics show only icon + mini bar
-		// (no label/value), metrics without a bar show their current value.
+		// Compact side-by-side mode: no title or configure button — the top
+		// line itself is the expand trigger (aria-expanded=false above).
+		expect(screen.queryByText("System monitor")).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Configure system monitor" }),
+		).not.toBeInTheDocument();
+		// Percent metrics show only icon + mini bar (no label/value),
+		// metrics without a bar show their current value.
 		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
 		expect(screen.queryByText("42.3%")).not.toBeInTheDocument();
 		expect(screen.getByText("24.5 W")).toBeInTheDocument();
@@ -238,6 +244,10 @@ describe("SidebarSystemMonitor", () => {
 			expect(screen.getByText("24.5 W")).toBeInTheDocument();
 		});
 		expect(screen.getByText("CPU")).toBeInTheDocument();
+		expect(screen.getByText("System monitor")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Configure system monitor" }),
+		).toBeInTheDocument();
 	});
 
 	it("starts collapsed when the preference was persisted collapsed", () => {
@@ -250,5 +260,9 @@ describe("SidebarSystemMonitor", () => {
 		// Power has no percent bar, so its current value stays visible.
 		expect(screen.getByText("24.5 W")).toBeInTheDocument();
 		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
+		expect(screen.queryByText("System monitor")).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Configure system monitor" }),
+		).not.toBeInTheDocument();
 	});
 });
