@@ -1,6 +1,6 @@
 import { RefreshCw, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ActionToolbar, PageShell } from "@/components/patterns";
+import { ActionToolbar, EmptyState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -102,9 +102,7 @@ export function CodingPlansPage({
 			}
 		>
 			{provider === "favorites" && favorites.length === 0 && (
-				<p className="text-sm text-muted-foreground">
-					{t("accounts.claude.tray.noFavorites")}
-				</p>
+				<EmptyState title={t("accounts.claude.tray.noFavorites")} />
 			)}
 			<div hidden={!visible("claude")}>
 				<ClaudeAccountsSection

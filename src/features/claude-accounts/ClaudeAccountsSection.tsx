@@ -1,14 +1,14 @@
-import { AlertCircle, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	ActionToolbar,
 	ConfirmDialog,
 	EmptyState,
+	ErrorState,
 	LoadingState,
 	SectionCard,
 } from "@/components/patterns";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
@@ -138,12 +138,11 @@ export function ClaudeAccountsSection({
 			}
 		>
 			{errorMessage ? (
-				<Alert variant="destructive">
-					<AlertCircle className="size-4" aria-hidden="true" />
-					<AlertTitle>{t("accounts.claude.errorTitle")}</AlertTitle>
-					<AlertDescription className="gap-2">
-						<span>{errorMessage}</span>
-						{isError && !state ? (
+				<ErrorState
+					title={t("accounts.claude.errorTitle")}
+					message={errorMessage}
+					action={
+						isError && !state ? (
 							<Button
 								variant="outline"
 								size="sm"
@@ -152,9 +151,9 @@ export function ClaudeAccountsSection({
 							>
 								{t("accounts.common.retry")}
 							</Button>
-						) : null}
-					</AlertDescription>
-				</Alert>
+						) : undefined
+					}
+				/>
 			) : null}
 
 			{isLoading ? (

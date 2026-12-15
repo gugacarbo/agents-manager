@@ -2,8 +2,7 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PageShell, SplitWorkspace } from "@/components/patterns";
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { EmptyState, PageShell, SplitWorkspace } from "@/components/patterns";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CodeEditor } from "@/components/widgets/CodeEditor";
@@ -63,13 +62,10 @@ function SampleDiff({
 		>
 			<ScrollArea className="h-full p-3">
 				{chunks.length === 0 ? (
-					<Empty className="items-start border-none p-0 text-left md:p-0">
-						<EmptyHeader className="items-start text-left">
-							<EmptyDescription>
-								{t("diff.nochangesfromtheoriginal")}
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+					<EmptyState
+						title={t("diff.nochangesfromtheoriginal")}
+						className="items-start border-none bg-transparent p-0 text-left md:p-0"
+					/>
 				) : (
 					<div className="space-y-3 font-mono text-sm">
 						{chunks.map((chunk) => (

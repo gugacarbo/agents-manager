@@ -60,12 +60,13 @@ export function AgentConfigsPage({
 					? (project?.name ?? t("configs.project"))
 					: t("configs.global"),
 			})}
-			description={
-				project
-					? t("configs.projectconfiguration", { path: project.rootPath })
-					: t("configs.inspectnativeconfiguration")
-			}
+			description={t("configs.inspectnativeconfiguration")}
 		>
+			{project && (
+				<p className="text-sm text-muted-foreground wrap-anywhere">
+					{t("configs.projectconfiguration", { path: project.rootPath })}
+				</p>
+			)}
 			{error && (
 				<ErrorState
 					title={t("configs.couldnotopenconfiguration")}
