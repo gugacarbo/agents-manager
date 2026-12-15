@@ -32,6 +32,28 @@ export function formatGithubOutput(pubkey: string): string {
 	return `updater_pubkey<<${delimiter}\n${pubkey.trim()}\n${delimiter}\n`;
 }
 
+/**
+ * Decodes a configured secret key. Tauri signer key files store the base64
+ * of the minisign text (`untrusted comment: ...\n<base64>\n`), so unwrap
+ * that envelope; a raw base64 secret line is used as-is.
+ */
+function decodeMinisignSecretKey(configured: string): Buffer {
+	const decoded = Buffer.from(configured, "base64");
+	const text = decoded.toString("utf8");
+	if (!text.startsWith("untrusted comment:")) {
+		return decoded;
+	}
+	const line = text
+		.split("\n")
+		.map((entry) => entry.trim())
+		.filter(Boolean)
+		.pop();
+	if (!line) {
+		throw new Error("Configured secret key is empty.");
+	}
+	return Buffer.from(line, "base64");
+}
+
 function decodeMinisignEd25519Pubkey(configured: string): Buffer {
 	const text = Buffer.from(configured.replace(/\s+/g, ""), "base64").toString(
 		"utf8",
@@ -67,7 +89,7 @@ export function verifyUpdaterKeyPair(
 		throw new Error("Missing TAURI_SIGNING_PRIVATE_KEY.");
 	}
 	const pubRaw = decodeMinisignEd25519Pubkey(configuredPubkey);
-	const privRaw = Buffer.from(privText, "base64");
+	const privRaw = decodeMinisignSecretKey(privText);
 	if (privRaw.length < 76 || privRaw.subarray(0, 2).toString() !== "Ed") {
 		throw new Error("TAURI_SIGNING_PRIVATE_KEY is not a minisign secret key.");
 	}

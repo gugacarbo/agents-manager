@@ -56,6 +56,14 @@ describe("effectiveUpdaterPubkey", () => {
 });
 
 describe("verifyUpdaterKeyPair", () => {
+	it("verifies a Tauri signer key file (base64 of minisign text)", () => {
+		const inner = `untrusted comment: rsign encrypted secret key: test\n${privkeyB64()}\n`;
+		const wrapped = Buffer.from(inner).toString("base64");
+		expect(verifyUpdaterKeyPair(wrapped, pubkeyB64())).toEqual({
+			source: "derived",
+		});
+	});
+
 	it("verifies a synthetic matching pair by derivation", () => {
 		expect(verifyUpdaterKeyPair(privkeyB64(), pubkeyB64())).toEqual({
 			source: "derived",
