@@ -3,6 +3,10 @@ import path from "node:path";
 import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 export const MAX_PAGE_SHELL_DESCRIPTION_LENGTH = 110;
+export const MAX_PAGE_SHELL_TITLE_WORDS = 3;
+
+const PLACEHOLDER_RE = /\{\{[^}]*\}\}/g;
+const TRANSLATION_CALL_RE = /\bt\s*\(\s*(["'])([^"'\n]+)\1/;
 
 const PAGE_SHELL_MAX_WIDTH_RE = /\bmax-w-[^\s"'`}]+/;
 const BUTTON_HEIGHT_OVERRIDE_RE = /\bh-(?:10|11|12)\b/;
@@ -276,10 +280,88 @@ function extractStaticStringLiteral(attr: JsxAttribute): string | null {
 	return trimmed.slice(1, -1);
 }
 
+let cachedTranslationCatalogs: Record<string, unknown> | null = null;
+
+function loadTranslationCatalogs(): Record<string, unknown> {
+	if (cachedTranslationCatalogs) {
+		return cachedTranslationCatalogs;
+	}
+	const catalogs: Record<string, unknown> = {};
+	for (const locale of ["en", "pt-BR"]) {
+		const catalogPath = path.join(
+			ROOT,
+			"src",
+			"locales",
+			locale,
+			"translation.json",
+		);
+		try {
+			catalogs[locale] = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
+		} catch (error) {
+			// Fail loud: a missing/corrupt catalog must never turn this guard
+			// into a silent pass (missing keys are still left to check-i18n).
+			throw new Error(
+				`check-ui-conventions: cannot read i18n catalog ${catalogPath}: ${
+					error instanceof Error ? error.message : String(error)
+				}`,
+			);
+		}
+	}
+	cachedTranslationCatalogs = catalogs;
+	return catalogs;
+}
+
+function resolveTranslation(catalog: unknown, key: string): string | null {
+	if (!catalog || typeof catalog !== "object") {
+		return null;
+	}
+	const flat = (catalog as Record<string, unknown>)[key];
+	if (typeof flat === "string") {
+		return flat;
+	}
+	let current: unknown = catalog;
+	for (const part of key.split(".")) {
+		if (!current || typeof current !== "object" || !(part in current)) {
+			return null;
+		}
+		current = (current as Record<string, unknown>)[part];
+	}
+	return typeof current === "string" ? current : null;
+}
+
+function stripPlaceholders(text: string): string {
+	return text.replace(PLACEHOLDER_RE, " ");
+}
+
+function normalizeForCopyBudget(text: string): string {
+	return stripPlaceholders(text).replace(/\s+/g, " ").trim();
+}
+
+function countWordsOutsidePlaceholders(text: string): number {
+	return stripPlaceholders(text)
+		.split(/\s+/)
+		.filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+}
+
+/**
+ * Known regex limitation: copy budget only resolves inline literals and
+ * inline `t("key")` calls. Copy passed via a variable (`description={DESC}`)
+ * or `defaultValue` is not measured here (check-i18n still covers keys).
+ */
+function extractTranslationKey(attr: JsxAttribute): string | null {
+	if (attr.kind !== "expression") {
+		return null;
+	}
+	const match = TRANSLATION_CALL_RE.exec(attr.value.trim());
+	return match?.[2] ?? null;
+}
+
 export function findUiConventionViolations(
 	relPath: string,
 	content: string,
+	catalogs?: Record<string, unknown>,
 ): string[] {
+	const resolvedCatalogs = catalogs ?? loadTranslationCatalogs();
 	const pageShellTags = findJsxOpeningTags(content, "PageShell");
 	if (pageShellTags.length === 0) {
 		if (path.posix.basename(relPath).endsWith("Page.tsx")) {
@@ -294,15 +376,66 @@ export function findUiConventionViolations(
 
 	for (const tag of pageShellTags) {
 		for (const attr of tag.attributes) {
+			if (attr.name === "title") {
+				const lineNumber = lineNumberAt(content, attr.offset);
+				const staticTitle = extractStaticStringLiteral(attr);
+				if (staticTitle !== null) {
+					const wordCount = countWordsOutsidePlaceholders(staticTitle);
+					if (wordCount > MAX_PAGE_SHELL_TITLE_WORDS) {
+						violations.push(
+							`${relPath}:${lineNumber}: <PageShell> title is ${wordCount} words, exceeding the Copy Budget limit of ${MAX_PAGE_SHELL_TITLE_WORDS} words; shorten the title.`,
+						);
+					}
+				} else {
+					// Pages pass titles via t("key", {...}); resolve the key in the
+					// en/pt-BR catalogs. Missing keys are already reported by the
+					// i18n guard, so they are skipped here instead of duplicated.
+					const translationKey = extractTranslationKey(attr);
+					if (translationKey !== null) {
+						for (const [locale, catalog] of Object.entries(resolvedCatalogs)) {
+							const translated = resolveTranslation(catalog, translationKey);
+							if (translated === null) {
+								continue;
+							}
+							const wordCount = countWordsOutsidePlaceholders(translated);
+							if (wordCount > MAX_PAGE_SHELL_TITLE_WORDS) {
+								violations.push(
+									`${relPath}:${lineNumber}: <PageShell> title (${locale}: "${translationKey}") is ${wordCount} words, exceeding the Copy Budget limit of ${MAX_PAGE_SHELL_TITLE_WORDS} words; shorten the title.`,
+								);
+							}
+						}
+					}
+				}
+			}
+
 			if (attr.name === "description") {
+				const lineNumber = lineNumberAt(content, attr.offset);
 				const staticDescription = extractStaticStringLiteral(attr);
 				if (staticDescription !== null) {
-					const normalized = staticDescription.replace(/\s+/g, " ").trim();
+					const normalized = normalizeForCopyBudget(staticDescription);
 					if (normalized.length > MAX_PAGE_SHELL_DESCRIPTION_LENGTH) {
-						const lineNumber = lineNumberAt(content, attr.offset);
 						violations.push(
 							`${relPath}:${lineNumber}: <PageShell> description is ${normalized.length} chars, exceeding the Copy Budget limit of ${MAX_PAGE_SHELL_DESCRIPTION_LENGTH}; move technical details to a Tooltip, contextual Alert, or confirmation dialog.`,
 						);
+					}
+				} else {
+					// Same resolution as title: description={t("key", {...})}.
+					// Placeholders are removed before measuring because the
+					// interpolated values are runtime data, not authored copy.
+					const translationKey = extractTranslationKey(attr);
+					if (translationKey !== null) {
+						for (const [locale, catalog] of Object.entries(resolvedCatalogs)) {
+							const translated = resolveTranslation(catalog, translationKey);
+							if (translated === null) {
+								continue;
+							}
+							const normalized = normalizeForCopyBudget(translated);
+							if (normalized.length > MAX_PAGE_SHELL_DESCRIPTION_LENGTH) {
+								violations.push(
+									`${relPath}:${lineNumber}: <PageShell> description (${locale}: "${translationKey}") is ${normalized.length} chars, exceeding the Copy Budget limit of ${MAX_PAGE_SHELL_DESCRIPTION_LENGTH}; move technical details to a Tooltip, contextual Alert, or confirmation dialog.`,
+								);
+							}
+						}
 					}
 				}
 			}

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 
@@ -18,8 +19,14 @@ function ConfirmDialogPreview(args: ConfirmDialogProps) {
 			<ConfirmDialog
 				{...args}
 				open={open}
-				onOpenChange={setOpen}
-				onConfirm={() => setOpen(false)}
+				onOpenChange={(nextOpen) => {
+					args.onOpenChange(nextOpen);
+					setOpen(nextOpen);
+				}}
+				onConfirm={() => {
+					args.onConfirm();
+					setOpen(false);
+				}}
 			/>
 		</div>
 	);
@@ -44,8 +51,22 @@ export const Default: Story = {
 		cancelLabel: "Cancel",
 		variant: "default",
 		pending: false,
-		onOpenChange: () => {},
-		onConfirm: () => {},
+		onOpenChange: fn(),
+		onConfirm: fn(),
+	},
+	play: async ({ args, canvasElement }) => {
+		const canvas = within(canvasElement.ownerDocument.body);
+		const dialog = await canvas.findByRole("alertdialog");
+		await expect(
+			canvas.getByRole("heading", { name: "Apply shared configuration?" }),
+		).toBeVisible();
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Apply changes" }),
+		);
+		await expect(args.onConfirm).toHaveBeenCalledTimes(1);
+		await expect(dialog).not.toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Open dialog" }));
+		await expect(await canvas.findByRole("alertdialog")).toBeInTheDocument();
 	},
 };
 
@@ -59,7 +80,20 @@ export const Destructive: Story = {
 		cancelLabel: "Cancel",
 		variant: "destructive",
 		pending: false,
-		onOpenChange: () => {},
-		onConfirm: () => {},
+		onOpenChange: fn(),
+		onConfirm: fn(),
+	},
+	play: async ({ args, canvasElement }) => {
+		const canvas = within(canvasElement.ownerDocument.body);
+		const dialog = await canvas.findByRole("alertdialog");
+		await expect(
+			canvas.getByRole("heading", {
+				name: "Remove project configuration?",
+			}),
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+		await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+		await expect(args.onConfirm).not.toHaveBeenCalled();
+		await expect(dialog).not.toBeInTheDocument();
 	},
 };

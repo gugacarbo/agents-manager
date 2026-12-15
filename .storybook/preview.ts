@@ -9,7 +9,29 @@ if (typeof document !== "undefined") {
 }
 
 const preview: Preview = {
+	globalTypes: {
+		theme: {
+			description: "Component color theme",
+			toolbar: {
+				icon: "circlehollow",
+				dynamicTitle: true,
+				items: [
+					{ value: "light", icon: "sun", title: "Light" },
+					{ value: "dark", icon: "moon", title: "Dark" },
+				],
+				name: "Theme",
+				title: "Theme",
+			},
+		},
+	},
 	decorators: [
+		(Story, context) => {
+			const theme = context.globals.theme as string | undefined;
+			if (typeof document !== "undefined") {
+				document.documentElement.classList.toggle("dark", theme !== "light");
+			}
+			return Story();
+		},
 		(Story) =>
 			createElement(HotkeysProvider, { appHotkeys }, createElement(Story)),
 	],

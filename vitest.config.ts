@@ -54,6 +54,48 @@ export default defineConfig({
 					functions: 60,
 					lines: 64,
 				},
+				// Measured full-suite subset (2026-12-15, 488 tests green):
+				// agents 84.21/83.54/90.9/84.21, coding-plans
+				// 85.3/67.25/78.65/85.49, app-settings 66.76/66.01/59.48/68.73,
+				// system-monitor 85.29/77.9/75/87.23, claude-accounts
+				// 93.47/75.28/92.85/95.14, openrouter-accounts
+				// 88.88/77.17/90.19/92.74. Floors are measured − ~5pts.
+				"src/features/agents/**": {
+					statements: 79,
+					branches: 78,
+					functions: 85,
+					lines: 79,
+				},
+				"src/features/coding-plans/**": {
+					statements: 80,
+					branches: 62,
+					functions: 73,
+					lines: 80,
+				},
+				"src/features/app-settings/**": {
+					statements: 61,
+					branches: 61,
+					functions: 54,
+					lines: 63,
+				},
+				"src/features/system-monitor/**": {
+					statements: 80,
+					branches: 72,
+					functions: 70,
+					lines: 82,
+				},
+				"src/features/claude-accounts/**": {
+					statements: 88,
+					branches: 70,
+					functions: 87,
+					lines: 90,
+				},
+				"src/features/openrouter-accounts/**": {
+					statements: 83,
+					branches: 72,
+					functions: 85,
+					lines: 87,
+				},
 			},
 		},
 	},

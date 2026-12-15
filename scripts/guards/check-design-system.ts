@@ -3,7 +3,10 @@ import path from "node:path";
 import { countLines, ROOT } from "./lib";
 
 const CSS_PATH = path.join(ROOT, "src", "index.css");
-const MAX_CSS_LINES = 160;
+// Single mandatory stylesheet (check-css-files): holds the full light (:root) and
+// dark (.dark) token sets plus base rules, so the cap leaves headroom for new
+// tokens instead of forcing cramped formatting that Biome would re-expand.
+export const MAX_CSS_LINES = 180;
 const REQUIRED_TOKENS = [
 	"--background",
 	"--foreground",

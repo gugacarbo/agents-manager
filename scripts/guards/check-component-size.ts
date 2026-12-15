@@ -18,6 +18,11 @@ export function isSizeCheckedFile(relPath: string): boolean {
 	if (!relPath.endsWith(".tsx") || isTestOrStory(relPath)) {
 		return false;
 	}
+	// Explicit exclusions: src/router.tsx is the composition root (route wiring,
+	// not a component) and src/components/ui/ holds generated shadcn primitives.
+	if (relPath === "src/router.tsx") {
+		return false;
+	}
 	if (relPath.startsWith("src/components/ui/")) {
 		return false;
 	}

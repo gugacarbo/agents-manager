@@ -8,7 +8,19 @@ const ROUTES = [
 	{ name: "projects", path: "/projects", heading: "Projects" },
 	{ name: "library", path: "/library", heading: "Library" },
 	{ name: "diff-demo", path: "/demo", heading: "Diff demo" },
+	{ name: "agent-configs", path: "/agents/codex", heading: "Codex · Global" },
+	{
+		name: "project-agent-configs",
+		path: "/projects/demo/agents/codex",
+		heading: "Codex · Project",
+	},
 ] as const;
+
+// Intentionally excluded: /accounts, /accounts/claude, /accounts/codex and
+// /system-monitor are desktop-only — `requireDesktop` in src/router.tsx
+// redirects them to "/" in the web (non-Tauri) harness, so they never render
+// here (only the redirected agents page would be scanned). /library has no
+// such guard and renders in the web harness, so it stays in the sweep.
 
 const THEMES = ["light", "dark"] as const;
 
