@@ -67,7 +67,7 @@
 		"@tanstack/react-router": "^1.170.46",
 		"@tanstack/react-table": "^9.3.1",
 		"@tauri-apps/api": "^2.12.5",
-		"@tauri-apps/plugin-dialog": "^2.9.0",
+		"@tauri-apps/plugin-dialog": "~2.4.0",
 		"@tauri-apps/plugin-process": "^2.4.0",
 		"@tauri-apps/plugin-updater": "^2.14.1",
 		"class-variance-authority": "^0.7.1",
