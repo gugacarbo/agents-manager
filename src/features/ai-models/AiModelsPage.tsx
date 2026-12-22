@@ -1,14 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-	EmptyState,
-	ErrorState,
-	PageShell,
-	SectionCard,
-} from "@/components/patterns";
+import { EmptyState, ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { openAiKeySettings, useAiKeyStatus } from "@/lib/hooks/use-ai-key";
 import {
 	type AiModelCatalog,
@@ -16,8 +10,11 @@ import {
 	parseAiModelCatalog,
 } from "@/lib/ipc/ai-models";
 import { ModelCatalog } from "./ModelCatalog";
+import { ModelComparison } from "./ModelComparison";
 import { ModelLandscape } from "./ModelLandscape";
+import { ModelToolbar } from "./ModelToolbar";
 import { cost, quality, speed } from "./model-metrics";
+import { providerSeries } from "./model-providers";
 
 const cacheKey = "ai-models-aa-v1";
 function readCache(): AiModelCatalog | null {
@@ -38,6 +35,8 @@ export function AiModelsPage() {
 	const [query, setQuery] = useState("");
 	const [provider, setProvider] = useState("");
 	const [selected, setSelected] = useState<string[]>([]);
+	const [completeOnly, setCompleteOnly] = useState(false);
+	const [view, setView] = useState<"chart" | "table">("chart");
 	const locale = i18n.resolvedLanguage;
 	const num = (n: number | null | undefined) =>
 		n == null
@@ -77,6 +76,8 @@ export function AiModelsPage() {
 		.sort();
 	const filtered = models.filter(
 		(m) =>
+			(!completeOnly ||
+				(quality(m) != null && cost(m) != null && speed(m) != null)) &&
 			(!provider || m.model_creator?.name === provider) &&
 			`${m.name} ${m.model_creator?.name ?? ""}`
 				.toLowerCase()
@@ -159,84 +160,79 @@ export function AiModelsPage() {
 				/>
 			) : catalog ? (
 				<>
-					<div className="flex flex-wrap gap-3">
-						<Input
-							className="max-w-xs"
-							aria-label={t("aiModels.search")}
-							placeholder={t("aiModels.search")}
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-						/>
-						<select
-							className="rounded-md border border-border bg-card px-3 text-sm"
-							aria-label={t("aiModels.provider")}
-							value={provider}
-							onChange={(e) => setProvider(e.target.value)}
-						>
-							<option value="">{t("aiModels.allProviders")}</option>
-							{providers.map((p) => (
-								<option key={p}>{p}</option>
-							))}
-						</select>
-					</div>
-					<ModelLandscape
-						models={filtered}
-						selected={selected}
-						toggle={toggle}
-						num={num}
-						usd={usd}
-					/>
-					<SectionCard
-						title={t("aiModels.compare")}
-						meta={t("aiModels.limit", { count: selected.length })}
-						flush
-					>
-						<div className="overflow-x-auto">
-							<table className="w-full text-left text-sm">
-								<thead>
-									<tr className="border-b border-border">
-										<th className="p-3">{t("aiModels.model")}</th>
-										<th>{t("aiModels.quality")}</th>
-										<th>{t("aiModels.cost")}</th>
-										<th>{t("aiModels.speed")}</th>
-										<th>{t("aiModels.input")}</th>
-										<th>{t("aiModels.output")}</th>
-									</tr>
-								</thead>
-								<tbody>
-									{compared.map((m) => (
-										<tr className="border-b border-border" key={m.id}>
-											<td className="p-3">
-												<Button
-													variant="ghost"
-													size="sm"
-													onClick={() => toggle(m.id)}
-												>
-													{m.name} ×
-												</Button>
-											</td>
-											<td>{num(quality(m))}</td>
-											<td>{usd(cost(m))}</td>
-											<td>{num(speed(m))}</td>
-											<td>{usd(m.pricing?.price_1m_input_tokens)}</td>
-											<td>{usd(m.pricing?.price_1m_output_tokens)}</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
+					{view === "chart" ? (
+						<div className="grid items-start gap-4 md:grid-cols-3">
+							<div className="md:col-span-2">
+								<ModelLandscape
+									models={compared}
+									series={providerSeries(compared)}
+									selected={selected}
+									toggle={toggle}
+									num={num}
+									usd={usd}
+								/>
+							</div>
+							<ModelComparison
+								models={compared}
+								toggle={toggle}
+								num={num}
+								usd={usd}
+							/>
 						</div>
-						{!compared.length && (
-							<p className="p-4 text-sm text-muted-foreground">
-								{t("aiModels.selectHint")}
-							</p>
-						)}
-					</SectionCard>
-					<ModelCatalog
-						models={filtered}
-						selected={selected}
-						toggle={toggle}
-						num={num}
-					/>
+					) : (
+						<>
+							<ModelToolbar
+								query={query}
+								setQuery={setQuery}
+								providers={providers}
+								provider={provider}
+								setProvider={setProvider}
+								view={view}
+								setView={setView}
+								completeOnly={completeOnly}
+								setCompleteOnly={setCompleteOnly}
+							/>
+							<ModelCatalog
+								key="table"
+								models={filtered}
+								selected={selected}
+								toggle={toggle}
+								num={num}
+								usd={usd}
+								table
+							/>
+							<ModelComparison
+								models={compared}
+								toggle={toggle}
+								num={num}
+								usd={usd}
+							/>
+						</>
+					)}
+					{view === "chart" && (
+						<>
+							<ModelToolbar
+								query={query}
+								setQuery={setQuery}
+								providers={providers}
+								provider={provider}
+								setProvider={setProvider}
+								view={view}
+								setView={setView}
+								completeOnly={completeOnly}
+								setCompleteOnly={setCompleteOnly}
+							/>
+							<ModelCatalog
+								key="catalog"
+								models={filtered}
+								selected={selected}
+								toggle={toggle}
+								num={num}
+								usd={usd}
+								table={false}
+							/>
+						</>
+					)}
 				</>
 			) : null}
 		</PageShell>

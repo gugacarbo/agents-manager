@@ -2,6 +2,12 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @theme inline {
 	--color-background: var(--background);
+	--color-chart-1: var(--chart-series-1);
+	--color-chart-2: var(--chart-series-2);
+	--color-chart-3: var(--chart-series-3);
+	--color-chart-4: var(--chart-series-4);
+	--color-chart-5: var(--chart-series-5);
+	--color-chart-other: var(--chart-other);
 	--color-foreground: var(--foreground);
 	--color-card: var(--card);
 	--color-sidebar: var(--sidebar);
@@ -51,6 +57,12 @@
 	--ring: #996018;
 	--success: #dcfce7;
 	--success-foreground: #166534;
+	--chart-series-1: #84500b;
+	--chart-series-2: #176b79;
+	--chart-series-3: #7153a1;
+	--chart-series-4: #a04737;
+	--chart-series-5: #397047;
+	--chart-other: #706b60;
 	--selection: #f3e2c1;
 	--selection-foreground: #68420d;
 	--diff-added: #dcfce7;
@@ -77,6 +89,12 @@
 	--ring: #eac17b;
 	--success: #25372b;
 	--success-foreground: #acdab5;
+	--chart-series-1: #eac17b;
+	--chart-series-2: #75c9d2;
+	--chart-series-3: #bca6eb;
+	--chart-series-4: #f39c87;
+	--chart-series-5: #92c798;
+	--chart-other: #aaa697;
 	--selection: #382f22;
 	--selection-foreground: #f2cc8b;
 	--diff-added: #123428;

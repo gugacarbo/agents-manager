@@ -10,6 +10,7 @@ import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
 import { TrayMenuHeader } from "./TrayMenuHeader";
+import { TraySystemMonitorIcons } from "./TraySystemMonitorIcons";
 import { useClaudeAccounts } from "./use-claude-accounts";
 import { useTrayIconState } from "./use-tray-icon-state";
 import { useTrayWindowLifecycle } from "./use-tray-window";
@@ -35,6 +36,7 @@ export function TrayMenuView() {
 		null,
 	);
 	const [isPointerInside, setIsPointerInside] = useState(false);
+	const [monitorIconsExpanded, setMonitorIconsExpanded] = useState(false);
 	const [hoveredAccountId, setHoveredAccountId] = useState<string | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
@@ -82,8 +84,6 @@ export function TrayMenuView() {
 		.filter((account) => favorites.includes(`claude:${account.uuid}`))
 		.sort((a, b) => Number(b.active) - Number(a.active));
 	const isRefreshing = pendingAction?.kind === "refresh-all";
-	const showExtrasToggle =
-		trayIconState.canExpandExtras || trayIconState.extrasExpanded;
 	const handleSwitchRequest = (accountId: string) => {
 		setIsConfirmingQuit(false);
 		if (state?.desktopRunning) {
@@ -113,14 +113,18 @@ export function TrayMenuView() {
 					isBusy={isBusy}
 					isRefreshing={isRefreshing}
 					extrasExpanded={trayIconState.extrasExpanded}
-					showExtrasToggle={showExtrasToggle}
+					monitorIconsExpanded={monitorIconsExpanded}
 					onOpenMainWindow={() => void openMainWindow()}
 					onToggleExtras={toggleExtras}
+					onToggleMonitorIcons={() =>
+						setMonitorIconsExpanded((expanded) => !expanded)
+					}
 					onRefresh={() => {
 						refreshQuotas(null);
 						setRefreshKey((key) => key + 1);
 					}}
 				/>
+				{monitorIconsExpanded ? <TraySystemMonitorIcons /> : null}
 
 				{errorMessage ? (
 					<Alert

@@ -1,4 +1,4 @@
-import { ExternalLink, Layers, RefreshCw } from "lucide-react";
+import { Activity, ExternalLink, Layers, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -8,9 +8,10 @@ interface TrayMenuHeaderProps {
 	isBusy: boolean;
 	isRefreshing: boolean;
 	extrasExpanded: boolean;
-	showExtrasToggle: boolean;
+	monitorIconsExpanded: boolean;
 	onOpenMainWindow: () => void;
 	onToggleExtras: () => void;
+	onToggleMonitorIcons: () => void;
 	onRefresh: () => void;
 }
 
@@ -19,15 +20,19 @@ export function TrayMenuHeader({
 	isBusy,
 	isRefreshing,
 	extrasExpanded,
-	showExtrasToggle,
+	monitorIconsExpanded,
 	onOpenMainWindow,
 	onToggleExtras,
+	onToggleMonitorIcons,
 	onRefresh,
 }: TrayMenuHeaderProps) {
 	const { t } = useTranslation();
 	const extrasLabel = extrasExpanded
 		? t("accounts.claude.trayHeader.hideExtraIcons")
 		: t("accounts.claude.trayHeader.showExtraIcons");
+	const monitorLabel = monitorIconsExpanded
+		? t("accounts.claude.trayHeader.hideMonitorIcons")
+		: t("accounts.claude.trayHeader.showMonitorIcons");
 	// No data-tauri-drag-region here (round-2 R3): the tray popover is not a
 	// draggable main window, and granting allow-start-dragging to tray-menu
 	// would widen its capability for no user-facing gain.
@@ -50,24 +55,38 @@ export function TrayMenuHeader({
 				/>
 			</Button>
 			<div className="flex shrink-0 items-center gap-0.5">
-				{showExtrasToggle && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						aria-pressed={extrasExpanded}
-						aria-label={extrasLabel}
-						title={extrasLabel}
-						onClick={onToggleExtras}
-						className={cn(
-							"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
-							extrasExpanded &&
-								"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
-						)}
-					>
-						<Layers className="size-3.5" aria-hidden="true" />
-					</Button>
-				)}
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					aria-pressed={monitorIconsExpanded}
+					aria-label={monitorLabel}
+					title={monitorLabel}
+					onClick={onToggleMonitorIcons}
+					className={cn(
+						"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
+						monitorIconsExpanded &&
+							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+					)}
+				>
+					<Activity className="size-3.5" aria-hidden="true" />
+				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					aria-pressed={extrasExpanded}
+					aria-label={extrasLabel}
+					title={extrasLabel}
+					onClick={onToggleExtras}
+					className={cn(
+						"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
+						extrasExpanded &&
+							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+					)}
+				>
+					<Layers className="size-3.5" aria-hidden="true" />
+				</Button>
 				<Button
 					type="button"
 					variant="ghost"
