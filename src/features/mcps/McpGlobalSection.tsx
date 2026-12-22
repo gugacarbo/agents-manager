@@ -46,7 +46,8 @@ interface McpGlobalSectionProps {
 		enabledIn: Record<string, boolean>;
 		originalName?: string;
 	}) => Promise<boolean>;
-	onRemove: (name: string) => Promise<boolean>;
+	onRemove?: (name: string) => Promise<boolean>;
+	projectScope?: boolean;
 	onSavedName: (name: string) => void;
 	onDirtyChange: (dirty: boolean) => void;
 }
@@ -58,6 +59,7 @@ export function McpGlobalSection({
 	pending,
 	onSave,
 	onRemove,
+	projectScope = false,
 	onSavedName,
 	onDirtyChange,
 }: McpGlobalSectionProps) {
@@ -98,7 +100,12 @@ export function McpGlobalSection({
 		return {
 			destination,
 			enabled,
-			status: writeStatus(destination, { ...draft, enabled }, originalName),
+			status: writeStatus(
+				destination,
+				{ ...draft, enabled },
+				originalName,
+				projectScope,
+			),
 		};
 	});
 	// Off everywhere, only the app's library holds the definition to edit.
@@ -140,7 +147,7 @@ export function McpGlobalSection({
 	}
 
 	async function handleRemove() {
-		if (!originalName) return;
+		if (!originalName || !onRemove) return;
 		const ok = await onRemove(originalName);
 		if (ok) setConfirmOpen(false);
 	}
@@ -148,7 +155,7 @@ export function McpGlobalSection({
 	return (
 		<McpEditorFrame
 			ref={sectionRef}
-			label={t("mcps.globalheading")}
+			label={projectScope ? t("projects.sharedmcp") : t("mcps.globalheading")}
 			title={originalName ?? t("mcps.newserver")}
 			pending={pending}
 			saveLabel={t("mcps.save")}
@@ -157,7 +164,9 @@ export function McpGlobalSection({
 			enabledDisabled={fieldsDisabled}
 			onEnabledChange={setAllEnabled}
 			onSave={() => void handleSave()}
-			onRemove={originalName ? () => setConfirmOpen(true) : undefined}
+			onRemove={
+				originalName && onRemove ? () => setConfirmOpen(true) : undefined
+			}
 		>
 			<div className="space-y-3 border-b border-border px-4 py-3 empty:hidden sm:px-5">
 				<McpWriteTargets
@@ -203,12 +212,20 @@ export function McpGlobalSection({
 					onChange={setDraft}
 				/>
 			</div>
-			{originalName ? (
+			{originalName && onRemove ? (
 				<ConfirmDialog
 					open={confirmOpen}
 					onOpenChange={setConfirmOpen}
-					title={t("mcps.removeglobaltitle", { name: originalName })}
-					description={t("mcps.removeglobaldescription")}
+					title={
+						projectScope
+							? t("projects.removeprojectmcp", { name: originalName })
+							: t("mcps.removeglobaltitle", { name: originalName })
+					}
+					description={
+						projectScope
+							? t("projects.removeprojectmcpdescription")
+							: t("mcps.removeglobaldescription")
+					}
 					confirmLabel={t("mcps.remove")}
 					cancelLabel={t("mcps.cancel")}
 					variant="destructive"

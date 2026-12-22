@@ -4,6 +4,9 @@ test("registers a project and previews a structured edit by keyboard", async ({
 	page,
 }) => {
 	await page.addInitScript(() => {
+		Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+			value: { unregisterListener: () => undefined },
+		});
 		const entry = {
 			agent: "codex",
 			category: "mcps",
@@ -83,8 +86,12 @@ test("registers a project and previews a structured edit by keyboard", async ({
 	});
 	await page.goto("/");
 	await page.getByRole("link", { name: "Projects", exact: true }).click();
-	await page.getByLabel("Project folder path").fill("/test/project");
 	await page.getByRole("button", { name: "Add project" }).click();
+	await page.getByLabel("Project folder path").fill("/test/project");
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Add project" })
+		.click();
 	await page.getByRole("link", { name: "Codex", exact: true }).click();
 	await page.getByRole("button", { name: /MCP config/ }).click();
 	await page.getByRole("button", { name: "Structured" }).click();
@@ -101,4 +108,69 @@ test("registers a project and previews a structured edit by keyboard", async ({
 	).toContainText('command = "bun"');
 	await expect(save).toBeDisabled();
 	await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("selects projects and confirms removal without deleting files", async ({
+	page,
+}, testInfo) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+			value: { unregisterListener: () => undefined },
+		});
+		const projects = [
+			{
+				id: "one",
+				name: "agents-manager",
+				rootPath: "/home/dev/apps/agents-manager",
+				addedAt: "today",
+				available: true,
+			},
+			{
+				id: "two",
+				name: "website",
+				rootPath: "/home/dev/apps/website",
+				addedAt: "today",
+				available: true,
+			},
+		];
+		Object.defineProperty(window, "__TAURI_INTERNALS__", {
+			value: {
+				transformCallback: () => 1,
+				unregisterCallback: () => undefined,
+				invoke: async (command: string) => {
+					if (command === "list_projects") return projects;
+					if (command === "list_project_configs") return [];
+					if (command === "list_agents" || command === "list_ssh_environments")
+						return [];
+					if (command.startsWith("plugin:event|")) return 1;
+					throw new Error(`Unexpected command: ${command}`);
+				},
+			},
+		});
+	});
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto("/");
+	await page.getByRole("link", { name: "Projects", exact: true }).click();
+	await expect(
+		page.getByRole("heading", { name: "agents-manager" }),
+	).toBeVisible();
+	await page.screenshot({
+		path: testInfo.outputPath("projects-desktop.png"),
+		fullPage: true,
+	});
+	await page.getByRole("button", { name: /website/ }).click();
+	await expect(page.getByRole("heading", { name: "website" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "Codex" })).toHaveAttribute(
+		"href",
+		/two\/agents\/codex/,
+	);
+	await page.getByRole("button", { name: "Remove from list" }).click();
+	await expect(page.getByRole("alertdialog")).toContainText("website");
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await expect(page.getByRole("heading", { name: "website" })).toBeVisible();
+	await page.setViewportSize({ width: 760, height: 900 });
+	await page.screenshot({
+		path: testInfo.outputPath("projects-narrow.png"),
+		fullPage: true,
+	});
 });

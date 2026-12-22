@@ -42,7 +42,7 @@ describe("checkCapabilityPermissions", () => {
 			"fs:allow-read-text-file",
 			"shell:allow-execute",
 			"opener:allow-open-url",
-			"dialog:allow-open",
+			"dialog:allow-save",
 			"http:default",
 			"core:window:allow-set-title",
 		]) {

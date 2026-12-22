@@ -339,7 +339,7 @@ fn format_macos_security_add_command(
 
 #[cfg(target_os = "linux")]
 fn run_secret_tool(args: &[&str]) -> Result<CommandOutput, String> {
-    let mut command = Command::new("secret-tool");
+    let mut command = Command::new("/usr/bin/secret-tool");
     command.host_env().args(args);
     run_command_with_timeout(&mut command, None, true, COMMAND_TIMEOUT)
         .map_err(|_| keyring_unavailable_error())
@@ -368,7 +368,7 @@ fn store_linux(
         return Err("System keyring rejected invalid control characters in key data.".to_owned());
     }
     let label_arg = format!("--label={label}");
-    let mut command = Command::new("secret-tool");
+    let mut command = Command::new("/usr/bin/secret-tool");
     command.host_env().args([
         "store",
         label_arg.as_str(),

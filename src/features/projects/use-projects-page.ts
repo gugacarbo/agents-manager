@@ -11,7 +11,7 @@ import { type Project, projects, projectsQueryKey } from "@/lib/ipc/projects";
  * Extracted from the page component to keep it under the component-size
  * guard; behaviour is unchanged.
  */
-export function useProjectsPage(preview: boolean) {
+export function useProjectsPage(preview: boolean, onRegistered: () => void) {
 	const queryClient = useQueryClient();
 	const listQuery = useQuery({
 		queryKey: projectsQueryKey,
@@ -21,6 +21,7 @@ export function useProjectsPage(preview: boolean) {
 	});
 	const [path, setPath] = useState("");
 	const [actionError, setActionError] = useState("");
+	const [removeError, setRemoveError] = useState("");
 	// Synchronous guards: state updates alone cannot stop a double
 	// submit/remove fired twice in the same tick, which used to surface
 	// as a spurious error after the first (successful) operation.
@@ -57,6 +58,8 @@ export function useProjectsPage(preview: boolean) {
 			current.find((project) => project.rootPath === attemptedPath);
 		if (existing) {
 			setHighlightedId(existing.id);
+			setPath("");
+			onRegistered();
 			setActionError("");
 			toast.success(
 				i18n.t("projects.alreadyregistered", { name: existing.name }),
@@ -78,6 +81,7 @@ export function useProjectsPage(preview: boolean) {
 			]);
 			void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
 			setHighlightedId(item.id);
+			onRegistered();
 			setPath("");
 			setActionError("");
 			toast.success(i18n.t("projects.projectadded"));
@@ -121,7 +125,7 @@ export function useProjectsPage(preview: boolean) {
 			if (context?.previous !== undefined) {
 				queryClient.setQueryData(projectsQueryKey, context.previous);
 			}
-			setActionError(projects.message(err));
+			setRemoveError(projects.message(err));
 		},
 		onSettled: () => {
 			pendingRef.current = false;
@@ -131,15 +135,22 @@ export function useProjectsPage(preview: boolean) {
 
 	function add(event: React.FormEvent) {
 		event.preventDefault();
-		if (pendingRef.current) return;
+		if (pendingRef.current || !path.trim()) return;
+		setActionError("");
 		pendingRef.current = true;
 		registerMutation.mutate(path.trim());
 	}
 
-	function remove(id: string) {
-		if (pendingRef.current) return;
+	async function remove(id: string) {
+		if (pendingRef.current) return false;
 		pendingRef.current = true;
-		removeMutation.mutate(id);
+		setRemoveError("");
+		try {
+			await removeMutation.mutateAsync(id);
+			return true;
+		} catch (err) {
+			return errorCode(err) === "NotFound";
+		}
 	}
 
 	const items = preview ? [] : (listQuery.data ?? []);
@@ -153,11 +164,15 @@ export function useProjectsPage(preview: boolean) {
 		items,
 		path,
 		setPath,
+		clearError: () => setActionError(""),
 		error,
+		retry: () => void listQuery.refetch(),
 		loading,
 		pending,
 		highlightedId,
 		add,
 		remove,
+		removeError,
+		clearRemoveError: () => setRemoveError(""),
 	};
 }

@@ -1,3 +1,4 @@
+export { AiModelsSetting } from "./AiModelsSetting";
 export { AppearanceSetting } from "./AppearanceSetting";
 export { DesktopSetting } from "./DesktopSetting";
 export { HelpSetting } from "./HelpSetting";

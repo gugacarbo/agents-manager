@@ -26,6 +26,9 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   estiver nos arquivos é lido no formato nativo: Codex lê `enabled = false`; Antigravity só lê
   `disabled: true`; Claude Code ignora ambos e só respeita `deniedMcpServers` no `settings.json` do
   mesmo escopo (`src/features/mcps/mcp-deny.ts`).
+- Na visualização de projetos, os switches preservam a definição usando o estado nativo do agente.
+  Quando esse estado está indisponível, a interface pede a escolha entre remover e remover com cópia
+  na biblioteca. Remoções e substituições exibem os arquivos afetados antes da gravação.
 - `crates/remote` (`agents-manager-remote`): encapsula o registro de ambientes e o transporte
   OpenSSH sem shell (`ssh.rs`), bem como a edição remota atômica restrita a alvos fechados
   (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e `CoreError` de `crates/core`.

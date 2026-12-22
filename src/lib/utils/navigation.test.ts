@@ -16,6 +16,7 @@ describe("getNavigationLinks", () => {
 	it("adds the accounts link on desktop and the demo link on web", () => {
 		expect(getNavigationLinks(true).map((l) => l.to)).toEqual([
 			"/",
+			"/ai-models",
 			"/projects",
 			"/library",
 			"/mcps",
@@ -23,6 +24,7 @@ describe("getNavigationLinks", () => {
 		]);
 		expect(getNavigationLinks(false).map((l) => l.to)).toEqual([
 			"/",
+			"/ai-models",
 			"/projects",
 			"/library",
 			"/mcps",

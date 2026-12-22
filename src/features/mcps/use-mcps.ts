@@ -2,11 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import {
-	configs,
-	isExternalConflict,
-	structuredConfigs,
-} from "@/lib/ipc/configs";
+import { configs, isExternalConflict } from "@/lib/ipc/configs";
 import { errorCode } from "@/lib/ipc/ipc-errors";
 import { library, libraryItemsQueryKey } from "@/lib/ipc/library";
 import type { Server } from "@/lib/utils/structured";
@@ -16,13 +12,13 @@ import {
 	type McpSnapshot,
 	mcpsQueryKey,
 } from "./mcp-data";
-import { denyKey, nextDenied } from "./mcp-deny";
 import {
 	loadMcpLibrary,
 	mcpLibraryQueryKey,
 	rawServer,
 	saveToLibrary,
 } from "./mcp-library";
+import { type SaveRequest, saveDestinationFiles } from "./mcp-save-files";
 import {
 	changesFile,
 	destinationLabel,
@@ -32,50 +28,6 @@ import {
 	upsertServer,
 	writeStatus,
 } from "./mcp-validation";
-
-interface SaveRequest {
-	destination: McpDestination;
-	servers: Server[];
-}
-
-function sameServers(before: Server[], after: Server[]): boolean {
-	return (
-		before.length === after.length &&
-		before.every((server, index) => {
-			const other = after[index];
-			return other !== undefined && sameDefinition(server, other);
-		})
-	);
-}
-
-async function saveDestinationFiles({ destination, servers }: SaveRequest) {
-	const { denyFile } = destination;
-	if (denyFile) {
-		const denied = nextDenied(denyFile, destination.servers, servers);
-		if (denied) {
-			await structuredConfigs.save(
-				{
-					path: denyFile.path,
-					expectedSha256: denyFile.sha256,
-					...(denied.length > 0
-						? { settingsPatch: { [denyKey]: denied } }
-						: { settingsRemove: [denyKey] }),
-				},
-				denyFile.content,
-			);
-		}
-		// Clearing a deny entry is enough to enable; leave the MCP file alone.
-		if (sameServers(destination.servers, servers)) return;
-	}
-	await structuredConfigs.save(
-		{
-			path: destination.path,
-			expectedSha256: destination.sha256,
-			mcpServers: servers,
-		},
-		destination.content,
-	);
-}
 
 export function useMcps() {
 	const { t } = useTranslation();
@@ -153,11 +105,18 @@ export function useMcps() {
 		server: Server,
 		originalName: string | undefined,
 		source: McpDestination | undefined,
+		protectExisting = false,
 	) {
 		const { data } = await libraryQuery.refetch({ throwOnError: true });
 		const kept = data?.find(
 			(item) => item.server.name === (originalName ?? server.name),
 		);
+		if (kept && protectExisting) {
+			if (sameDefinition(kept.server, server)) return;
+			throw new Error(
+				t("projects.libraryconflict", { name: kept.server.name }),
+			);
+		}
 		try {
 			await saveToLibrary(
 				server,
@@ -201,14 +160,20 @@ export function useMcps() {
 		}
 	}
 
-	async function saveGlobal(input: {
-		server: Server;
-		enabledIn: Record<string, boolean>;
-		originalName?: string;
-	}): Promise<boolean> {
+	async function saveGlobal(
+		input: {
+			server: Server;
+			enabledIn: Record<string, boolean>;
+			originalName?: string;
+		},
+		projectId?: string,
+		copyRemoved = true,
+	): Promise<boolean> {
 		if (!snapshot) return false;
-		const targets = snapshot.destinations.filter(
-			(destination) => destination.scope === "global",
+		const targets = snapshot.destinations.filter((destination) =>
+			projectId
+				? destination.scope === "project" && destination.projectId === projectId
+				: destination.scope === "global",
 		);
 		if (targets.length === 0) {
 			fail(t("mcps.errornosagents"));
@@ -225,12 +190,19 @@ export function useMcps() {
 			);
 			return false;
 		}
+		let removesDefinition = false;
 		const requests = targets.flatMap((destination) => {
 			const server = {
 				...input.server,
 				enabled: input.enabledIn[destination.id] ?? false,
 			};
-			const status = writeStatus(destination, server, input.originalName);
+			const status = writeStatus(
+				destination,
+				server,
+				input.originalName,
+				Boolean(projectId),
+			);
+			if (status === "remove") removesDefinition = true;
 			if (!changesFile(status)) return [];
 			return {
 				destination,
@@ -243,7 +215,19 @@ export function useMcps() {
 		const holder = targets.find((destination) =>
 			destination.servers.some((item) => item.name === input.originalName),
 		);
-		if (!targets.some(({ id }) => input.enabledIn[id])) {
+		if (projectId && copyRemoved && input.originalName && removesDefinition) {
+			return runSave(requests, t("mcps.keptinlibrary"), {
+				before: () =>
+					keepInLibrary(
+						holder?.servers.find((item) => item.name === input.originalName) ??
+							input.server,
+						input.originalName,
+						holder,
+						true,
+					),
+			});
+		}
+		if (!projectId && !targets.some(({ id }) => input.enabledIn[id])) {
 			const stays = targets.some((destination) =>
 				destination.servers.some(
 					(item) => item.name === input.originalName && !item.enabled,
@@ -298,14 +282,22 @@ export function useMcps() {
 		);
 	}
 
-	async function removeGlobal(name: string): Promise<boolean> {
+	async function removeGlobal(
+		name: string,
+		projectId?: string,
+	): Promise<boolean> {
 		if (!snapshot) return false;
 		const targets = snapshot.destinations.filter(
 			(destination) =>
-				destination.scope === "global" &&
+				(projectId
+					? destination.scope === "project" &&
+						destination.projectId === projectId
+					: destination.scope === "global") &&
 				destination.servers.some((server) => server.name === name),
 		);
-		const kept = libraryQuery.data?.find((item) => item.server.name === name);
+		const kept = projectId
+			? undefined
+			: libraryQuery.data?.find((item) => item.server.name === name);
 		if (targets.length === 0 && !kept) return false;
 		const blocked = targets.filter(
 			(destination) => !isDestinationEditable(destination),
@@ -333,6 +325,7 @@ export function useMcps() {
 		destinationId: string,
 		name: string,
 		keep = false,
+		saveCopy = false,
 	): Promise<boolean> {
 		const destination = snapshot?.destinations.find(
 			(item) => item.id === destinationId,
@@ -349,7 +342,8 @@ export function useMcps() {
 			!snapshot?.destinations.some(
 				(item) =>
 					item.id !== destinationId &&
-					item.scope === "global" &&
+					item.scope === destination.scope &&
+					item.projectId === destination.projectId &&
 					item.servers.some((other) => other.name === name),
 			);
 		return runSave(
@@ -359,10 +353,12 @@ export function useMcps() {
 					servers: removeServer(destination.servers, name),
 				},
 			],
-			keepsLast ? t("mcps.keptinlibrary") : t("mcps.removed"),
+			keepsLast || saveCopy ? t("mcps.keptinlibrary") : t("mcps.removed"),
 			{
 				before: async () =>
-					keepsLast && server && keepInLibrary(server, name, destination),
+					(keepsLast || saveCopy) &&
+					server &&
+					keepInLibrary(server, name, destination, saveCopy),
 			},
 		);
 	}
@@ -376,6 +372,10 @@ export function useMcps() {
 	return {
 		snapshot,
 		library: libraryQuery.data ?? [],
+		libraryError: libraryQuery.isError
+			? configs.message(libraryQuery.error)
+			: "",
+		retryLibrary: () => void libraryQuery.refetch(),
 		loading: query.isPending,
 		error: query.isError ? configs.message(query.error) : "",
 		actionError,

@@ -1,6 +1,6 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
 import { Keyboard, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { TrayShortcutDialog } from "@/components/shell/TrayShortcutDialog";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+	AiModelsSetting,
 	AppearanceSetting,
 	DesktopSetting,
 	HelpSetting,
@@ -35,10 +36,24 @@ export function AppPreferencesMenu({
 	useHotkey(useAppHotkeys()["settings.open"], () => setSettingsOpen(true));
 	const [settingsSearch, setSettingsSearch] = useState("");
 	const [section, setSection] = useState<SettingsSection>("appearance-heading");
+	useEffect(() => {
+		const open = () => {
+			setSection("ai-models-heading");
+			setSettingsSearch("");
+			setSettingsOpen(true);
+		};
+		window.addEventListener("open-ai-key-settings", open);
+		return () => window.removeEventListener("open-ai-key-settings", open);
+	}, []);
 	const query = settingsSearch.trim().toLowerCase();
 	const matches = (searchKeys: readonly SettingsSearchKey[]) =>
 		!query || searchKeys.some((key) => t(key).toLowerCase().includes(query));
 	const visible: Record<SettingsSection, boolean> = {
+		"ai-models-heading": matches([
+			"aiModels.title",
+			"aiModels.source",
+			"aiModels.key",
+		]),
 		"appearance-heading": matches([
 			"settings.search.appearance",
 			"settings.search.appearanceEn",
@@ -140,6 +155,7 @@ export function AppPreferencesMenu({
 								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
 							) : null}
 							{show("language-heading") ? <LanguageSetting /> : null}
+							{show("ai-models-heading") ? <AiModelsSetting /> : null}
 							{show("environments-heading") ? (
 								<section aria-labelledby="environments-heading">
 									<EnvironmentSwitcher>{null}</EnvironmentSwitcher>

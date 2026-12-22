@@ -15,7 +15,7 @@ interface McpWriteTargetsProps {
 
 /** Enabling a denied Claude Code server only touches its settings file. */
 function changedPath(destination: McpDestination, status: WriteStatus): string {
-	return status === "enable"
+	return status === "enable" || status === "disable"
 		? (destination.denyFile?.path ?? destination.path)
 		: destination.path;
 }
@@ -36,6 +36,7 @@ export function McpWriteTargets({
 		replace: saveBlocked ? "" : t("mcps.willreplace"),
 		add: saveBlocked ? "" : t("mcps.willadd"),
 		enable: saveBlocked ? "" : t("mcps.willenable"),
+		disable: saveBlocked ? "" : t("mcps.willdisable"),
 		remove: saveBlocked ? "" : t("mcps.willremove"),
 		blocked: t("mcps.blockedtitle"),
 	};

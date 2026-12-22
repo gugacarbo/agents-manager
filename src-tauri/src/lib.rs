@@ -88,6 +88,9 @@ macro_rules! build_specta {
             $runtime,
             [
                 commands::list_agents,
+                commands::fetch_ai_models,
+                commands::ai_key_configured,
+                commands::save_ai_key,
                 commands::list_agent_configs,
                 commands::read_config_file,
                 commands::save_config_file,
@@ -369,7 +372,9 @@ mod backend_tests {
 }
 
 fn desktop_builder<R: tauri::Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
-    let app = app.plugin(tauri_plugin_process::init());
+    let app = app
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init());
     // Dev and installed builds share the same OS autostart entry and the same
     // updater endpoint: neither plugin may run from a debug build (a dev run
     // could otherwise "update" the debug binary or rewrite autostart to point

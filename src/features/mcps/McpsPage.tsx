@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog, ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { McpCatalog } from "./McpCatalog";
 import { McpDetail } from "./McpDetail";
@@ -11,7 +12,6 @@ import { McpWorkspace } from "./McpWorkspace";
 import { buildCatalog, filterCatalog } from "./mcp-data";
 import { useDirtyGuard } from "./use-dirty-guard";
 import { useMcps } from "./use-mcps";
-import { useIsWideLayout } from "./use-wide-layout";
 
 type EditorMode =
 	| { kind: "new"; draft: number }

@@ -18,6 +18,8 @@ export interface ConfirmDialogProps {
 	cancelLabel?: string;
 	variant?: "default" | "destructive";
 	pending?: boolean;
+	keepOpenOnConfirm?: boolean;
+	error?: string;
 	onConfirm: () => void;
 }
 
@@ -30,6 +32,8 @@ export function ConfirmDialog({
 	cancelLabel = "Cancel",
 	variant = "default",
 	pending = false,
+	keepOpenOnConfirm = false,
+	error,
 	onConfirm,
 }: ConfirmDialogProps) {
 	return (
@@ -45,6 +49,11 @@ export function ConfirmDialog({
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
+					{error && (
+						<p role="alert" className="text-sm text-destructive">
+							{error}
+						</p>
+					)}
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel disabled={pending}>
@@ -53,7 +62,10 @@ export function ConfirmDialog({
 					<AlertDialogAction
 						variant={variant}
 						disabled={pending}
-						onClick={onConfirm}
+						onClick={(event) => {
+							if (keepOpenOnConfirm) event.preventDefault();
+							onConfirm();
+						}}
 					>
 						{confirmLabel}
 					</AlertDialogAction>

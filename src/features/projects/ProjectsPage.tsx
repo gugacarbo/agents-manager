@@ -1,184 +1,154 @@
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, FolderOpen, FolderPlus } from "lucide-react";
-import { useId } from "react";
+import { FolderOpen, FolderPlus } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	ConfirmDialog,
 	EmptyState,
 	ErrorState,
-	ListRow,
 	LoadingState,
 	PageShell,
-	SectionCard,
 } from "@/components/patterns";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { i18n } from "@/lib/i18n";
+import type { Project } from "@/lib/ipc/projects";
+import { ProjectAddDialog } from "./ProjectAddDialog";
+import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { useProjectsPage } from "./use-projects-page";
 
 export function ProjectsPage({ preview = false }: { preview?: boolean }) {
 	const { t } = useTranslation();
-	const pathInputId = useId();
+	const [adding, setAdding] = useState(false);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [removing, setRemoving] = useState<Project | null>(null);
+	const [search, setSearch] = useState("");
 	const {
 		items,
 		path,
 		setPath,
+		clearError,
 		error,
+		retry,
 		loading,
 		pending,
 		highlightedId,
 		add,
 		remove,
-	} = useProjectsPage(preview);
+		removeError,
+		clearRemoveError,
+	} = useProjectsPage(preview, () => {
+		setAdding(false);
+		setSelectedId(null);
+		setSearch("");
+	});
+	const selected =
+		items.find((item) => item.id === selectedId) ??
+		items.find((item) => item.id === highlightedId) ??
+		items[0];
+
+	function openAdd() {
+		clearError();
+		setPath("");
+		setAdding(true);
+	}
+
 	return (
 		<PageShell
+			width="wide"
 			title={t("projects.projects")}
 			description={t("projects.registerfoldersdescription")}
+			actions={
+				!preview && (
+					<Button onClick={openAdd} disabled={pending}>
+						<FolderPlus aria-hidden="true" />
+						{t("projects.addproject")}
+					</Button>
+				)
+			}
 		>
 			{preview ? (
 				<EmptyState
 					title={t("projects.projectsaremanagedinthe")}
 					description={t("projects.previewdescription")}
 				/>
+			) : loading ? (
+				<LoadingState message={t("projects.loadingprojects")} />
 			) : (
 				<>
-					<Card>
-						<CardContent className="p-4 sm:p-5">
-							<form
-								onSubmit={(event) => void add(event)}
-								className="flex flex-wrap items-end gap-3"
-							>
-								<Field className="w-full min-w-0 gap-2 sm:flex-1">
-									<FieldLabel htmlFor={pathInputId}>
-										{t("projects.projectfolderpath")}
-									</FieldLabel>
-									<Input
-										id={pathInputId}
-										className="font-mono text-xs"
-										value={path}
-										onChange={(event) => setPath(event.target.value)}
-										placeholder={t("projects.homeuserproject")}
-										disabled={pending}
-										required
-									/>
-								</Field>
-								<Button type="submit" disabled={pending}>
-									<FolderPlus className="size-4" aria-hidden="true" />
-									{t("projects.addproject")}
-								</Button>
-							</form>
-						</CardContent>
-					</Card>
-					{error && (
+					{error && !adding && (
 						<ErrorState
 							title={t("projects.couldnotcompleteprojectoperation")}
 							message={error}
+							action={
+								<Button variant="outline" onClick={retry}>
+									{t("mcps.tryagain")}
+								</Button>
+							}
 						/>
 					)}
-					{loading ? (
-						<LoadingState message={t("projects.loadingprojects")} />
-					) : items.length === 0 ? (
-						!error && (
-							<EmptyState
-								title={t("projects.noprojectsregisteredyet")}
-								description={t("projects.addfolderdescription")}
-								className="border-dashed bg-background"
-							/>
-						)
+					{selected ? (
+						<ProjectsWorkspace
+							items={items}
+							selected={selected}
+							onSelect={setSelectedId}
+							onRemove={(id) => {
+								clearRemoveError();
+								setRemoving(items.find((item) => item.id === id) ?? null);
+							}}
+							search={search}
+							onSearch={setSearch}
+							pending={pending}
+						/>
 					) : (
-						<SectionCard
-							title={t("projects.registeredprojects")}
-							meta={t("projects.projectcount", { count: items.length })}
-							flush
-						>
-							<ul
-								aria-label={t("projects.registeredprojects")}
-								className="divide-y divide-border border-t border-border"
-							>
-								{items.map((item) => (
-									<li
-										key={item.id}
-										data-highlighted={highlightedId === item.id || undefined}
-										className={
-											highlightedId === item.id
-												? "bg-selection text-selection-foreground"
-												: undefined
-										}
-									>
-										<ListRow
-											leading={
-												<span className="grid size-9 shrink-0 place-items-center rounded-md bg-selection text-selection-foreground">
-													<FolderOpen className="size-4" aria-hidden="true" />
-												</span>
-											}
-											title={<span className="wrap-anywhere">{item.name}</span>}
-											description={
-												<span className="font-mono wrap-anywhere">
-													{item.rootPath}
-												</span>
-											}
-											meta={
-												!item.available ? (
-													<Badge variant="muted">
-														{i18n.t("accounts.status.unavailable")}
-													</Badge>
-												) : undefined
-											}
-											actions={
-												<Button
-													variant="outline"
-													size="sm"
-													disabled={pending}
-													onClick={() => void remove(item.id)}
-													aria-label={t("projects.removefromlistaria", {
-														name: item.name,
-													})}
-												>
-													{i18n.t("projects.removefromlist")}
-												</Button>
-											}
-										/>
-										{item.available && (
-											<nav
-												aria-label={t("projects.agentsin", { name: item.name })}
-												className="flex flex-wrap gap-2 px-4 pb-3 sm:px-6"
-											>
-												{(
-													[
-														["claude-code", "Claude Code"],
-														["codex", "Codex"],
-														["antigravity", "Antigravity"],
-													] as const
-												).map(([kind, name]) => (
-													<Button
-														key={kind}
-														variant="outline"
-														size="sm"
-														asChild
-													>
-														<Link
-															to="/projects/$projectId/agents/$agentKind"
-															params={{ projectId: item.id, agentKind: kind }}
-														>
-															{name}
-															<ArrowUpRight
-																className="size-3 text-muted-foreground"
-																aria-hidden="true"
-															/>
-														</Link>
-													</Button>
-												))}
-											</nav>
-										)}
-									</li>
-								))}
-							</ul>
-						</SectionCard>
+						!error && (
+							<div className="flex min-h-40 items-center gap-4 rounded-xl border border-dashed border-border bg-card p-6">
+								<span className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground">
+									<FolderOpen className="size-6" aria-hidden="true" />
+								</span>
+								<EmptyState
+									title={t("projects.noprojectsregisteredyet")}
+									description={t("projects.addfolderdescription")}
+									className="min-w-0 border-0 bg-transparent p-0 md:p-0"
+								/>
+							</div>
+						)
 					)}
 				</>
 			)}
+			<ProjectAddDialog
+				open={adding}
+				onOpenChange={(open) => {
+					if (!pending) {
+						setAdding(open);
+						clearError();
+					}
+				}}
+				path={path}
+				onPathChange={setPath}
+				onSubmit={add}
+				pending={pending}
+				error={adding ? error : ""}
+			/>
+			<ConfirmDialog
+				open={Boolean(removing)}
+				onOpenChange={(open) => {
+					if (!open) setRemoving(null);
+				}}
+				title={t("projects.removetitle")}
+				description={t("projects.removeconfirmation", {
+					name: removing?.name ?? "",
+				})}
+				confirmLabel={t("projects.removefromlist")}
+				cancelLabel={t("accounts.common.cancel")}
+				variant="destructive"
+				keepOpenOnConfirm
+				pending={pending}
+				error={removeError}
+				onConfirm={() => {
+					if (removing)
+						void remove(removing.id).then((success) => {
+							if (success) setRemoving(null);
+						});
+				}}
+			/>
 		</PageShell>
 	);
 }

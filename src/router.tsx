@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: The central route tree and shell are maintained together.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createHashHistory,
@@ -55,6 +56,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
+import { AiModelsPage } from "@/features/ai-models";
 import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
 import {
 	CodingPlansPage,
@@ -394,6 +396,11 @@ const agentRoute = createRoute({
 		);
 	},
 });
+const aiModelsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/ai-models",
+	component: AiModelsPage,
+});
 const projectsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/projects",
@@ -459,6 +466,7 @@ const routeTree = rootRoute.addChildren([
 	editorRoute,
 	demoRoute,
 	agentRoute,
+	aiModelsRoute,
 	projectsRoute,
 	projectAgentRoute,
 	libraryRoute,

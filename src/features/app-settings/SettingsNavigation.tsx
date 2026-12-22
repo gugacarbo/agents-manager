@@ -4,6 +4,7 @@ import {
 	CircleHelp,
 	Download,
 	Keyboard,
+	KeyRound,
 	Languages,
 	Monitor,
 	Server,
@@ -13,6 +14,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
 export type SettingsSearchKey =
+	| "aiModels.title"
+	| "aiModels.source"
+	| "aiModels.key"
 	| "settings.search.appearance"
 	| "settings.search.appearanceEn"
 	| "settings.search.language"
@@ -35,6 +39,7 @@ export type SettingsSearchKey =
 	| "settings.search.helpEn";
 
 export type SettingsSection =
+	| "ai-models-heading"
 	| "appearance-heading"
 	| "language-heading"
 	| "quota-heading"
@@ -71,6 +76,11 @@ export function SettingsNavigation({
 						id: "language-heading",
 						label: t("settings.language.heading"),
 						icon: Languages,
+					},
+					{
+						id: "ai-models-heading",
+						label: t("aiModels.title"),
+						icon: KeyRound,
 					},
 					{
 						id: "quota-heading",

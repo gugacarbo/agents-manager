@@ -116,12 +116,17 @@ export function isDestinationEditable(destination: McpDestination): boolean {
 	return !destination.error && destination.unsupported.length === 0;
 }
 
+export function supportsNativeDisable(destination: McpDestination): boolean {
+	return destination.agent !== "claude-code" || Boolean(destination.denyFile);
+}
+
 export type WriteStatus =
 	| "present"
 	| "absent"
 	| "replace"
 	| "add"
 	| "enable"
+	| "disable"
 	| "remove"
 	| "blocked";
 
@@ -134,14 +139,19 @@ export function writeStatus(
 	destination: McpDestination,
 	draft: Server,
 	originalName: string | undefined,
+	preserveNative = false,
 ): WriteStatus {
 	if (!isDestinationEditable(destination)) return "blocked";
 	const name = originalName ?? draft.name.trim();
 	const current = destination.servers.find((server) => server.name === name);
 	if (!current) return draft.enabled ? "add" : "absent";
+	if (preserveNative && !sameDefinition(current, draft)) return "replace";
 	// Turning a server off takes it out of the file. One already disabled there
 	// by hand or by another tool stays as it is until it is turned on.
-	if (current.enabled && !draft.enabled) return "remove";
+	if (current.enabled && !draft.enabled)
+		return preserveNative && supportsNativeDisable(destination)
+			? "disable"
+			: "remove";
 	if (!sameDefinition(current, draft)) return "replace";
 	return current.enabled === draft.enabled ? "present" : "enable";
 }

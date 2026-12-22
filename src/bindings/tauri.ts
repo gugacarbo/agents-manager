@@ -7,6 +7,9 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 export const commands = {
 	/**  Lists all supported coding agents and their detection status under the user's home directory. */
 	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary[]>("list_agents", undefined, options),
+	fetchAiModels: (options?: InvokeOptions) => __TAURI_INVOKE<string>("fetch_ai_models", undefined, options),
+	aiKeyConfigured: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ai_key_configured", undefined, options),
+	saveAiKey: (apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_ai_key", { apiKey }, options),
 	listAgentConfigs: (kind: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<ConfigFileEntry[]>("list_agent_configs", { kind }, options),
 	readConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigDocument>("read_config_file", { path }, options),
 	saveConfigFile: (request: SaveConfigRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("save_config_file", { request }, options),

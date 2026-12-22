@@ -19,6 +19,7 @@ export const CAPABILITY_ALLOWLIST: ReadonlySet<string> = new Set([
 	"core:window:allow-start-dragging",
 	"core:window:allow-toggle-maximize",
 	"process:allow-restart",
+	"dialog:allow-open",
 	"updater:allow-check",
 	"updater:allow-download-and-install",
 ]);
@@ -30,7 +31,12 @@ type CapabilityFile = {
 	remote?: unknown;
 };
 
-const TRAY_MENU_PLUGIN_PREFIXES = ["process:", "updater:", "autostart:"];
+const TRAY_MENU_PLUGIN_PREFIXES = [
+	"process:",
+	"updater:",
+	"autostart:",
+	"dialog:",
+];
 
 /** The tray popover must never receive plugin permissions or remote origins. */
 export function checkCapabilityTrayMenu(

@@ -1,4 +1,5 @@
 import {
+	BrainCircuit,
 	FileCode2,
 	FolderOpen,
 	LayoutGrid,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 
 type RouteLabelKey =
+	| "routes.aiModels"
 	| "routes.agents"
 	| "routes.projects"
 	| "routes.library"
@@ -24,6 +26,7 @@ export interface NavigationLink {
 
 const baseNavigation: NavigationLink[] = [
 	{ to: "/", labelKey: "routes.agents", icon: LayoutGrid },
+	{ to: "/ai-models", labelKey: "routes.aiModels", icon: BrainCircuit },
 	{ to: "/projects", labelKey: "routes.projects", icon: FolderOpen },
 	{ to: "/library", labelKey: "routes.library", icon: Library },
 	{ to: "/mcps", labelKey: "routes.mcps", icon: Plug },
