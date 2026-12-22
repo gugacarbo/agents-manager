@@ -90,8 +90,8 @@ export function QuotaHexGauge({
 		? "fill-destructive/25"
 		: INNER_TRACK_CLASS[plan.innerTrackTone];
 
-	const outerStroke = useCustom ? toneColor(colors, outerTone) : undefined;
-	const innerFill = useCustom ? toneColor(colors, innerTone) : undefined;
+	const outerStroke = useCustom ? toneColor(colors, outerTone) : "currentColor";
+	const innerFill = useCustom ? toneColor(colors, innerTone) : "currentColor";
 	const outerTrackStroke = useCustom
 		? trackColor(colors, plan.outerTrackTone, "outer")
 		: undefined;

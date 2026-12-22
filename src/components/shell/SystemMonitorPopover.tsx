@@ -38,7 +38,10 @@ export function SystemMonitorPopover() {
 					aria-label={t("systemMonitor.configure")}
 					title={t("systemMonitor.configure")}
 				>
-					<Settings2 className="size-3.5" aria-hidden="true" />
+					<Settings2
+						className="size-3.5 text-muted-foreground"
+						aria-hidden="true"
+					/>
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent side="right" align="end" className="w-64 space-y-3 p-3">

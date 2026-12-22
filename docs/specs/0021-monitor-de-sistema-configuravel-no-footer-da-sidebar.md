@@ -16,11 +16,13 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 
 ## Flow
 
-1. No aplicativo desktop, a sidebar exibe o bloco do System Monitor abaixo de
-   `favorite-sidebar-groups` (`src/router.tsx`) e acima do rodapé com `AppPreferencesMenu`.
-2. Cada métrica habilitada aparece em uma linha compacta com rótulo, mini barra de progresso (para
-   métricas percentuais: CPU, RAM, SWAP, GPU e Storage) e valor atual formatado conforme o locale do
-   i18n.
+1. No aplicativo desktop, a sidebar exibe o System Monitor no painel único de uso
+   (`src/components/shell/SidebarUsagePanel.tsx`), abaixo das contas favoritas e acima do rodapé com
+   `AppPreferencesMenu`. Contas e métricas dividem o mesmo título e recolhem juntas.
+2. Cada métrica habilitada aparece em uma linha compacta com ícone, rótulo, valor atual formatado
+   conforme o locale do i18n e mini barra de progresso (para métricas percentuais: CPU, RAM, SWAP,
+   GPU e Storage). A barra é neutra no uso normal, muda para a cor de aviso a partir de 75% e para a
+   crítica a partir de 90%.
 3. Ao passar o cursor ou focar uma métrica, um `Tooltip` exibe detalhes adicionais (ex.: núcleo e
    load average de CPU, GiB usados/totais de RAM e SWAP, VRAM e temperatura de GPU, taxas de
    download/upload de Network, espaço usado e I/O leitura/escrita de Storage, e lista de sensores

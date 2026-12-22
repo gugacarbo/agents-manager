@@ -17,6 +17,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SystemMonitorMetricKey } from "@/lib/hooks/system-monitor-preferences";
+import { type UsageTone, usageTone } from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
 
 const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
@@ -27,6 +28,18 @@ const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
 	network: Network,
 	storage: HardDrive,
 	power: Zap,
+};
+
+const VALUE_TONE_CLASS: Record<UsageTone, string> = {
+	normal: "text-foreground",
+	warning: "font-semibold text-primary",
+	critical: "font-semibold text-destructive",
+};
+
+const BAR_TONE_CLASS: Record<UsageTone, string> = {
+	normal: "*:data-[slot=progress-indicator]:bg-muted-foreground",
+	warning: "*:data-[slot=progress-indicator]:bg-primary",
+	critical: "*:data-[slot=progress-indicator]:bg-destructive",
 };
 
 export interface SidebarSystemMonitorRowProps {
@@ -41,7 +54,7 @@ export interface SidebarSystemMonitorRowProps {
 	onClick?: () => void;
 }
 
-/** Single compact metric row inside the expanded sidebar system monitor. */
+/** Metric row of the sidebar usage panel: icon, label, value and load bar. */
 export function SidebarSystemMonitorRow({
 	metric,
 	percent,
@@ -61,6 +74,7 @@ export function SidebarSystemMonitorRow({
 	const clampedPercent =
 		percent === null ? null : Math.min(100, Math.max(0, percent));
 	const Icon = METRIC_ICONS[metric];
+	const tone = usageTone(clampedPercent);
 	const showBar = !unavailable && clampedPercent !== null;
 
 	return (
@@ -71,71 +85,67 @@ export function SidebarSystemMonitorRow({
 					size="xs"
 					aria-label={`${fullName}: ${accessibleValue}`}
 					className={cn(
-						"h-5 w-full justify-start gap-2 rounded-sm px-1.5 font-normal hover:bg-accent",
+						"h-auto min-h-6 w-full justify-start gap-2 rounded-md px-2 py-0.5 font-normal hover:bg-accent",
 						compact &&
-							"h-auto w-full flex-col items-center justify-start gap-1 whitespace-normal px-1 py-1",
+							"flex-col justify-start gap-1 whitespace-normal px-1 py-1",
 						// Network carries two rates; give its value two grid columns.
 						compact && metric === "network" && "col-span-2",
 					)}
 					onClick={onClick}
 				>
-					{compact ? (
-						<>
-							<Icon
+					<span className="flex w-5 shrink-0 justify-center">
+						<Icon
+							className={cn(
+								"size-3.5",
+								unavailable
+									? "text-muted-foreground/50"
+									: "text-muted-foreground",
+							)}
+							aria-hidden="true"
+						/>
+					</span>
+					<span
+						className={cn(
+							compact ? "flex w-full justify-center" : "min-w-0 flex-1",
+						)}
+					>
+						{compact && showBar ? null : (
+							<span className="flex items-center justify-between gap-2">
+								{compact ? null : (
+									<span className="shrink-0 text-xs font-medium text-muted-foreground">
+										{shortLabel}
+									</span>
+								)}
+								<span
+									className={cn(
+										"flex min-w-0 flex-wrap gap-x-1.5 font-mono text-2xs tabular-nums",
+										compact ? "justify-center leading-tight" : "justify-end",
+										unavailable
+											? "text-muted-foreground"
+											: VALUE_TONE_CLASS[tone],
+									)}
+								>
+									{/* Fast network rates wrap between down and up, never mid-value. */}
+									{displayValue.split(/ (?=↑)/).map((part) => (
+										<span key={part} className="whitespace-nowrap">
+											{part}
+										</span>
+									))}
+								</span>
+							</span>
+						)}
+						{showBar ? (
+							<Progress
+								value={clampedPercent}
 								className={cn(
-									"size-4 shrink-0",
-									unavailable
-										? "text-muted-foreground/50"
-										: "text-muted-foreground",
+									"h-0.5 bg-muted-foreground/20",
+									compact && "mt-1.5 h-1 w-8",
+									BAR_TONE_CLASS[tone],
 								)}
 								aria-hidden="true"
 							/>
-							<span className="flex min-h-8 w-full items-center justify-center">
-								{showBar ? (
-									<Progress
-										value={clampedPercent}
-										className="h-1 w-8"
-										aria-hidden="true"
-									/>
-								) : (
-									<span
-										className={cn(
-											"text-center font-mono text-2xs leading-tight tabular-nums",
-											metric === "network"
-												? "break-words"
-												: "whitespace-nowrap",
-											unavailable ? "text-muted-foreground" : "text-foreground",
-										)}
-									>
-										{displayValue}
-									</span>
-								)}
-							</span>
-						</>
-					) : (
-						<>
-							<span className="w-9 shrink-0 text-left font-medium text-muted-foreground">
-								{shortLabel}
-							</span>
-							{showBar ? (
-								<Progress
-									value={clampedPercent}
-									className="h-1.5 min-w-6 flex-1"
-									aria-hidden="true"
-								/>
-							) : (
-								<span className="flex-1" aria-hidden="true" />
-							)}
-							<span
-								className={cn(
-									"min-w-0 shrink-0 truncate text-right font-mono text-2xs tabular-nums",
-									unavailable ? "text-muted-foreground" : "text-foreground",
-								)}
-							>
-								{displayValue}
-							</span>
-						</>
-					)}
+						) : null}
+					</span>
 				</Button>
 			</TooltipTrigger>
 			<TooltipContent side="right" className="space-y-0.5">

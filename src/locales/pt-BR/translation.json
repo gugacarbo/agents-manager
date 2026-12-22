@@ -271,7 +271,6 @@
 			},
 			"sidebar": {
 				"limitsLabel": "Limites da conta do Claude",
-				"limits": "Limites do Claude",
 				"fiveHourShort": "5h",
 				"sevenDayShort": "7d",
 				"fiveHourLimit": "Limite de 5h: {{value}}",
@@ -524,7 +523,12 @@
 		"shortcuterrorkeyreserved": "{{key}} é reservado pelo navegador e não pode ser usado em um atalho global da bandeja.",
 		"shortcuterrormodifier": "Inclua uma tecla modificadora como Ctrl, Alt, Shift ou Super.",
 		"switchtolightmode": "Mudar para tema claro",
-		"switchtodarkmode": "Mudar para tema escuro"
+		"switchtodarkmode": "Mudar para tema escuro",
+		"usage": {
+			"title": "Uso",
+			"collapse": "Recolher uso",
+			"expand": "Expandir uso"
+		}
 	},
 	"ui": {
 		"breadcrumb": "breadcrumb",
@@ -612,13 +616,13 @@
 		"quotaunavailable": "Cota indisponível",
 		"outofdate": "Desatualizado",
 		"loadingquotas": "Carregando cotas...",
-		"providerlimits": "Limites de {{provider}}",
 		"provideraccountlimits": "Limites das contas de {{provider}}",
 		"favoriteprovideraccounts": "Contas favoritas de {{provider}}",
 		"favoriteaccountsummary": "{{name}}: {{summary}}",
 		"favoriteaccountsummarystale": "{{name}}: {{summary}} · Desatualizado",
 		"favorites": "Favoritos",
-		"allProviders": "Todos os provedores"
+		"allProviders": "Todos os provedores",
+		"providerremaining": "{{provider}} · restante"
 	},
 	"configs": {
 		"couldnotopenconfiguration": "Não foi possível abrir a configuração",
@@ -1061,8 +1065,6 @@
 		"library": "Biblioteca",
 		"codingplans": "Planos de codificação",
 		"diffdemo": "Demo de diff",
-		"expandfavoritelimits": "Expandir limites favoritos",
-		"collapsefavoritelimits": "Recolher limites favoritos",
 		"systemmonitor": "Monitor do sistema",
 		"aiModels": "Modelos de IA"
 	},
@@ -1110,8 +1112,6 @@
 			"diskIo": "I/O: L {{read}} · E {{write}}"
 		},
 		"openHistory": "Abrir gráficos do monitor do sistema",
-		"collapse": "Recolher monitor do sistema",
-		"expand": "Expandir monitor do sistema",
 		"page": {
 			"title": "Monitor do sistema",
 			"refresh": "Atualizar",
