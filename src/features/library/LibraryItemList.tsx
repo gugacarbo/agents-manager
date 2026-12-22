@@ -1,8 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { EmptyState, ListRow, SectionCard } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { getHomeDirectory } from "@/lib/ipc/home";
 import type { LibraryItem } from "@/lib/ipc/library";
+import { homeRelativePath } from "@/lib/utils/fish-path";
 import { cn } from "@/lib/utils/utils";
 import { formatAgentLabel, getCategoryLabelKey } from "./library-import-utils";
 import { summarizeTargetDrift } from "./library-utils";
@@ -25,6 +28,11 @@ export function LibraryItemList({
 	onClearFilters,
 }: LibraryItemListProps) {
 	const { t } = useTranslation();
+	const home = useQuery({
+		queryKey: ["home-directory"],
+		queryFn: async () => (await getHomeDirectory()) ?? null,
+		staleTime: Infinity,
+	});
 	return (
 		<SectionCard
 			title={t("library.libraryitems")}
@@ -72,7 +80,12 @@ export function LibraryItemList({
 										</span>
 									}
 									description={
-										<span className="break-all">{item.sourcePath}</span>
+										<span className="break-all">
+											{homeRelativePath(
+												item.sourcePath,
+												home.data ?? undefined,
+											)}
+										</span>
 									}
 									meta={
 										drift.tone === "destructive" ? (

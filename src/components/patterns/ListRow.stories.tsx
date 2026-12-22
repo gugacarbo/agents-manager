@@ -25,7 +25,7 @@ type Story = StoryObj<typeof ListRow>;
 export const Default: Story = {
 	args: {
 		title: "agents-manager",
-		description: "/home/developer/workspaces/agents-manager",
+		description: "~/workspaces/agents-manager",
 	},
 };
 
@@ -38,7 +38,7 @@ export const WithMetaAndActions: Story = {
 		),
 		title: "platform-toolkit-monorepo",
 		description:
-			"/home/developer/workspaces/organization/long-nested-directory/platform-toolkit-monorepo",
+			"~/workspaces/organization/long-nested-directory/platform-toolkit-monorepo",
 		meta: <Badge variant="success">Synced</Badge>,
 		actions: (
 			<>
