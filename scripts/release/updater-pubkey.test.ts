@@ -105,7 +105,8 @@ describe("verifyUpdaterKeyPair", () => {
 		expect(() =>
 			verifyUpdaterKeyPair(encryptedPrivkeyB64(), pubkeyB64(), "wrong"),
 		).toThrow(/encrypted secret key/);
-	});
+		// Production-strength scrypt, run several times: slow by design.
+	}, 60_000);
 
 	it("verifies a synthetic matching pair by derivation", () => {
 		expect(verifyUpdaterKeyPair(privkeyB64(), pubkeyB64())).toEqual({
