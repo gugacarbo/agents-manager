@@ -37,7 +37,8 @@ export function PageShell({
 		<section
 			aria-labelledby={resolvedTitleId}
 			className={cn(
-				compact ? "space-y-4" : "space-y-6",
+				"flex flex-col",
+				compact ? "gap-4" : "gap-5",
 				width === "narrow" && "max-w-4xl",
 				className,
 			)}

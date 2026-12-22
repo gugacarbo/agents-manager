@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { cn } from "@/lib/utils/utils";
 
 interface PageHeaderProps {
@@ -7,7 +7,7 @@ interface PageHeaderProps {
 	actions?: ReactNode;
 	titleId?: string;
 	headingLevel?: "h1" | "h2";
-	/** Title-only header: smaller heading, no subtitle, no bottom divider. */
+	/** Smaller heading for compact layouts. */
 	compact?: boolean;
 	className?: string;
 }
@@ -22,29 +22,30 @@ export function PageHeader({
 	className,
 }: PageHeaderProps) {
 	const Heading = headingLevel;
+	const descriptionId = useId();
 
 	return (
 		<div
 			className={cn(
-				"flex flex-wrap justify-between gap-4",
-				compact ? "items-center" : "items-end border-b border-border pb-6",
+				"flex flex-wrap items-center justify-between gap-4",
 				className,
 			)}
 		>
-			<div className={cn("min-w-0", !compact && "space-y-2")}>
+			<div className="min-w-0">
 				<Heading
 					id={titleId}
+					aria-describedby={description ? descriptionId : undefined}
 					className={cn(
 						"font-semibold tracking-tight text-foreground wrap-anywhere",
 						compact
 							? "text-2xl leading-tight"
-							: "text-3xl leading-tight sm:text-4xl",
+							: "text-2xl leading-tight sm:text-3xl",
 					)}
 				>
 					{title}
 				</Heading>
-				{description && !compact ? (
-					<p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+				{description ? (
+					<p id={descriptionId} className="sr-only">
 						{description}
 					</p>
 				) : null}
