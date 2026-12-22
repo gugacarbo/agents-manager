@@ -1,0 +1,468 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T00:44:19.895627Z",
+  "title": "Design System: Agents Manager",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Amber Ink",
+        "canonical": "oklch(0.480 0.102 66.0)",
+        "tonalRamp": [
+          "oklch(0.150 0.063 66.0)",
+          "oklch(0.264 0.085 66.0)",
+          "oklch(0.379 0.098 66.0)",
+          "oklch(0.493 0.102 66.0)",
+          "oklch(0.607 0.096 66.0)",
+          "oklch(0.721 0.080 66.0)",
+          "oklch(0.836 0.057 66.0)",
+          "oklch(0.950 0.031 66.0)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "Paper White",
+        "canonical": "oklch(0.986 0.014 84.6)",
+        "tonalRamp": [
+          "oklch(0.150 0.009 84.6)",
+          "oklch(0.264 0.012 84.6)",
+          "oklch(0.379 0.014 84.6)",
+          "oklch(0.493 0.014 84.6)",
+          "oklch(0.607 0.013 84.6)",
+          "oklch(0.721 0.011 84.6)",
+          "oklch(0.836 0.008 84.6)",
+          "oklch(0.950 0.004 84.6)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "oklch(0.973 0.007 97.4)",
+        "tonalRamp": [
+          "oklch(0.150 0.004 97.4)",
+          "oklch(0.264 0.006 97.4)",
+          "oklch(0.379 0.006 97.4)",
+          "oklch(0.493 0.007 97.4)",
+          "oklch(0.607 0.006 97.4)",
+          "oklch(0.721 0.005 97.4)",
+          "oklch(0.836 0.004 97.4)",
+          "oklch(0.950 0.002 97.4)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(0.255 0.009 97.7)",
+        "tonalRamp": [
+          "oklch(0.150 0.006 97.7)",
+          "oklch(0.264 0.008 97.7)",
+          "oklch(0.379 0.009 97.7)",
+          "oklch(0.493 0.009 97.7)",
+          "oklch(0.607 0.009 97.7)",
+          "oklch(0.721 0.007 97.7)",
+          "oklch(0.836 0.005 97.7)",
+          "oklch(0.950 0.003 97.7)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Ledger Cream",
+        "canonical": "oklch(0.997 0.005 95.1)",
+        "tonalRamp": [
+          "oklch(0.150 0.003 95.1)",
+          "oklch(0.264 0.004 95.1)",
+          "oklch(0.379 0.005 95.1)",
+          "oklch(0.493 0.005 95.1)",
+          "oklch(0.607 0.005 95.1)",
+          "oklch(0.721 0.004 95.1)",
+          "oklch(0.836 0.003 95.1)",
+          "oklch(0.950 0.002 95.1)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Side Rail",
+        "canonical": "oklch(0.942 0.011 95.2)",
+        "tonalRamp": [
+          "oklch(0.150 0.007 95.2)",
+          "oklch(0.264 0.009 95.2)",
+          "oklch(0.379 0.010 95.2)",
+          "oklch(0.493 0.011 95.2)",
+          "oklch(0.607 0.010 95.2)",
+          "oklch(0.721 0.009 95.2)",
+          "oklch(0.836 0.006 95.2)",
+          "oklch(0.950 0.003 95.2)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Sand",
+        "canonical": "oklch(0.940 0.012 91.5)",
+        "tonalRamp": [
+          "oklch(0.150 0.008 91.5)",
+          "oklch(0.264 0.010 91.5)",
+          "oklch(0.379 0.012 91.5)",
+          "oklch(0.493 0.012 91.5)",
+          "oklch(0.607 0.012 91.5)",
+          "oklch(0.721 0.010 91.5)",
+          "oklch(0.836 0.007 91.5)",
+          "oklch(0.950 0.004 91.5)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Wash",
+        "canonical": "oklch(0.949 0.011 89.7)",
+        "tonalRamp": [
+          "oklch(0.150 0.007 89.7)",
+          "oklch(0.264 0.009 89.7)",
+          "oklch(0.379 0.011 89.7)",
+          "oklch(0.493 0.011 89.7)",
+          "oklch(0.607 0.010 89.7)",
+          "oklch(0.721 0.009 89.7)",
+          "oklch(0.836 0.006 89.7)",
+          "oklch(0.950 0.003 89.7)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "oklch(0.483 0.016 88.8)",
+        "tonalRamp": [
+          "oklch(0.150 0.010 88.8)",
+          "oklch(0.264 0.014 88.8)",
+          "oklch(0.379 0.016 88.8)",
+          "oklch(0.493 0.016 88.8)",
+          "oklch(0.607 0.015 88.8)",
+          "oklch(0.721 0.013 88.8)",
+          "oklch(0.836 0.009 88.8)",
+          "oklch(0.950 0.005 88.8)"
+        ]
+      },
+      "accent": {
+        "role": "neutral",
+        "displayName": "Accent Wash",
+        "canonical": "oklch(0.923 0.017 88.0)",
+        "tonalRamp": [
+          "oklch(0.150 0.010 88.0)",
+          "oklch(0.264 0.014 88.0)",
+          "oklch(0.379 0.016 88.0)",
+          "oklch(0.493 0.017 88.0)",
+          "oklch(0.607 0.016 88.0)",
+          "oklch(0.721 0.013 88.0)",
+          "oklch(0.836 0.009 88.0)",
+          "oklch(0.950 0.005 88.0)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.879 0.020 90.6)",
+        "tonalRamp": [
+          "oklch(0.150 0.012 90.6)",
+          "oklch(0.264 0.016 90.6)",
+          "oklch(0.379 0.019 90.6)",
+          "oklch(0.493 0.020 90.6)",
+          "oklch(0.607 0.018 90.6)",
+          "oklch(0.721 0.015 90.6)",
+          "oklch(0.836 0.011 90.6)",
+          "oklch(0.950 0.006 90.6)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Input Line",
+        "canonical": "oklch(0.613 0.027 83.4)",
+        "tonalRamp": [
+          "oklch(0.150 0.017 83.4)",
+          "oklch(0.264 0.022 83.4)",
+          "oklch(0.379 0.026 83.4)",
+          "oklch(0.493 0.027 83.4)",
+          "oklch(0.607 0.025 83.4)",
+          "oklch(0.721 0.021 83.4)",
+          "oklch(0.836 0.015 83.4)",
+          "oklch(0.950 0.008 83.4)"
+        ]
+      },
+      "ring": {
+        "role": "neutral",
+        "displayName": "Focus Amber",
+        "canonical": "oklch(0.540 0.110 66.5)",
+        "tonalRamp": [
+          "oklch(0.150 0.068 66.5)",
+          "oklch(0.264 0.091 66.5)",
+          "oklch(0.379 0.106 66.5)",
+          "oklch(0.493 0.110 66.5)",
+          "oklch(0.607 0.103 66.5)",
+          "oklch(0.721 0.086 66.5)",
+          "oklch(0.836 0.062 66.5)",
+          "oklch(0.950 0.033 66.5)"
+        ]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Selection Wash",
+        "canonical": "oklch(0.918 0.047 83.9)",
+        "tonalRamp": [
+          "oklch(0.150 0.029 83.9)",
+          "oklch(0.264 0.039 83.9)",
+          "oklch(0.379 0.045 83.9)",
+          "oklch(0.493 0.047 83.9)",
+          "oklch(0.607 0.044 83.9)",
+          "oklch(0.721 0.037 83.9)",
+          "oklch(0.836 0.026 83.9)",
+          "oklch(0.950 0.014 83.9)"
+        ]
+      },
+      "selection-foreground": {
+        "role": "neutral",
+        "displayName": "Selection Ink",
+        "canonical": "oklch(0.414 0.083 69.3)",
+        "tonalRamp": [
+          "oklch(0.150 0.051 69.3)",
+          "oklch(0.264 0.069 69.3)",
+          "oklch(0.379 0.080 69.3)",
+          "oklch(0.493 0.083 69.3)",
+          "oklch(0.607 0.078 69.3)",
+          "oklch(0.721 0.065 69.3)",
+          "oklch(0.836 0.046 69.3)",
+          "oklch(0.950 0.025 69.3)"
+        ]
+      },
+      "destructive": {
+        "role": "neutral",
+        "displayName": "Removal Red",
+        "canonical": "oklch(0.482 0.158 26.9)",
+        "tonalRamp": [
+          "oklch(0.150 0.098 26.9)",
+          "oklch(0.264 0.131 26.9)",
+          "oklch(0.379 0.152 26.9)",
+          "oklch(0.493 0.158 26.9)",
+          "oklch(0.607 0.148 26.9)",
+          "oklch(0.721 0.124 26.9)",
+          "oklch(0.836 0.089 26.9)",
+          "oklch(0.950 0.047 26.9)"
+        ]
+      },
+      "destructive-foreground": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "oklch(0.984 0.008 36.6)",
+        "tonalRamp": [
+          "oklch(0.150 0.005 36.6)",
+          "oklch(0.264 0.007 36.6)",
+          "oklch(0.379 0.008 36.6)",
+          "oklch(0.493 0.008 36.6)",
+          "oklch(0.607 0.007 36.6)",
+          "oklch(0.721 0.006 36.6)",
+          "oklch(0.836 0.004 36.6)",
+          "oklch(0.950 0.002 36.6)"
+        ]
+      },
+      "success": {
+        "role": "neutral",
+        "displayName": "Confirmation Green",
+        "canonical": "oklch(0.962 0.043 156.7)",
+        "tonalRamp": [
+          "oklch(0.150 0.027 156.7)",
+          "oklch(0.264 0.036 156.7)",
+          "oklch(0.379 0.042 156.7)",
+          "oklch(0.493 0.043 156.7)",
+          "oklch(0.607 0.041 156.7)",
+          "oklch(0.721 0.034 156.7)",
+          "oklch(0.836 0.024 156.7)",
+          "oklch(0.950 0.013 156.7)"
+        ]
+      },
+      "success-foreground": {
+        "role": "neutral",
+        "displayName": "Deep Green",
+        "canonical": "oklch(0.448 0.108 151.3)",
+        "tonalRamp": [
+          "oklch(0.150 0.067 151.3)",
+          "oklch(0.264 0.090 151.3)",
+          "oklch(0.379 0.104 151.3)",
+          "oklch(0.493 0.108 151.3)",
+          "oklch(0.607 0.102 151.3)",
+          "oklch(0.721 0.085 151.3)",
+          "oklch(0.836 0.061 151.3)",
+          "oklch(0.950 0.032 151.3)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles in PageShell headers."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card and panel headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Descriptions, field values and list rows."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Badges, metadata, field labels and helper text."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Paths, commands and machine identifiers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "control",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Buttons, inputs and selects."
+      },
+      {
+        "name": "resting",
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "Cards and section panels."
+      },
+      {
+        "name": "menu",
+        "value": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+        "purpose": "Select and dropdown content."
+      },
+      {
+        "name": "overlay",
+        "value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+        "purpose": "Dialogs, popovers and toasts."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-transition",
+        "value": "150ms ease",
+        "purpose": "Color and border transitions on controls."
+      },
+      {
+        "name": "dialog-open",
+        "value": "200ms ease-out",
+        "purpose": "Dialog and select fade/zoom entrance."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Collapse all animation and transitions under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "40rem"
+      },
+      {
+        "name": "md",
+        "value": "48rem"
+      },
+      {
+        "name": "wide-workspace",
+        "value": "56.25rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single primary action on a screen; amber fill with paper text.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Add server</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.43; white-space: nowrap; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-btn-primary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(0.5px); } .ds-btn-primary:disabled { opacity: 0.5; pointer-events: none; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary and editor actions with transparent surface and hairline border.",
+      "html": "<button class=\"ds-btn-outline\" type=\"button\">Save to all agents</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--input); border-radius: 8px; background: transparent; color: var(--foreground); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.43; white-space: nowrap; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-btn-outline:hover { background: var(--accent); color: var(--accent-foreground); } .ds-btn-outline:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; } .ds-btn-outline:disabled { opacity: 0.5; pointer-events: none; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Single-line field with amber focus ring; textareas share the shape at auto height.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">URL</span><input class=\"ds-input\" type=\"url\" placeholder=\"https://example.com/mcp\" /></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font-family: ui-sans-serif, system-ui, sans-serif; } .ds-field-label { color: var(--muted-foreground); font-size: 12px; font-weight: 500; line-height: 1.33; } .ds-input { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--input); border-radius: 8px; background: transparent; color: var(--foreground); font-family: inherit; font-size: 14px; line-height: 1.43; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); outline: none; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input::placeholder { color: var(--muted-foreground); } .ds-input:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); } .ds-input:disabled { opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Section Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Cream surface with hairline border and resting shadow; never nest cards inside cards.",
+      "html": "<section class=\"ds-card\"><h2 class=\"ds-card-title\">Servers</h2><p class=\"ds-card-copy\">Catalog of configured MCP servers.</p></section>",
+      "css": ".ds-card { padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font-family: ui-sans-serif, system-ui, sans-serif; box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); } .ds-card-title { margin: 0 0 6px; font-size: 18px; font-weight: 600; line-height: 1.4; letter-spacing: -0.025em; } .ds-card-copy { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.43; }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Full-rounded pill with inset hairline ring; uppercase mono for transport values.",
+      "html": "<span class=\"ds-badge\">HTTP</span>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; border-radius: 9999px; padding: 4px 10px; background: var(--secondary); color: var(--secondary-foreground); box-shadow: inset 0 0 0 1px var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-weight: 500; line-height: 1.33; text-transform: uppercase; }"
+    },
+    {
+      "name": "Active Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Selected route in the persistent sidebar using the selection wash.",
+      "html": "<a class=\"ds-nav-item ds-nav-active\" href=\"#\"><span class=\"ds-nav-icon\" aria-hidden=\"true\"></span>MCPs</a>",
+      "css": ".ds-nav-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 8px; color: var(--muted-foreground); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.43; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; } .ds-nav-item:hover { background: var(--accent); color: var(--foreground); } .ds-nav-active { background: var(--selection); color: var(--selection-foreground); } .ds-nav-icon { width: 14px; height: 14px; border: 1.5px solid currentColor; border-radius: 4px; }"
+    },
+    {
+      "name": "Selected Catalog Row",
+      "kind": "custom",
+      "description": "Flush selectable row in the MCP catalog; selection uses wash and ink tokens.",
+      "html": "<button class=\"ds-catalog-row\" type=\"button\" aria-current=\"true\"><span class=\"ds-catalog-name\">context7</span><span class=\"ds-catalog-detail\">npx -y @upstash/context7-mcp</span></button>",
+      "css": ".ds-catalog-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; padding: 12px 16px; border: 0; border-radius: 0; background: var(--selection); color: var(--selection-foreground); font-family: ui-sans-serif, system-ui, sans-serif; text-align: left; cursor: pointer; transition: background-color 150ms ease; } .ds-catalog-row:hover { background: var(--accent); color: var(--foreground); } .ds-catalog-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; } .ds-catalog-name { font-size: 14px; font-weight: 600; line-height: 1.43; } .ds-catalog-detail { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Warm Ledger",
+    "overview": "Agents Manager is a local workbench for native configuration files. Its interface reads like a well-kept paper ledger under desktop light: warm paper ground, cream cards, hairline rules, and ink text. The same ledger is bound in warm charcoal for dark mode instead of switching to a cold blue-black console.\n\nThe interface stays quiet so file contents, paths, and destinations carry the weight. A single amber ink marks the primary action and the current selection; destructive actions use a muted red reserved for removal and errors. Surfaces are flat and separated by borders and spacing, never by stacked cards or decorative chrome.",
+    "keyCharacteristics": [
+      "Warm paper and cream surfaces with ink text and hairline borders.",
+      "One amber accent for primary actions and selection state.",
+      "System sans for UI copy and mono only for paths, commands, and machine identifiers.",
+      "Compact desktop rhythm with unmistakable section headings and generous separation above them.",
+      "Light and dark themes share the same token names and semantic roles."
+    ],
+    "rules": [
+      {
+        "name": "The One Amber Rule",
+        "body": "Amber is reserved for the single primary action per screen and the current selection; any second primary button breaks the hierarchy.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warm Neutral Rule",
+        "body": "Backgrounds, borders, and secondary text stay warm-tinted in both themes; never swap to cold gray or pure white.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hairline First Rule",
+        "body": "Separate regions with spacing and a 1px border before reaching for a shadow; never nest cards inside cards.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use PageShell with the shared pattern components and one primary button in the page header.",
+      "Do route every visible string through the en and pt-BR catalogs and keep paths, commands, and technical identifiers in monospace.",
+      "Do use semantic tokens (bg-card, text-muted-foreground, border-border) for both themes; dark mode shifts only the token values.",
+      "Do use ConfirmDialog for destructive actions and toasts for save/remove confirmations.",
+      "Do show all four async states (loading, error, empty, populated) and keep hit targets at least 32–36px tall."
+    ],
+    "donts": [
+      "Don't use raw palette colors or hex values in components; never introduce a cold-gray or blue-black surface.",
+      "Don't nest cards or add decorative gradients, glass blur, gradient text, or hard offset shadows.",
+      "Don't add a second primary action, resize button heights with arbitrary overrides, or place explanatory implementation paths in page descriptions.",
+      "Don't use emoji or glyphs as icons; draw icons from the consistent line-icon set.",
+      "Don't keep translated text fragments concatenated in components; use complete catalog phrases with named placeholders."
+    ]
+  }
+}
