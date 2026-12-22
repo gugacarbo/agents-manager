@@ -985,6 +985,11 @@
 		"envvalueplaceholder": "Valor ou ${VAR}"
 	},
 	"projects": {
+		"allagents": "Todos os agentes",
+		"agentoverrides": "Configurar por agente",
+		"disableall": "Desativar em todos",
+		"mcpactivations": "{{active}} de {{total}} agentes ativos",
+		"mcpgeneraltoggle": "Ativar {{name}} para todos os agentes",
 		"clearsearch": "Limpar busca",
 		"configurationcountunavailable": "Não foi possível contar os arquivos de configuração",
 		"mcpoffremove": "Ativo em {{agent}}. Ao desligar, você poderá remover {{name}} de {{path}} ou também salvá-lo na biblioteca.",
@@ -992,7 +997,7 @@
 		"mcpdisabled": "Desativado em {{agent}}. Ao ligar, {{name}} será ativado em {{path}}.",
 		"mcpnotconfigured": "Não configurado em {{agent}}. Ao ligar, {{name}} será copiado para {{path}}.",
 		"libraryreplacewarning": "Isso substituirá a definição existente de {{name}} na biblioteca.",
-		"mcpdescription": "Servidores Model Context Protocol. Os switches atualizam a configuração de cada agente no projeto.",
+		"mcpdescription": "Gerencie os MCPs de todos os agentes do projeto.",
 		"libraryconflict": "A biblioteca já contém uma definição diferente chamada {{name}}. Renomeie ou remova essa definição antes de salvar a cópia.",
 		"reviewchanges": "Revisar alterações",
 		"removewithchoice": "Este agente não permite desativar o servidor no arquivo. Escolha se deseja remover a definição ou também salvar uma cópia na biblioteca.",

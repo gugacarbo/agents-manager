@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ProjectAgentMcps } from "@/features/mcps";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { ConfigEditor } from "./ConfigEditor";
@@ -89,6 +90,13 @@ export function AgentConfigsPage({
 						{t("projects.removefromlist")}
 					</Button>
 				</section>
+			)}
+			{projectId && project?.available && (
+				<ProjectAgentMcps
+					key={`${projectId}:${agentKind}`}
+					projectId={projectId}
+					agentKind={agentKind}
+				/>
 			)}
 			{loading ? (
 				<LoadingState message={t("configs.loadingconfigurationfiles")} />

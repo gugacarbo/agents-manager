@@ -4,8 +4,8 @@ import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { Server } from "@/lib/utils/structured";
 import { McpEditorFrame } from "./McpEditorFrame";
+import { McpEditorTargets } from "./McpEditorTargets";
 import { McpServerFields } from "./McpServerFields";
-import { McpWriteTargets } from "./McpWriteTargets";
 import type { McpDestination } from "./mcp-data";
 import {
 	changesFile,
@@ -113,7 +113,6 @@ export function McpGlobalSection({
 	const hasChanges =
 		targets.some(({ status }) => changesFile(status)) ||
 		(onlyInLibrary && (!server || !sameDefinition(server, draft)));
-	/** Turning on reaches the agents that have the server, or all if none does. */
 	function setAllEnabled(enabled: boolean) {
 		const holders = destinations.filter(({ servers }) =>
 			servers.some((item) => item.name === originalName),
@@ -121,10 +120,15 @@ export function McpGlobalSection({
 		setEnabledIn((current) =>
 			Object.fromEntries(
 				destinations.map((destination) => {
-					const { id } = destination;
 					const reachable =
-						!enabled || holders.length === 0 || holders.includes(destination);
-					return [id, reachable ? enabled : (current[id] ?? false)];
+						projectScope ||
+						!enabled ||
+						holders.length === 0 ||
+						holders.includes(destination);
+					return [
+						destination.id,
+						reachable ? enabled : (current[destination.id] ?? false),
+					];
 				}),
 			),
 		);
@@ -160,7 +164,12 @@ export function McpGlobalSection({
 			pending={pending}
 			saveLabel={t("mcps.save")}
 			saveDisabled={fieldsDisabled || !hasChanges}
-			enabled={targets.some((target) => target.enabled)}
+			enabled={
+				projectScope
+					? targets.length > 0 && targets.every((target) => target.enabled)
+					: targets.some((target) => target.enabled)
+			}
+			enabledLabel={projectScope ? t("projects.allagents") : undefined}
 			enabledDisabled={fieldsDisabled}
 			onEnabledChange={setAllEnabled}
 			onSave={() => void handleSave()}
@@ -169,13 +178,16 @@ export function McpGlobalSection({
 			}
 		>
 			<div className="space-y-3 border-b border-border px-4 py-3 empty:hidden sm:px-5">
-				<McpWriteTargets
-					targets={targets}
-					disabled={fieldsDisabled}
-					onEnabledChange={(id, enabled) =>
-						setEnabledIn((current) => ({ ...current, [id]: enabled }))
-					}
-				/>
+				{!projectScope && (
+					<McpEditorTargets
+						projectScope={projectScope}
+						targets={targets}
+						disabled={fieldsDisabled}
+						onEnabledChange={(id, enabled) =>
+							setEnabledIn((current) => ({ ...current, [id]: enabled }))
+						}
+					/>
+				)}
 				{diverges && !unavailable ? (
 					<p className="text-xs text-muted-foreground">
 						{t("mcps.divergentwarning", { agent: sourceAgent })}

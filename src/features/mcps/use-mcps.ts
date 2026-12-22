@@ -28,6 +28,7 @@ import {
 	upsertServer,
 	writeStatus,
 } from "./mcp-validation";
+import { createProjectMcpWriter } from "./project-mcp-writer";
 
 export function useMcps() {
 	const { t } = useTranslation();
@@ -61,12 +62,10 @@ export function useMcps() {
 	const retry = useCallback(() => {
 		void query.refetch();
 	}, [query]);
-
 	function fail(message: string) {
 		setActionError(message);
 		toast.error(message);
 	}
-
 	function blockedMessage(destination: McpDestination): string | null {
 		if (destination.error) {
 			return t("mcps.readerror", { message: destination.error });
@@ -79,7 +78,6 @@ export function useMcps() {
 		}
 		return null;
 	}
-
 	async function saveFiles(requests: SaveRequest[]) {
 		const saved: string[] = [];
 		for (const request of requests) {
@@ -128,7 +126,6 @@ export function useMcps() {
 			throw new Error(t("mcps.libraryremotesecrets"));
 		}
 	}
-
 	async function runSave(
 		requests: SaveRequest[],
 		successMessage: string,
@@ -159,7 +156,6 @@ export function useMcps() {
 			setPending(false);
 		}
 	}
-
 	async function saveGlobal(
 		input: {
 			server: Server;
@@ -251,7 +247,6 @@ export function useMcps() {
 					}),
 		);
 	}
-
 	async function saveDestination(input: {
 		destinationId: string;
 		label: string;
@@ -369,6 +364,15 @@ export function useMcps() {
 		await refresh();
 	}
 
+	const setProjectEnabled = createProjectMcpWriter({
+		snapshot,
+		library: libraryQuery.data ?? [],
+		runSave,
+		keepInLibrary,
+		fail,
+		t,
+	});
+
 	return {
 		snapshot,
 		library: libraryQuery.data ?? [],
@@ -382,6 +386,7 @@ export function useMcps() {
 		conflict,
 		pending,
 		saveGlobal,
+		setProjectEnabled,
 		saveDestination,
 		removeGlobal,
 		removeFromDestination,

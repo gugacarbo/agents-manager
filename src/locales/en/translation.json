@@ -985,6 +985,11 @@
 		"envvalueplaceholder": "Value or ${VAR}"
 	},
 	"projects": {
+		"allagents": "All agents",
+		"agentoverrides": "Configure by agent",
+		"disableall": "Disable for all",
+		"mcpactivations": "{{active}} of {{total}} agents enabled",
+		"mcpgeneraltoggle": "Enable {{name}} for all agents",
 		"clearsearch": "Clear search",
 		"configurationcountunavailable": "Could not count configuration files",
 		"mcpoffremove": "Enabled in {{agent}}. Turning off lets you remove {{name}} from {{path}} or also save it to the library.",
@@ -992,7 +997,7 @@
 		"mcpdisabled": "Disabled in {{agent}}. Turning on enables {{name}} in {{path}}.",
 		"mcpnotconfigured": "Not configured in {{agent}}. Turning on copies {{name}} to {{path}}.",
 		"libraryreplacewarning": "This will replace the existing library definition for {{name}}.",
-		"mcpdescription": "Model Context Protocol servers. Switches update each agent’s project configuration.",
+		"mcpdescription": "Manage MCPs for all project agents.",
 		"libraryconflict": "The library already contains a different definition named {{name}}. Rename or remove it before saving this copy.",
 		"reviewchanges": "Review changes",
 		"removewithchoice": "This agent cannot disable the server in place. Choose whether to remove its definition or also save a copy to the library.",

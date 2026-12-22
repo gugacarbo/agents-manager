@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Folder, ListMinus, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProjectMcps } from "@/features/mcps";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
+import { getHomeDirectory } from "@/lib/ipc/home";
 import type { Project } from "@/lib/ipc/projects";
+import { fishPath, homeRelativePath } from "@/lib/utils/fish-path";
 import { cn } from "@/lib/utils/utils";
 import { ProjectAgentConfigurations } from "./ProjectAgentConfigurations";
 
@@ -32,6 +35,11 @@ export function ProjectsWorkspace({
 }: ProjectsWorkspaceProps) {
 	const { t } = useTranslation();
 	const wide = useIsWideLayout();
+	const home = useQuery({
+		queryKey: ["home-directory"],
+		queryFn: async () => (await getHomeDirectory()) ?? null,
+		staleTime: Infinity,
+	});
 	const detailRef = useRef<HTMLElement>(null);
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const catalogRef = useRef<HTMLElement>(null);
@@ -114,8 +122,14 @@ export function ProjectsWorkspace({
 								<span className="block wrap-anywhere font-medium">
 									{item.name}
 								</span>
-								<span className="block font-mono text-xs font-normal text-muted-foreground wrap-anywhere">
-									{item.rootPath}
+								<span
+									title={item.rootPath}
+									className="block font-mono text-xs font-normal text-muted-foreground wrap-anywhere"
+								>
+									<span aria-hidden="true">
+										{fishPath(item.rootPath, home.data ?? undefined)}
+									</span>
+									<span className="sr-only">{item.rootPath}</span>
 								</span>
 								{!item.available && (
 									<Badge variant="muted">
@@ -175,8 +189,11 @@ export function ProjectsWorkspace({
 					>
 						{selected.name}
 					</h2>
-					<p className="font-mono text-xs text-muted-foreground wrap-anywhere">
-						{selected.rootPath}
+					<p
+						title={selected.rootPath}
+						className="font-mono text-xs text-muted-foreground wrap-anywhere"
+					>
+						{homeRelativePath(selected.rootPath, home.data ?? undefined)}
 					</p>
 				</div>
 				<Button
@@ -192,7 +209,9 @@ export function ProjectsWorkspace({
 			{selected.available && (
 				<ProjectMcps key={selected.id} projectId={selected.id} />
 			)}
-			<ProjectAgentConfigurations project={selected} />
+			{selected.available && (
+				<ProjectAgentConfigurations projectId={selected.id} />
+			)}
 		</section>
 	);
 

@@ -19,7 +19,7 @@ import { ProjectMcpEditor } from "./ProjectMcpEditor";
 import { ProjectMcpPromotionDialog } from "./ProjectMcpPromotionDialog";
 import { ProjectMcpRow } from "./ProjectMcpRow";
 import { useMcps } from "./use-mcps";
-import { useProjectMcpToggle } from "./use-project-mcp-toggle";
+import { useProjectMcpGlobalToggle } from "./use-project-mcp-global-toggle";
 
 export function ProjectMcps({ projectId }: { projectId: string }) {
 	const { t } = useTranslation();
@@ -40,7 +40,7 @@ export function ProjectMcps({ projectId }: { projectId: string }) {
 	const source = catalog.find((item) => item.name === confirmation?.name)
 		?.locations[0];
 
-	const switches = useProjectMcpToggle(mcps, catalog);
+	const globalSwitch = useProjectMcpGlobalToggle(mcps, projectId, destinations);
 	const [removeFailed, setRemoveFailed] = useState(false);
 
 	async function confirmAction() {
@@ -92,23 +92,23 @@ export function ProjectMcps({ projectId }: { projectId: string }) {
 			className="space-y-3 border-t border-border pt-5"
 			aria-label={t("mcps.title")}
 		>
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="space-y-1">
+			<header className="space-y-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
 					<h3 className="text-sm font-semibold">{t("mcps.title")}</h3>
-					<p className="text-xs text-muted-foreground">
-						{t("projects.mcpdescription")}
-					</p>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={!destinations.length || mcps.pending}
+						onClick={() => setEditor(null)}
+					>
+						<Plus aria-hidden="true" />
+						{t("mcps.addserver")}
+					</Button>
 				</div>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={!destinations.length || mcps.pending}
-					onClick={() => setEditor(null)}
-				>
-					<Plus aria-hidden="true" />
-					{t("mcps.addserver")}
-				</Button>
-			</div>
+				<p className="text-xs text-muted-foreground">
+					{t("projects.mcpdescription")}
+				</p>
+			</header>
 			{mcps.loading ? (
 				<LoadingState message={t("mcps.loading")} />
 			) : mcps.error ? (
@@ -127,37 +127,28 @@ export function ProjectMcps({ projectId }: { projectId: string }) {
 			) : catalog.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{t("mcps.empty")}</p>
 			) : (
-				<div className="@container">
-					<div className="hidden grid-cols-3 gap-x-3 px-2 pb-2 text-center text-xs text-muted-foreground @md:grid">
-						{destinations.map((destination) => (
-							<span key={destination.id}>{destination.agentName}</span>
-						))}
-					</div>
-					<ul className="divide-y divide-border border-y border-border">
-						{catalog.map((item) => (
-							<ProjectMcpRow
-								key={item.name}
-								entry={item}
-								destinations={destinations}
-								disabled={mcps.pending || promoting}
-								busy={switches.busyName === item.name}
-								onEdit={() => setEditor(item.name)}
-								onPromote={() => {
-									setPromotionError("");
-									setConfirmation({ action: "promote", name: item.name });
-								}}
-								onRemove={() => {
-									setPromotionError("");
-									setRemoveFailed(false);
-									setConfirmation({ action: "remove", name: item.name });
-								}}
-								onToggle={(destination, enabled) =>
-									void switches.toggle(item.name, destination, enabled)
-								}
-							/>
-						))}
-					</ul>
-				</div>
+				<ul className="divide-y divide-border border-y border-border">
+					{catalog.map((item) => (
+						<ProjectMcpRow
+							key={item.name}
+							entry={item}
+							destinations={destinations}
+							disabled={mcps.pending || promoting}
+							busy={globalSwitch.busyName === item.name}
+							onEdit={() => setEditor(item.name)}
+							onPromote={() => {
+								setPromotionError("");
+								setConfirmation({ action: "promote", name: item.name });
+							}}
+							onRemove={() => {
+								setPromotionError("");
+								setRemoveFailed(false);
+								setConfirmation({ action: "remove", name: item.name });
+							}}
+							onToggleAll={(enabled) => globalSwitch.toggle(item.name, enabled)}
+						/>
+					))}
+				</ul>
 			)}
 			{mcps.libraryError && (
 				<ErrorState
@@ -192,16 +183,17 @@ export function ProjectMcps({ projectId }: { projectId: string }) {
 					onClose={() => setEditor(undefined)}
 				/>
 			)}
-			{switches.target && (
+			{globalSwitch.review && (
 				<McpChangeReview
-					changes={[
-						{ path: switches.target.destination.path, operation: "remove" },
-					]}
+					changes={globalSwitch.review.paths.map((path) => ({
+						path,
+						operation: "remove",
+					}))}
 					chooseCopy
 					pending={mcps.pending}
-					error={switches.failed ? mcps.actionError : undefined}
-					onClose={switches.close}
-					onConfirm={(copy) => void switches.confirm(copy)}
+					error={globalSwitch.failed ? mcps.actionError : undefined}
+					onClose={globalSwitch.close}
+					onConfirm={globalSwitch.confirm}
 				/>
 			)}
 			{confirmation?.action === "remove" && (

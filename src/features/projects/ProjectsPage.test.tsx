@@ -102,14 +102,14 @@ describe("projects", () => {
 			),
 		);
 	});
-	it("summarizes existing configuration files for the selected project", async () => {
+	it("shows compact links to each agent's project configuration", async () => {
 		mocks.list.mockResolvedValue([{ ...existing, available: true }]);
-		mocks.listForScope.mockResolvedValue([{ exists: true }, { exists: false }]);
 		renderPage();
-		await waitFor(() =>
-			expect(screen.getAllByText("1 configuration file found")).toHaveLength(3),
-		);
-		expect(mocks.listForScope).toHaveBeenCalledWith("1", "codex");
+		expect(
+			await screen.findByRole("link", { name: "Claude Code" }),
+		).toBeVisible();
+		expect(screen.getByRole("link", { name: "Codex" })).toBeVisible();
+		expect(screen.getByRole("link", { name: "Antigravity" })).toBeVisible();
 	});
 
 	it("shows unavailable projects and offers removal", async () => {

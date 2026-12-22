@@ -9,6 +9,7 @@ import { failIfNoFilesChecked, ROOT, toPosix } from "./lib";
  */
 export const CAPABILITY_ALLOWLIST: ReadonlySet<string> = new Set([
 	"core:app:allow-version",
+	"core:path:allow-resolve-directory",
 	"core:event:allow-listen",
 	"core:event:allow-unlisten",
 	"core:window:allow-close",

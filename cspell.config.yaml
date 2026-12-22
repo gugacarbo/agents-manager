@@ -72,6 +72,11 @@ words:
   - payg
   - antigravity
   - mcps
+  - équipe
+  - mcpnotconfigured
+  - mcpdisabled
+  - mcpactive
+  - mcpoffremove
   - toml
   - jsonc
   - symlinks

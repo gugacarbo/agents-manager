@@ -129,7 +129,9 @@ test("adds, promotes and removes a project MCP", async ({ page }) => {
 	await expect(
 		page.getByText("Added to library.", { exact: true }),
 	).toBeVisible();
-	const toggle = page.getByRole("switch", { name: "Enable docs in Codex" });
+	const toggle = page.getByRole("switch", {
+		name: "Enable docs for all agents",
+	});
 	await expect(toggle).toBeChecked();
 	await toggle.click();
 	await expect(toggle).not.toBeChecked();

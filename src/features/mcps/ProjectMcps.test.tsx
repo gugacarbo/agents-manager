@@ -9,12 +9,14 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProjectAgentMcps } from "./ProjectAgentMcps";
 import { ProjectMcps } from "./ProjectMcps";
 
 const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 	save: vi.fn(),
 	library: vi.fn(),
+	global: vi.fn(),
 }));
 const server = {
 	name: "docs",
@@ -59,6 +61,7 @@ vi.mock("./use-mcps", () => ({
 		pending: false,
 		removeFromDestination: mocks.remove,
 		saveDestination: mocks.save,
+		setProjectEnabled: mocks.global,
 		removeGlobal: mocks.remove,
 		saveGlobal: mocks.save,
 		library: [],
@@ -79,11 +82,20 @@ function renderProject() {
 	);
 }
 
+function renderAgent(kind: "codex" | "claude-code" = "codex") {
+	return render(
+		<QueryClientProvider client={new QueryClient()}>
+			<ProjectAgentMcps projectId="p1" agentKind={kind} />
+		</QueryClientProvider>,
+	);
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.remove.mockResolvedValue(true);
 	mocks.library.mockResolvedValue(undefined);
 	mocks.save.mockResolvedValue(true);
+	mocks.global.mockResolvedValue(true);
 });
 afterEach(cleanup);
 
@@ -96,8 +108,45 @@ describe("project MCPs", () => {
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 	});
 
-	it("explains the switch destination on focus", () => {
+	it("uses the project-wide switch by default", async () => {
 		renderProject();
+		const toggle = screen.getByRole("switch", {
+			name: "Enable docs for all agents",
+		});
+		expect(toggle).toBeChecked();
+		expect(screen.queryByText("Configure by agent")).toBeNull();
+		expect(screen.getByText("All agents")).toBeVisible();
+		fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(mocks.global).toHaveBeenCalledWith("p1", "docs", false, false),
+		);
+	});
+
+	it("reviews removals before disabling for all agents", async () => {
+		const agent = destination.agent;
+		destination.agent = "claude-code";
+		try {
+			renderProject();
+			fireEvent.click(
+				screen.getByRole("switch", { name: "Enable docs for all agents" }),
+			);
+			expect(mocks.global).not.toHaveBeenCalled();
+			expect(screen.getByText("/one/.codex/config.toml")).toBeVisible();
+			fireEvent.click(
+				within(screen.getByRole("dialog")).getByRole("button", {
+					name: "Remove and save to library",
+				}),
+			);
+			await waitFor(() =>
+				expect(mocks.global).toHaveBeenCalledWith("p1", "docs", false, true),
+			);
+		} finally {
+			destination.agent = agent;
+		}
+	});
+
+	it("explains the switch destination on focus", () => {
+		renderAgent();
 		const toggle = screen.getByRole("switch", { name: "Enable docs in Codex" });
 		fireEvent.focus(toggle);
 		expect(toggle).toHaveAccessibleDescription(
@@ -130,7 +179,7 @@ describe("project MCPs", () => {
 	});
 
 	it("turns off a shared MCP for only the selected project agent", async () => {
-		renderProject();
+		renderAgent();
 		fireEvent.click(
 			screen.getByRole("switch", { name: "Enable docs in Codex" }),
 		);
@@ -148,9 +197,10 @@ describe("project MCPs", () => {
 		const agent = destination.agent;
 		destination.agent = "claude-code";
 		try {
-			renderProject();
+			destination.agentName = "Claude Code";
+			renderAgent("claude-code");
 			fireEvent.click(
-				screen.getByRole("switch", { name: "Enable docs in Codex" }),
+				screen.getByRole("switch", { name: "Enable docs in Claude Code" }),
 			);
 			expect(mocks.remove).not.toHaveBeenCalled();
 			fireEvent.click(
@@ -168,6 +218,7 @@ describe("project MCPs", () => {
 			);
 		} finally {
 			destination.agent = agent;
+			destination.agentName = "Codex";
 		}
 	});
 

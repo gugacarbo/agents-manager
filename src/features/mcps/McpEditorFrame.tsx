@@ -12,6 +12,7 @@ interface McpEditorFrameProps {
 	saveLabel: string;
 	saveDisabled: boolean;
 	enabled: boolean;
+	enabledLabel?: string;
 	enabledDisabled: boolean;
 	onEnabledChange: (enabled: boolean) => void;
 	onSave: () => void;
@@ -28,6 +29,7 @@ export function McpEditorFrame({
 	saveLabel,
 	saveDisabled,
 	enabled,
+	enabledLabel,
 	enabledDisabled,
 	onEnabledChange,
 	onSave,
@@ -47,7 +49,7 @@ export function McpEditorFrame({
 						htmlFor={enabledId}
 						className="font-normal text-muted-foreground"
 					>
-						{t("configs.enabled")}
+						{enabledLabel ?? t("configs.enabled")}
 					</FieldLabel>
 					<Switch
 						id={enabledId}
