@@ -141,6 +141,23 @@ fn server_patch(server: &McpServerConfig) -> Value {
     );
     Value::Object(map)
 }
+/// Claude Code skips `url` servers without a `type`, and `command` servers
+/// that still carry a remote one. A remote type already there is kept.
+fn set_claude_transport(object: &mut Map<String, Value>, transport: &McpTransport) {
+    let remote = object
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind != "stdio");
+    match transport {
+        McpTransport::Http if !remote => {
+            object.insert("type".into(), Value::String("http".into()));
+        }
+        McpTransport::Stdio if remote => {
+            object.remove("type");
+        }
+        _ => {}
+    }
+}
 /// Antigravity ignores `enabled` and only honors `disabled: true`.
 fn use_disabled_flag(server: &mut Value, enabled: bool) {
     if let Some(object) = server.as_object_mut() {
@@ -213,6 +230,7 @@ pub(crate) fn json_content(
                 Some(AgentKind::ClaudeCode) => {
                     if let Some(object) = existing.as_object_mut() {
                         object.remove("enabled");
+                        set_claude_transport(object, &server.transport);
                     }
                 }
                 _ => {}

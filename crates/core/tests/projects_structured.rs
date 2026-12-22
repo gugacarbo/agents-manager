@@ -773,3 +773,43 @@ fn claude_code_servers_drop_the_ignored_enabled_flag() {
     assert!(server.get("enabled").is_none());
     assert_eq!(server["custom"], 1);
 }
+
+#[test]
+fn claude_code_remote_servers_carry_a_type() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(".claude.json");
+    for (existing, transport, expected) in [
+        (r#"{}"#, McpTransport::Http, Some("http")),
+        (
+            r#"{"type":"sse","url":"x"}"#,
+            McpTransport::Http,
+            Some("sse"),
+        ),
+        (r#"{"type":"stdio"}"#, McpTransport::Http, Some("http")),
+        (r#"{"type":"http","url":"x"}"#, McpTransport::Stdio, None),
+        (r#"{"type":"stdio"}"#, McpTransport::Stdio, Some("stdio")),
+    ] {
+        fs::write(
+            &path,
+            format!(r#"{{"mcpServers":{{"sample":{existing}}}}}"#),
+        )
+        .unwrap();
+        let mut req = request(
+            &path,
+            agents_manager_core::config::disk_sha256(&path).unwrap(),
+        );
+        if let Some(server) = req.mcp_servers.as_mut().and_then(|s| s.first_mut()) {
+            if matches!(transport, McpTransport::Http) {
+                server.command = None;
+                server.args = None;
+                server.url = Some("https://example.com/mcp".into());
+            }
+            server.transport = transport;
+        }
+        let mut target = entry(&path, ConfigFormat::Json);
+        target.agent = AgentKind::ClaudeCode;
+        let preview = structured::preview_structured(target, &req, None).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&preview.content).unwrap();
+        assert_eq!(json["mcpServers"]["sample"]["type"].as_str(), expected);
+    }
+}
