@@ -127,6 +127,8 @@ describe("ClaudeSidebarAccounts", () => {
 			name: "5h 42% used, 7d 15% used",
 		});
 		expect(within(personalLink).getAllByRole("img")).toHaveLength(1);
+		expect(within(personalLink).getByText("42%")).toBeInTheDocument();
+		expect(within(personalLink).getByText("15%")).toBeInTheDocument();
 		expect(
 			Number(
 				personalNested

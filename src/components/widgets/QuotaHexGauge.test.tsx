@@ -49,6 +49,14 @@ describe("QuotaHexGauge", () => {
 		expect(Number(inner.getAttribute("y"))).toBeCloseTo(81 - 33 * 0.62);
 	});
 
+	it("paints the default palette through the semantic tone classes", () => {
+		const { container } = render(
+			<QuotaHexGauge plan={basePlan} label="Quota" />,
+		);
+		expect(quotaEl(container, "5h")).toHaveAttribute("stroke", "currentColor");
+		expect(quotaEl(container, "7d")).toHaveAttribute("fill", "currentColor");
+	});
+
 	it("uses dashed track and zeroed levels when offline", () => {
 		const { container } = render(
 			<QuotaHexGauge

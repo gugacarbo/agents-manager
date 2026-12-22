@@ -1,12 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -113,23 +106,6 @@ describe("SidebarSystemMonitor", () => {
 		expect(fetchMetrics).toHaveBeenCalledTimes(1);
 	});
 
-	it("hides individual metrics toggled via the quick popover (case 2)", async () => {
-		const fetchMetrics = vi.fn().mockResolvedValue(FULL_SNAPSHOT);
-		renderMonitor({ fetchMetrics, initialData: FULL_SNAPSHOT });
-
-		const region = screen.getByRole("region", { name: "System monitor" });
-		fireEvent.click(
-			within(region).getByRole("button", { name: "Configure system monitor" }),
-		);
-		const swapSwitch = await screen.findByRole("switch", { name: "SWAP" });
-		fireEvent.click(swapSwitch);
-
-		await waitFor(() => {
-			expect(within(region).queryByText("SWAP")).not.toBeInTheDocument();
-		});
-		expect(within(region).getByText("CPU")).toBeInTheDocument();
-	});
-
 	it("hides the widget and stops polling when disabled or all metrics are off (case 3)", () => {
 		const fetchMetrics = vi.fn().mockResolvedValue(FULL_SNAPSHOT);
 		setSystemMonitorEnabled(false);
@@ -201,68 +177,27 @@ describe("SidebarSystemMonitor", () => {
 		expect(onOpenHistory).toHaveBeenCalledTimes(2);
 	});
 
-	it("collapses to side-by-side icon-and-bar/value items when clicking the top trigger line and expands again", async () => {
-		const onOpenHistory = vi.fn();
-		const fetchMetrics = vi.fn().mockResolvedValue(FULL_SNAPSHOT);
-		renderMonitor({ fetchMetrics, initialData: FULL_SNAPSHOT, onOpenHistory });
-
-		const collapseButton = screen.getByRole("button", {
-			name: "Collapse system monitor",
+	it("colors only high loads and keeps regular ones neutral", () => {
+		renderMonitor({
+			initialData: {
+				...FULL_SNAPSHOT,
+				ram: { usedBytes: 25, totalBytes: 32, usagePercent: 78.4 },
+				storage: {
+					usedBytes: 465,
+					totalBytes: 500,
+					usagePercent: 93.1,
+					readBytesPerSec: null,
+					writeBytesPerSec: null,
+				},
+			},
 		});
-		expect(collapseButton).toHaveAttribute("aria-expanded", "true");
-		expect(screen.getByText("24.5 W")).toBeInTheDocument();
 
-		fireEvent.click(collapseButton);
-
-		await waitFor(() => {
-			expect(
-				screen.getByRole("button", { name: "Expand system monitor" }),
-			).toHaveAttribute("aria-expanded", "false");
-		});
-		// Compact side-by-side mode: no title or configure button — the top
-		// line itself is the expand trigger (aria-expanded=false above).
-		expect(screen.queryByText("System monitor")).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Configure system monitor" }),
-		).not.toBeInTheDocument();
-		// Percent metrics show only icon + mini bar (no label/value),
-		// metrics without a bar show their current value.
-		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
-		expect(screen.queryByText("42.3%")).not.toBeInTheDocument();
-		expect(screen.getByText("24.5 W")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /Power:/ })).toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "CPU: 42.3%" }),
-		).toBeInTheDocument();
-		expect(onOpenHistory).not.toHaveBeenCalled();
-
-		fireEvent.click(
-			screen.getByRole("button", { name: "Expand system monitor" }),
+		expect(screen.getByText("42.3%").parentElement).toHaveClass(
+			"text-foreground",
 		);
-
-		await waitFor(() => {
-			expect(screen.getByText("24.5 W")).toBeInTheDocument();
-		});
-		expect(screen.getByText("CPU")).toBeInTheDocument();
-		expect(screen.getByText("System monitor")).toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Configure system monitor" }),
-		).toBeInTheDocument();
-	});
-
-	it("starts collapsed when the preference was persisted collapsed", () => {
-		setSystemMonitorCollapsed(true);
-		renderMonitor({ initialData: FULL_SNAPSHOT });
-
-		expect(
-			screen.getByRole("button", { name: "Expand system monitor" }),
-		).toHaveAttribute("aria-expanded", "false");
-		// Power has no percent bar, so its current value stays visible.
-		expect(screen.getByText("24.5 W")).toBeInTheDocument();
-		expect(screen.queryByText("CPU")).not.toBeInTheDocument();
-		expect(screen.queryByText("System monitor")).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Configure system monitor" }),
-		).not.toBeInTheDocument();
+		expect(screen.getByText("78.4%").parentElement).toHaveClass("text-primary");
+		expect(screen.getByText("93.1%").parentElement).toHaveClass(
+			"text-destructive",
+		);
 	});
 });

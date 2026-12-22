@@ -23,7 +23,7 @@ import {
 	RouteErrorFallback,
 	RouteNotFoundFallback,
 } from "@/components/shell/GlobalRouteFallback";
-import { SidebarSystemMonitor } from "@/components/shell/SidebarSystemMonitor";
+import { SidebarUsagePanel } from "@/components/shell/SidebarUsagePanel";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import {
 	Breadcrumb,
@@ -92,20 +92,6 @@ const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";
 function RootLayout() {
 	const { t } = useTranslation();
-	const [compactFavorites, setCompactFavorites] = useState(() => {
-		try {
-			return localStorage.getItem("favorite-limits-compact") === "true";
-		} catch {
-			return false;
-		}
-	});
-	const toggleFavoriteLimits = () => {
-		const next = !compactFavorites;
-		setCompactFavorites(next);
-		try {
-			localStorage.setItem("favorite-limits-compact", String(next));
-		} catch {}
-	};
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const pathname = useLocation({ select: (location) => location.pathname });
@@ -266,34 +252,16 @@ function RootLayout() {
 							</SidebarGroup>
 						</SidebarContent>
 						{desktop ? (
-							<div
-								data-testid="favorite-sidebar-groups"
-								data-compact={compactFavorites}
-								className={
-									compactFavorites
-										? "hidden shrink-0 flex-wrap pb-2 md:has-[section]:flex"
-										: "hidden shrink-0 pb-2 md:has-[section]:block"
-								}
-							>
-								<Button
-									size="sm"
-									className="h-3 w-full rounded-none border-t border-sidebar-border p-0"
-									variant="ghost"
-									aria-label={
-										compactFavorites
-											? t("routes.expandfavoritelimits")
-											: t("routes.collapsefavoritelimits")
-									}
-									aria-expanded={!compactFavorites}
-									onClick={toggleFavoriteLimits}
-								/>
-								<ClaudeSidebarAccounts compact={compactFavorites} />
-								<FavoriteSidebarAccounts compact={compactFavorites} />
-							</div>
-						) : null}
-						{desktop ? (
-							<SidebarSystemMonitor
-								onOpenHistory={() => void navigate({ to: "/system-monitor" })}
+							<SidebarUsagePanel
+								accounts={(compact) => (
+									<>
+										<ClaudeSidebarAccounts compact={compact} />
+										<FavoriteSidebarAccounts compact={compact} />
+									</>
+								)}
+								monitor={{
+									onOpenHistory: () => void navigate({ to: "/system-monitor" }),
+								}}
 							/>
 						) : null}
 						<SidebarFooter className="flex p-2">

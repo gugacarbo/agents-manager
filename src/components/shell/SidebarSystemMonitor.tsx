@@ -10,7 +10,6 @@ import {
 import {
 	hasAnyEnabledMetric,
 	SYSTEM_MONITOR_METRICS,
-	setSystemMonitorCollapsed,
 	useSystemMonitorPreferences,
 } from "@/lib/hooks/system-monitor-preferences";
 import { isTauriRuntime } from "@/lib/ipc/agents";
@@ -20,8 +19,8 @@ import {
 	systemMetricsQueryKey,
 } from "@/lib/ipc/system-monitor-schema";
 import { buildSystemMonitorRow } from "@/lib/utils/system-monitor-rows";
+import { cn } from "@/lib/utils/utils";
 import { SidebarSystemMonitorRow } from "./SidebarSystemMonitorRow";
-import { SystemMonitorPopover } from "./SystemMonitorPopover";
 
 export interface SidebarSystemMonitorProps {
 	enabled?: boolean;
@@ -30,7 +29,7 @@ export interface SidebarSystemMonitorProps {
 	onOpenHistory?: () => void;
 }
 
-/** Configurable sidebar footer widget displaying live host resource telemetry. */
+/** Host telemetry rows of the sidebar usage panel. */
 export function SidebarSystemMonitor({
 	enabled,
 	fetchMetrics,
@@ -60,40 +59,18 @@ export function SidebarSystemMonitor({
 	);
 
 	return (
-		<section aria-label={t("systemMonitor.title")} className="shrink-0">
-			<Button
-				variant="ghost"
-				size="sm"
-				aria-label={
-					preferences.collapsed
-						? t("systemMonitor.expand")
-						: t("systemMonitor.collapse")
-				}
-				aria-expanded={!preferences.collapsed}
-				className="h-3 w-full rounded-none border-t border-border p-0"
-				onClick={() => setSystemMonitorCollapsed(!preferences.collapsed)}
-			/>
-			<div className="space-y-0.5 px-2 pt-1 pb-1 group-data-[state=collapsed]/sidebar:md:hidden">
-				{!preferences.collapsed ? (
-					<div className="flex items-center justify-between gap-2">
-						<span className="flex h-5 items-center px-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-							{t("systemMonitor.title")}
-						</span>
-						<SystemMonitorPopover />
-					</div>
-				) : null}
-				{isError && !data && !preferences.collapsed ? (
-					<p className="px-1.5 py-1 text-xs text-muted-foreground">
+		<section
+			aria-label={t("systemMonitor.title")}
+			data-usage="metrics"
+			className="shrink-0"
+		>
+			<div className="group-data-[state=collapsed]/sidebar:md:hidden">
+				{isError && !data ? (
+					<p className="px-2 py-1 text-xs text-muted-foreground">
 						{t("systemMonitor.error")}
 					</p>
 				) : (
-					<div
-						className={
-							preferences.collapsed
-								? "grid grid-cols-4 gap-x-1 gap-y-2.5"
-								: "space-y-0.5"
-						}
-					>
+					<div className={cn(preferences.collapsed && "grid grid-cols-4")}>
 						{rows.map((row) => (
 							<SidebarSystemMonitorRow
 								key={row.metric}
@@ -106,7 +83,7 @@ export function SidebarSystemMonitor({
 				)}
 			</div>
 
-			<div className="hidden items-center justify-center py-2 group-data-[state=collapsed]/sidebar:md:flex">
+			<div className="hidden items-center justify-center py-1 group-data-[state=collapsed]/sidebar:md:flex">
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button
