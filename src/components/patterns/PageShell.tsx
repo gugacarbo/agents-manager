@@ -9,7 +9,7 @@ export interface PageShellProps {
 	toolbar?: ReactNode;
 	titleId?: string;
 	headingLevel?: "h1" | "h2";
-	/** Title-only compact header (see `PageHeader`) with tighter section rhythm. */
+	/** Tighter spacing between the header and page content. */
 	compact?: boolean;
 	width?: "standard" | "narrow" | "wide";
 	className?: string;
@@ -50,7 +50,6 @@ export function PageShell({
 				actions={actions}
 				titleId={resolvedTitleId}
 				headingLevel={headingLevel}
-				compact={compact}
 			/>
 			{toolbar}
 			{children}

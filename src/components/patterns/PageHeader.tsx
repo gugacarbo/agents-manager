@@ -7,8 +7,6 @@ interface PageHeaderProps {
 	actions?: ReactNode;
 	titleId?: string;
 	headingLevel?: "h1" | "h2";
-	/** Smaller heading for compact layouts. */
-	compact?: boolean;
 	className?: string;
 }
 
@@ -18,7 +16,6 @@ export function PageHeader({
 	actions,
 	titleId,
 	headingLevel = "h1",
-	compact = false,
 	className,
 }: PageHeaderProps) {
 	const Heading = headingLevel;
@@ -35,12 +32,7 @@ export function PageHeader({
 				<Heading
 					id={titleId}
 					aria-describedby={description ? descriptionId : undefined}
-					className={cn(
-						"font-semibold tracking-tight text-foreground wrap-anywhere",
-						compact
-							? "text-2xl leading-tight"
-							: "text-2xl leading-tight sm:text-3xl",
-					)}
+					className="wrap-anywhere text-2xl leading-tight font-semibold tracking-tight text-foreground"
 				>
 					{title}
 				</Heading>
