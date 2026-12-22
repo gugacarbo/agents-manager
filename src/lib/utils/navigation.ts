@@ -4,6 +4,7 @@ import {
 	LayoutGrid,
 	Library,
 	type LucideIcon,
+	Plug,
 	Users,
 } from "lucide-react";
 
@@ -11,6 +12,7 @@ type RouteLabelKey =
 	| "routes.agents"
 	| "routes.projects"
 	| "routes.library"
+	| "routes.mcps"
 	| "routes.codingplans"
 	| "routes.diffdemo";
 
@@ -24,6 +26,7 @@ const baseNavigation: NavigationLink[] = [
 	{ to: "/", labelKey: "routes.agents", icon: LayoutGrid },
 	{ to: "/projects", labelKey: "routes.projects", icon: FolderOpen },
 	{ to: "/library", labelKey: "routes.library", icon: Library },
+	{ to: "/mcps", labelKey: "routes.mcps", icon: Plug },
 ];
 
 /** Sidebar links (labels resolved by the caller via i18n). */

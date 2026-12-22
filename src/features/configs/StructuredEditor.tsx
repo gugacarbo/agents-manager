@@ -15,6 +15,7 @@ export type StructuredPatch = {
 export function StructuredEditor({
 	content,
 	format,
+	agent,
 	category,
 	busy,
 	reveal,
@@ -24,6 +25,7 @@ export function StructuredEditor({
 }: {
 	content: string;
 	format: "json" | "toml";
+	agent?: string;
 	category: "mcps" | "settings";
 	busy: boolean;
 	/** Shared with the editor's main reveal toggle so the structured
@@ -34,7 +36,7 @@ export function StructuredEditor({
 	onChange: () => void;
 }) {
 	const { t } = useTranslation();
-	const [initial] = useState(() => parseStructured(content, format));
+	const [initial] = useState(() => parseStructured(content, format, agent));
 	const [servers, setServers] = useState(initial.servers);
 	const [settings, setSettings] = useState(() =>
 		Object.fromEntries(
@@ -138,6 +140,7 @@ export function StructuredEditor({
 					{category === "mcps" ? (
 						<McpForm
 							servers={servers}
+							agent={agent}
 							reveal={reveal}
 							onRevealChange={onRevealChange}
 							onChange={(value) => {

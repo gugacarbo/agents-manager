@@ -18,4 +18,18 @@ describe("structured configuration", () => {
 			{ key: "KEY", value: `${"$"}{KEY}`, isSecret: true, isEnvRef: true },
 		]);
 	});
+
+	it("reads the native disabled flag of Antigravity", () => {
+		const content = JSON.stringify({
+			mcpServers: {
+				off: { command: "a", disabled: true },
+				ignored: { command: "a", enabled: false },
+			},
+		});
+		expect(
+			parseStructured(content, "json", "antigravity").servers.map(
+				(server) => server.enabled,
+			),
+		).toEqual([false, true]);
+	});
 });

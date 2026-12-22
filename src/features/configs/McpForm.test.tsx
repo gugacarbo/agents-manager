@@ -114,4 +114,27 @@ describe("MCP form", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Remove server" }));
 		expect(onChange).toHaveBeenLastCalledWith([]);
 	});
+
+	it("offers the enabled switch only where the file controls it", () => {
+		const servers = [
+			{
+				name: "demo",
+				transport: "stdio" as const,
+				command: "node",
+				env: [],
+				enabled: true,
+			},
+		];
+		const { rerender } = render(
+			<McpForm servers={servers} agent="codex" onChange={vi.fn()} />,
+		);
+		expect(screen.getByRole("switch", { name: "Enabled" })).toBeChecked();
+		expect(screen.queryByText(/use the MCPs screen/)).toBeNull();
+
+		rerender(
+			<McpForm servers={servers} agent="claude-code" onChange={vi.fn()} />,
+		);
+		expect(screen.queryByRole("switch")).toBeNull();
+		expect(screen.getByText(/use the MCPs screen/)).toBeVisible();
+	});
 });

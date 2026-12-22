@@ -7,6 +7,7 @@ const ROUTES = [
 	{ name: "agents", path: "/", heading: "Local agents" },
 	{ name: "projects", path: "/projects", heading: "Projects" },
 	{ name: "library", path: "/library", heading: "Library" },
+	{ name: "mcps", path: "/mcps", heading: "MCPs" },
 	{ name: "diff-demo", path: "/demo", heading: "Diff demo" },
 	{ name: "agent-configs", path: "/agents/codex", heading: "Codex · Global" },
 	{

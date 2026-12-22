@@ -18,12 +18,14 @@ describe("getNavigationLinks", () => {
 			"/",
 			"/projects",
 			"/library",
+			"/mcps",
 			"/accounts",
 		]);
 		expect(getNavigationLinks(false).map((l) => l.to)).toEqual([
 			"/",
 			"/projects",
 			"/library",
+			"/mcps",
 			"/demo",
 		]);
 	});

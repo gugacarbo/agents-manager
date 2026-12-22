@@ -28,7 +28,7 @@ export function ResizableHandle({
 	return (
 		<Separator
 			className={cn(
-				"w-1.5 shrink-0 bg-border transition-colors hover:bg-slate-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+				"w-px shrink-0 bg-border transition-colors hover:bg-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 				className,
 			)}
 			{...props}

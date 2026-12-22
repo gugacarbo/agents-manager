@@ -63,6 +63,7 @@ import {
 import { AgentConfigsPage } from "@/features/configs";
 import { DiffDemoPage } from "@/features/diff";
 import { LibraryPage } from "@/features/library";
+import { McpsPage } from "@/features/mcps";
 import { ProjectsPage } from "@/features/projects";
 import { SystemMonitorPage } from "@/features/system-monitor";
 import { useAppUpdater } from "@/lib/hooks/use-app-updater";
@@ -87,7 +88,6 @@ import {
 
 const navLink =
 	"flex min-h-10 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[section-active=true]:bg-selection data-[section-active=true]:text-selection-foreground group-data-[state=collapsed]/sidebar:md:min-h-9";
-
 function RootLayout() {
 	const { t } = useTranslation();
 	const [compactFavorites, setCompactFavorites] = useState(() => {
@@ -127,7 +127,6 @@ function RootLayout() {
 		refetchOnWindowFocus: false,
 	});
 	const trayShortcut = preferences?.trayShortcut ?? null;
-
 	useEffect(() => {
 		if (!desktop || !trayShortcut) return;
 		const handleKeyDown = (event: KeyboardEvent) => {
@@ -140,7 +139,6 @@ function RootLayout() {
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [desktop, trayShortcut]);
-
 	// Route change: reset inner scroll and focus `main` (except first mount).
 	const scrollContainerRef = useRef<HTMLDivElement>(null);
 	const previousPathnameRef = useRef(pathname);
@@ -169,7 +167,6 @@ function RootLayout() {
 			: undefined);
 	const isConfiguration =
 		section === "agents" || pathname.startsWith("/projects/");
-
 	const toolbarActions = (
 		<CommandPalette
 			navigationItems={links}
@@ -183,7 +180,6 @@ function RootLayout() {
 			}}
 		/>
 	);
-
 	const breadcrumb = (
 		<Breadcrumb>
 			<BreadcrumbList className="text-xs sm:gap-1.5">
@@ -215,7 +211,6 @@ function RootLayout() {
 			</BreadcrumbList>
 		</Breadcrumb>
 	);
-
 	return (
 		<ThemeProvider>
 			<TooltipProvider>
@@ -422,6 +417,11 @@ const libraryRoute = createRoute({
 	path: "/library",
 	component: LibraryPage,
 });
+const mcpsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/mcps",
+	component: McpsPage,
+});
 function requireDesktop() {
 	if (!isTauriRuntime()) throw redirect({ to: "/", replace: true });
 }
@@ -462,6 +462,7 @@ const routeTree = rootRoute.addChildren([
 	projectsRoute,
 	projectAgentRoute,
 	libraryRoute,
+	mcpsRoute,
 ]);
 
 function DefaultNotFound() {

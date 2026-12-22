@@ -726,3 +726,50 @@ fn switching_transport_removes_incompatible_connection_fields() {
         }
     }
 }
+
+#[test]
+fn antigravity_servers_use_the_disabled_flag() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("mcp_config.json");
+    fs::write(
+        &path,
+        r#"{"mcpServers":{"sample":{"command":"old","enabled":true}}}"#,
+    )
+    .unwrap();
+    let hash = agents_manager_core::config::disk_sha256(&path).unwrap();
+    let mut target = entry(&path, ConfigFormat::Json);
+    target.agent = AgentKind::Antigravity;
+    let mut req = request(&path, hash);
+    for (enabled, expected) in [(false, Some(true)), (true, None)] {
+        if let Some(servers) = req.mcp_servers.as_mut() {
+            servers[0].enabled = enabled;
+        }
+        let preview = structured::preview_structured(target.clone(), &req, None).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&preview.content).unwrap();
+        let server = &json["mcpServers"]["sample"];
+        assert!(server.get("enabled").is_none());
+        assert_eq!(
+            server.get("disabled").and_then(serde_json::Value::as_bool),
+            expected
+        );
+    }
+}
+
+#[test]
+fn claude_code_servers_drop_the_ignored_enabled_flag() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(".claude.json");
+    fs::write(
+        &path,
+        r#"{"mcpServers":{"sample":{"command":"old","enabled":false,"custom":1}}}"#,
+    )
+    .unwrap();
+    let hash = agents_manager_core::config::disk_sha256(&path).unwrap();
+    let mut target = entry(&path, ConfigFormat::Json);
+    target.agent = AgentKind::ClaudeCode;
+    let preview = structured::preview_structured(target, &request(&path, hash), None).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&preview.content).unwrap();
+    let server = &json["mcpServers"]["sample"];
+    assert!(server.get("enabled").is_none());
+    assert_eq!(server["custom"], 1);
+}

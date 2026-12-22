@@ -1,7 +1,7 @@
 use crate::{
     config::{detect_secrets, disk_sha256, indicates_absent, read_config, save_config},
     domain::{
-        ConfigCategory, ConfigFileEntry, ConfigFormat, McpServerConfig, McpTransport,
+        AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, McpServerConfig, McpTransport,
         SaveConfigRequest, SaveConfigResult, StructuredPreviewResult, StructuredSaveRequest,
     },
     error::CoreError,
@@ -141,9 +141,21 @@ fn server_patch(server: &McpServerConfig) -> Value {
     );
     Value::Object(map)
 }
+/// Antigravity ignores `enabled` and only honors `disabled: true`.
+fn use_disabled_flag(server: &mut Value, enabled: bool) {
+    if let Some(object) = server.as_object_mut() {
+        object.remove("enabled");
+        if enabled {
+            object.remove("disabled");
+        } else {
+            object.insert("disabled".into(), Value::Bool(true));
+        }
+    }
+}
 pub(crate) fn json_content(
     content: &str,
     request: &StructuredSaveRequest,
+    agent: Option<AgentKind>,
 ) -> Result<String, CoreError> {
     let mut doc: Value = serde_json::from_str(content).map_err(|e| invalid(e.to_string()))?;
     if !doc.is_object() {
@@ -194,6 +206,17 @@ pub(crate) fn json_content(
             merge_json(existing, &server_patch(server));
             // env is a complete edited list, allowing users to remove a variable.
             existing["env"] = server_patch(server)["env"].clone();
+            match agent {
+                Some(AgentKind::Antigravity) => use_disabled_flag(existing, server.enabled),
+                // Claude Code ignores the flag: on/off lives in
+                // `deniedMcpServers` (settings.json), so do not write a lie.
+                Some(AgentKind::ClaudeCode) => {
+                    if let Some(object) = existing.as_object_mut() {
+                        object.remove("enabled");
+                    }
+                }
+                _ => {}
+            }
         }
     }
     serialize_json(content, &doc)
@@ -397,9 +420,11 @@ pub fn preview_structured(
     };
     let base = draft_content.unwrap_or(&disk_content);
     let content = match entry.format {
-        ConfigFormat::Json => {
-            json_content(if base.trim().is_empty() { "{}" } else { base }, request)?
-        }
+        ConfigFormat::Json => json_content(
+            if base.trim().is_empty() { "{}" } else { base },
+            request,
+            Some(entry.agent),
+        )?,
         ConfigFormat::Toml => toml_content(base, request)?,
         ConfigFormat::Markdown => return Err(invalid("unsupported configuration format")),
     };

@@ -79,6 +79,7 @@ export function ConfigPanels({
 						<StructuredEditor
 							content={source}
 							format={base.entry.format}
+							agent={base.entry.agent}
 							category={base.entry.category}
 							reveal={reveal}
 							onRevealChange={setReveal}

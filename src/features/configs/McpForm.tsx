@@ -20,11 +20,13 @@ import { McpEnvRows } from "./McpEnvRows";
 
 export function McpForm({
 	servers,
+	agent,
 	onChange,
 	reveal: revealProp,
 	onRevealChange,
 }: {
 	servers: Server[];
+	agent?: string;
 	onChange: (servers: Server[]) => void;
 	/** Controlled reveal shared with the editor's main toggle; falls
 	 * back to local state when the parent does not control it. */
@@ -36,6 +38,8 @@ export function McpForm({
 	const [localReveal, setLocalReveal] = useState(false);
 	const reveal = revealProp ?? localReveal;
 	const setReveal = onRevealChange ?? setLocalReveal;
+	// Claude Code ignores the flag in this file; its settings deny list rules.
+	const togglesHere = agent !== "claude-code";
 	function update(index: number, patch: Partial<Server>) {
 		onChange(
 			servers.map((server, i) =>
@@ -67,6 +71,11 @@ export function McpForm({
 					{t("configs.addserver")}
 				</Button>
 			</div>
+			{togglesHere ? null : (
+				<FieldDescription className="text-xs">
+					{t("configs.claudetogglehint")}
+				</FieldDescription>
+			)}
 			{servers.length === 0 && (
 				<Empty className="items-start border-none p-0 text-left md:p-0">
 					<EmptyHeader className="items-start text-left">
@@ -174,18 +183,20 @@ export function McpForm({
 								/>
 							</div>
 						)}
-						<div className="flex items-center gap-2">
-							<Switch
-								id={`${prefix}-enabled`}
-								checked={server.enabled}
-								onCheckedChange={(checked) =>
-									update(index, { enabled: checked })
-								}
-							/>
-							<Label htmlFor={`${prefix}-enabled`} className="font-normal">
-								{t("configs.enabled")}
-							</Label>
-						</div>
+						{togglesHere ? (
+							<div className="flex items-center gap-2">
+								<Switch
+									id={`${prefix}-enabled`}
+									checked={server.enabled}
+									onCheckedChange={(checked) =>
+										update(index, { enabled: checked })
+									}
+								/>
+								<Label htmlFor={`${prefix}-enabled`} className="font-normal">
+									{t("configs.enabled")}
+								</Label>
+							</div>
+						) : null}
 						<div className="flex items-center justify-between">
 							<span className="text-sm font-medium">
 								{t("configs.environment")}

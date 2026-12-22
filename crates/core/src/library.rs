@@ -1348,7 +1348,7 @@ pub fn compute_proposed_content(
             let base = current_content
                 .filter(|content| !content.trim().is_empty())
                 .unwrap_or("{}");
-            structured::json_content(base, &req).map_err(annotate_syntax)
+            structured::json_content(base, &req, None).map_err(annotate_syntax)
         }
         ConfigFormat::Toml => {
             structured::toml_content(current_content.unwrap_or(""), &req).map_err(annotate_syntax)

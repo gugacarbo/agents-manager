@@ -39,7 +39,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Structured mode while `unsupported` is non-empty, otherwise a later save
  * would rewrite those fields from the lossy model and delete data on disk.
  */
-export function parseStructured(content: string, format: "json" | "toml") {
+export function parseStructured(
+	content: string,
+	format: "json" | "toml",
+	agent?: string,
+) {
+	// Antigravity ignores `enabled` and only honors `disabled: true`.
+	const flag = agent === "antigravity" ? "disabled" : "enabled";
 	const root = object(format === "json" ? JSON.parse(content) : parse(content));
 	const key = format === "json" ? "mcpServers" : "mcp_servers";
 	const unsupported: string[] = [];
@@ -71,8 +77,8 @@ export function parseStructured(content: string, format: "json" | "toml") {
 			if ("env" in server && !isRecord(server.env)) {
 				unsupported.push(`${key}.${name}.env`);
 			}
-			if ("enabled" in server && typeof server.enabled !== "boolean") {
-				unsupported.push(`${key}.${name}.enabled`);
+			if (flag in server && typeof server[flag] !== "boolean") {
+				unsupported.push(`${key}.${name}.${flag}`);
 			}
 			if (
 				typeof server.url === "string" &&
@@ -98,7 +104,10 @@ export function parseStructured(content: string, format: "json" | "toml") {
 				env: envEntries
 					.filter(([, value]) => typeof value === "string")
 					.map(([envKey, value]) => envVar(envKey, value as string)),
-				enabled: server.enabled !== false,
+				enabled:
+					flag === "disabled"
+						? server.disabled !== true
+						: server.enabled !== false,
 			};
 		},
 	);
