@@ -271,7 +271,6 @@
 			},
 			"sidebar": {
 				"limitsLabel": "Claude account limits",
-				"limits": "Claude limits",
 				"fiveHourShort": "5h",
 				"sevenDayShort": "7d",
 				"fiveHourLimit": "5h limit: {{value}}",
@@ -524,7 +523,12 @@
 		"shortcuterrorkeyreserved": "{{key}} is reserved by the browser and cannot be used in a global tray shortcut.",
 		"shortcuterrormodifier": "Include a modifier key like Ctrl, Alt, Shift, or Super.",
 		"switchtolightmode": "Switch to light mode",
-		"switchtodarkmode": "Switch to dark mode"
+		"switchtodarkmode": "Switch to dark mode",
+		"usage": {
+			"title": "Usage",
+			"collapse": "Collapse usage",
+			"expand": "Expand usage"
+		}
 	},
 	"ui": {
 		"breadcrumb": "breadcrumb",
@@ -612,13 +616,13 @@
 		"quotaunavailable": "Quota unavailable",
 		"outofdate": "Out of date",
 		"loadingquotas": "Loading quotas...",
-		"providerlimits": "{{provider}} limits",
 		"provideraccountlimits": "{{provider}} account limits",
 		"favoriteprovideraccounts": "Favorite {{provider}} accounts",
 		"favoriteaccountsummary": "{{name}}: {{summary}}",
 		"favoriteaccountsummarystale": "{{name}}: {{summary}} · Out of date",
 		"favorites": "Favorites",
-		"allProviders": "All providers"
+		"allProviders": "All providers",
+		"providerremaining": "{{provider}} · remaining"
 	},
 	"configs": {
 		"couldnotopenconfiguration": "Could not open configuration",
@@ -1061,8 +1065,6 @@
 		"library": "Library",
 		"codingplans": "Coding plans",
 		"diffdemo": "Diff demo",
-		"expandfavoritelimits": "Expand favorite limits",
-		"collapsefavoritelimits": "Collapse favorite limits",
 		"systemmonitor": "System monitor",
 		"aiModels": "AI Models"
 	},
@@ -1110,8 +1112,6 @@
 			"diskIo": "I/O: R {{read}} · W {{write}}"
 		},
 		"openHistory": "Open system monitor charts",
-		"collapse": "Collapse system monitor",
-		"expand": "Expand system monitor",
 		"page": {
 			"title": "System monitor",
 			"refresh": "Refresh",

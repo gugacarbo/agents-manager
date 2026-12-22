@@ -370,9 +370,10 @@ for (const theme of ["light", "dark"] as const) {
 		await expect(
 			page.getByRole("region", { name: "Claude account limits" }),
 		).toContainText("Example");
-		await expect(
-			page.getByRole("button", { name: "Collapse favorite limits" }),
-		).toHaveCSS("border-top-width", "1px");
+		await expect(page.getByTestId("sidebar-usage")).toHaveCSS(
+			"border-top-width",
+			"1px",
+		);
 		await codexCard
 			.getByRole("button", { name: "Add demo@example.com to favorites" })
 			.click();
@@ -414,11 +415,9 @@ for (const theme of ["light", "dark"] as const) {
 					.locator('[data-slot="separator"]'),
 			).toHaveCount(0);
 		}
-		await page
-			.getByRole("button", { name: "Collapse favorite limits" })
-			.click();
+		await page.getByRole("button", { name: "Collapse usage" }).click();
 		await expect(
-			page.getByRole("button", { name: "Expand favorite limits" }),
+			page.getByRole("button", { name: "Expand usage" }),
 		).toBeVisible();
 		await expect(
 			page
@@ -438,7 +437,7 @@ for (const theme of ["light", "dark"] as const) {
 			path: testInfo.outputPath("favorite-limits-compact.png"),
 			animations: "disabled",
 		});
-		await page.getByRole("button", { name: "Expand favorite limits" }).click();
+		await page.getByRole("button", { name: "Expand usage" }).click();
 		await expect(
 			page
 				.getByRole("region", { name: "Codex account limits" })
