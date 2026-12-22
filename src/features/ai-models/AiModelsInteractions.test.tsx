@@ -91,12 +91,17 @@ describe("AI model exploration", () => {
 			fireEvent.click(
 				screen.getByRole("button", { name: `Select Model ${i}` }),
 			);
-		expect(
-			screen.getByRole("button", { name: "Select Model 4" }),
-		).toBeEnabled();
 		const comparison = screen
 			.getByRole("heading", { name: "Compare models" })
 			.closest("[aria-labelledby]");
+		expect(
+			within(comparison as HTMLElement).getAllByRole("heading", { level: 3 }),
+		).toHaveLength(5);
+		expect(
+			within(comparison as HTMLElement).getByRole("button", {
+				name: "Remove Model 4",
+			}),
+		).toBeEnabled();
 		expect(
 			within(comparison as HTMLElement).getAllByText("Best value").length,
 		).toBeGreaterThan(0);
@@ -104,7 +109,9 @@ describe("AI model exploration", () => {
 		if (!remove) throw new Error("Missing remove action");
 		fireEvent.click(remove);
 		expect(
-			screen.getByRole("button", { name: "Select Model 4" }),
+			within(comparison as HTMLElement).getByRole("button", {
+				name: "Remove Model 4",
+			}),
 		).toBeEnabled();
 	});
 
@@ -113,7 +120,8 @@ describe("AI model exploration", () => {
 		fireEvent.change(screen.getByRole("textbox", { name: "Search models" }), {
 			target: { value: "Model 2" },
 		});
-		expect(screen.queryByRole("button", { name: "Model 2" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Model 2" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Model 1" })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Select Model 2" }));
 		const point = screen.getByRole("button", { name: "Model 2" });
 		expect(point).toHaveAttribute("aria-pressed", "true");

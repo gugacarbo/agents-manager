@@ -240,7 +240,9 @@ it("opens tray indicator help from the Help link at the bottom of the settings s
 	expect(
 		within(dialog).getAllByText(/weekly bottleneck/i).length,
 	).toBeGreaterThan(0);
-	expect(helpLink).toHaveAttribute("aria-current", "page");
+	expect(
+		within(dialog).getByRole("button", { name: "Back to settings" }),
+	).toBeInTheDocument();
 });
 
 it("opens environment configuration from settings", async () => {

@@ -33,7 +33,7 @@ describe("Artificial Analysis key settings", () => {
 				<AiModelsSetting />
 			</QueryClientProvider>,
 		);
-		await screen.findByText("Artificial Analysis key not configured");
+		await screen.findByText("Artificial Analysis key missing");
 		const field = screen.getByLabelText("API key");
 		fireEvent.change(field, { target: { value: "test-key" } });
 		fireEvent.click(screen.getByRole("button", { name: "Save key" }));
