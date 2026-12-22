@@ -217,12 +217,12 @@ function RootLayout() {
 		<ThemeProvider>
 			<TooltipProvider>
 				<SidebarProvider
-					className="workspace-shell data-[desktop=true]:h-screen data-[desktop=true]:overflow-hidden"
+					className="workspace-shell overflow-x-hidden data-[desktop=true]:h-screen data-[desktop=true]:overflow-hidden"
 					data-desktop={desktop}
 				>
 					<Button
 						type="button"
-						className="sr-only z-20 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+						className="fixed -top-10 left-3 z-20 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:top-3"
 						onClick={() => document.getElementById("main-content")?.focus()}
 					>
 						{t("routes.skiptocontent")}
@@ -333,10 +333,10 @@ function RootLayout() {
 						) : null}
 						<div
 							ref={scrollContainerRef}
-							className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+							className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
 						>
 							{desktop ? null : (
-								<header className="workspace-toolbar-grid grid min-h-16 items-center border-b border-border px-4 py-2 sm:px-8 lg:px-12">
+								<header className="workspace-toolbar-grid grid min-h-16 items-center border-b border-border px-3 py-2 sm:px-4 lg:px-6">
 									<div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
 										<SidebarTrigger className="mr-1" />
 										{breadcrumb}
