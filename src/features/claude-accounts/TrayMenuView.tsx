@@ -19,8 +19,12 @@ import { useTrayWindowLifecycle } from "./use-tray-window";
 export function TrayMenuView() {
 	const { t } = useTranslation();
 	const favorites = useFavoriteAccounts();
-	const { trayIconState, selectPrimaryAccount, toggleExtras } =
-		useTrayIconState(favorites);
+	const {
+		trayIconState,
+		selectPrimaryAccount,
+		toggleExtras,
+		toggleMonitorIcons,
+	} = useTrayIconState(favorites);
 	const [refreshKey, setRefreshKey] = useState(0);
 	const {
 		state,
@@ -36,7 +40,6 @@ export function TrayMenuView() {
 		null,
 	);
 	const [isPointerInside, setIsPointerInside] = useState(false);
-	const [monitorIconsExpanded, setMonitorIconsExpanded] = useState(false);
 	const [hoveredAccountId, setHoveredAccountId] = useState<string | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
@@ -113,18 +116,16 @@ export function TrayMenuView() {
 					isBusy={isBusy}
 					isRefreshing={isRefreshing}
 					extrasExpanded={trayIconState.extrasExpanded}
-					monitorIconsExpanded={monitorIconsExpanded}
+					monitorIconsExpanded={trayIconState.monitorIconsExpanded}
 					onOpenMainWindow={() => void openMainWindow()}
 					onToggleExtras={toggleExtras}
-					onToggleMonitorIcons={() =>
-						setMonitorIconsExpanded((expanded) => !expanded)
-					}
+					onToggleMonitorIcons={toggleMonitorIcons}
 					onRefresh={() => {
 						refreshQuotas(null);
 						setRefreshKey((key) => key + 1);
 					}}
 				/>
-				{monitorIconsExpanded ? <TraySystemMonitorIcons /> : null}
+				{trayIconState.monitorIconsExpanded ? <TraySystemMonitorIcons /> : null}
 
 				{errorMessage ? (
 					<Alert

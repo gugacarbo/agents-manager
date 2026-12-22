@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import {
+	SYSTEM_MONITOR_METRICS,
+	useSystemMonitorPreferences,
+} from "@/lib/hooks/system-monitor-preferences";
+import {
 	getTrayIconState,
 	listenTrayIconState,
 	setPrimaryTrayAccount,
 	syncTrayFavorites,
+	syncTrayMonitorMetrics,
 	type TrayIconState,
 	toggleExtraTrayIcons,
+	toggleMonitorTrayIcons,
 	trayIconStateQueryKey,
 } from "@/lib/ipc/tray";
 
@@ -15,6 +21,8 @@ const initialState: TrayIconState = {
 	effectivePrimaryAccountKey: null,
 	extrasExpanded: false,
 	canExpandExtras: false,
+	monitorIconsExpanded: false,
+	canExpandMonitorIcons: false,
 };
 
 function useTrayMutation<TArg>(
@@ -60,6 +68,7 @@ function useTrayMutation<TArg>(
 /** Keeps the tray popover synchronized with backend primary-icon selection and extra-icon toggle state. */
 export function useTrayIconState(favorites: string[]) {
 	const queryClient = useQueryClient();
+	const monitorPreferences = useSystemMonitorPreferences();
 	const trayQuery = useQuery({
 		queryKey: trayIconStateQueryKey,
 		queryFn: getTrayIconState,
@@ -68,6 +77,10 @@ export function useTrayIconState(favorites: string[]) {
 	});
 	const trayIconState = trayQuery.data ?? initialState;
 	const favoritesSignature = favorites.join("\0");
+	const monitorMetricsSignature = SYSTEM_MONITOR_METRICS.filter(
+		(metric) =>
+			monitorPreferences.enabled && monitorPreferences.metrics[metric],
+	).join("\0");
 
 	useEffect(() => {
 		let cancelled = false;
@@ -114,11 +127,32 @@ export function useTrayIconState(favorites: string[]) {
 			extrasExpanded: !prev.extrasExpanded,
 		}),
 	);
+	const syncMonitorMetrics = useTrayMutation<string[]>(
+		(metrics) => syncTrayMonitorMetrics(metrics),
+		(prev, metrics) => ({
+			...prev,
+			canExpandMonitorIcons: metrics.length > 0,
+		}),
+	);
+	const mutateToggleMonitorIcons = useTrayMutation<void>(
+		() => toggleMonitorTrayIcons(),
+		(prev) => ({
+			...prev,
+			monitorIconsExpanded: !prev.monitorIconsExpanded,
+		}),
+	);
 
 	useEffect(() => {
 		const keys = favoritesSignature ? favoritesSignature.split("\0") : [];
 		syncFavorites(keys);
 	}, [favoritesSignature, syncFavorites]);
+
+	useEffect(() => {
+		const metrics = monitorMetricsSignature
+			? monitorMetricsSignature.split("\0")
+			: [];
+		syncMonitorMetrics(metrics);
+	}, [monitorMetricsSignature, syncMonitorMetrics]);
 
 	const selectPrimaryAccount = useCallback(
 		(accountKey: string) => {
@@ -133,9 +167,14 @@ export function useTrayIconState(favorites: string[]) {
 		mutateToggleExtras(undefined);
 	}, [mutateToggleExtras]);
 
+	const toggleMonitorIcons = useCallback(() => {
+		mutateToggleMonitorIcons(undefined);
+	}, [mutateToggleMonitorIcons]);
+
 	return {
 		trayIconState,
 		selectPrimaryAccount,
 		toggleExtras,
+		toggleMonitorIcons,
 	};
 }

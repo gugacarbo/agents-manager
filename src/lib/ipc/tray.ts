@@ -9,6 +9,8 @@ const trayIconStateSchema = z.object({
 	effectivePrimaryAccountKey: z.string().nullable(),
 	extrasExpanded: z.boolean(),
 	canExpandExtras: z.boolean(),
+	monitorIconsExpanded: z.boolean(),
+	canExpandMonitorIcons: z.boolean(),
 }) satisfies z.ZodType<TrayIconState_Serialize>;
 
 export type TrayIconState = z.infer<typeof trayIconStateSchema>;
@@ -20,6 +22,8 @@ const defaultTrayIconState: TrayIconState = {
 	effectivePrimaryAccountKey: null,
 	extrasExpanded: false,
 	canExpandExtras: false,
+	monitorIconsExpanded: false,
+	canExpandMonitorIcons: false,
 };
 
 export async function openMainWindow(): Promise<void> {
@@ -99,6 +103,19 @@ export async function syncTrayFavorites(
 	}
 }
 
+export async function syncTrayMonitorMetrics(
+	metrics: string[],
+): Promise<TrayIconState> {
+	if (!isTauriRuntime()) return defaultTrayIconState;
+	try {
+		return trayIconStateSchema.parse(
+			await commands.syncTrayMonitorMetrics(metrics),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
 export interface TrayGaugePalette {
 	normal: string;
 	warning: string;
@@ -153,6 +170,15 @@ export async function toggleExtraTrayIcons(): Promise<TrayIconState> {
 	if (!isTauriRuntime()) return defaultTrayIconState;
 	try {
 		return trayIconStateSchema.parse(await commands.toggleExtraTrayIcons());
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+export async function toggleMonitorTrayIcons(): Promise<TrayIconState> {
+	if (!isTauriRuntime()) return defaultTrayIconState;
+	try {
+		return trayIconStateSchema.parse(await commands.toggleMonitorTrayIcons());
 	} catch (err) {
 		throw formatCoreError(err);
 	}

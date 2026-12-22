@@ -42,7 +42,8 @@ use crate::tray_icon::{
 };
 pub use sync::{
     get_tray_icon_state, set_primary_tray_account, sync_tray_favorites, sync_tray_gauge_palettes,
-    sync_tray_gauge_thresholds, sync_tray_weekly_bottleneck_providers, toggle_extra_tray_icons,
+    sync_tray_gauge_thresholds, sync_tray_monitor_metrics, sync_tray_weekly_bottleneck_providers,
+    toggle_extra_tray_icons, toggle_monitor_tray_icons,
 };
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
@@ -956,6 +957,10 @@ pub(super) struct TrayController {
     #[cfg(target_os = "linux")]
     extra_weekly_bottlenecks: HashMap<String, bool>,
     #[cfg(target_os = "linux")]
+    monitor_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
+    #[cfg(target_os = "linux")]
+    monitor_snapshot: crate::system_monitor::SystemMetricsSnapshot,
+    #[cfg(target_os = "linux")]
     toggle_cb: crate::sni_tray::ToggleCallback,
     #[cfg(target_os = "linux")]
     open_main_cb: crate::sni_tray::OpenMainCallback,
@@ -993,6 +998,8 @@ impl TrayController {
             gauge_thresholds: load_tray_icons_config().gauge_thresholds,
             extra_handles: Vec::new(),
             extra_weekly_bottlenecks: HashMap::new(),
+            monitor_handles: Vec::new(),
+            monitor_snapshot: crate::system_monitor::SystemMetricsSnapshot::default(),
             toggle_cb,
             open_main_cb,
         }
@@ -1102,9 +1109,31 @@ impl TrayController {
         self.reconcile_all();
     }
 
+    fn set_monitor_metrics(&mut self, metrics: Vec<String>) {
+        let normalized = crate::tray_accounts::normalize_monitor_metric_keys(metrics);
+        if self.config.monitor_metric_keys != normalized {
+            self.config.monitor_metric_keys = normalized;
+            persist_tray_icons_config(&self.config);
+        }
+        self.reconcile_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn update_monitor_snapshot(&mut self, snapshot: &crate::system_monitor::SystemMetricsSnapshot) {
+        self.monitor_snapshot = snapshot.clone();
+        self.reconcile_monitor_icons();
+    }
+
     #[cfg(target_os = "linux")]
     fn toggle_extras(&mut self) {
         self.config.extras_expanded = !self.config.extras_expanded;
+        persist_tray_icons_config(&self.config);
+        self.reconcile_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn toggle_monitor_icons(&mut self) {
+        self.config.monitor_icons_expanded = !self.config.monitor_icons_expanded;
         persist_tray_icons_config(&self.config);
         self.reconcile_all();
     }
@@ -1127,6 +1156,9 @@ impl TrayController {
             effective_primary_account_key: effective,
             extras_expanded: cfg!(target_os = "linux") && self.config.extras_expanded,
             can_expand_extras: cfg!(target_os = "linux") && !extras.is_empty(),
+            monitor_icons_expanded: cfg!(target_os = "linux") && self.config.monitor_icons_expanded,
+            can_expand_monitor_icons: cfg!(target_os = "linux")
+                && !self.config.monitor_metric_keys.is_empty(),
         }
     }
 
@@ -1175,6 +1207,8 @@ impl TrayController {
         }
         #[cfg(target_os = "linux")]
         self.reconcile_extras(effective_key.as_deref());
+        #[cfg(target_os = "linux")]
+        self.reconcile_monitor_icons();
     }
 
     #[cfg(target_os = "linux")]
@@ -1232,6 +1266,44 @@ impl TrayController {
         }
         self.extra_weekly_bottlenecks = next_bottlenecks;
 
+        for (_, stale) in existing {
+            stale.shutdown();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reconcile_monitor_icons(&mut self) {
+        if !self.config.monitor_icons_expanded {
+            for (_, handle) in self.monitor_handles.drain(..) {
+                handle.shutdown();
+            }
+            return;
+        }
+
+        let mut existing: HashMap<String, crate::sni_tray::SniTrayHandle> =
+            self.monitor_handles.drain(..).collect();
+        for metric in self.config.monitor_metric_keys.clone() {
+            let icons = crate::sni_tray::rgba_set_to_argb_icons(
+                crate::tray_monitor_icon::render_metric_icon_set(&metric, &self.monitor_snapshot),
+            );
+            let tooltip = crate::tray_monitor_icon::metric_tooltip(&metric, &self.monitor_snapshot);
+            if let Some(handle) = existing.remove(&metric) {
+                handle.update(icons, tooltip);
+                self.monitor_handles.push((metric, handle));
+            } else {
+                let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
+                let handle = crate::sni_tray::SniTrayHandle::spawn_named(
+                    crate::tray_accounts::sni_id_for_monitor_metric(&metric),
+                    format!("Agents Manager — {}", metric.to_uppercase()),
+                    seq.to_string(),
+                    icons,
+                    tooltip,
+                    Arc::clone(&self.toggle_cb),
+                    Arc::clone(&self.open_main_cb),
+                );
+                self.monitor_handles.push((metric, handle));
+            }
+        }
         for (_, stale) in existing {
             stale.shutdown();
         }
@@ -1479,6 +1551,20 @@ pub fn notify_openrouter_accounts(accounts: &[crate::openrouter_accounts::OpenRo
         controller.sync_openrouter(accounts.to_vec());
     }
 }
+
+/// Refreshes native system-monitor tray icons from the latest local telemetry sample.
+#[cfg(target_os = "linux")]
+pub fn notify_system_monitor_snapshot(snapshot: &crate::system_monitor::SystemMetricsSnapshot) {
+    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.update_monitor_snapshot(snapshot);
+    }
+}
+
+/// No-op system-monitor tray update outside Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn notify_system_monitor_snapshot(_snapshot: &crate::system_monitor::SystemMetricsSnapshot) {}
 
 #[cfg(all(test, unix))]
 fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {

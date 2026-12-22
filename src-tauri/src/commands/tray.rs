@@ -112,6 +112,25 @@ pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
     Ok(crate::tray::toggle_extra_tray_icons(&app))
 }
 
+/// Syncs enabled system-monitor sensor keys used by additional native tray icons.
+#[tauri::command]
+#[specta::specta]
+pub fn sync_tray_monitor_metrics<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    metrics: Vec<String>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::sync_tray_monitor_metrics(&app, metrics))
+}
+
+/// Toggles native tray icons for the enabled system-monitor sensors.
+#[tauri::command]
+#[specta::specta]
+pub fn toggle_monitor_tray_icons<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<TrayIconState, String> {
+    Ok(crate::tray::toggle_monitor_tray_icons(&app))
+}
+
 /// Exits the desktop application.
 #[tauri::command]
 #[specta::specta]

@@ -27,6 +27,8 @@ mod tray;
 mod tray_accounts;
 #[cfg(unix)]
 mod tray_icon;
+#[cfg(target_os = "linux")]
+mod tray_monitor_icon;
 mod tray_palette;
 mod tray_shortcut;
 mod watcher;
@@ -142,6 +144,8 @@ macro_rules! build_specta {
                 commands::sync_tray_gauge_thresholds::<$runtime>,
                 commands::sync_tray_weekly_bottleneck_providers::<$runtime>,
                 commands::toggle_extra_tray_icons::<$runtime>,
+                commands::sync_tray_monitor_metrics::<$runtime>,
+                commands::toggle_monitor_tray_icons::<$runtime>,
                 commands::quit_app::<$runtime>,
             ]
         )
@@ -252,12 +256,14 @@ fn spawn_system_monitor_recorder(
         .name("system-monitor-recorder".into())
         .spawn(move || {
             // Prime delta counters before the first persisted 5-second interval.
-            let _ = monitor_state.snapshot();
+            let initial_snapshot = monitor_state.snapshot();
+            tray::notify_system_monitor_snapshot(&initial_snapshot);
             let mut sample_counter: u32 = 0;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(5));
                 let now_ms = system_monitor::storage::now_ms();
                 let snapshot = monitor_state.snapshot();
+                tray::notify_system_monitor_snapshot(&snapshot);
                 if let Err(err) = storage.insert_snapshot(now_ms, &snapshot) {
                     eprintln!("failed to record system monitor sample: {err}");
                 }

@@ -24,6 +24,7 @@ import {
 import { getSystemMetrics } from "@/lib/ipc/system-monitor";
 import { systemMetricsQueryKey } from "@/lib/ipc/system-monitor-schema";
 import { buildSystemMonitorRow } from "@/lib/utils/system-monitor-rows";
+import { cn } from "@/lib/utils/utils";
 
 const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
 	cpu: Cpu,
@@ -86,22 +87,30 @@ export function TraySystemMonitorIcons() {
 											sensor: t(`systemMonitor.metricNames.${row.metric}`),
 											value,
 										})}
-										className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md bg-muted/30 px-1 py-1.5"
+										className="flex min-w-0 items-center gap-1 px-0.5 py-1.5"
 									>
-										<Icon
-											className="size-4 text-muted-foreground"
-											aria-hidden="true"
-										/>
-										<span className="max-w-full truncate text-2xs font-mono tabular-nums text-foreground">
-											{value}
-										</span>
-										{row.percent !== null ? (
-											<Progress
-												value={row.percent}
-												className="h-1 w-8"
+										<span className="flex shrink-0 flex-col items-center gap-0.5">
+											<Icon
+												className="size-5.5 text-muted-foreground"
+												strokeWidth={2.25}
 												aria-hidden="true"
 											/>
-										) : null}
+											<Progress
+												value={row.percent ?? 0}
+												className="h-1 w-5.5"
+												aria-hidden="true"
+											/>
+										</span>
+										<span
+											className={cn(
+												"w-12 shrink-0 truncate text-right text-2xs font-mono tabular-nums",
+												row.unavailable
+													? "text-muted-foreground"
+													: "text-foreground",
+											)}
+										>
+											{value}
+										</span>
 									</div>
 								</TooltipTrigger>
 								<TooltipContent side="right" className="space-y-0.5">

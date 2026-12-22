@@ -20,6 +20,9 @@ pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
         effective_primary_account_key: None,
         extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
         can_expand_extras: false,
+        monitor_icons_expanded: cfg!(target_os = "linux") && config.monitor_icons_expanded,
+        can_expand_monitor_icons: cfg!(target_os = "linux")
+            && !config.monitor_metric_keys.is_empty(),
     }
 }
 
@@ -31,6 +34,8 @@ pub fn get_tray_icon_state() -> crate::tray_accounts::TrayIconState {
         effective_primary_account_key: None,
         extras_expanded: false,
         can_expand_extras: false,
+        monitor_icons_expanded: false,
+        can_expand_monitor_icons: false,
     }
 }
 
@@ -54,6 +59,9 @@ pub fn set_primary_tray_account<R: tauri::Runtime>(
             effective_primary_account_key: None,
             extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
             can_expand_extras: false,
+            monitor_icons_expanded: cfg!(target_os = "linux") && config.monitor_icons_expanded,
+            can_expand_monitor_icons: cfg!(target_os = "linux")
+                && !config.monitor_metric_keys.is_empty(),
         }
     };
     emit_tray_icon_state(app, &state);
@@ -89,6 +97,9 @@ pub fn sync_tray_favorites<R: tauri::Runtime>(
             effective_primary_account_key: None,
             extras_expanded: cfg!(target_os = "linux") && config.extras_expanded,
             can_expand_extras: false,
+            monitor_icons_expanded: cfg!(target_os = "linux") && config.monitor_icons_expanded,
+            can_expand_monitor_icons: cfg!(target_os = "linux")
+                && !config.monitor_metric_keys.is_empty(),
         }
     };
     emit_tray_icon_state(app, &state);
@@ -217,6 +228,65 @@ pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
     };
     emit_tray_icon_state(app, &state);
     state
+}
+
+/// Syncs the enabled system-monitor metric keys used for the native tray sensor icons.
+#[cfg(unix)]
+pub fn sync_tray_monitor_metrics<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    metrics: Vec<String>,
+) -> crate::tray_accounts::TrayIconState {
+    let normalized = crate::tray_accounts::normalize_monitor_metric_keys(metrics);
+    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.set_monitor_metrics(normalized);
+        controller.current_icon_state()
+    } else {
+        let mut config = load_tray_icons_config();
+        config.monitor_metric_keys = normalized;
+        persist_tray_icons_config(&config);
+        get_tray_icon_state()
+    };
+    emit_tray_icon_state(app, &state);
+    state
+}
+
+/// No-op system-monitor preference sync on non-Unix targets.
+#[cfg(not(unix))]
+pub fn sync_tray_monitor_metrics<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _metrics: Vec<String>,
+) -> crate::tray_accounts::TrayIconState {
+    get_tray_icon_state()
+}
+
+/// Toggles the additional native tray icons for enabled system-monitor sensors on Linux.
+#[cfg(target_os = "linux")]
+pub fn toggle_monitor_tray_icons<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> crate::tray_accounts::TrayIconState {
+    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
+        && let Some(controller) = guard.as_mut()
+    {
+        controller.toggle_monitor_icons();
+        controller.current_icon_state()
+    } else {
+        let mut config = load_tray_icons_config();
+        config.monitor_icons_expanded = !config.monitor_icons_expanded;
+        persist_tray_icons_config(&config);
+        get_tray_icon_state()
+    };
+    emit_tray_icon_state(app, &state);
+    state
+}
+
+/// No-op monitor tray toggle outside Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn toggle_monitor_tray_icons<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+) -> crate::tray_accounts::TrayIconState {
+    get_tray_icon_state()
 }
 
 /// No-op extra tray icon toggle on non-Linux targets.

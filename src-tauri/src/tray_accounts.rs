@@ -39,6 +39,10 @@ pub struct TrayIconState {
     pub extras_expanded: bool,
     /// Whether this platform can expand extra tray icons and has at least one extra account.
     pub can_expand_extras: bool,
+    /// Whether system-monitor sensor icons are currently shown in the Linux tray.
+    pub monitor_icons_expanded: bool,
+    /// Whether the selected system-monitor metrics can be shown as native tray icons.
+    pub can_expand_monitor_icons: bool,
 }
 
 /// Persisted tray icon preferences stored under `data_dir()/tray-icons.json`.
@@ -51,6 +55,12 @@ pub struct PersistedTrayIconsConfig {
     pub favorite_account_keys: Vec<String>,
     #[serde(default)]
     pub extras_expanded: bool,
+    /// Whether selected system-monitor sensors are shown as native tray icons on Linux.
+    #[serde(default)]
+    pub monitor_icons_expanded: bool,
+    /// Enabled system-monitor metric keys shown when monitor tray icons are expanded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitor_metric_keys: Vec<String>,
     /// Custom per-provider gauge palettes synced from the frontend (`provider -> palette`).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub gauge_palettes: HashMap<String, ProviderGaugePalette>,
@@ -117,6 +127,16 @@ pub(crate) fn normalize_favorite_keys(keys: Vec<String>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Restricts synchronized monitor metrics to the supported sensor identifiers.
+pub(crate) fn normalize_monitor_metric_keys(keys: Vec<String>) -> Vec<String> {
+    let supported = ["cpu", "ram", "swap", "gpu", "network", "storage", "power"];
+    let mut seen = HashSet::new();
+    keys.into_iter()
+        .map(|key| key.trim().to_ascii_lowercase())
+        .filter(|key| supported.contains(&key.as_str()) && seen.insert(key.clone()))
+        .collect()
 }
 
 /// One normalized account entry eligible to render in a system tray icon.
@@ -631,6 +651,12 @@ pub(crate) fn sni_id_for_account_key(key: &str) -> String {
     format!("dev.agentsmanager.app.account.{sanitized}")
 }
 
+/// Builds a stable StatusNotifierItem ID for a system-monitor metric.
+#[cfg(target_os = "linux")]
+pub(crate) fn sni_id_for_monitor_metric(metric: &str) -> String {
+    format!("dev.agentsmanager.app.monitor.{metric}")
+}
+
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -953,6 +979,8 @@ mod tests {
             primary_account_key: Some("platon:p1".to_owned()),
             favorite_account_keys: vec!["claude:c1".to_owned(), "platon:p1".to_owned()],
             extras_expanded: true,
+            monitor_icons_expanded: true,
+            monitor_metric_keys: vec!["cpu".to_owned(), "ram".to_owned()],
             weekly_bottleneck_providers: None,
             gauge_thresholds: None,
         };

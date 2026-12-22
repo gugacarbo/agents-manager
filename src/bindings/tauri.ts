@@ -98,6 +98,10 @@ export const commands = {
 	syncTrayWeeklyBottleneckProviders: (providers: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_tray_weekly_bottleneck_providers", { providers }, options),
 	/**  Toggles visibility of extra system tray icons for the other favorite accounts. */
 	toggleExtraTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_extra_tray_icons", undefined, options),
+	/**  Syncs enabled system-monitor sensor keys used by additional native tray icons. */
+	syncTrayMonitorMetrics: (metrics: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("sync_tray_monitor_metrics", { metrics }, options),
+	/**  Toggles native tray icons for the enabled system-monitor sensors. */
+	toggleMonitorTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_monitor_tray_icons", undefined, options),
 	/**  Exits the desktop application. */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */
@@ -1505,6 +1509,10 @@ export type TrayIconState_Deserialize = {
 	extrasExpanded: boolean,
 	/**  Whether this platform can expand extra tray icons and has at least one extra account. */
 	canExpandExtras: boolean,
+	/**  Whether system-monitor sensor icons are currently shown in the Linux tray. */
+	monitorIconsExpanded: boolean,
+	/**  Whether the selected system-monitor metrics can be shown as native tray icons. */
+	canExpandMonitorIcons: boolean,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */
@@ -1517,4 +1525,8 @@ export type TrayIconState_Serialize = {
 	extrasExpanded: boolean,
 	/**  Whether this platform can expand extra tray icons and has at least one extra account. */
 	canExpandExtras: boolean,
+	/**  Whether system-monitor sensor icons are currently shown in the Linux tray. */
+	monitorIconsExpanded: boolean,
+	/**  Whether the selected system-monitor metrics can be shown as native tray icons. */
+	canExpandMonitorIcons: boolean,
 };
