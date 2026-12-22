@@ -5,6 +5,12 @@
 	"settings": {
 		"title": "Settings",
 		"navLabel": "Settings sections",
+		"backToSettings": "Back to settings",
+		"groups": {
+			"interface": "Interface",
+			"workflow": "Agent workflow",
+			"desktop": "Desktop"
+		},
 		"searchLabel": "Search settings",
 		"searchPlaceholder": "Search settings…",
 		"notFound": "No settings found.",
@@ -1203,7 +1209,7 @@
 		"provider": "Provider",
 		"allProviders": "All providers",
 		"chart": "Model landscape",
-		"chartHint": "Only selected models appear on the map. Lines connect available variants.",
+		"chartHint": "All filtered models appear. Select models to narrow the map and compare them. Lines connect variants.",
 		"cost": "Cost per task (USD)",
 		"speed": "Mean speed (tokens/s)",
 		"quality": "Intelligence index",

@@ -5,6 +5,12 @@
 	"settings": {
 		"title": "Preferências",
 		"navLabel": "Seções das preferências",
+		"backToSettings": "Voltar às preferências",
+		"groups": {
+			"interface": "Interface",
+			"workflow": "Fluxo dos agentes",
+			"desktop": "Desktop"
+		},
 		"searchLabel": "Buscar nas preferências",
 		"searchPlaceholder": "Buscar nas preferências…",
 		"notFound": "Nenhuma preferência encontrada.",
@@ -1203,7 +1209,7 @@
 		"provider": "Provedor",
 		"allProviders": "Todos os provedores",
 		"chart": "Mapa de modelos",
-		"chartHint": "O mapa mostra apenas os modelos selecionados. As linhas conectam variantes disponíveis.",
+		"chartHint": "Todos os modelos filtrados aparecem. Selecione modelos para restringir o mapa e compará-los. As linhas conectam variantes.",
 		"cost": "Custo por tarefa (USD)",
 		"speed": "Velocidade média (tokens/s)",
 		"quality": "Índice de inteligência",

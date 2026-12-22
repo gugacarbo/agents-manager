@@ -1,7 +1,6 @@
 import {
 	Activity,
 	ChartPie,
-	CircleHelp,
 	Download,
 	Keyboard,
 	KeyRound,
@@ -60,94 +59,108 @@ export function SettingsNavigation({
 	onNavigate: (section: SettingsSection) => void;
 }) {
 	const { t } = useTranslation();
+	const groups = [
+		{
+			id: "interface",
+			label: t("settings.groups.interface"),
+			items: [
+				{
+					id: "appearance-heading",
+					label: t("settings.appearance.heading"),
+					icon: Sun,
+				},
+				{
+					id: "language-heading",
+					label: t("settings.language.heading"),
+					icon: Languages,
+				},
+			],
+		},
+		{
+			id: "workflow",
+			label: t("settings.groups.workflow"),
+			items: [
+				{
+					id: "ai-models-heading",
+					label: t("aiModels.title"),
+					icon: KeyRound,
+				},
+				{
+					id: "quota-heading",
+					label: t("settings.quota.heading"),
+					icon: ChartPie,
+				},
+				{
+					id: "environments-heading",
+					label: t("settings.environments.heading"),
+					icon: Server,
+				},
+				{
+					id: "shortcuts-heading",
+					label: t("settings.shortcuts.heading"),
+					icon: Keyboard,
+				},
+			],
+		},
+		...(showTrayOption
+			? [
+					{
+						id: "desktop",
+						label: t("settings.groups.desktop"),
+						items: [
+							{
+								id: "desktop-heading",
+								label: t("settings.desktop.heading"),
+								icon: Monitor,
+							},
+							{
+								id: "system-monitor-heading",
+								label: t("settings.systemMonitor.heading"),
+								icon: Activity,
+							},
+							{
+								id: "updates-heading",
+								label: t("settings.updates.heading"),
+								icon: Download,
+							},
+						],
+					},
+				]
+			: []),
+	];
 	return (
 		<nav
 			aria-label={t("settings.navLabel")}
-			className="mt-4 flex flex-1 gap-1 overflow-x-auto sm:flex-col sm:overflow-visible"
+			className="mt-4 flex min-w-0 max-w-full flex-1 gap-2 overflow-x-auto sm:flex-col sm:overflow-visible"
 		>
-			{(
-				[
-					{
-						id: "appearance-heading",
-						label: t("settings.appearance.heading"),
-						icon: Sun,
-					},
-					{
-						id: "language-heading",
-						label: t("settings.language.heading"),
-						icon: Languages,
-					},
-					{
-						id: "ai-models-heading",
-						label: t("aiModels.title"),
-						icon: KeyRound,
-					},
-					{
-						id: "quota-heading",
-						label: t("settings.quota.heading"),
-						icon: ChartPie,
-					},
-					{
-						id: "environments-heading",
-						label: t("settings.environments.heading"),
-						icon: Server,
-					},
-					{
-						id: "shortcuts-heading",
-						label: t("settings.shortcuts.heading"),
-						icon: Keyboard,
-					},
-					...(showTrayOption
-						? [
-								{
-									id: "desktop-heading",
-									label: t("settings.desktop.heading"),
-									icon: Monitor,
-								},
-								{
-									id: "system-monitor-heading",
-									label: t("settings.systemMonitor.heading"),
-									icon: Activity,
-								},
-								{
-									id: "updates-heading",
-									label: t("settings.updates.heading"),
-									icon: Download,
-								},
-							]
-						: []),
-				] as const
-			).map(({ id, label, icon: Icon }) => (
-				<Button
-					key={id}
-					type="button"
-					variant="ghost"
-					size="sm"
-					aria-current={selected === id ? "page" : undefined}
-					className={
-						selected === id
-							? "shrink-0 justify-start bg-accent text-accent-foreground sm:w-full"
-							: "shrink-0 justify-start text-muted-foreground hover:text-foreground sm:w-full"
-					}
-					onClick={() => {
-						onNavigate(id as SettingsSection);
-					}}
+			{groups.map((group) => (
+				<div
+					key={group.id}
+					className="flex shrink-0 gap-1 sm:flex-col sm:gap-0.5"
 				>
-					<Icon aria-hidden="true" />
-					{label}
-				</Button>
+					<h3 className="hidden px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground sm:block">
+						{group.label}
+					</h3>
+					{group.items.map(({ id, label, icon: Icon }) => (
+						<Button
+							key={id}
+							type="button"
+							variant="ghost"
+							size="sm"
+							aria-current={selected === id ? "page" : undefined}
+							className={
+								selected === id
+									? "shrink-0 justify-start bg-accent text-accent-foreground sm:w-full"
+									: "shrink-0 justify-start text-muted-foreground hover:text-foreground sm:w-full"
+							}
+							onClick={() => onNavigate(id as SettingsSection)}
+						>
+							<Icon aria-hidden="true" />
+							{label}
+						</Button>
+					))}
+				</div>
 			))}
-			<Button
-				type="button"
-				variant="link"
-				size="sm"
-				aria-current={selected === "help-heading" ? "page" : undefined}
-				className="mt-4 shrink-0 justify-start gap-1.5 p-0 text-xs text-muted-foreground hover:text-foreground sm:mt-auto sm:w-full"
-				onClick={() => onNavigate("help-heading")}
-			>
-				<CircleHelp className="size-3.5" aria-hidden="true" />
-				{t("settings.help.heading")}
-			</Button>
 		</nav>
 	);
 }

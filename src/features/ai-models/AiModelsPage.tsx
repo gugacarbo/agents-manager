@@ -161,40 +161,53 @@ export function AiModelsPage() {
 				/>
 			) : catalog ? (
 				<>
+					<ModelToolbar
+						query={query}
+						setQuery={setQuery}
+						providers={providers}
+						provider={provider}
+						setProvider={setProvider}
+						view={view}
+						setView={setView}
+						completeOnly={completeOnly}
+						setCompleteOnly={setCompleteOnly}
+						groupEfforts={groupEfforts}
+						setGroupEfforts={setGroupEfforts}
+					/>
 					{view === "chart" ? (
-						<div className="grid items-start gap-4 md:grid-cols-3">
-							<div className="md:col-span-2">
-								<ModelLandscape
-									models={chartModels}
-									series={providerSeries(chartModels)}
-									selected={selected}
+						<>
+							<div className="grid items-start gap-4 md:grid-cols-3">
+								<div className="md:col-span-2">
+									<ModelLandscape
+										models={chartModels}
+										series={providerSeries(chartModels)}
+										selected={selected}
+										toggle={toggle}
+										num={num}
+										usd={usd}
+									/>
+								</div>
+								<ModelComparison
+									models={compared}
 									toggle={toggle}
 									num={num}
 									usd={usd}
 								/>
 							</div>
-							<ModelComparison
-								models={compared}
+							<ModelCatalog
+								key="catalog"
+								models={filtered}
+								allModels={models}
+								selected={selected}
 								toggle={toggle}
 								num={num}
 								usd={usd}
+								groupEfforts={groupEfforts}
+								toggleMany={toggle}
 							/>
-						</div>
+						</>
 					) : (
 						<>
-							<ModelToolbar
-								query={query}
-								setQuery={setQuery}
-								providers={providers}
-								provider={provider}
-								setProvider={setProvider}
-								view={view}
-								setView={setView}
-								completeOnly={completeOnly}
-								setCompleteOnly={setCompleteOnly}
-								groupEfforts={groupEfforts}
-								setGroupEfforts={setGroupEfforts}
-							/>
 							<ModelCatalog
 								key="table"
 								models={filtered}
@@ -211,34 +224,6 @@ export function AiModelsPage() {
 								toggle={toggle}
 								num={num}
 								usd={usd}
-							/>
-						</>
-					)}
-					{view === "chart" && (
-						<>
-							<ModelToolbar
-								query={query}
-								setQuery={setQuery}
-								providers={providers}
-								provider={provider}
-								setProvider={setProvider}
-								view={view}
-								setView={setView}
-								completeOnly={completeOnly}
-								setCompleteOnly={setCompleteOnly}
-								groupEfforts={groupEfforts}
-								setGroupEfforts={setGroupEfforts}
-							/>
-							<ModelCatalog
-								key="catalog"
-								models={filtered}
-								allModels={models}
-								selected={selected}
-								toggle={toggle}
-								num={num}
-								usd={usd}
-								groupEfforts={groupEfforts}
-								toggleMany={toggle}
 							/>
 						</>
 					)}

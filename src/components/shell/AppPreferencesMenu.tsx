@@ -1,5 +1,5 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
-import { Keyboard, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/components/shell/ThemeProvider";
@@ -15,11 +15,13 @@ import {
 	HotkeySettings,
 	LanguageSetting,
 	QuotaDisplaySetting,
+	SettingsHelpControl,
 	SettingsHotkeyHint,
 	SettingsNavigation,
 	type SettingsSearchKey,
 	type SettingsSection,
 	SystemMonitorSetting,
+	TrayShortcutSetting,
 	UpdatesSetting,
 } from "@/features/app-settings";
 import { EnvironmentSwitcher } from "@/features/environments";
@@ -36,6 +38,8 @@ export function AppPreferencesMenu({
 	useHotkey(useAppHotkeys()["settings.open"], () => setSettingsOpen(true));
 	const [settingsSearch, setSettingsSearch] = useState("");
 	const [section, setSection] = useState<SettingsSection>("appearance-heading");
+	const [helpReturnSection, setHelpReturnSection] =
+		useState<SettingsSection>("appearance-heading");
 	useEffect(() => {
 		const open = () => {
 			setSection("ai-models-heading");
@@ -129,8 +133,8 @@ export function AppPreferencesMenu({
 					aria-describedby={undefined}
 					className="settings-dialog h-200 max-h-dvh gap-0 overflow-hidden p-0 sm:max-w-4xl motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]"
 				>
-					<div className="flex min-h-0 flex-col sm:h-full sm:flex-row">
-						<aside className="flex shrink-0 flex-col bg-sidebar p-3 sm:h-full sm:w-56">
+					<div className="flex min-h-0 min-w-0 flex-col sm:h-full sm:flex-row">
+						<aside className="flex w-full min-w-0 shrink-0 flex-col bg-sidebar p-3 sm:h-full sm:w-56">
 							<DialogTitle className="mb-4 pr-8">
 								{t("settings.title")}
 							</DialogTitle>
@@ -150,76 +154,68 @@ export function AppPreferencesMenu({
 								}}
 							/>
 						</aside>
-						<div className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-6 sm:p-8">
-							{show("appearance-heading") ? (
-								<AppearanceSetting isDark={isDark} toggleTheme={toggleTheme} />
-							) : null}
-							{show("language-heading") ? <LanguageSetting /> : null}
-							{show("ai-models-heading") ? <AiModelsSetting /> : null}
-							{show("environments-heading") ? (
-								<section aria-labelledby="environments-heading">
-									<EnvironmentSwitcher>{null}</EnvironmentSwitcher>
-								</section>
-							) : null}
-							{show("quota-heading") ? <QuotaDisplaySetting /> : null}
-							{show("shortcuts-heading") ? (
-								<>
-									{showTrayOption && !isPending && !isError ? (
-										<div className="rounded-lg border border-border bg-card">
-											<div className="flex items-center justify-between gap-4 p-4">
-												<div className="flex items-start gap-3">
-													<div className="rounded-md bg-muted p-2 text-muted-foreground">
-														<Keyboard className="size-4" aria-hidden="true" />
-													</div>
-													<div>
-														<p className="text-sm font-medium">
-															{t("settings.shortcuts.trayShortcut")}
-														</p>
-														<p className="mt-1 text-sm text-muted-foreground">
-															{t("settings.shortcuts.trayShortcutDescription")}
-														</p>
-													</div>
-												</div>
-												<Button
-													variant="outline"
-													size="sm"
-													aria-label={t(
-														"settings.shortcuts.trayShortcutValue",
-														{
-															value:
-																trayShortcut ?? t("settings.shortcuts.notSet"),
-														},
-													)}
-													disabled={mutation.isPending}
-													onClick={() => setShortcutDialogOpen(true)}
-												>
-													{trayShortcut ?? t("settings.shortcuts.notSet")}
-												</Button>
-											</div>
-										</div>
-									) : null}
-									<HotkeySettings
-										trayShortcut={showTrayOption ? trayShortcut : null}
+						<div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-8">
+							<SettingsHelpControl
+								isHelp={section === "help-heading"}
+								onBack={() => {
+									setSection(helpReturnSection);
+									setSettingsSearch("");
+								}}
+								onOpenHelp={() => {
+									setHelpReturnSection(section);
+									setSection("help-heading");
+									setSettingsSearch("");
+								}}
+							/>
+							<div className="min-w-0 space-y-6">
+								{show("appearance-heading") ? (
+									<AppearanceSetting
+										isDark={isDark}
+										toggleTheme={toggleTheme}
 									/>
-								</>
-							) : null}
-							{show("desktop-heading") ? (
-								<DesktopSetting
-									isError={isError}
-									isPending={isPending}
-									refetch={refetch}
-									preferences={desktopPreferences}
-									mutation={mutation}
-								/>
-							) : null}
-							{show("system-monitor-heading") ? <SystemMonitorSetting /> : null}
-							{show("updates-heading") ? <UpdatesSetting /> : null}
-							{show("help-heading") ? <HelpSetting /> : null}
-							{!Object.values(visible).some(Boolean) ? (
-								<p className="text-sm text-muted-foreground" role="status">
-									{t("settings.notFound")}
-								</p>
-							) : null}
+								) : null}
+								{show("language-heading") ? <LanguageSetting /> : null}
+								{show("ai-models-heading") ? <AiModelsSetting /> : null}
+								{show("environments-heading") ? (
+									<section aria-labelledby="environments-heading">
+										<EnvironmentSwitcher>{null}</EnvironmentSwitcher>
+									</section>
+								) : null}
+								{show("quota-heading") ? <QuotaDisplaySetting /> : null}
+								{show("shortcuts-heading") ? (
+									<>
+										{showTrayOption && !isPending && !isError ? (
+											<TrayShortcutSetting
+												shortcut={trayShortcut}
+												disabled={mutation.isPending}
+												onConfigure={() => setShortcutDialogOpen(true)}
+											/>
+										) : null}
+										<HotkeySettings
+											trayShortcut={showTrayOption ? trayShortcut : null}
+										/>
+									</>
+								) : null}
+								{show("desktop-heading") ? (
+									<DesktopSetting
+										isError={isError}
+										isPending={isPending}
+										refetch={refetch}
+										preferences={desktopPreferences}
+										mutation={mutation}
+									/>
+								) : null}
+								{show("system-monitor-heading") ? (
+									<SystemMonitorSetting />
+								) : null}
+								{show("updates-heading") ? <UpdatesSetting /> : null}
+								{show("help-heading") ? <HelpSetting /> : null}
+								{!Object.values(visible).some(Boolean) ? (
+									<p className="text-sm text-muted-foreground" role="status">
+										{t("settings.notFound")}
+									</p>
+								) : null}
+							</div>
 						</div>
 					</div>
 				</DialogContent>

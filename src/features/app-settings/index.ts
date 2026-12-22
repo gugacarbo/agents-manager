@@ -5,6 +5,7 @@ export { HelpSetting } from "./HelpSetting";
 export { HotkeySettings } from "./HotkeySettings";
 export { LanguageSetting } from "./LanguageSetting";
 export { QuotaDisplaySetting } from "./QuotaDisplaySetting";
+export { SettingsHelpControl } from "./SettingsHelpControl";
 export { SettingsHotkeyHint } from "./SettingsHotkeyHint";
 export {
 	SettingsNavigation,
@@ -12,4 +13,5 @@ export {
 	type SettingsSection,
 } from "./SettingsNavigation";
 export { SystemMonitorSetting } from "./SystemMonitorSetting";
+export { TrayShortcutSetting } from "./TrayShortcutSetting";
 export { UpdatesSetting } from "./UpdatesSetting";

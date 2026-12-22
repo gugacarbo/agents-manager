@@ -83,7 +83,7 @@ export const ModelChartPlot = memo(function ModelChartPlot({
 						fontSize="11"
 						fill="currentColor"
 					>
-						{num(v * maxX)}
+						{axis === "cost" ? usd(v * maxX) : num(v * maxX)}
 					</text>
 				</g>
 			))}
@@ -113,50 +113,66 @@ export const ModelChartPlot = memo(function ModelChartPlot({
 				const p = pos(m);
 				const chosen = selected.includes(m.id);
 				return (
-					<circle
-						key={m.id}
-						ref={(el) => {
-							if (el) pointRefs.current.set(m.id, el);
-							else pointRefs.current.delete(m.id);
-						}}
-						cx={p.x}
-						cy={p.y}
-						r={chosen ? 6 : 3.5}
-						strokeWidth="2"
-						className={`cursor-pointer hover:stroke-foreground focus-visible:stroke-foreground ${seriesClass(providerName(m), series, "fill")} ${chosen ? "stroke-foreground" : ""}`}
-						role="button"
-						tabIndex={index === 0 ? 0 : -1}
-						aria-label={m.name}
-						aria-pressed={chosen}
-						onMouseEnter={() => setActiveId(m.id)}
-						onMouseLeave={() => setActiveId(null)}
-						onFocus={() => setActiveId(m.id)}
-						onBlur={() => setActiveId(null)}
-						onClick={() => toggle(m.id)}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" || e.key === " ") {
-								e.preventDefault();
-								toggle(m.id);
-							}
-							if (
-								e.key === "ArrowRight" ||
-								e.key === "ArrowDown" ||
-								e.key === "ArrowLeft" ||
-								e.key === "ArrowUp"
-							) {
-								e.preventDefault();
-								movePoint(
-									index,
-									e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1,
-								);
-							}
-						}}
-					>
-						<title>
-							{m.name} · {providerName(m)} · {num(quality(m))} ·{" "}
-							{axis === "cost" ? usd(cost(m)) : num(speed(m))}
-						</title>
-					</circle>
+					<g key={m.id}>
+						<circle
+							cx={p.x}
+							cy={p.y}
+							r={chosen ? 6 : 3.5}
+							fill="transparent"
+							stroke="transparent"
+							strokeWidth="28"
+							vectorEffect="non-scaling-stroke"
+							pointerEvents="stroke"
+							tabIndex={-1}
+							aria-hidden="true"
+							onMouseEnter={() => setActiveId(m.id)}
+							onMouseLeave={() => setActiveId(null)}
+							onClick={() => toggle(m.id)}
+						/>
+						<circle
+							ref={(el) => {
+								if (el) pointRefs.current.set(m.id, el);
+								else pointRefs.current.delete(m.id);
+							}}
+							cx={p.x}
+							cy={p.y}
+							r={chosen ? 6 : 3.5}
+							strokeWidth="2"
+							className={`cursor-pointer hover:stroke-foreground focus-visible:stroke-foreground ${seriesClass(providerName(m), series, "fill")} ${chosen ? "stroke-foreground" : ""}`}
+							role="button"
+							tabIndex={index === 0 ? 0 : -1}
+							aria-label={m.name}
+							aria-pressed={chosen}
+							onMouseEnter={() => setActiveId(m.id)}
+							onMouseLeave={() => setActiveId(null)}
+							onFocus={() => setActiveId(m.id)}
+							onBlur={() => setActiveId(null)}
+							onClick={() => toggle(m.id)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									toggle(m.id);
+								}
+								if (
+									e.key === "ArrowRight" ||
+									e.key === "ArrowDown" ||
+									e.key === "ArrowLeft" ||
+									e.key === "ArrowUp"
+								) {
+									e.preventDefault();
+									movePoint(
+										index,
+										e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1,
+									);
+								}
+							}}
+						>
+							<title>
+								{m.name} · {providerName(m)} · {num(quality(m))} ·{" "}
+								{axis === "cost" ? usd(cost(m)) : num(speed(m))}
+							</title>
+						</circle>
+					</g>
 				);
 			})}
 			<text
