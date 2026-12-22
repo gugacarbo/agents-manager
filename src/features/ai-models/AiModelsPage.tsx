@@ -36,6 +36,7 @@ export function AiModelsPage() {
 	const [provider, setProvider] = useState("");
 	const [selected, setSelected] = useState<string[]>([]);
 	const [completeOnly, setCompleteOnly] = useState(false);
+	const [groupEfforts, setGroupEfforts] = useState(false);
 	const [view, setView] = useState<"chart" | "table">("chart");
 	const locale = i18n.resolvedLanguage;
 	const num = (n: number | null | undefined) =>
@@ -83,16 +84,16 @@ export function AiModelsPage() {
 				.toLowerCase()
 				.includes(query.toLowerCase()),
 	);
-	function toggle(id: string) {
+	function toggle(idOrIds: string | string[]) {
+		const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
 		setSelected((old) =>
-			old.includes(id)
-				? old.filter((x) => x !== id)
-				: old.length < 4
-					? [...old, id]
-					: old,
+			ids.every((id) => old.includes(id))
+				? old.filter((id) => !ids.includes(id))
+				: [...new Set([...old, ...ids])],
 		);
 	}
 	const compared = selected.flatMap((id) => models.filter((m) => m.id === id));
+	const chartModels = selected.length ? compared : filtered;
 	return (
 		<PageShell
 			width="wide"
@@ -164,8 +165,8 @@ export function AiModelsPage() {
 						<div className="grid items-start gap-4 md:grid-cols-3">
 							<div className="md:col-span-2">
 								<ModelLandscape
-									models={compared}
-									series={providerSeries(compared)}
+									models={chartModels}
+									series={providerSeries(chartModels)}
 									selected={selected}
 									toggle={toggle}
 									num={num}
@@ -191,15 +192,19 @@ export function AiModelsPage() {
 								setView={setView}
 								completeOnly={completeOnly}
 								setCompleteOnly={setCompleteOnly}
+								groupEfforts={groupEfforts}
+								setGroupEfforts={setGroupEfforts}
 							/>
 							<ModelCatalog
 								key="table"
 								models={filtered}
+								allModels={models}
 								selected={selected}
 								toggle={toggle}
 								num={num}
 								usd={usd}
-								table
+								groupEfforts={groupEfforts}
+								toggleMany={toggle}
 							/>
 							<ModelComparison
 								models={compared}
@@ -221,15 +226,19 @@ export function AiModelsPage() {
 								setView={setView}
 								completeOnly={completeOnly}
 								setCompleteOnly={setCompleteOnly}
+								groupEfforts={groupEfforts}
+								setGroupEfforts={setGroupEfforts}
 							/>
 							<ModelCatalog
 								key="catalog"
 								models={filtered}
+								allModels={models}
 								selected={selected}
 								toggle={toggle}
 								num={num}
 								usd={usd}
-								table={false}
+								groupEfforts={groupEfforts}
+								toggleMany={toggle}
 							/>
 						</>
 					)}

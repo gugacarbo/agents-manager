@@ -9,6 +9,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 
 export function ModelToolbar({
 	query,
@@ -20,6 +21,8 @@ export function ModelToolbar({
 	setView,
 	completeOnly,
 	setCompleteOnly,
+	groupEfforts,
+	setGroupEfforts,
 }: {
 	query: string;
 	setQuery: (value: string) => void;
@@ -30,6 +33,8 @@ export function ModelToolbar({
 	setView: (value: "chart" | "table") => void;
 	completeOnly: boolean;
 	setCompleteOnly: (value: boolean) => void;
+	groupEfforts: boolean;
+	setGroupEfforts: (value: boolean) => void;
 }) {
 	const { t } = useTranslation();
 	return (
@@ -84,26 +89,36 @@ export function ModelToolbar({
 				</>
 			}
 			end={
-				<fieldset className="flex gap-1" aria-label={t("aiModels.view")}>
-					<Button
-						size="sm"
-						variant={view === "chart" ? "secondary" : "outline"}
-						aria-pressed={view === "chart"}
-						onClick={() => setView("chart")}
-					>
-						<ChartScatter className="size-4" />
-						{t("aiModels.chartView")}
-					</Button>
-					<Button
-						size="sm"
-						variant={view === "table" ? "secondary" : "outline"}
-						aria-pressed={view === "table"}
-						onClick={() => setView("table")}
-					>
-						<Table2 className="size-4" />
-						{t("aiModels.table")}
-					</Button>
-				</fieldset>
+				<div className="flex flex-wrap items-center gap-3">
+					<div className="flex items-center gap-2 text-sm text-muted-foreground">
+						<Switch
+							checked={groupEfforts}
+							onCheckedChange={setGroupEfforts}
+							aria-label={t("aiModels.groupEfforts")}
+						/>
+						<span>{t("aiModels.groupEfforts")}</span>
+					</div>
+					<fieldset className="flex gap-1" aria-label={t("aiModels.view")}>
+						<Button
+							size="sm"
+							variant={view === "chart" ? "secondary" : "outline"}
+							aria-pressed={view === "chart"}
+							onClick={() => setView("chart")}
+						>
+							<ChartScatter className="size-4" />
+							{t("aiModels.chartView")}
+						</Button>
+						<Button
+							size="sm"
+							variant={view === "table" ? "secondary" : "outline"}
+							aria-pressed={view === "table"}
+							onClick={() => setView("table")}
+						>
+							<Table2 className="size-4" />
+							{t("aiModels.table")}
+						</Button>
+					</fieldset>
+				</div>
 			}
 		/>
 	);

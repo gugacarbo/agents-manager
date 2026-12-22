@@ -41,7 +41,14 @@ export function ModelLandscape({
 	const active = points.find((m) => m.id === activeId);
 
 	return (
-		<SectionCard title={t("aiModels.chart")} meta={t("aiModels.chartHint")}>
+		<SectionCard
+			title={t("aiModels.chart")}
+			meta={t("aiModels.chartHint")}
+			className={selected.length ? "flex h-full flex-col" : undefined}
+			contentClassName={
+				selected.length && !points.length ? "flex flex-1 flex-col" : undefined
+			}
+		>
 			<ModelChartControls
 				axis={axis}
 				setAxis={(value) => {
@@ -87,9 +94,15 @@ export function ModelLandscape({
 					</div>
 				</>
 			) : (
-				<p className="mt-4 text-sm text-muted-foreground">
-					{filtered.length ? t("aiModels.noMetrics") : t("aiModels.selectHint")}
-				</p>
+				<div
+					className={`flex items-center justify-center ${selected.length ? "min-h-40 flex-1 py-8" : "min-h-16 py-4"}`}
+				>
+					<p className="max-w-xs text-center text-sm text-muted-foreground">
+						{filtered.length
+							? t("aiModels.noMetrics")
+							: t("aiModels.selectHint")}
+					</p>
+				</div>
 			)}
 		</SectionCard>
 	);

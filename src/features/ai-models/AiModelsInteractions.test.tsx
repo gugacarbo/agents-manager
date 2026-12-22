@@ -66,15 +66,15 @@ describe("AI model exploration", () => {
 		).toHaveAttribute("aria-pressed", "true");
 	});
 
-	it("plots only models selected from the catalog", () => {
+	it("plots catalog models until selection narrows the chart", () => {
 		render(<AiModelsPage />);
 		const chart = screen
 			.getByRole("heading", { name: "Model landscape" })
 			.closest("[aria-labelledby]");
 		expect(chart).not.toBeNull();
 		expect(
-			within(chart as HTMLElement).queryByRole("button", { name: "Model 0" }),
-		).toBeNull();
+			within(chart as HTMLElement).getByRole("button", { name: "Model 0" }),
+		).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: "Select Model 0" }));
 		expect(
 			within(chart as HTMLElement).getByRole("button", { name: "Model 0" }),
@@ -85,15 +85,15 @@ describe("AI model exploration", () => {
 		expect(screen.getByRole("heading", { name: "Model 0" })).toBeVisible();
 	});
 
-	it("limits comparison to four and highlights the best values", () => {
+	it("allows unlimited comparison and highlights the best values", () => {
 		render(<AiModelsPage />);
-		for (let i = 0; i < 4; i++)
+		for (let i = 0; i < 5; i++)
 			fireEvent.click(
 				screen.getByRole("button", { name: `Select Model ${i}` }),
 			);
 		expect(
 			screen.getByRole("button", { name: "Select Model 4" }),
-		).toBeDisabled();
+		).toBeEnabled();
 		const comparison = screen
 			.getByRole("heading", { name: "Compare models" })
 			.closest("[aria-labelledby]");
@@ -118,6 +118,6 @@ describe("AI model exploration", () => {
 		const point = screen.getByRole("button", { name: "Model 2" });
 		expect(point).toHaveAttribute("aria-pressed", "true");
 		fireEvent.keyDown(point, { key: "Enter" });
-		expect(screen.getByText("0 of 4 selected")).toBeVisible();
+		expect(screen.getByText("0 models selected")).toBeVisible();
 	});
 });

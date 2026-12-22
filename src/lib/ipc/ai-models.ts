@@ -5,6 +5,7 @@ const modelSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	slug: z.string().optional(),
+	release_date: z.string().date().nullish(),
 	model_creator: z.object({ name: z.string() }).nullish(),
 	evaluations: z
 		.object({ artificial_analysis_intelligence_index: z.number().nullish() })
