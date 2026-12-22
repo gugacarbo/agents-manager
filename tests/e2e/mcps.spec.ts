@@ -137,6 +137,15 @@ test("saves MCP servers globally and per destination, then removes with confirma
 			},
 		};
 		const saved: SavedRequest[] = [];
+		const libraryItems: Record<string, { name: string; content: string }> = {};
+		const libraryItem = (id: string) => ({
+			id,
+			category: "mcps",
+			name: libraryItems[id]?.name ?? "",
+			sourcePath: `/home/u/library/${id}.json`,
+			hasLiteralSecrets: false,
+			targets: [],
+		});
 		Object.defineProperty(window, "__saved", { value: saved });
 		Object.defineProperty(window, "__TAURI_INTERNALS__", {
 			value: {
@@ -147,6 +156,24 @@ test("saves MCP servers globally and per destination, then removes with confirma
 							return [];
 						case "list_agents":
 							return agents;
+						case "get_library_source":
+							return { kind: "local" };
+						case "list_library_items":
+							return Object.keys(libraryItems).map(libraryItem);
+						case "read_library_item":
+							return {
+								content: libraryItems[String(args?.itemId)]?.content,
+								secretSpans: [],
+							};
+						case "save_library_item": {
+							const request = args?.request as {
+								name: string;
+								content: string;
+							};
+							const id = `mcps--${request.name}`;
+							libraryItems[id] = request;
+							return libraryItem(id);
+						}
 						case "list_projects":
 							return [project];
 						case "list_agent_configs": {
@@ -355,4 +382,29 @@ test("saves MCP servers globally and per destination, then removes with confirma
 			names: [],
 		}),
 	);
+
+	// Off for every agent: gone from the files, still listed, back on demand.
+	await page.getByRole("tab", { name: "Global" }).click();
+	const allAgents = globalRegion.getByRole("switch", {
+		name: "Enabled",
+		exact: true,
+	});
+	await allAgents.click();
+	await globalRegion.getByRole("button", { name: "Save" }).click();
+	await expect(page.getByText("The server stays in the library")).toBeVisible();
+	await expect(page.getByRole("button", { name: /github.*Off/ })).toBeVisible();
+	await expect(allAgents).not.toBeChecked();
+	await expect(globalUrl).toHaveValue("https://new.example/github");
+
+	await allAgents.click();
+	await globalRegion.getByRole("button", { name: "Save" }).click();
+	await expect(
+		page.getByRole("button", { name: /github.*Claude Code, Codex/ }),
+	).toBeVisible();
+	const names = await page.evaluate(() =>
+		(window as unknown as { __saved: SavedRequest[] }).__saved
+			.slice(4)
+			.map((item) => item.names),
+	);
+	expect(names).toEqual([[], [], ["github"], ["github"]]);
 });

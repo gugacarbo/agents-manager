@@ -55,8 +55,12 @@ export function McpsPage() {
 		);
 	}, [destinations, activeScope]);
 	const catalog = useMemo(
-		() => buildCatalog(scopedDestinations),
-		[scopedDestinations],
+		() =>
+			buildCatalog(
+				scopedDestinations,
+				activeScope === "global" ? mcps.library : [],
+			),
+		[scopedDestinations, activeScope, mcps.library],
 	);
 	const entries = useMemo(
 		() => filterCatalog(catalog, search),
@@ -138,6 +142,7 @@ export function McpsPage() {
 			key={mode?.kind === "new" ? `new-${mode.draft}` : "server"}
 			scope={activeScope === "global" ? "global" : "agent"}
 			entry={activeEntry}
+			names={catalog.map((entry) => entry.name)}
 			destinations={scopedDestinations}
 			selectedDestinationId={selectedDestinationId}
 			pending={mcps.pending}

@@ -23,6 +23,11 @@ const mocks = vi.hoisted(() => ({
 	listForScope: vi.fn(),
 	read: vi.fn(),
 	save: vi.fn(),
+	librarySource: vi.fn(),
+	libraryList: vi.fn(),
+	libraryRead: vi.fn(),
+	librarySave: vi.fn(),
+	libraryDelete: vi.fn(),
 	message: vi.fn((error: unknown) =>
 		error instanceof Error ? error.message : String(error),
 	),
@@ -37,6 +42,16 @@ vi.mock("@/lib/ipc/agents", () => ({
 }));
 vi.mock("@/lib/ipc/projects", () => ({
 	projects: { list: () => mocks.listProjects() },
+}));
+vi.mock("@/lib/ipc/library", () => ({
+	libraryItemsQueryKey: ["library-items"],
+	library: {
+		getSource: () => mocks.librarySource(),
+		list: () => mocks.libraryList(),
+		read: (id: string) => mocks.libraryRead(id),
+		save: (request: unknown) => mocks.librarySave(request),
+		delete: (id: string) => mocks.libraryDelete(id),
+	},
 }));
 vi.mock("@/lib/ipc/configs", () => ({
 	configs: {
@@ -256,6 +271,11 @@ beforeEach(() => {
 		},
 	);
 	mocks.save.mockReset().mockResolvedValue({ sha256: "new", backupPath: null });
+	mocks.librarySource.mockReset().mockResolvedValue({ kind: "local" });
+	mocks.libraryList.mockReset().mockResolvedValue([]);
+	mocks.libraryRead.mockReset();
+	mocks.librarySave.mockReset().mockResolvedValue({});
+	mocks.libraryDelete.mockReset().mockResolvedValue(null);
 	mocks.message.mockClear();
 	mocks.isExternalConflict.mockReset().mockReturnValue(false);
 	mocks.toast.success.mockReset();
@@ -604,26 +624,129 @@ describe("McpsPage", () => {
 		expect(request.mcpServers.map(({ name }) => name)).toEqual(["sentry"]);
 	});
 
-	it("asks before removing the server from its last agent", async () => {
+	it("keeps a server in the library before its last agent drops it", async () => {
+		overrideDocument(
+			codexGlobal,
+			codexContent.replace(
+				'url = "https://sentry.example/sse"',
+				'url = "https://sentry.example/sse"\nstartup_timeout_sec = 20',
+			),
+		);
 		renderPage();
 		fireEvent.click(await screen.findByRole("button", { name: /sentry/ }));
 		fireEvent.click(
 			await screen.findByRole("switch", { name: "Enabled in Codex" }),
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		expect(
-			await screen.findByText("Remove sentry from all agents?"),
-		).toBeVisible();
-		expect(mocks.save).not.toHaveBeenCalled();
-		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
 
 		await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-		const request = mocks.save.mock.calls[0]?.[0] as {
-			path: string;
-			mcpServers: Array<{ name: string }>;
+		const kept = mocks.librarySave.mock.calls[0]?.[0] as {
+			name: string;
+			content: string;
+			confirmLiteralSecrets: boolean;
 		};
-		expect(request.path).toBe(codexGlobal);
-		expect(request.mcpServers.map(({ name }) => name)).toEqual(["github"]);
+		expect(kept).toMatchObject({ name: "sentry", confirmLiteralSecrets: true });
+		expect(JSON.parse(kept.content)).toEqual({
+			mcpServers: {
+				sentry: {
+					url: "https://sentry.example/sse",
+					startup_timeout_sec: 20,
+					env: {},
+				},
+			},
+		});
+		expect(nth(mocks.librarySave.mock.invocationCallOrder, 0)).toBeLessThan(
+			nth(mocks.save.mock.invocationCallOrder, 0),
+		);
+	});
+
+	it("does not touch the agent files when the library refuses", async () => {
+		mocks.librarySave.mockRejectedValue(new Error("offline"));
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: /sentry/ }));
+		fireEvent.click(
+			await screen.findByRole("switch", { name: "Enabled in Codex" }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(mocks.toast.error).toHaveBeenCalledWith("offline"),
+		);
+		expect(mocks.save).not.toHaveBeenCalled();
+	});
+
+	it("does not confirm literal secrets for a library on an SSH host", async () => {
+		mocks.librarySource.mockResolvedValue({ kind: "ssh" });
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: /sentry/ }));
+		fireEvent.click(
+			await screen.findByRole("switch", { name: "Enabled in Codex" }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(mocks.librarySave).toHaveBeenCalledWith(
+				expect.objectContaining({ confirmLiteralSecrets: false }),
+			),
+		);
+	});
+
+	function keepInLibrary() {
+		mocks.libraryList.mockResolvedValue([
+			{ id: "mcps--linear", category: "mcps", name: "linear" },
+			{ id: "rules--x", category: "rules", name: "x" },
+		]);
+		mocks.libraryRead.mockResolvedValue({
+			content: JSON.stringify({
+				mcpServers: { linear: { url: "https://linear.example/mcp" } },
+			}),
+		});
+	}
+
+	it("lists a server only the library has and turns it back on", async () => {
+		keepInLibrary();
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: /linear.*Off/ }));
+		await screen.findByRole("heading", { level: 2, name: "linear" });
+		expect(screen.getByRole("switch", { name: "Enabled" })).not.toBeChecked();
+		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+		fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
+		expect(screen.getAllByText("Will be added")).toHaveLength(2);
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+		expect(mocks.librarySave).not.toHaveBeenCalled();
+	});
+
+	it("edits a server that only the library has", async () => {
+		keepInLibrary();
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: /linear/ }));
+		await screen.findByRole("heading", { level: 2, name: "linear" });
+		fireEvent.change(screen.getByLabelText("URL"), {
+			target: { value: "https://new.example/mcp" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(mocks.librarySave).toHaveBeenCalledWith(
+				expect.objectContaining({
+					itemId: "mcps--linear",
+					content: expect.stringContaining("https://new.example/mcp"),
+				}),
+			),
+		);
+		expect(mocks.save).not.toHaveBeenCalled();
+	});
+
+	it("deletes the library copy when the server is removed", async () => {
+		keepInLibrary();
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: /linear/ }));
+		await screen.findByRole("heading", { level: 2, name: "linear" });
+		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+		await screen.findByText("Remove linear from all agents?");
+		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+		await waitFor(() =>
+			expect(mocks.libraryDelete).toHaveBeenCalledWith("mcps--linear"),
+		);
 	});
 
 	it("leaves a server that was already disabled in the file alone", async () => {
@@ -640,18 +763,28 @@ describe("McpsPage", () => {
 		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 	});
 
-	it("asks before removing through the switch of an agent tab", async () => {
+	it("keeps the last definition when an agent tab turns it off", async () => {
+		renderPage();
+		await screen.findByRole("button", { name: /github/ });
+		selectTab("Codex");
+		fireEvent.click(await screen.findByRole("button", { name: /sentry/ }));
+		await screen.findByRole("heading", { level: 2, name: "sentry" });
+		fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
+		expect(screen.getByText("Will be removed")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+		expect(mocks.librarySave).toHaveBeenCalledTimes(1);
+	});
+
+	it("skips the library when another agent still has the server", async () => {
 		renderPage();
 		await screen.findByRole("button", { name: /github/ });
 		selectTab("Codex");
 		await selectGithub();
 		fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
-		expect(screen.getByText("Will be removed")).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		expect(
-			await screen.findByText("Remove github from Codex · Global?"),
-		).toBeVisible();
-		expect(mocks.save).not.toHaveBeenCalled();
+		await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+		expect(mocks.librarySave).not.toHaveBeenCalled();
 	});
 
 	it("enables Claude Code by clearing its deny list entry", async () => {

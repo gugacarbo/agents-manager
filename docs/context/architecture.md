@@ -20,7 +20,9 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   para **Claude Code**, **Codex** e **Antigravity** (`claude_code.rs`, `codex.rs`,
   `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem diretórios base por parâmetro
   (`&Path`) e nunca leem `$HOME` diretamente.
-- Na tela MCPs, desligar um servidor o remove do arquivo do agente. O estado "desativado" que já
+- Na tela MCPs, desligar um servidor o remove do arquivo do agente. Antes de sair do último agente,
+  a definição vai para a biblioteca (`src/features/mcps/mcp-library.ts`), e a lista une arquivos e
+  biblioteca. Só "Remover" no escopo Global apaga também a cópia. O estado "desativado" que já
   estiver nos arquivos é lido no formato nativo: Codex lê `enabled = false`; Antigravity só lê
   `disabled: true`; Claude Code ignora ambos e só respeita `deniedMcpServers` no `settings.json` do
   mesmo escopo (`src/features/mcps/mcp-deny.ts`).

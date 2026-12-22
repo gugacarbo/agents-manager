@@ -5,7 +5,8 @@ import { type Project, projects } from "@/lib/ipc/projects";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { parseStructured, type Server } from "@/lib/utils/structured";
 import { applyDenied, type McpDenyFile, parseDenyFile } from "./mcp-deny";
-import { buildPreviewSnapshot } from "./mcp-preview";
+import type { McpLibraryServer } from "./mcp-library";
+import { buildPreviewSnapshot, isDevPreviewEnabled } from "./mcp-preview";
 
 type McpAgentKind = AgentSummary["kind"];
 type McpScope = "global" | "project";
@@ -40,6 +41,8 @@ export interface McpCatalogEntry {
 	locations: McpLocation[];
 	transports: Array<Server["transport"]>;
 	detail: string;
+	/** Set when the app's library also keeps this server. */
+	library?: McpLibraryServer;
 }
 
 export interface McpSnapshot {
@@ -59,13 +62,6 @@ export const mcpsQueryKey = ["mcps", "snapshot"] as const;
 
 function emptySnapshot(): McpSnapshot {
 	return { agents: [], projects: [], destinations: [], preview: false };
-}
-
-function isDevPreviewEnabled(): boolean {
-	if (typeof window === "undefined" || !import.meta.env.DEV) {
-		return false;
-	}
-	return new URLSearchParams(window.location.search).has("preview");
 }
 
 function destinationId(plan: DestinationPlan): string {
@@ -207,8 +203,10 @@ function serverDetail(server: Server): string {
 
 export function buildCatalog(
 	destinations: McpDestination[],
+	library: McpLibraryServer[] = [],
 ): McpCatalogEntry[] {
 	const grouped = new Map<string, McpLocation[]>();
+	for (const { server } of library) grouped.set(server.name, []);
 	for (const destination of destinations) {
 		for (const server of destination.servers) {
 			const locations = grouped.get(server.name) ?? [];
@@ -217,19 +215,23 @@ export function buildCatalog(
 		}
 	}
 	return [...grouped.entries()]
-		.map(([name, locations]) => ({
-			name,
-			locations,
-			transports: [...new Set(locations.map(({ server }) => server.transport))],
-			detail: serverDetail(
-				locations[0]?.server ?? {
-					name,
-					transport: "stdio",
-					env: [],
-					enabled: true,
-				},
-			),
-		}))
+		.map(([name, locations]) => {
+			const kept = library.find((item) => item.server.name === name);
+			const server = locations[0]?.server ?? kept?.server;
+			return {
+				name,
+				locations,
+				transports: [
+					...new Set(
+						[...locations, ...(kept ? [kept] : [])].map(
+							(item) => item.server.transport,
+						),
+					),
+				],
+				detail: server ? serverDetail(server) : "",
+				library: kept,
+			};
+		})
 		.sort((a, b) => {
 			const left = a.name.toLowerCase();
 			const right = b.name.toLowerCase();

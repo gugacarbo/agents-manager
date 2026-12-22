@@ -7,6 +7,8 @@ import {
 	isExternalConflict,
 	structuredConfigs,
 } from "@/lib/ipc/configs";
+import { errorCode } from "@/lib/ipc/ipc-errors";
+import { library, libraryItemsQueryKey } from "@/lib/ipc/library";
 import type { Server } from "@/lib/utils/structured";
 import {
 	loadMcpSnapshot,
@@ -15,6 +17,12 @@ import {
 	mcpsQueryKey,
 } from "./mcp-data";
 import { denyKey, nextDenied } from "./mcp-deny";
+import {
+	loadMcpLibrary,
+	mcpLibraryQueryKey,
+	rawServer,
+	saveToLibrary,
+} from "./mcp-library";
 import {
 	changesFile,
 	destinationLabel,
@@ -82,9 +90,19 @@ export function useMcps() {
 		staleTime: 30_000,
 	});
 	const snapshot: McpSnapshot | null = query.data ?? null;
+	// Separate query: an SSH library may be slow or offline.
+	const libraryQuery = useQuery({
+		queryKey: mcpLibraryQueryKey,
+		queryFn: loadMcpLibrary,
+		staleTime: 30_000,
+	});
 
 	const refresh = useCallback(async () => {
-		await queryClient.invalidateQueries({ queryKey: mcpsQueryKey });
+		await Promise.all([
+			queryClient.invalidateQueries({ queryKey: mcpsQueryKey }),
+			queryClient.invalidateQueries({ queryKey: mcpLibraryQueryKey }),
+		]);
+		void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
 		void queryClient.invalidateQueries({ queryKey: ["configs"] });
 	}, [queryClient]);
 
@@ -130,12 +148,43 @@ export function useMcps() {
 		}
 	}
 
-	async function runSave(requests: SaveRequest[], successMessage: string) {
+	/** Keeps the definition in the app before the last agent file drops it. */
+	async function keepInLibrary(
+		server: Server,
+		originalName: string | undefined,
+		source: McpDestination | undefined,
+	) {
+		const { data } = await libraryQuery.refetch({ throwOnError: true });
+		const kept = data?.find(
+			(item) => item.server.name === (originalName ?? server.name),
+		);
+		try {
+			await saveToLibrary(
+				server,
+				source ? rawServer(source, originalName) : (kept?.raw ?? {}),
+				kept?.itemId,
+			);
+		} catch (err) {
+			if (errorCode(err) !== "SecretConfirmationRequired") throw err;
+			throw new Error(t("mcps.libraryremotesecrets"));
+		}
+	}
+
+	async function runSave(
+		requests: SaveRequest[],
+		successMessage: string,
+		hooks: {
+			before?: () => Promise<unknown>;
+			after?: () => Promise<unknown>;
+		} = {},
+	) {
 		setPending(true);
 		setActionError("");
 		setConflict(false);
 		try {
+			await hooks.before?.();
 			await saveFiles(requests);
+			await hooks.after?.();
 			toast.success(successMessage);
 			await refresh();
 			return true;
@@ -191,6 +240,22 @@ export function useMcps() {
 						: upsertServer(destination.servers, input.originalName, server),
 			};
 		});
+		const holder = targets.find((destination) =>
+			destination.servers.some((item) => item.name === input.originalName),
+		);
+		if (!targets.some(({ id }) => input.enabledIn[id])) {
+			const stays = targets.some((destination) =>
+				destination.servers.some(
+					(item) => item.name === input.originalName && !item.enabled,
+				),
+			);
+			// Off everywhere: the app keeps what no agent file will have.
+			if (!stays) {
+				return runSave(requests, t("mcps.keptinlibrary"), {
+					before: () => keepInLibrary(input.server, input.originalName, holder),
+				});
+			}
+		}
 		return runSave(
 			requests,
 			requests.length === targets.length
@@ -240,7 +305,8 @@ export function useMcps() {
 				destination.scope === "global" &&
 				destination.servers.some((server) => server.name === name),
 		);
-		if (targets.length === 0) return false;
+		const kept = libraryQuery.data?.find((item) => item.server.name === name);
+		if (targets.length === 0 && !kept) return false;
 		const blocked = targets.filter(
 			(destination) => !isDestinationEditable(destination),
 		);
@@ -258,12 +324,15 @@ export function useMcps() {
 				servers: removeServer(destination.servers, name),
 			})),
 			t("mcps.removed"),
+			{ after: async () => kept && library.delete(kept.itemId) },
 		);
 	}
 
+	/** `keep`: switched off, so the last definition goes to the library. */
 	async function removeFromDestination(
 		destinationId: string,
 		name: string,
+		keep = false,
 	): Promise<boolean> {
 		const destination = snapshot?.destinations.find(
 			(item) => item.id === destinationId,
@@ -274,6 +343,15 @@ export function useMcps() {
 			fail(blocked);
 			return false;
 		}
+		const server = destination.servers.find((item) => item.name === name);
+		const keepsLast =
+			keep &&
+			!snapshot?.destinations.some(
+				(item) =>
+					item.id !== destinationId &&
+					item.scope === "global" &&
+					item.servers.some((other) => other.name === name),
+			);
 		return runSave(
 			[
 				{
@@ -281,7 +359,11 @@ export function useMcps() {
 					servers: removeServer(destination.servers, name),
 				},
 			],
-			t("mcps.removed"),
+			keepsLast ? t("mcps.keptinlibrary") : t("mcps.removed"),
+			{
+				before: async () =>
+					keepsLast && server && keepInLibrary(server, name, destination),
+			},
 		);
 	}
 
@@ -293,6 +375,7 @@ export function useMcps() {
 
 	return {
 		snapshot,
+		library: libraryQuery.data ?? [],
 		loading: query.isPending,
 		error: query.isError ? configs.message(query.error) : "",
 		actionError,

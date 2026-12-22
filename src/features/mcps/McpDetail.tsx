@@ -7,6 +7,7 @@ import { serverSignature } from "./mcp-validation";
 interface McpDetailProps {
 	scope: "global" | "agent";
 	entry: McpCatalogEntry | null;
+	names: string[];
 	destinations: McpDestination[];
 	selectedDestinationId: string;
 	pending: boolean;
@@ -26,6 +27,7 @@ interface McpDetailProps {
 	onRemoveDestination: (
 		destinationId: string,
 		name: string,
+		keep?: boolean,
 	) => Promise<boolean>;
 	onSavedName: (name: string) => void;
 	onDirtyChange: (dirty: boolean) => void;
@@ -34,6 +36,7 @@ interface McpDetailProps {
 export function McpDetail({
 	scope,
 	entry,
+	names,
 	destinations,
 	selectedDestinationId,
 	pending,
@@ -45,7 +48,7 @@ export function McpDetail({
 	onSavedName,
 	onDirtyChange,
 }: McpDetailProps) {
-	const baseServer = entry?.locations[0]?.server;
+	const baseServer = entry?.locations[0]?.server ?? entry?.library?.server;
 	const selectedName = entry?.name ?? null;
 	const activeDestination =
 		scope === "agent"
@@ -67,6 +70,9 @@ export function McpDetail({
 			({ destination, server }) =>
 				`${destination.id}:${serverSignature(server)}`,
 		) ?? []),
+		entry?.locations.length === 0 && baseServer
+			? serverSignature(baseServer)
+			: "",
 	].join("|");
 	const destinationKey = activeDestination
 		? `${selectedName ?? "new"}:${activeDestination.id}:${
@@ -84,6 +90,7 @@ export function McpDetail({
 				<McpGlobalSection
 					key={globalKey}
 					server={baseServer}
+					names={names}
 					destinations={destinations}
 					pending={pending}
 					onSave={onSaveGlobal}

@@ -42,7 +42,11 @@ interface McpDestinationSectionProps {
 		server: Server;
 		originalName?: string;
 	}) => Promise<boolean>;
-	onRemove: (destinationId: string, name: string) => Promise<boolean>;
+	onRemove: (
+		destinationId: string,
+		name: string,
+		keep?: boolean,
+	) => Promise<boolean>;
 	onSavedName: (name: string) => void;
 	onDirtyChange: (dirty: boolean) => void;
 }
@@ -91,8 +95,8 @@ export function McpDestinationSection({
 			});
 
 	async function handleSave() {
-		if (removes) {
-			setConfirmOpen(true);
+		if (removes && originalName) {
+			await onRemove(destination.id, originalName, true);
 			return;
 		}
 		const result = validateServer(

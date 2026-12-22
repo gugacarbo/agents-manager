@@ -38,7 +38,8 @@ related_targets: []
    `Adicione um servidor para configurá-lo em todos os agentes instalados.`; salvar `Save` /
    `Salvar`, remover `Remove` / `Remover`, ambos no cabeçalho do editor, junto do switch `Enabled` /
    `Ativado` (todos os agentes); cada agente tem o próprio switch na linha do seu arquivo. Desligar
-   remove o servidor do arquivo ao salvar; se nenhum agente ficar com ele, salvar pede confirmação.
+   remove o servidor do arquivo ao salvar; se nenhum agente ficar com ele, a definição vai para a
+   biblioteca do app e o servidor segue na lista como `Off` / `Desativado`.
 5. Patterns reutilizados: `PageShell`, `ActionToolbar`, `SectionCard`, `SplitWorkspace`,
    `ConfirmDialog`, `EmptyState`, `ErrorState`, `LoadingState`, `ListRow` (onde couber), mais
    primitivas shadcn `Button`, `Input`, `Textarea`, `Select`, `Switch`, `Badge`, `Alert`, `Toggle`.

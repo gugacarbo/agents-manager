@@ -54,7 +54,7 @@ export function McpCatalog({
 						>
 							<span className="wrap-anywhere">{entry.name}</span>
 							<span className="text-xs font-normal text-muted-foreground wrap-anywhere">
-								{places}
+								{places || t("mcps.off")}
 							</span>
 						</Button>
 					</li>

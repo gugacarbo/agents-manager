@@ -1,5 +1,6 @@
 import { parseStructured } from "@/lib/utils/structured";
 import type { McpDestination, McpFormat, McpSnapshot } from "./mcp-data";
+import type { McpLibraryServer } from "./mcp-library";
 
 function jsonContent(value: unknown): string {
 	return JSON.stringify(value, null, 2);
@@ -41,6 +42,29 @@ function destination(input: {
 					}
 				: undefined,
 	};
+}
+
+export function isDevPreviewEnabled(): boolean {
+	if (typeof window === "undefined" || !import.meta.env.DEV) {
+		return false;
+	}
+	return new URLSearchParams(window.location.search).has("preview");
+}
+
+export function previewLibrary(): McpLibraryServer[] {
+	return [
+		{
+			itemId: "mcps--linear",
+			server: {
+				name: "linear",
+				transport: "http",
+				url: "https://mcp.linear.app/mcp",
+				env: [],
+				enabled: false,
+			},
+			raw: {},
+		},
+	];
 }
 
 export function buildPreviewSnapshot(): McpSnapshot {

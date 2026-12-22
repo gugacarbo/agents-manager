@@ -38,6 +38,7 @@ function initialEnabled(
 
 interface McpGlobalSectionProps {
 	server?: Server;
+	names: string[];
 	destinations: McpDestination[];
 	pending: boolean;
 	onSave: (input: {
@@ -52,6 +53,7 @@ interface McpGlobalSectionProps {
 
 export function McpGlobalSection({
 	server,
+	names,
 	destinations,
 	pending,
 	onSave,
@@ -78,11 +80,6 @@ export function McpGlobalSection({
 	const blocked = destinations.filter(
 		(destination) => !isDestinationEditable(destination),
 	);
-	const existingNames = new Set(
-		destinations.flatMap((destination) =>
-			destination.servers.map((item) => item.name),
-		),
-	);
 	const diverges = Boolean(
 		server &&
 			destinations.some((destination) =>
@@ -94,12 +91,6 @@ export function McpGlobalSection({
 	const sourceAgent = destinations.find((destination) =>
 		destination.servers.some((item) => item.name === originalName),
 	)?.agentName;
-	const canRemove = Boolean(
-		originalName &&
-			destinations.some((destination) =>
-				destination.servers.some((item) => item.name === originalName),
-			),
-	);
 	const unavailable = blocked.length > 0 || destinations.length === 0;
 	const fieldsDisabled = pending || unavailable;
 	const targets = destinations.map((destination) => {
@@ -110,21 +101,22 @@ export function McpGlobalSection({
 			status: writeStatus(destination, { ...draft, enabled }, originalName),
 		};
 	});
-	const hasChanges = targets.some(({ status }) => changesFile(status));
-	// Nothing would keep the definition: saving is the same as removing it.
-	const removesLast =
-		targets.some(({ status }) => status === "remove") &&
-		targets.every(({ status }) => status === "remove" || status === "absent");
-
-	/** Turning everything on only reaches agents that already have the server. */
+	// Off everywhere, only the app's library holds the definition to edit.
+	const onlyInLibrary = targets.every(({ status }) => status === "absent");
+	const hasChanges =
+		targets.some(({ status }) => changesFile(status)) ||
+		(onlyInLibrary && (!server || !sameDefinition(server, draft)));
+	/** Turning on reaches the agents that have the server, or all if none does. */
 	function setAllEnabled(enabled: boolean) {
+		const holders = destinations.filter(({ servers }) =>
+			servers.some((item) => item.name === originalName),
+		);
 		setEnabledIn((current) =>
 			Object.fromEntries(
-				destinations.map(({ id, servers }) => {
+				destinations.map((destination) => {
+					const { id } = destination;
 					const reachable =
-						!enabled ||
-						!originalName ||
-						servers.some((item) => item.name === originalName);
+						!enabled || holders.length === 0 || holders.includes(destination);
 					return [id, reachable ? enabled : (current[id] ?? false)];
 				}),
 			),
@@ -132,11 +124,11 @@ export function McpGlobalSection({
 	}
 
 	async function handleSave() {
-		if (removesLast) {
-			setConfirmOpen(true);
-			return;
-		}
-		const result = validateServer(draft, { existingNames, originalName }, t);
+		const result = validateServer(
+			draft,
+			{ existingNames: names, originalName },
+			t,
+		);
 		setErrors(result.errors);
 		if (hasErrors(result.errors)) return;
 		const ok = await onSave({
@@ -165,7 +157,7 @@ export function McpGlobalSection({
 			enabledDisabled={fieldsDisabled}
 			onEnabledChange={setAllEnabled}
 			onSave={() => void handleSave()}
-			onRemove={canRemove ? () => setConfirmOpen(true) : undefined}
+			onRemove={originalName ? () => setConfirmOpen(true) : undefined}
 		>
 			<div className="space-y-3 border-b border-border px-4 py-3 empty:hidden sm:px-5">
 				<McpWriteTargets
