@@ -21,11 +21,11 @@ export function ListRow({
 	return (
 		<div
 			className={cn(
-				"flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6",
+				"flex flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6",
 				className,
 			)}
 		>
-			<div className="flex min-w-0 flex-1 items-center gap-3">
+			<div className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:flex-1">
 				{leading ? <div className="shrink-0">{leading}</div> : null}
 				<div className="min-w-0 flex-1">
 					<div className="wrap-break-word text-sm font-medium text-foreground">
@@ -39,7 +39,7 @@ export function ListRow({
 				</div>
 			</div>
 			{meta || actions ? (
-				<div className="flex shrink-0 flex-wrap items-center gap-3">
+				<div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:shrink-0 sm:justify-end">
 					{meta ? (
 						<div className="text-xs text-muted-foreground">{meta}</div>
 					) : null}
