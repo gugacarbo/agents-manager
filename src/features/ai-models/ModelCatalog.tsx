@@ -92,6 +92,7 @@ export function ModelCatalog({
 			title={t("aiModels.catalog")}
 			meta={t("aiModels.resultCount", { count: models.length })}
 			flush
+			className="min-w-0 overflow-x-clip"
 		>
 			{models.length === 0 ? (
 				<p className="p-4 text-sm text-muted-foreground">
