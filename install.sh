@@ -107,6 +107,10 @@ if [[ "${UNINSTALL}" == 1 ]]; then
         update-desktop-database "${XDG_DATA_HOME:-${HOME}/.local/share}/applications" 2> /dev/null || true
       fi
       log "Removed ${BIN_PATH} and desktop entry."
+      # The .deb belongs to the package manager: never claim it is gone.
+      if dpkg-query -W -f='${Status}' "${APP_NAME}" 2> /dev/null | grep -q "install ok installed"; then
+        log "The .deb package is still installed. Remove it with: sudo apt-get remove ${APP_NAME}"
+      fi
       ;;
     Darwin)
       DEST_DIR="${INSTALL_DIR:-/Applications}"
@@ -266,7 +270,7 @@ EOF
         sudo dpkg -i "${DEB_PATH}"
       fi
       log "Installed ${APP_NAME} ${RELEASE_TAG:-} via .deb package."
-      log "Note: .deb installations do not auto-update in-place; re-run this script to update."
+      log "Note: in-app updates of the .deb package may ask for administrator privileges."
       ;;
     *)
       fail "Unsupported Linux format: ${LINUX_FORMAT} (use 'appimage' or 'deb')."
