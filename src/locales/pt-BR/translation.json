@@ -1236,6 +1236,16 @@
 		}
 	},
 	"systemMonitor": {
+		"unsaved": {
+			"title": "O histórico não está sendo salvo",
+			"description": "O banco de dados de telemetria não pôde ser aberto ou foi danificado. Este histórico vale só até o app fechar."
+		},
+		"saveError": "Não foi possível salvar a configuração do monitor do sistema. A opção voltou ao valor anterior.",
+		"off": {
+			"title": "O monitor do sistema está desligado",
+			"description": "Nada é registrado enquanto ele estiver desligado. O histórico salvo é mantido.",
+			"turnOn": "Ligar monitor"
+		},
 		"title": "Monitor do sistema",
 		"configure": "Configurar monitor do sistema",
 		"enabled": "Mostrar na barra lateral",

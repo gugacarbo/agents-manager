@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use crate::system_monitor::recorder::RecorderControl;
 use crate::system_monitor::storage::now_ms;
+use crate::system_monitor::switch;
 use crate::system_monitor::{
     SystemMetricsHistoryResponse, SystemMetricsSnapshot, SystemMonitorState, SystemMonitorStorage,
     SystemMonitorStorageInfo,
@@ -57,7 +59,11 @@ pub async fn set_system_monitor_retention(
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMonitorStorageInfo, String> {
     let storage = Arc::clone(&storage);
-    blocking(move || storage.set_retention_days(retention_days, now_ms())).await?
+    blocking(move || {
+        let clock_ms = storage.trusted_clock_ms(now_ms());
+        storage.set_retention_days(retention_days, clock_ms)
+    })
+    .await?
 }
 
 /// Clears all recorded system monitor telemetry samples and compacts the SQLite database.
@@ -68,4 +74,41 @@ pub async fn clear_system_monitor_history(
 ) -> Result<SystemMonitorStorageInfo, String> {
     let storage = Arc::clone(&storage);
     blocking(move || storage.clear_history()).await?
+}
+
+/// Returns whether background system monitor collection is switched on.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_system_monitor_enabled(
+    control: State<'_, Arc<RecorderControl>>,
+) -> Result<bool, String> {
+    Ok(control.is_enabled())
+}
+
+/// Switches background collection on or off and saves the choice. If the save fails, nothing
+/// changes and the error is returned.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_system_monitor_enabled(
+    enabled: bool,
+    storage: State<'_, Arc<SystemMonitorStorage>>,
+    control: State<'_, Arc<RecorderControl>>,
+) -> Result<bool, String> {
+    let storage = Arc::clone(&storage);
+    let control = Arc::clone(&control);
+    blocking(move || switch::set_enabled(&storage, &control, enabled).map(|()| enabled)).await?
+}
+
+/// Applies the localStorage value kept by earlier versions, once. A value already saved wins.
+/// Returns the value in effect.
+#[tauri::command]
+#[specta::specta]
+pub async fn migrate_system_monitor_enabled(
+    enabled: bool,
+    storage: State<'_, Arc<SystemMonitorStorage>>,
+    control: State<'_, Arc<RecorderControl>>,
+) -> Result<bool, String> {
+    let storage = Arc::clone(&storage);
+    let control = Arc::clone(&control);
+    blocking(move || switch::adopt_legacy_enabled(&storage, &control, enabled)).await?
 }

@@ -75,16 +75,30 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 
 ### Preferências e apresentação na UI
 
-- As preferências do System Monitor (`enabled`, toggles individuais para `cpu`, `ram`, `swap`,
-  `gpu`, `network`, `storage`, `power`, e `intervalMs` dentre `1000`, `2000`, `5000`, `10000`) são
+- O interruptor geral do System Monitor (`enabled`) é guardado no backend, na tabela `meta` do
+  `system-monitor.db` (chave `monitor_enabled`, `1` ou `0`), porque o gravador de `SPEC-0022`
+  precisa conhecê-lo antes de qualquer janela abrir. O backend expõe `get_system_monitor_enabled`,
+  `set_system_monitor_enabled` e `migrate_system_monitor_enabled`, todos em
+  `src-tauri/src/commands/system_monitor.rs`. Padrão em instalação nova: ligado.
+- A troca grava primeiro no backend e só então altera o gravador. Se a gravação falhar, o
+  interruptor volta ao valor anterior e um `toast` de erro é exibido.
+- Na primeira carga da UI, um valor `enabled` que versões anteriores deixaram no `localStorage` é
+  entregue ao backend por `migrate_system_monitor_enabled`, e então removido do `localStorage`. Um
+  valor já salvo no backend prevalece sobre o legado. Se a migração falhar, o valor legado é mantido
+  para a próxima inicialização.
+- As demais preferências do System Monitor (toggles individuais para `cpu`, `ram`, `swap`, `gpu`,
+  `network`, `storage`, `power`, e `intervalMs` dentre `1000`, `2000`, `5000`, `10000`) continuam
   persistidas em `localStorage` via hook reativo (`useSyncExternalStore` em
-  `src/lib/hooks/system-monitor-preferences.ts`), com padrão: monitor ativado, todas as 7 métricas
-  habilitadas e intervalo de `2000 ms`.
+  `src/lib/hooks/system-monitor-preferences.ts`), com padrão: todas as 7 métricas habilitadas e
+  intervalo de `2000 ms`.
 - O monitor só aparece no runtime desktop (`isTauriRuntime()`). Fora do desktop (preview web), o
   widget e a seção de Configurações correspondente não executam polling nem exibem erros.
 - Quando `enabled` é `false` ou todas as 7 métricas estão desabilitadas, o polling IPC é
   interrompido (`enabled: false` no TanStack Query). O polling também não roda em segundo plano
-  (`refetchIntervalInBackground: false`).
+  (`refetchIntervalInBackground: false`). Com `enabled` desligado, o gravador de segundo plano
+  também para por completo (ver `SPEC-0022`).
+- Na página `/system-monitor`, com o monitor desligado, um aviso com o botão "Ligar monitor" é
+  exibido acima dos gráficos; o botão chama a mesma troca do interruptor.
 - Toda string visível (rótulos, tooltips, popover, seção em Configurações, busca em Configurações e
   estados indisponíveis) usa chaves em `src/locales/en/translation.json` e
   `src/locales/pt-BR/translation.json`, e todos os números/percentuais/taxas/watts são formatados
@@ -99,7 +113,7 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 | --- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | 1   | O aplicativo inicia no desktop sem preferências salvas                              | Exibir o System Monitor abaixo dos providers favoritos com as 7 métricas habilitadas e atualização a cada 2s.          |
 | 2   | O usuário desativa métricas específicas no popover ou em Configurações              | Ocultar imediatamente apenas as métricas desativadas, refletindo a mesma seleção em ambas as superfícies e ao reabrir. |
-| 3   | O usuário desativa o System Monitor ou desmarca todas as métricas                   | Ocultar o widget na sidebar e interromper completamente as chamadas IPC de polling.                                    |
+| 3   | O usuário desativa o System Monitor ou desmarca todas as métricas                   | Ocultar o widget na sidebar, interromper as chamadas IPC de polling e parar a coleta em segundo plano (`SPEC-0022`).   |
 | 4   | O usuário altera o intervalo de atualização (1s, 2s, 5s ou 10s)                     | Aplicar o novo `refetchInterval` imediatamente e persistir a escolha entre reinicializações.                           |
 | 5   | Um sensor é indisponível ou sem permissão (ex.: sem bateria, sem GPU, `rapl` 0400)  | Exibir estado indisponível (`—` / rótulo traduzido) sem inventar `0%` ou `0 W` e manter demais métricas ativas.        |
 | 6   | Apenas sensores parciais de energia são legíveis (ex.: `amdgpu` sem RAPL/bateria)   | Exibir o total dos sensores legíveis em watts e listar cada fonte ativa no tooltip da métrica de energia.              |
@@ -109,6 +123,10 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 | 10  | A chamada IPC de coleta falha temporariamente                                       | Exibir indicação discreta de indisponibilidade sem quebrar a sidebar nem travar o app, tentando no próximo ciclo.      |
 | 11  | A interface é executada fora do runtime desktop (preview web)                       | Não renderizar o widget desktop na sidebar e não disparar chamadas IPC.                                                |
 | 12  | O idioma alterna entre `en` e `pt-BR`                                               | Atualizar rótulos, tooltips, popover, seção de Configurações e separadores decimais via `Intl.NumberFormat`.           |
+| 13  | O aplicativo reinicia com o monitor desligado                                       | Ler o interruptor salvo no backend antes de abrir janelas, mostrar o widget oculto e manter a coleta parada.           |
+| 14  | Um valor de `enabled` existe no `localStorage` de versão anterior                   | Entregá-lo ao backend uma única vez, remover o valor do `localStorage` e preservar um valor já salvo no backend.       |
+| 15  | A gravação do interruptor falha                                                     | Voltar o interruptor ao valor anterior, exibir o erro em `toast` e não alterar a coleta.                               |
+| 16  | O monitor está desligado e o usuário abre `/system-monitor`                         | Exibir o aviso com o botão "Ligar monitor", que liga o monitor e a coleta sem recarregar a página.                     |
 
 ## Out of scope
 
@@ -128,14 +146,16 @@ energia definidas com o proprietário em 2026-12-15).
 ## Definition of Done
 
 ```bash
-cargo test --workspace system_monitor                                 # exit 0 — casos 5–8: parsers Linux (/proc, sysfs, statvfs), deltas e sensores ausentes
-bun run test:ts -- src/lib/hooks/system-monitor-preferences.test.ts   # exit 0 — casos 1–4: defaults, persistência e reatividade das preferências
-bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx # exit 0 — casos 1–6, 9–12: renderização, popover, colapso, fallback, erro e i18n
-bun run test:ts -- src/components/shell/AppPreferencesMenu.test.tsx   # exit 0 — casos 2–4, 11–12: seção System Monitor em Configurações e busca
-bun run check:guards                                                  # exit 0 — guardrails de arquitetura, UI, tokens, tamanho e i18n
-bun run check                                                         # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
-bun run test:e2e                                                      # exit 0 — regressão visual e acessibilidade (axe-core) em temas claro/escuro e en/pt-BR
-python3 scripts/docs-check                                            # exit 0 — integridade CASA
+cargo test --workspace system_monitor                                          # exit 0 — casos 5–8, 13–15: parsers Linux (/proc, sysfs, statvfs), deltas, sensores ausentes, interruptor persistido e falha de gravação
+bun run test:ts -- src/lib/hooks/system-monitor-preferences.test.ts            # exit 0 — casos 1–4: defaults, persistência e reatividade das preferências
+bun run test:ts -- src/lib/hooks/system-monitor-enabled.test.ts                # exit 0 — casos 3, 13–15: carga do backend, migração única, troca, ordem de gravação e reversão na falha
+bun run test:ts -- src/features/system-monitor/SystemMonitorOffNotice.test.tsx # exit 0 — caso 16: aviso com o botão "Ligar monitor"
+bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx          # exit 0 — casos 1–6, 9–12: renderização, popover, colapso, fallback, erro e i18n
+bun run test:ts -- src/components/shell/AppPreferencesMenu.test.tsx            # exit 0 — casos 2–4, 11–12: seção System Monitor em Configurações e busca
+bun run check:guards                                                           # exit 0 — guardrails de arquitetura, UI, tokens, tamanho e i18n
+bun run check                                                                  # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
+bun run test:e2e                                                               # exit 0 — regressão visual e acessibilidade (axe-core) em temas claro/escuro e en/pt-BR
+python3 scripts/docs-check                                                     # exit 0 — integridade CASA
 ```
 
 ## Human review

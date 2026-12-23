@@ -26,6 +26,7 @@ import {
 } from "@/lib/ipc/system-monitor-schema";
 import { SystemMonitorChartCard } from "./SystemMonitorChartCard";
 import { SystemMonitorKpiStrip } from "./SystemMonitorKpiStrip";
+import { SystemMonitorNotices } from "./SystemMonitorNotices";
 import { SystemMonitorToolbar } from "./SystemMonitorToolbar";
 import {
 	buildSystemMonitorCharts,
@@ -205,6 +206,8 @@ export function SystemMonitorPage({
 					description={t("systemMonitor.page.emptyDescription")}
 				/>
 			) : null}
+
+			<SystemMonitorNotices persistent={storageInfo?.persistent} />
 
 			{points.length > 0 ? (
 				<SystemMonitorKpiStrip points={points} locale={locale} />

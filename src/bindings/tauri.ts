@@ -66,6 +66,18 @@ export const commands = {
 	setSystemMonitorRetention: (retentionDays: number, options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("set_system_monitor_retention", { retentionDays }, options),
 	/**  Clears all recorded system monitor telemetry samples and compacts the SQLite database. */
 	clearSystemMonitorHistory: (options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("clear_system_monitor_history", undefined, options),
+	/**  Returns whether background system monitor collection is switched on. */
+	getSystemMonitorEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_system_monitor_enabled", undefined, options),
+	/**
+	 *  Switches background collection on or off and saves the choice. If the save fails, nothing
+	 *  changes and the error is returned.
+	 */
+	setSystemMonitorEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_system_monitor_enabled", { enabled }, options),
+	/**
+	 *  Applies the localStorage value kept by earlier versions, once. A value already saved wins.
+	 *  Returns the value in effect.
+	 */
+	migrateSystemMonitorEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("migrate_system_monitor_enabled", { enabled }, options),
 	/**  Persists desktop preferences and updates the in-memory tray state immediately. */
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
 	/**  Hides the tray popover and restores focus to the main application window. */
@@ -1506,6 +1518,8 @@ export type SystemMonitorStorageInfo_Deserialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs?: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 export type SystemMonitorStorageInfo_Serialize = {
@@ -1513,6 +1527,8 @@ export type SystemMonitorStorageInfo_Serialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */
