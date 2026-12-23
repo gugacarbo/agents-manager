@@ -14,6 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) struct MutationSnapshot {
     pub(super) dirs: Vec<(PathBuf, HashMap<PathBuf, Vec<u8>>)>,
     pub(super) files: HashMap<PathBuf, Option<Vec<u8>>>,
+    /// Mode and mtime of the captured files, reapplied when they are rewritten.
+    pub(super) meta: HashMap<PathBuf, (fs::Permissions, SystemTime)>,
     pub(super) captured_at: SystemTime,
     pub(super) quarantine_dir: Option<PathBuf>,
 }
@@ -23,6 +25,7 @@ impl Default for MutationSnapshot {
         Self {
             dirs: Vec::new(),
             files: HashMap::new(),
+            meta: HashMap::new(),
             captured_at: UNIX_EPOCH,
             quarantine_dir: None,
         }
@@ -30,6 +33,34 @@ impl Default for MutationSnapshot {
 }
 
 impl MutationSnapshot {
+    /// Captures the files of `dir` that a switch or import can rewrite.
+    pub(super) fn capture_dir(&mut self, dir: PathBuf) {
+        let mut files = HashMap::new();
+        collect_snapshot_files(&dir, &mut files);
+        for path in files.keys() {
+            if let Ok(meta) = fs::metadata(path)
+                && let Ok(modified) = meta.modified()
+            {
+                self.meta
+                    .insert(path.clone(), (meta.permissions(), modified));
+            }
+        }
+        self.dirs.push((dir, files));
+    }
+
+    /// Writes a captured file back with the mode and mtime it had.
+    fn rewrite(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_file_atomic(path, bytes)?;
+        if let Some((permissions, modified)) = self.meta.get(path) {
+            File::options()
+                .write(true)
+                .open(path)?
+                .set_modified(*modified)?;
+            fs::set_permissions(path, permissions.clone())?;
+        }
+        Ok(())
+    }
+
     fn quarantine_root(&self) -> PathBuf {
         if let Some(dir) = &self.quarantine_dir {
             return dir.clone();
@@ -177,6 +208,9 @@ impl MutationSnapshot {
                     .join(index.to_string())
                     .join(".overwritten")
                     .join(relative);
+                if fs::read(path).is_ok_and(|current| current == *bytes) {
+                    continue;
+                }
                 if let Err(err) = self.preserve_current_if_different(&dest, path, bytes) {
                     // Never overwrite the live path when preserving its
                     // diverged contents failed: rewriting it would destroy
@@ -184,7 +218,7 @@ impl MutationSnapshot {
                     errors.push(err);
                     continue;
                 }
-                if let Err(err) = write_file_atomic(path, bytes) {
+                if let Err(err) = self.rewrite(path, bytes) {
                     errors.push(err);
                 }
             }
@@ -199,6 +233,9 @@ impl MutationSnapshot {
                     .join("files")
                     .join(".overwritten")
                     .join(format!("{index}-{name}"));
+                if fs::read(path).is_ok_and(|current| current == *bytes) {
+                    continue;
+                }
                 if let Err(err) = self.preserve_current_if_different(&dest, path, bytes) {
                     // Same guard as the dirs lane: do not overwrite the
                     // live path without a preserved copy of its contents.
@@ -426,6 +463,16 @@ fn collect_snapshot_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Only chat indexes and project lists are written by a switch or import; the
+/// rest of those trees (uploads, outputs) can be huge and is never touched.
+fn is_mutable_file(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        name == "spaces.json"
+            || name == "archived-sessions.idx"
+            || (name.starts_with("local_") && name.ends_with(".json"))
+    })
+}
+
 /// Recursively collects regular files under `dir` (symlinks are not followed).
 pub(super) fn collect_snapshot_files(dir: &Path, out: &mut HashMap<PathBuf, Vec<u8>>) {
     let mut stack = vec![dir.to_path_buf()];
@@ -441,6 +488,7 @@ pub(super) fn collect_snapshot_files(dir: &Path, out: &mut HashMap<PathBuf, Vec<
             if file_type.is_dir() {
                 stack.push(path);
             } else if file_type.is_file()
+                && is_mutable_file(&entry.file_name())
                 && let Ok(bytes) = fs::read(&path)
             {
                 out.insert(path, bytes);

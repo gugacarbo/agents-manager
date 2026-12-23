@@ -106,10 +106,18 @@ pub fn restore_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> 
     files.extend(desktop.cookie_files());
     for file in files {
         if let Some(name) = file.file_name() {
-            copy_file(&dir.join(name), &file)?;
+            let saved = dir.join(name);
+            // Leave unchanged files alone: rewriting would drop their mode.
+            if !same_contents(&saved, &file) {
+                copy_file(&saved, &file)?;
+            }
         }
     }
     Ok(())
+}
+
+fn same_contents(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn prune_backups(root: &Path) {

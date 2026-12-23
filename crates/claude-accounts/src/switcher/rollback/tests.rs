@@ -46,6 +46,7 @@ fn mutation_snapshot_quarantines_files_created_during_mutation() {
     let quarantine = root.path().join("quarantine-bucket");
 
     let snapshot = MutationSnapshot {
+        meta: HashMap::new(),
         captured_at: SystemTime::now(),
         quarantine_dir: Some(quarantine.clone()),
         dirs: vec![(
@@ -175,6 +176,7 @@ fn mutation_snapshot_quarantines_symlinks_and_empty_dirs_created_during_mutation
     fs::write(&existing, b"original").expect("seed");
     let quarantine = root.path().join("quarantine-bucket");
     let snapshot = MutationSnapshot {
+        meta: HashMap::new(),
         captured_at: SystemTime::now(),
         quarantine_dir: Some(quarantine.clone()),
         dirs: vec![(
@@ -205,6 +207,7 @@ fn mutation_snapshot_restore_is_best_effort_when_one_quarantine_fails() {
     // Block one quarantine dest with a non-empty dir: rename onto it fails.
     fs::create_dir_all(quarantine.join("0/local_blocked.json/sub")).expect("blocking dir");
     let snapshot = MutationSnapshot {
+        meta: HashMap::new(),
         captured_at: SystemTime::now(),
         quarantine_dir: Some(quarantine.clone()),
         dirs: vec![(
@@ -252,6 +255,7 @@ fn mutation_snapshot_restore_skips_overwrite_when_preserve_fails() {
     fs::create_dir_all(quarantine.join("files/.overwritten/0-spaces.json"))
         .expect("blocking files dir");
     let snapshot = MutationSnapshot {
+        meta: HashMap::new(),
         captured_at: SystemTime::now(),
         quarantine_dir: Some(quarantine.clone()),
         dirs: vec![(
@@ -302,4 +306,57 @@ fn quarantine_copy_fallback_copies_verifies_and_removes_origin() {
         fs::read(&dest).expect("dest bytes"),
         b"cross-device payload"
     );
+}
+
+#[test]
+fn capture_and_rollback_ignore_files_a_switch_never_writes() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("acct/org");
+    let upload = dir.join("local_1/uploads/big.bin");
+    fs::create_dir_all(upload.parent().expect("parent")).expect("dir");
+    fs::write(&upload, b"upload").expect("seed");
+    fs::write(dir.join("spaces.json"), b"{}").expect("seed");
+    let mut snapshot = MutationSnapshot {
+        quarantine_dir: Some(root.path().join("quarantine")),
+        ..MutationSnapshot::default()
+    };
+
+    snapshot.capture_dir(dir.clone());
+    assert_eq!(snapshot.dirs[0].1.len(), 1);
+    fs::write(&upload, b"changed").expect("overwrite");
+    snapshot.restore().expect("restore");
+
+    assert_eq!(fs::read(&upload).expect("read"), b"changed");
+}
+
+#[test]
+#[cfg(unix)]
+fn rollback_keeps_mode_and_mtime_of_unchanged_and_changed_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("acct/org");
+    fs::create_dir_all(&dir).expect("dir");
+    let old = UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    let [same, changed] = ["local_same.json", "local_changed.json"].map(|name| {
+        let path = dir.join(name);
+        fs::write(&path, b"original").expect("seed");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("mode");
+        let file = File::options().write(true).open(&path).expect("open");
+        file.set_modified(old).expect("mtime");
+        path
+    });
+    let mut snapshot = MutationSnapshot {
+        quarantine_dir: Some(root.path().join("quarantine")),
+        ..MutationSnapshot::default()
+    };
+    snapshot.capture_dir(dir.clone());
+    fs::write(&changed, b"mutated").expect("mutate");
+
+    snapshot.restore().expect("restore");
+
+    for path in [same, changed] {
+        let meta = fs::metadata(&path).expect("metadata");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o644, "{path:?}");
+        assert_eq!(meta.modified().expect("mtime"), old, "{path:?}");
+    }
 }

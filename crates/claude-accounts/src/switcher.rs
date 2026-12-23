@@ -20,7 +20,7 @@ mod closed;
 mod discovery;
 mod rollback;
 
-use rollback::{MutationSnapshot, collect_snapshot_files, prune_quarantine_buckets};
+use rollback::{MutationSnapshot, prune_quarantine_buckets};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs::{self, File, TryLockError};
@@ -654,9 +654,7 @@ impl ClaudeDesktopSwitcher {
         }
         for root in [self.desktop.sessions_dir(), self.desktop.spaces_dir()] {
             let dir = root.join(&account.uuid).join(&account.org_uuid);
-            let mut files = HashMap::new();
-            collect_snapshot_files(&dir, &mut files);
-            snapshot.dirs.push((dir, files));
+            snapshot.capture_dir(dir);
         }
         let seen = self.spaces_seen_path();
         snapshot.files.insert(seen.clone(), fs::read(&seen).ok());
