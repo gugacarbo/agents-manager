@@ -72,8 +72,12 @@ const BASE_REF = "origin/main";
 /** Extracts the `"path": ceiling` entries from the RUST_SIZE_BASELINE source text. */
 export function parseRustSizeBaseline(source: string): Record<string, number> {
 	const baseline: Record<string, number> = {};
-	for (const match of source.matchAll(/"([^"]+\.rs)":\s*(\d+)/g)) {
-		baseline[match[1]] = Number(match[2]);
+	for (const [, relPath, ceiling] of source.matchAll(
+		/"([^"]+\.rs)":\s*(\d+)/g,
+	)) {
+		if (relPath !== undefined && ceiling !== undefined) {
+			baseline[relPath] = Number(ceiling);
+		}
 	}
 	return baseline;
 }
