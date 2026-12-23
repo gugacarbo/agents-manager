@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import {
 	ConfirmDialog,
 	EmptyState,
@@ -31,8 +30,11 @@ import { SystemMonitorToolbar } from "./SystemMonitorToolbar";
 import {
 	buildSystemMonitorCharts,
 	DEFAULT_RANGE_SECS,
+	isRangeAvailable,
 	MAX_CHART_POINTS,
+	WEEK_RANGE_SECS,
 } from "./system-monitor-charts";
+import { useStorageMutations } from "./use-storage-mutations";
 
 export interface SystemMonitorPageProps {
 	fetchHistory?: (
@@ -55,9 +57,20 @@ export function SystemMonitorPage({
 }: SystemMonitorPageProps) {
 	const { t, i18n } = useTranslation();
 	const locale = i18n.resolvedLanguage ?? "en";
-	const queryClient = useQueryClient();
-	const [rangeSecs, setRangeSecs] = useState(DEFAULT_RANGE_SECS);
+	const [selectedRangeSecs, setRangeSecs] = useState(DEFAULT_RANGE_SECS);
 	const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+	const storageQuery = useQuery({
+		queryKey: systemMonitorStorageQueryKey,
+		queryFn: () => fetchStorageInfo(),
+	});
+	// A shorter retention can remove the selected range.
+	const rangeSecs = isRangeAvailable(
+		selectedRangeSecs,
+		storageQuery.data?.retentionDays,
+	)
+		? selectedRangeSecs
+		: WEEK_RANGE_SECS;
 
 	const historyQuery = useQuery({
 		queryKey: systemMetricsHistoryQueryKey(rangeSecs),
@@ -67,72 +80,10 @@ export function SystemMonitorPage({
 		refetchOnWindowFocus: false,
 	});
 
-	const storageQuery = useQuery({
-		queryKey: systemMonitorStorageQueryKey,
-		queryFn: () => fetchStorageInfo(),
-	});
-
-	const prepareOptimisticStorage = async (
-		updater: (previous: SystemMonitorStorageInfo) => SystemMonitorStorageInfo,
-	) => {
-		await queryClient.cancelQueries({
-			queryKey: systemMonitorStorageQueryKey,
-		});
-		const previous = queryClient.getQueryData<SystemMonitorStorageInfo>(
-			systemMonitorStorageQueryKey,
-		);
-		if (previous) {
-			queryClient.setQueryData(systemMonitorStorageQueryKey, updater(previous));
-		}
-		return { previous };
-	};
-
-	const invalidateStorage = () => {
-		void queryClient.invalidateQueries({
-			queryKey: systemMonitorStorageQueryKey,
-		});
-		void queryClient.invalidateQueries({
-			queryKey: ["system-metrics-history"],
-		});
-	};
-
-	const handleStorageError = (
-		err: unknown,
-		previous?: SystemMonitorStorageInfo,
-	) => {
-		if (previous !== undefined) {
-			queryClient.setQueryData(systemMonitorStorageQueryKey, previous);
-		}
-		toast.error(err instanceof Error ? err.message : String(err));
-	};
-
-	const retentionMutation = useMutation({
-		mutationFn: (days: number) => updateRetention(days),
-		onMutate: (retentionDays) =>
-			prepareOptimisticStorage((previous) => ({ ...previous, retentionDays })),
-		onSuccess: (nextInfo) => {
-			queryClient.setQueryData(systemMonitorStorageQueryKey, nextInfo);
-			toast.success(t("systemMonitor.storage.retentionUpdated"));
-		},
-		onError: (err, _days, context) =>
-			handleStorageError(err, context?.previous),
-		onSettled: invalidateStorage,
-	});
-
-	const clearMutation = useMutation({
-		mutationFn: () => clearHistory(),
-		onMutate: () =>
-			prepareOptimisticStorage((previous) => ({ ...previous, sampleCount: 0 })),
-		onSuccess: (nextInfo) => {
-			setConfirmClearOpen(false);
-			queryClient.setQueryData(systemMonitorStorageQueryKey, nextInfo);
-			toast.success(t("systemMonitor.storage.clearSuccess"));
-		},
-		onError: (err, _variables, context) => {
-			setConfirmClearOpen(false);
-			handleStorageError(err, context?.previous);
-		},
-		onSettled: invalidateStorage,
+	const { retentionMutation, clearMutation } = useStorageMutations({
+		updateRetention,
+		clearHistory,
+		onClearSettled: () => setConfirmClearOpen(false),
 	});
 
 	function handleRefresh() {

@@ -1458,6 +1458,39 @@ export type SyncTarget_Serialize = {
 	strategy: SyncStrategy | null,
 };
 
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks = SystemMetricsHistoryPeaks_Serialize | SystemMetricsHistoryPeaks_Deserialize;
+
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks_Deserialize = {
+	cpuPercent?: number | null,
+	ramPercent?: number | null,
+	swapPercent?: number | null,
+	gpuPercent?: number | null,
+	gpuTempCelsius?: number | null,
+	netRxBytesPerSec?: number | null,
+	netTxBytesPerSec?: number | null,
+	storagePercent?: number | null,
+	storageReadBytesPerSec?: number | null,
+	storageWriteBytesPerSec?: number | null,
+	powerWatts?: number | null,
+};
+
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks_Serialize = {
+	cpuPercent: number | null,
+	ramPercent: number | null,
+	swapPercent: number | null,
+	gpuPercent: number | null,
+	gpuTempCelsius: number | null,
+	netRxBytesPerSec: number | null,
+	netTxBytesPerSec: number | null,
+	storagePercent: number | null,
+	storageReadBytesPerSec: number | null,
+	storageWriteBytesPerSec: number | null,
+	powerWatts: number | null,
+};
+
 export type SystemMetricsHistoryPoint = SystemMetricsHistoryPoint_Serialize | SystemMetricsHistoryPoint_Deserialize;
 
 export type SystemMetricsHistoryPoint_Deserialize = {
@@ -1481,6 +1514,8 @@ export type SystemMetricsHistoryPoint_Deserialize = {
 	storageReadBytesPerSec?: number | null,
 	storageWriteBytesPerSec?: number | null,
 	powerWatts?: number | null,
+	/**  Present when the point stands for more than one sample; the values above are averages. */
+	peaks?: SystemMetricsHistoryPeaks_Deserialize | null,
 };
 
 export type SystemMetricsHistoryPoint_Serialize = {
@@ -1504,6 +1539,8 @@ export type SystemMetricsHistoryPoint_Serialize = {
 	storageReadBytesPerSec: number | null,
 	storageWriteBytesPerSec: number | null,
 	powerWatts: number | null,
+	/**  Present when the point stands for more than one sample; the values above are averages. */
+	peaks: SystemMetricsHistoryPeaks_Serialize | null,
 };
 
 export type SystemMetricsHistoryResponse = SystemMetricsHistoryResponse_Serialize | SystemMetricsHistoryResponse_Deserialize;

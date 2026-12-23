@@ -10,7 +10,12 @@ import {
 } from "@/components/ui/chart";
 import type { SystemMetricsHistoryPoint } from "@/lib/ipc/system-monitor-schema";
 import { cn } from "@/lib/utils/utils";
-import { insertGapPoints } from "./system-monitor-charts";
+import {
+	formatAxisTimestamp,
+	formatTooltipTimestamp,
+	PEAK_SUFFIX,
+	withPeaks,
+} from "./system-monitor-chart-data";
 
 export interface ChartSeriesConfig {
 	dataKey: keyof SystemMetricsHistoryPoint;
@@ -30,30 +35,6 @@ export interface SystemMonitorChartCardProps {
 	rangeSecs: number;
 	meta?: ReactNode;
 	compact?: boolean;
-}
-
-const DAY_IN_SECS = 86_400;
-
-function formatAxisTimestamp(
-	timestampMs: number,
-	locale: string,
-	rangeSecs: number,
-): string {
-	const options: Intl.DateTimeFormatOptions =
-		rangeSecs > DAY_IN_SECS
-			? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
-			: { hour: "2-digit", minute: "2-digit" };
-	return new Intl.DateTimeFormat(locale, options).format(new Date(timestampMs));
-}
-
-function formatTooltipTimestamp(timestampMs: number, locale: string): string {
-	return new Intl.DateTimeFormat(locale, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	}).format(new Date(timestampMs));
 }
 
 /** Reusable time-series area chart card for a single system monitor domain. */
@@ -81,7 +62,7 @@ export function SystemMonitorChartCard({
 		series.map((entry) => [String(entry.dataKey), { label: entry.label }]),
 	);
 
-	const chartData = insertGapPoints(points);
+	const { peakSeries, chartData } = withPeaks(points, series);
 
 	const latestSummary = series
 		.map((entry) => {
@@ -153,9 +134,14 @@ export function SystemMonitorChartCard({
 												: "";
 										}}
 										formatter={(value, name) => {
+											const key = String(name);
+											const isPeak = key.endsWith(PEAK_SUFFIX);
 											const entry = series.find(
-												(item) => String(item.dataKey) === String(name),
+												(item) =>
+													String(item.dataKey) ===
+													(isPeak ? key.slice(0, -PEAK_SUFFIX.length) : key),
 											);
+											const label = entry?.label ?? key;
 											return (
 												<div className="flex flex-1 items-center justify-between gap-3">
 													<span className="flex items-center gap-1.5 text-muted-foreground">
@@ -166,7 +152,9 @@ export function SystemMonitorChartCard({
 															)}
 															aria-hidden="true"
 														/>
-														{entry?.label ?? String(name)}
+														{isPeak
+															? t("systemMonitor.charts.peakOf", { label })
+															: label}
 													</span>
 													<span className="font-mono font-medium text-foreground tabular-nums">
 														{valueFormatter(Number(value))}
@@ -186,6 +174,21 @@ export function SystemMonitorChartCard({
 									fill="currentColor"
 									strokeWidth={2}
 									strokeDasharray={entry.strokeDasharray}
+									dot={false}
+									connectNulls={false}
+									isAnimationActive={false}
+									className={entry.strokeClassName}
+								/>
+							))}
+							{peakSeries.map((entry) => (
+								<Area
+									key={`${entry.dataKey}${PEAK_SUFFIX}`}
+									type="monotone"
+									dataKey={`${entry.dataKey}${PEAK_SUFFIX}`}
+									stroke="currentColor"
+									fill="none"
+									strokeWidth={1}
+									strokeDasharray="2 3"
 									dot={false}
 									connectNulls={false}
 									isAnimationActive={false}
@@ -212,6 +215,11 @@ export function SystemMonitorChartCard({
 								</span>
 							))}
 						</div>
+					) : null}
+					{peakSeries.length > 0 ? (
+						<p className="mt-2 text-xs text-muted-foreground">
+							{t("systemMonitor.charts.peakHint")}
+						</p>
 					) : null}
 				</div>
 			)}

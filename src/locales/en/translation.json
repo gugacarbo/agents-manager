@@ -1299,7 +1299,8 @@
 				"1h": "1h",
 				"6h": "6h",
 				"24h": "24h",
-				"7d": "7d"
+				"7d": "7d",
+				"30d": "30d"
 			},
 			"loading": "Loading telemetry history…",
 			"errorTitle": "Could not load telemetry history",
@@ -1316,6 +1317,8 @@
 			"powerTitle": "Power consumption",
 			"download": "Download",
 			"currentValue": "{{label}}: {{value}}",
+			"peakOf": "{{label}} peak",
+			"peakHint": "Dotted lines: highest reading in each interval",
 			"maxInRange": "Max: {{value}}",
 			"upload": "Upload",
 			"read": "Read",

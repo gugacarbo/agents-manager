@@ -12,8 +12,8 @@ implemented-by: [src-tauri/src/system_monitor, src/features/system-monitor]
 Persistir continuamente as leituras do System Monitor em SQLite embarcado
 (`data_dir()/system-monitor.db`) enquanto o aplicativo desktop estiver rodando, e oferecer uma tela
 dedicada (`/system-monitor`) aberta a partir do widget da sidebar com gráficos interativos por
-métrica, seletor de período (`15m`, `1h`, `6h`, `24h`, `7d`), retenção configurável (padrão 7 dias)
-e ação para limpar o histórico.
+métrica, seletor de período (`15m`, `1h`, `6h`, `24h`, `7d`, `30d`), retenção configurável (padrão 7
+dias), resumo por minuto do histórico com mais de 24 horas e ação para limpar o histórico.
 
 ## Flow
 
@@ -26,10 +26,13 @@ e ação para limpar o histórico.
    compacto (quando a sidebar está recolhida) do System Monitor para navegar até `/system-monitor`.
 3. A tela `/system-monitor` exibe os cartões com gráficos de séries temporais (CPU, RAM & SWAP, GPU,
    Network, Storage e Consumo de energia) filtrados pelo período selecionado (`15m`, `1h`, `6h`,
-   `24h`, `7d`) e atualizados automaticamente enquanto aberta.
+   `24h`, `7d` e, quando a retenção é de 30 dias, `30d`) e atualizados automaticamente enquanto
+   aberta.
 4. O usuário pode ajustar o período de visualização, alterar a retenção (`1`, `7` ou `30` dias) —
    tanto na tela quanto na seção System Monitor de Configurações — ou limpar o histórico completo
    mediante confirmação em `ConfirmDialog`.
+5. Em segundo plano, amostras com mais de 24 horas são trocadas por um resumo por minuto com a média
+   e o pico de cada métrica.
 
 ## Contract
 
@@ -46,11 +49,39 @@ e ação para limpar o histórico.
     `storage_write_bytes_per_sec`, `power_watts` e `power_sources_json`.
   - Tabela `meta`: chave-valor persistindo `retention_days` (padrão `7`, valores aceitos `1`, `7`,
     `30`).
+- Tabela `summaries` (schema `2`): `bucket_ms INTEGER PRIMARY KEY` (início do minuto UTC),
+  `sample_count` e, para cada métrica numérica de `samples`, `<métrica>_sum`, `<métrica>_n`
+  (leituras presentes) e `<métrica>_max`. `power_sources_json` não é resumido. A tabela `samples`
+  não muda.
 - Um gravador em background iniciado em `configure_app` (`src-tauri/src/lib.rs`) coleta e persiste
   amostras (intervalo padrão de gravação de 5 segundos para equilibrar granularidade e tamanho do
   banco) enquanto o processo desktop estiver ativo **e o interruptor do monitor estiver ligado**
   (`src-tauri/src/system_monitor/recorder.rs`). Executa expurgo de amostras anteriores a
   `now - retention_days` periodicamente e na inicialização, inclusive com o monitor desligado.
+- Resumo do histórico (`src-tauri/src/system_monitor/summary.rs`):
+  - Só minutos inteiros que terminam antes de `relógio de retenção - 24 h` são resumidos. Uma thread
+    própria, também com o monitor desligado, roda 2 minutos após o início do app (tempo para o
+    sistema corrigir um relógio errado) e depois a cada 5 minutos. A abertura do banco só cria a
+    tabela; a conversão de um banco existente acontece nessa thread.
+  - Cada lote cobre até 60 minutos (no máximo 720 amostras), em uma transação que soma no resumo e
+    apaga as amostras, com pausa de 20 ms entre lotes. Repetir ou interromper não conta amostra duas
+    vezes nem perde dados. Amostra que chega depois para um minuto já resumido (relógio atrasado) é
+    somada a ele.
+  - A média é a soma dividida pelas leituras presentes (nas taxas, cada leitura vale o mesmo); sem
+    leitura, o valor é nulo, nunca zero. Minuto sem amostras não gera linha.
+  - Ao final, se houver ao menos 1 MiB livre e ele for um quarto do arquivo, `VACUUM` e checkpoint
+    devolvem o espaço ao sistema.
+  - A retenção (`bucket_ms` anterior ao corte) e a limpeza apagam as duas tabelas. `sampleCount`
+    conta as amostras registradas, resumidas ou não; `oldestTimestampMs` pode ser o início do minuto
+    mais antigo.
+  - Consultas de histórico usam uma conexão somente leitura (WAL), em uma transação que lê as duas
+    tabelas; sem ela (histórico em memória) ou se ela falhar, usam a conexão de escrita.
+- Compatibilidade com versões sem resumo: elas abrem o banco, gravam em `samples` e ignoram
+  `summaries`. Nelas, o histórico com mais de 24 horas já resumido não aparece, e "limpar histórico"
+  não apaga os resumos, que voltam a aparecer ao atualizar o app.
+- Limite conhecido: depois de reiniciar o sistema não há referência de relógio; um relógio adiantado
+  que não seja corrigido antes da primeira execução resume cedo demais as amostras anteriores (os
+  valores são preservados como média e pico).
 - O interruptor (`systemMonitorEnabled` em `preferences.json`, padrão ligado) é lido na
   inicialização, antes de qualquer janela abrir, e é a única fonte de verdade para o gravador
   (`src-tauri/src/system_monitor/switch.rs`, `src-tauri/src/preferences_file.rs`). A escrita é
@@ -97,8 +128,10 @@ e ação para limpar o histórico.
     houver valor salvo, e retorna o valor em vigor.
   - `get_system_metrics_history(range_secs: u32, max_points: u32) -> SystemMetricsHistoryResponse`:
     retorna `points: Vec<SystemMetricsHistoryPoint>` ordenados por `timestampMs` crescente dentro de
-    `[now - range_secs, now]`. Quando há mais registros brutos do que `max_points`, agrega em
-    buckets de tempo uniformes (média por bucket) garantindo `points.len() <= max_points`.
+    `[now - range_secs, now]`. Quando há mais registros do que `max_points`, ou o intervalo inclui
+    resumos, agrega em buckets de tempo uniformes (média ponderada pelas leituras e pico), com
+    `points.len() <= max_points` e, havendo resumos, buckets de cerca de um minuto ou mais. Cada
+    ponto que representa mais de uma amostra traz `peaks`.
   - `get_system_monitor_storage_info() -> SystemMonitorStorageInfo`: retorna `sampleCount`,
     `dbSizeBytes`, `retentionDays` e `oldestTimestampMs` (`Option<f64>`).
   - `set_system_monitor_retention(retention_days: u32) -> SystemMonitorStorageInfo`: valida
@@ -119,9 +152,9 @@ e ação para limpar o histórico.
   `docs/context/ui-guidelines.md`:
   - `PageShell` (`width="wide"`) com título curto (`1–3` palavras), subtítulo <= 110 caracteres e
     ação primária única de atualizar no slot `actions`.
-  - `ActionToolbar` com seletor de janela (`15m`, `1h`, `6h`, `24h`, `7d`), seletor de retenção
-    (`1d`, `7d`, `30d`), indicador discreto de amostras/tamanho do banco e botão secundário para
-    limpar histórico que abre `ConfirmDialog`.
+  - `ActionToolbar` com seletor de janela (`15m`, `1h`, `6h`, `24h`, `7d`; `30d` só com retenção de
+    30 dias), seletor de retenção (`1d`, `7d`, `30d`), indicador discreto de amostras/tamanho do
+    banco e botão secundário para limpar histórico que abre `ConfirmDialog`.
   - Grade responsiva de `SectionCard` com gráficos construídos via `ChartContainer`, `ChartTooltip`
     e `ChartTooltipContent` (`src/components/ui/chart.tsx` + `recharts`) usando exclusivamente
     tokens semânticos do design system (`--chart-1`..`--chart-5` via `ChartConfig` — zero cores
@@ -132,6 +165,9 @@ e ação para limpar o histórico.
     4. **Network** (`Download` e `Upload` em bytes/s)
     5. **Storage** (uso `%` e I/O leitura/escrita)
     6. **Consumo de energia** (`W`)
+  - Onde a série é agregada, cada gráfico desenha também o pico como linha fina pontilhada, com o
+    valor no tooltip e a nota "linhas pontilhadas: maior leitura de cada intervalo"; o máximo do
+    período nos KPIs considera os picos.
   - Trata explicitamente os 4 estados (`LoadingState`, `ErrorState` com tentativa de recuperação,
     `EmptyState` quando não há amostras no período e estado populado).
   - Quando uma métrica específica não possui leituras válidas no período (ex.: sem GPU, sem SWAP ou
@@ -166,6 +202,14 @@ e ação para limpar o histórico.
 | 19  | O banco está bloqueado, ocupado ou o disco está cheio                              | Não mover o arquivo; registrar sem persistência (`persistent: false`) e mostrar o aviso em `/system-monitor`.                        |
 | 20  | O monitor está desligado e o histórico é movido para o lado ou fica em memória     | Reiniciar mantendo o monitor desligado, porque o interruptor vem de `preferences.json`, não do banco.                                |
 | 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
+| 21  | Um minuto é resumido, com leituras ausentes em parte ou em todas as amostras       | Guardar média e pico só das leituras presentes; métrica sem leitura fica nula, nunca zero.                                           |
+| 22  | Há amostras nas últimas 24 h do relógio de retenção                                | Mantê-las na taxa original; resumir só minutos inteiros anteriores ao corte.                                                         |
+| 23  | O resumo roda de novo, é interrompido ou chega amostra atrasada                    | Produzir os mesmos resumos, sem contar duas vezes nem perder amostras.                                                               |
+| 24  | A retenção expira ou o usuário limpa o histórico                                   | Apagar também os resumos e manter a contagem correta.                                                                                |
+| 25  | O período consultado mistura resumos e amostras                                    | Devolver pontos em espaçamento uniforme, sem criar lacunas falsas e mantendo as reais.                                               |
+| 26  | Um banco da versão anterior é aberto                                               | Abrir sem converter, converter em segundo plano em lotes e devolver o espaço liberado.                                               |
+| 27  | Uma escrita está em andamento durante uma consulta de histórico                    | Responder pela conexão somente leitura, sem esperar.                                                                                 |
+| 28  | A retenção é menor que 30 dias                                                     | Não oferecer `30d`; se estava selecionado, voltar para `7d`.                                                                         |
 
 ## Out of scope
 
@@ -184,8 +228,8 @@ SQLite com retenção padrão de 7 dias e limpeza confirmada definidas com o pro
 ## Definition of Done
 
 ```bash
-cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–19: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
-bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12, 14: gráficos, períodos, retenção, ConfirmDialog, estados, lacuna de pausa e i18n
+cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–19: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação; casos 21–27: resumo, média e pico, conversão, espaço e leitura concorrente
+bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12, 14, 28: gráficos, períodos, retenção, ConfirmDialog, estados, lacuna de pausa e i18n
 bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx     # exit 0 — caso 2: navegação para /system-monitor pelo widget expandido e recolhido
 bun run check:guards                                                      # exit 0 — guardrails de arquitetura, UI, tokens, tamanho, stories e i18n
 bun run check                                                             # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
@@ -229,3 +273,14 @@ humana listada acima.
 
 - `bun run test:ts -- src/features/system-monitor src/lib/hooks/system-monitor src/components/shell/SidebarSystemMonitor`
   cobre o DoD desta spec.
+
+### Resumo por minuto (`rest/desktop`)
+
+- `cargo test --workspace` — exit 0; 607 testes passaram.
+- `cargo clippy --workspace --all-targets -- -D warnings`, nativo e `aarch64-apple-darwin` — exit 0.
+- `bun run check:guards`, `spell`, `knip`, `format:check`, `tsc --noEmit`, Vitest do system monitor,
+  settings e shell — exit 0. Não executados: Playwright e a revisão visual dos gráficos.
+- Medição (release, Linux, cache quente, 30 dias de amostras a cada 5 s, todas as métricas
+  preenchidas, 180 pontos): arquivo 110,3 MB antes e 18,0 MB depois; consulta de 24 h 16 → 21 ms, 7
+  dias 104 → 45 ms, 30 dias 445 → 136 ms. Conversão: 696 lotes em 2,2 s, o maior com 34 ms, e 170 ms
+  para devolver o espaço; abertura do banco 1,4 ms.

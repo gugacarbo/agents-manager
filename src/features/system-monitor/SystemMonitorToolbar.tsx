@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/select";
 import type { SystemMonitorStorageInfo } from "@/lib/ipc/system-monitor-schema";
 import { formatBytes, formatDecimal } from "@/lib/utils/system-monitor-format";
-import { RETENTION_OPTIONS, TIME_RANGES } from "./system-monitor-charts";
+import {
+	isRangeAvailable,
+	RETENTION_OPTIONS,
+	TIME_RANGES,
+} from "./system-monitor-charts";
 
 export interface SystemMonitorToolbarProps {
 	rangeSecs: number;
@@ -46,7 +50,9 @@ export function SystemMonitorToolbar({
 					<legend className="sr-only">
 						{t("systemMonitor.page.rangeLabel")}
 					</legend>
-					{TIME_RANGES.map((range) => (
+					{TIME_RANGES.filter((range) =>
+						isRangeAvailable(range.secs, storageInfo?.retentionDays),
+					).map((range) => (
 						<Button
 							key={range.key}
 							size="sm"
