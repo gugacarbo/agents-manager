@@ -9,7 +9,10 @@ use std::{
 #[cfg(any(target_os = "linux", all(test, unix)))]
 use std::collections::HashMap;
 #[cfg(unix)]
-use std::sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU64, AtomicUsize},
+};
 
 use tauri::{Manager, image::Image};
 
@@ -69,6 +72,8 @@ const TOP_BAR_MARGIN: i32 = 36;
 const SCREEN_EDGE_MARGIN: i32 = 12;
 const POPOVER_ANCHOR_GAP: i32 = 6;
 const TRAY_POSITION_FILE: &str = "tray-position.json";
+const TRAY_POS_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+static TRAY_POS_SAVE_GEN: AtomicU64 = AtomicU64::new(0);
 const BLUR_REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(400);
 const PROGRAMMATIC_HIDE_BLUR_GUARD: Duration = Duration::from_millis(150);
@@ -166,9 +171,27 @@ fn save_pinned_tray_pos(pos: (i32, i32)) {
         false
     };
 
-    if changed && let Some(path) = tray_position_path() {
-        let _ = save_tray_pos_to(&path, pos);
+    if changed {
+        schedule_tray_pos_save();
     }
+}
+
+/// Writes the pinned position once the drag has been still for `TRAY_POS_SAVE_DEBOUNCE`, so a
+/// drag does not rewrite the file on every move event. The latest in-memory position is saved.
+fn schedule_tray_pos_save() {
+    let generation = TRAY_POS_SAVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = std::thread::Builder::new()
+        .name("tray-position-save".to_owned())
+        .spawn(move || {
+            std::thread::sleep(TRAY_POS_SAVE_DEBOUNCE);
+            if TRAY_POS_SAVE_GEN.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            let latest = PINNED_TRAY_POS.lock().ok().and_then(|guard| *guard);
+            if let (Some(pos), Some(path)) = (latest, tray_position_path()) {
+                let _ = save_tray_pos_to(&path, pos);
+            }
+        });
 }
 
 fn record_tray_blur_hide() {
