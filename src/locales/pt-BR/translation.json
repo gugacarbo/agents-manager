@@ -637,6 +637,7 @@
 		"providerremaining": "{{provider}} · restante"
 	},
 	"configs": {
+		"nestedremovalunsupported": "Chaves aninhadas não podem ser removidas aqui. Remova-as no modo Raw: {{items}}",
 		"couldnotopenconfiguration": "Não foi possível abrir a configuração",
 		"nofilesfound": "Nenhum arquivo encontrado.",
 		"notfound": "Não encontrado",

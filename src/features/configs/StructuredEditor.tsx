@@ -1,10 +1,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldSet } from "@/components/ui/field";
-import { parseStructured, type Server } from "@/lib/utils/structured";
+import {
+	parseStructured,
+	removedNestedKeys,
+	type Server,
+} from "@/lib/utils/structured";
 import { McpForm } from "./McpForm";
 import { SettingsForm } from "./SettingsForm";
 export type StructuredPatch = {
@@ -47,6 +52,8 @@ export function StructuredEditor({
 		),
 	);
 	const [error, setError] = useState("");
+	const [changed, setChanged] = useState(false);
+	const [discardOpen, setDiscardOpen] = useState(false);
 	const unsupported = initial.unsupported;
 	async function preview(toRaw: boolean) {
 		try {
@@ -59,9 +66,8 @@ export function StructuredEditor({
 					}),
 				);
 			}
-			if (toRaw) {
-				// No structured patch is applied when switching to Raw: the
-				// backend preview over the untouched source is a no-op diff.
+			// Nothing to carry over: Raw keeps the untouched source.
+			if (toRaw && (!changed || unsupported.length > 0)) {
 				setError("");
 				await onPreview({}, true);
 				return;
@@ -115,6 +121,16 @@ export function StructuredEditor({
 				const removed = Object.keys(initial.settings).filter(
 					(key) => !(key in settings),
 				);
+				const nested = entries.flatMap(([key, value]) =>
+					removedNestedKeys(initial.settings[key], value, key),
+				);
+				if (nested.length > 0) {
+					throw new Error(
+						t("configs.nestedremovalunsupported", {
+							items: nested.join(", "),
+						}),
+					);
+				}
 				patch.settingsPatch = Object.fromEntries(entries);
 				if (removed.length > 0) patch.settingsRemove = removed;
 			}
@@ -122,6 +138,8 @@ export function StructuredEditor({
 			await onPreview(patch, toRaw);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
+			// The form cannot be carried over: leaving it must be explicit.
+			if (toRaw) setDiscardOpen(true);
 		}
 	}
 	return (
@@ -145,6 +163,7 @@ export function StructuredEditor({
 							onRevealChange={onRevealChange}
 							onChange={(value) => {
 								setServers(value);
+								setChanged(true);
 								onChange();
 							}}
 						/>
@@ -155,6 +174,7 @@ export function StructuredEditor({
 							onRevealChange={onRevealChange}
 							onChange={(value) => {
 								setSettings(value);
+								setChanged(true);
 								onChange();
 							}}
 						/>
@@ -170,6 +190,16 @@ export function StructuredEditor({
 						{t("configs.structuredjsonnote")}
 					</p>
 				)}
+				<ConfirmDialog
+					open={discardOpen}
+					onOpenChange={setDiscardOpen}
+					title={t("mcps.discardtitle")}
+					description={t("patterns.unsaveddescription")}
+					confirmLabel={t("mcps.discard")}
+					cancelLabel={t("mcps.cancel")}
+					variant="destructive"
+					onConfirm={() => void onPreview({}, true)}
+				/>
 				<div className="flex flex-wrap gap-2">
 					<Button
 						variant="outline"

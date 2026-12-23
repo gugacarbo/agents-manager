@@ -637,6 +637,7 @@
 		"providerremaining": "{{provider}} · remaining"
 	},
 	"configs": {
+		"nestedremovalunsupported": "Nested keys cannot be removed here. Remove them in Raw: {{items}}",
 		"couldnotopenconfiguration": "Could not open configuration",
 		"nofilesfound": "No files found.",
 		"notfound": "Not found",
