@@ -14,9 +14,9 @@ import type { Server } from "@/lib/utils/structured";
 import { McpEditorFrame } from "./McpEditorFrame";
 import { McpFieldRow } from "./McpFieldRow";
 import { McpServerFields } from "./McpServerFields";
+import { McpStaleDraft } from "./McpStaleDraft";
 import type { McpDestination } from "./mcp-data";
 import {
-	cloneServer,
 	destinationLabel,
 	emptyServer,
 	hasErrors,
@@ -28,6 +28,7 @@ import {
 	validateServer,
 } from "./mcp-validation";
 import { useFocusFirstError } from "./use-focus-first-error";
+import { useRebasedDraft } from "./use-rebased-draft";
 
 interface McpDestinationSectionProps {
 	destination: McpDestination;
@@ -68,12 +69,8 @@ export function McpDestinationSection({
 	const existing = selectedName
 		? destination.servers.find((server) => server.name === selectedName)
 		: undefined;
-	const [draft, setDraft] = useState<Server>(() =>
-		existing
-			? cloneServer(existing)
-			: baseServer
-				? cloneServer(baseServer)
-				: emptyServer(),
+	const { draft, setDraft, stale, reset } = useRebasedDraft(
+		existing ?? baseServer ?? emptyServer(),
 	);
 	const [errors, setErrors] = useState<ServerFieldErrors>({});
 	const [confirmOpen, setConfirmOpen] = useState(false);
@@ -169,7 +166,8 @@ export function McpDestinationSection({
 					</div>
 				</McpFieldRow>
 			</div>
-			<div className="px-4 py-4 sm:px-5">
+			<div className="space-y-3 px-4 py-4 sm:px-5">
+				{stale ? <McpStaleDraft onDiscard={reset} /> : null}
 				{editable ? (
 					<McpServerFields
 						value={draft}

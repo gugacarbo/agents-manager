@@ -932,6 +932,8 @@
 		"libraryfilters": "Library filters"
 	},
 	"mcps": {
+		"staledraft": "This server changed on disk. Saving replaces it with your draft.",
+		"loadfromdisk": "Load from disk",
 		"title": "MCPs",
 		"addserver": "Add server",
 		"scopelabel": "Scopes",

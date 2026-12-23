@@ -203,3 +203,17 @@ export function upsertServer(
 export function removeServer(existing: Server[], name: string): Server[] {
 	return existing.filter((server) => server.name !== name);
 }
+
+/** On where the server is active; a new server starts on everywhere. */
+export function initialEnabled(
+	destinations: McpDestination[],
+	name: string | undefined,
+): Record<string, boolean> {
+	return Object.fromEntries(
+		destinations.map((destination) => [
+			destination.id,
+			name === undefined ||
+				destination.servers.some((item) => item.name === name && item.enabled),
+		]),
+	);
+}

@@ -932,6 +932,8 @@
 		"libraryfilters": "Filtros da biblioteca"
 	},
 	"mcps": {
+		"staledraft": "Este servidor mudou no disco. Salvar o substitui pelo seu rascunho.",
+		"loadfromdisk": "Carregar do disco",
 		"title": "MCPs",
 		"addserver": "Adicionar servidor",
 		"scopelabel": "Escopos",
