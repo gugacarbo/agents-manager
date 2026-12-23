@@ -18,16 +18,21 @@ use agents_manager_core::library::{ExternalLibraryItem, ImportSkillFile, ImportS
 use agents_manager_remote::{
     remote_config::{
         RemoteLibrarySource, RemoteSourceEntry, delete_remote_library_item,
-        list_remote_library_source, read_remote_sync_target, write_remote_library_item,
+        list_remote_library_source, mark_executable, read_remote_sync_target,
         write_remote_sync_target,
     },
     ssh::SshTransport,
 };
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const MAX_REMOTE_BACKUPS: usize = 20;
+
+mod ssh_write;
+use ssh_write::{
+    Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
+    remote_skill_tree_backup, seen_digest, skill_executables, write_staged_item,
+};
 
 enum ActiveLibrarySource {
     Local {
@@ -174,6 +179,7 @@ fn stage_remote_entries(
                 }
                 std::fs::write(&aux_dest, &aux.bytes)?;
             }
+            mark_executable(skill_dir, &entry.executables)?;
         }
         index.push(StagedItemMeta {
             id: entry.id_hint.clone(),
@@ -204,11 +210,11 @@ fn fetch_and_stage_remote(
     transport: &SshTransport,
     env: &SshEnvironment,
     remote_path: &str,
-) -> Result<tempfile::TempDir, CoreError> {
+) -> Result<Staged, CoreError> {
     let entries = list_remote_library_source(transport, &env_draft(env), remote_path)?;
-    let temp = tempfile::tempdir()?;
-    stage_remote_entries(&entries, temp.path())?;
-    Ok(temp)
+    let dir = tempfile::tempdir()?;
+    stage_remote_entries(&entries, dir.path())?;
+    Ok(Staged { dir, entries })
 }
 
 #[tauri::command]
@@ -339,7 +345,10 @@ pub async fn read_library_item(item_id: String) -> Result<LibraryItemContent, Co
                 let entry = list_remote_library_source(&transport, &env_draft(&env), &remote_path)?
                     .into_iter()
                     .find(|entry| entry.id_hint == item_id)
-                    .ok_or(CoreError::NotFound { target: item_id })?;
+                    .ok_or_else(|| CoreError::NotFound {
+                        target: item_id.clone(),
+                    })?;
+                remember_seen(&env.id, &remote_path, &item_id, &entry.content);
                 let content = normalize_remote_entry_content(
                     entry.category,
                     &entry.rel_path,
@@ -403,31 +412,17 @@ pub async fn promote_to_library(request: PromoteLibraryRequest) -> Result<Librar
                 state_dir,
             } => {
                 let transport = SshTransport::default();
-                let draft = env_draft(&env);
-                let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
+                let staged = fetch_and_stage_remote(&transport, &env, &remote_path)?;
                 let mut item = agents_manager_core::library::promote_with_state(
-                    temp.path(),
+                    staged.dir.path(),
                     &state_dir,
                     entry,
                     &request.name,
                     request.confirm_literal_secrets,
                     request.mcp_server_name.as_deref(),
                 )?;
-                let rel_path = rel_path_from_staged(temp.path(), &item.source_path)?;
-                let disk_content = std::fs::read_to_string(&item.source_path)?;
-                let aux_files = if item.category == ConfigCategory::Skills {
-                    Some(agents_manager_core::library::read_skill_payload(temp.path(), &item.id)?.1)
-                } else {
-                    None
-                };
-                write_remote_library_item(
-                    &transport,
-                    &draft,
-                    &remote_path,
-                    &rel_path,
-                    &disk_content,
-                    aux_files.as_deref(),
-                )?;
+                let rel_path =
+                    write_staged_item(&transport, &env, &remote_path, &staged, &item, true, None)?;
                 item.source_path = ssh_display_path(&env.name, &rel_path);
                 let _guard = registry_lock()?;
                 item.targets = agents_manager_core::library::list_state_targets_for_ssh(
@@ -463,23 +458,22 @@ pub async fn save_library_item(request: SaveLibraryItemRequest) -> Result<Librar
                 state_dir,
             } => {
                 let transport = SshTransport::default();
-                let draft = env_draft(&env);
-                let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
+                let staged = fetch_and_stage_remote(&transport, &env, &remote_path)?;
                 let mut item = agents_manager_core::library::save_item_with_state(
-                    temp.path(),
+                    staged.dir.path(),
                     &state_dir,
                     &request,
                 )?;
-                let rel_path = rel_path_from_staged(temp.path(), &item.source_path)?;
-                let disk_content = std::fs::read_to_string(&item.source_path)?;
+                let seen = seen_digest(&env.id, &remote_path, &item.id);
                 // Only the main file is editable here: the remote auxiliaries stay.
-                write_remote_library_item(
+                let rel_path = write_staged_item(
                     &transport,
-                    &draft,
+                    &env,
                     &remote_path,
-                    &rel_path,
-                    &disk_content,
-                    None,
+                    &staged,
+                    &item,
+                    false,
+                    seen.as_deref(),
                 )?;
                 item.source_path = ssh_display_path(&env.name, &rel_path);
                 let _guard = registry_lock()?;
@@ -523,7 +517,18 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                     .ok_or(CoreError::NotFound {
                         target: item_id.clone(),
                     })?;
-                delete_remote_library_item(&transport, &draft, &remote_path, &entry.rel_path)?;
+                let expected = seen_digest(&env.id, &remote_path, &item_id).unwrap_or_else(|| {
+                    agents_manager_core::library::content_sha256(entry.content.as_bytes())
+                });
+                ssh_write::backup_remote_entry(&data_dir()?.join("backups"), &env.id, &entry)?;
+                delete_remote_library_item(
+                    &transport,
+                    &draft,
+                    &remote_path,
+                    &entry.rel_path,
+                    &expected,
+                )?;
+                forget_seen(&env.id, &remote_path, &item_id);
                 let _guard = registry_lock()?;
                 agents_manager_core::library::clear_item_links_for_ssh(
                     &state_dir, &item_id, &env.id,
@@ -757,136 +762,6 @@ fn build_apply_request(
     }
 }
 
-/// Resolve the previous remote entry before an SSH import write.
-/// Any listing failure must surface (fail-safe: the caller fails the item
-/// without writing) instead of silently skipping the backup step; a
-/// confirmed absence (Ok without the rel_path) is a no-op.
-fn remote_existing_entry(
-    listed: Result<Vec<RemoteSourceEntry>, CoreError>,
-    rel_path: &str,
-) -> Result<Option<RemoteSourceEntry>, CoreError> {
-    match listed {
-        Ok(entries) => Ok(entries.into_iter().find(|entry| entry.rel_path == rel_path)),
-        Err(err) => Err(err),
-    }
-}
-
-/// Back up a previous remote skill tree before overwrite. When there is a
-/// previous tree, failure is an error for that target: it must never silently
-/// degrade to a SKILL.md-only backup presented as a tree backup.
-fn remote_skill_tree_backup(
-    backups_dir: &Path,
-    env_id: &str,
-    target_path: &str,
-    previous_content: Option<&str>,
-    aux_files: &[ImportSkillFile],
-) -> Result<Option<String>, CoreError> {
-    if previous_content.is_none() && aux_files.is_empty() {
-        return Ok(None);
-    }
-    backup_remote_skill_tree(
-        backups_dir,
-        env_id,
-        target_path,
-        previous_content,
-        aux_files,
-    )
-    .map(Some)
-}
-
-fn remote_backup_bucket_hash(env_id: &str, target_path: &str) -> String {
-    const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
-    const FNV_PRIME: u64 = 0x100000001b3;
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in env_id
-        .as_bytes()
-        .iter()
-        .chain(std::iter::once(&0u8))
-        .chain(target_path.as_bytes())
-    {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    format!("{hash:016x}")
-}
-
-fn backup_remote_content(
-    backups_dir: &Path,
-    env_id: &str,
-    target_path: &str,
-    content: &str,
-) -> Result<String, CoreError> {
-    std::fs::create_dir_all(backups_dir)?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| io_err(err.to_string()))?
-        .as_nanos();
-    let target_hash = remote_backup_bucket_hash(env_id, target_path);
-    let bucket_prefix = format!("ssh-sync-{target_hash}-");
-    let mut file = tempfile::Builder::new()
-        .prefix(&format!("{bucket_prefix}{nanos:039}-"))
-        .tempfile_in(backups_dir)?;
-    file.write_all(content.as_bytes())?;
-    file.as_file().sync_all()?;
-    let (_, path) = file.keep().map_err(|err| CoreError::from(err.error))?;
-    let mut all = std::fs::read_dir(backups_dir)?
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(&bucket_prefix)
-        })
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(MAX_REMOTE_BACKUPS);
-    for old in all.into_iter().take(excess) {
-        std::fs::remove_file(old)?;
-    }
-    Ok(path.to_string_lossy().into_owned())
-}
-
-fn backup_remote_skill_tree(
-    backups_dir: &Path,
-    env_id: &str,
-    target_path: &str,
-    skill_md: Option<&str>,
-    aux_files: &[ImportSkillFile],
-) -> Result<String, CoreError> {
-    std::fs::create_dir_all(backups_dir)?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| io_err(err.to_string()))?
-        .as_nanos();
-    let target_hash = remote_backup_bucket_hash(env_id, target_path);
-    let bucket = backups_dir.join(format!("ssh-sync-{target_hash}-{nanos:039}-skill"));
-    std::fs::create_dir_all(&bucket)?;
-    if let Some(content) = skill_md {
-        std::fs::write(bucket.join("SKILL.md"), content)?;
-    }
-    for aux in aux_files {
-        let rel = Path::new(&aux.relative_path);
-        if aux.relative_path.contains('\0')
-            || aux.relative_path.contains('\\')
-            || rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
-        {
-            return Err(CoreError::PathNotAllowed {
-                path: aux.relative_path.clone(),
-            });
-        }
-        let dest = bucket.join(rel);
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&dest, &aux.bytes)?;
-    }
-    Ok(bucket.to_string_lossy().into_owned())
-}
-
 #[tauri::command]
 #[specta::specta]
 pub async fn preview_sync(
@@ -907,7 +782,7 @@ pub async fn preview_sync(
                 state_dir,
             } => {
                 let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
-                let dir = temp.path().to_path_buf();
+                let dir = temp.dir.path().to_path_buf();
                 (Some(temp), dir, state_dir, true)
             }
         };
@@ -1024,7 +899,7 @@ pub async fn apply_sync(
                     state_dir,
                 } => {
                     let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
-                    let dir = temp.path().to_path_buf();
+                    let dir = temp.dir.path().to_path_buf();
                     (Some(temp), dir, state_dir, true)
                 }
             };
@@ -1195,6 +1070,19 @@ pub async fn apply_sync(
                 } else {
                     None
                 };
+                let executables = match skill_executables(&item) {
+                    Ok(executables) => executables,
+                    Err(error) => {
+                        results.push(SyncApplyResult {
+                            target_path: preview.target_path.clone(),
+                            applied: false,
+                            strategy_used: preview.strategy,
+                            backup_path: None,
+                            error: Some(error),
+                        });
+                        continue;
+                    }
+                };
                 // Per-target backup of the previous tree/content before the
                 // remote overwrite. For skills with a previous tree, a failed
                 // tree backup is a per-target error (never a silent degrade
@@ -1210,6 +1098,7 @@ pub async fn apply_sync(
                             .as_deref()
                             .or(preview.current_content.as_deref()),
                         &remote_snap.aux_files,
+                        &remote_snap.executables,
                     ) {
                         Ok(path) => path,
                         Err(error) => {
@@ -1259,6 +1148,7 @@ pub async fn apply_sync(
                     preview.expected_sha256.as_deref(),
                     &preview.proposed_content,
                     aux_files,
+                    &executables,
                 );
                 let verified_write = match &write_res {
                     Ok(_) => true,
@@ -1576,7 +1466,7 @@ pub async fn discover_library_import_candidates(
                 let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
                 let _guard = registry_lock()?;
                 agents_manager_core::library::build_import_candidates_with_warnings(
-                    temp.path(),
+                    temp.dir.path(),
                     &state_dir,
                     &sources,
                 )
@@ -1628,6 +1518,7 @@ fn fetch_ssh_sources<'a>(
 struct ResolvedImportSource {
     content: String,
     aux_files: Option<Vec<ImportSkillFile>>,
+    executables: Vec<String>,
     local_skill_source_dir: Option<PathBuf>,
     detected_agent: Option<AgentKind>,
     fingerprint: String,
@@ -1761,6 +1652,7 @@ fn resolve_import_source(
             Ok(ResolvedImportSource {
                 content,
                 aux_files: None,
+                executables: Vec::new(),
                 local_skill_source_dir,
                 detected_agent: Some(entry.agent),
                 fingerprint,
@@ -1804,7 +1696,7 @@ fn resolve_import_source(
                 } else {
                     selection.source_path.clone()
                 };
-                let (content, aux_files) =
+                let (content, aux_files, executables) =
                     agents_manager_remote::remote_config::read_remote_skill_files(
                         transport,
                         &draft,
@@ -1815,6 +1707,7 @@ fn resolve_import_source(
                 return Ok(ResolvedImportSource {
                     content,
                     aux_files: Some(aux_files),
+                    executables,
                     local_skill_source_dir: None,
                     detected_agent: None,
                     fingerprint,
@@ -1848,6 +1741,7 @@ fn resolve_import_source(
             Ok(ResolvedImportSource {
                 content: content.clone(),
                 aux_files: None,
+                executables: Vec::new(),
                 local_skill_source_dir: None,
                 detected_agent: Some(source.agent),
                 fingerprint: agents_manager_core::library::content_sha256(content.as_bytes()),
@@ -1883,7 +1777,6 @@ pub async fn import_to_library(
 
     run_blocking(move || {
         let transport = SshTransport::default();
-        let backups_dir = data_dir()?.join("backups");
         let active_source = resolve_active_source()?;
         let staged_remote = match &active_source {
             ActiveLibrarySource::Local { .. } => None,
@@ -1938,24 +1831,36 @@ pub async fn import_to_library(
                                 state_dir,
                             } => {
                                 let _guard = registry_lock()?;
-                                agents_manager_core::library::import_single_item_with_state(
-                                    source_dir,
-                                    state_dir,
-                                    &effective_selection,
-                                    &source.content,
-                                    source.aux_files.as_deref(),
-                                    source.local_skill_source_dir.as_deref(),
-                                )
+                                let mut res =
+                                    agents_manager_core::library::import_single_item_with_state(
+                                        source_dir,
+                                        state_dir,
+                                        &effective_selection,
+                                        &source.content,
+                                        source.aux_files.as_deref(),
+                                        source.local_skill_source_dir.as_deref(),
+                                    );
+                                if let Some(item) = &res.item
+                                    && let Err(err) = mark_item_executables(
+                                        item,
+                                        source_dir,
+                                        &source.executables,
+                                    )
+                                {
+                                    res.status = LibraryImportItemStatus::Failed;
+                                    res.error = Some(err);
+                                }
+                                res
                             }
                             ActiveLibrarySource::Ssh {
                                 env,
                                 remote_path,
                                 state_dir,
                             } => {
-                                let staged_dir = staged_remote
+                                let staged = staged_remote
                                     .as_ref()
-                                    .map(tempfile::TempDir::path)
                                     .ok_or_else(|| io_err("missing staged remote library"))?;
+                                let staged_dir = staged.dir.path();
                                 let mut res =
                                     agents_manager_core::library::import_single_item_with_state(
                                         staged_dir,
@@ -1967,58 +1872,14 @@ pub async fn import_to_library(
                                     );
                                 if let Some(mut item) = res.item.take() {
                                     let write_res = (|| -> Result<LibraryItem, CoreError> {
-                                        let rel_path =
-                                            rel_path_from_staged(staged_dir, &item.source_path)?;
-                                        let disk_content =
-                                            std::fs::read_to_string(&item.source_path)?;
-                                        let aux_files = if item.category == ConfigCategory::Skills {
-                                            Some(
-                                                agents_manager_core::library::read_skill_payload(
-                                                    staged_dir, &item.id,
-                                                )?
-                                                .1,
-                                            )
-                                        } else {
-                                            None
-                                        };
-                                        // Snapshot the previous remote item
-                                        // before overwriting it (best-effort
-                                        // read; a failed skill-tree backup
-                                        // fails this item instead of silently
-                                        // overwriting without a tree backup).
-                                        let prev = remote_existing_entry(
-                                            list_remote_library_source(
-                                                &transport,
-                                                &env_draft(env),
-                                                remote_path,
-                                            ),
-                                            &rel_path,
+                                        mark_item_executables(
+                                            &item,
+                                            staged_dir,
+                                            &source.executables,
                                         )?;
-                                        if let Some(prev) = &prev {
-                                            if item.category == ConfigCategory::Skills {
-                                                remote_skill_tree_backup(
-                                                    &backups_dir,
-                                                    &env.id,
-                                                    &rel_path,
-                                                    Some(&prev.content),
-                                                    &prev.aux_files,
-                                                )?;
-                                            } else {
-                                                backup_remote_content(
-                                                    &backups_dir,
-                                                    &env.id,
-                                                    &rel_path,
-                                                    &prev.content,
-                                                )?;
-                                            }
-                                        }
-                                        write_remote_library_item(
-                                            &transport,
-                                            &env_draft(env),
-                                            remote_path,
-                                            &rel_path,
-                                            &disk_content,
-                                            aux_files.as_deref(),
+                                        let rel_path = write_staged_item(
+                                            &transport, env, remote_path, staged, &item, true,
+                                            None,
                                         )?;
                                         item.source_path = ssh_display_path(&env.name, &rel_path);
                                         let _guard = registry_lock()?;

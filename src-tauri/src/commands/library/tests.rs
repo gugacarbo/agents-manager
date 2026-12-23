@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::ssh_write::{backup_remote_skill_tree, remote_backup_bucket_hash};
 use super::*;
 
 #[test]
@@ -402,42 +403,12 @@ fn import_project_id_must_agree_with_resolved_source() {
 }
 
 #[test]
-fn remote_existing_entry_propagates_listing_error_on_both_branches() {
-    let entry = RemoteSourceEntry {
-        id_hint: "x".into(),
-        category: ConfigCategory::Skills,
-        agent: None,
-        name: "demo".into(),
-        rel_path: "skills/demo/SKILL.md".into(),
-        path: "/remote/skills/demo/SKILL.md".into(),
-        content: "# Old".into(),
-        aux_files: Vec::new(),
-    };
-    let err = || CoreError::IoError {
-        message: "boom".into(),
-    };
-    // Listing failure (fresh or overwrite import): error surfaces so the
-    // caller fails the item without writing (fail-safe).
-    assert!(remote_existing_entry(Err(err()), "skills/demo/SKILL.md").is_err());
-    // Confirmed absence: no-op.
-    assert_eq!(
-        remote_existing_entry(Ok(Vec::new()), "skills/demo/SKILL.md").unwrap(),
-        None
-    );
-    // Present entry is returned for backup.
-    assert_eq!(
-        remote_existing_entry(Ok(vec![entry.clone()]), "skills/demo/SKILL.md").unwrap(),
-        Some(entry)
-    );
-}
-
-#[test]
 fn remote_skill_backup_never_degrades_silently() {
     let dir = tempfile::tempdir().unwrap();
     let backups = dir.path().join("backups");
     // No previous tree: nothing to back up, no error.
     assert_eq!(
-        remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", None, &[]).unwrap(),
+        remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", None, &[], &[]).unwrap(),
         None
     );
     // Traversal aux: error surfaces (caller fails that target) instead of
@@ -447,16 +418,18 @@ fn remote_skill_backup_never_degrades_silently() {
         bytes: b"nope".to_vec(),
     }];
     assert!(
-        remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", Some("# Demo"), &bad).is_err()
+        remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", Some("# Demo"), &bad, &[])
+            .is_err()
     );
     // Valid tree: backup_path is the tree bucket holding SKILL.md + aux.
     let aux = vec![ImportSkillFile {
         relative_path: "refs/a.md".into(),
         bytes: b"aux".to_vec(),
     }];
-    let bucket = remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", Some("# Demo"), &aux)
-        .unwrap()
-        .unwrap();
+    let bucket =
+        remote_skill_tree_backup(&backups, "env-1", "/x/SKILL.md", Some("# Demo"), &aux, &[])
+            .unwrap()
+            .unwrap();
     let bucket = Path::new(&bucket);
     assert_eq!(
         std::fs::read_to_string(bucket.join("SKILL.md")).unwrap(),

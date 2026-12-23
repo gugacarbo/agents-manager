@@ -185,6 +185,9 @@ pub fn validate_draft(doc: &RemoteConfigDocument, content: &str) -> Result<(), C
     Ok(())
 }
 
+mod executable;
+pub use executable::{executable_files, mark_executable};
+mod library_write;
 use crate::ssh::{self, SshTransport};
 use agents_manager_core::{
     config::detect_secrets,
@@ -193,6 +196,9 @@ use agents_manager_core::{
         SshEnvironmentDraft, SshErrorKind,
     },
     library::ImportSkillFile,
+};
+pub use library_write::{
+    RemoteIndexName, RemoteLibraryWrite, delete_remote_library_item, write_remote_library_item,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -654,6 +660,8 @@ pub struct RemoteLibrarySource {
 struct RawRemoteAuxFile {
     relative_path: String,
     content_base64: String,
+    #[serde(default)]
+    executable: bool,
 }
 
 #[derive(Deserialize)]
@@ -721,6 +729,13 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, CoreError> {
     Ok(out)
 }
 
+fn executables(raw: &[RawRemoteAuxFile]) -> Vec<String> {
+    raw.iter()
+        .filter(|entry| entry.executable)
+        .map(|entry| entry.relative_path.clone())
+        .collect()
+}
+
 fn decode_aux_files(raw: Vec<RawRemoteAuxFile>) -> Result<Vec<ImportSkillFile>, CoreError> {
     raw.into_iter()
         .map(|entry| {
@@ -778,7 +793,7 @@ pub fn read_remote_skill_files(
     transport: &SshTransport,
     draft: &SshEnvironmentDraft,
     relative_path: &str,
-) -> Result<(String, Vec<ImportSkillFile>), CoreError> {
+) -> Result<(String, Vec<ImportSkillFile>, Vec<String>), CoreError> {
     if !is_safe_relative(relative_path) {
         return Err(CoreError::PathNotAllowed {
             path: relative_path.to_owned(),
@@ -795,8 +810,9 @@ pub fn read_remote_skill_files(
     if Path::new(&parsed.path) != expected {
         return Err(CoreError::RemoteDestinationChanged);
     }
+    let executables = executables(&parsed.aux_files);
     let aux_files = decode_aux_files(parsed.aux_files)?;
-    Ok((parsed.content, aux_files))
+    Ok((parsed.content, aux_files, executables))
 }
 
 const MAX_REMOTE_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -814,6 +830,7 @@ pub struct RemoteSourceEntry {
     pub path: String,
     pub content: String,
     pub aux_files: Vec<ImportSkillFile>,
+    pub executables: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -824,6 +841,7 @@ pub struct RemoteSyncTargetSnapshot {
     pub sha256: Option<String>,
     pub fingerprint: Option<String>,
     pub aux_files: Vec<ImportSkillFile>,
+    pub executables: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -846,18 +864,6 @@ struct RawLibrarySourceListResponse {
     #[serde(default)]
     #[allow(dead_code)]
     index: Vec<serde_json::Value>,
-}
-
-#[derive(Deserialize)]
-struct RawLibrarySourceWriteResponse {
-    path: String,
-    sha256: String,
-}
-
-#[derive(Deserialize)]
-struct RawLibrarySourceDeleteResponse {
-    #[allow(dead_code)]
-    deleted: bool,
 }
 
 #[derive(Deserialize)]
@@ -1128,6 +1134,7 @@ fn decode_safe_aux_files(raw: Vec<RawRemoteAuxFile>) -> Result<Vec<ImportSkillFi
 
 fn encode_aux_payload(
     aux_files: Option<&[ImportSkillFile]>,
+    executables: &[String],
     allow_aux: bool,
 ) -> Result<Vec<serde_json::Value>, CoreError> {
     let Some(files) = aux_files else {
@@ -1168,6 +1175,7 @@ fn encode_aux_payload(
         out.push(serde_json::json!({
             "relative_path": file.relative_path,
             "content_base64": encode_base64(&file.bytes),
+            "executable": executables.contains(&file.relative_path),
         }));
     }
     Ok(out)
@@ -1200,6 +1208,7 @@ fn parse_library_source_list_response(
             rel_path: item.rel_path,
             path: item.path,
             content: item.content,
+            executables: executables(&item.aux_files),
             aux_files: decode_safe_aux_files(item.aux_files)?,
         });
     }
@@ -1232,8 +1241,10 @@ fn parse_sync_target_snapshot_response(
         if hash(content.as_bytes()) != sha {
             return Err(err("Remote content hash did not match."));
         }
+        let executables = executables(&parsed.aux_files);
         let aux_files = decode_safe_aux_files(parsed.aux_files)?;
         Ok(RemoteSyncTargetSnapshot {
+            executables,
             exists: true,
             path: parsed.path,
             content: Some(content),
@@ -1249,6 +1260,7 @@ fn parse_sync_target_snapshot_response(
             sha256: None,
             fingerprint: None,
             aux_files: Vec::new(),
+            executables: Vec::new(),
         })
     }
 }
@@ -1265,70 +1277,6 @@ pub fn list_remote_library_source(
         false,
     )?;
     parse_library_source_list_response(value, &session.hello.home, remote_path)
-}
-
-pub fn write_remote_library_item(
-    transport: &SshTransport,
-    draft: &SshEnvironmentDraft,
-    remote_path: &str,
-    rel_path: &str,
-    content: &str,
-    aux_files: Option<&[ImportSkillFile]>,
-) -> Result<String, CoreError> {
-    validate_remote_root_path(remote_path)?;
-    let is_skill = validate_library_rel_path(rel_path)?;
-    if content.len() > MAX_REMOTE_PAYLOAD_BYTES {
-        return Err(CoreError::IoError {
-            message: "Remote content exceeds size limit.".into(),
-        });
-    }
-    // `None` keeps the remote auxiliaries; `Some` replaces the whole set.
-    let aux_payload = aux_files
-        .map(|files| encode_aux_payload(Some(files), is_skill))
-        .transpose()?;
-    let mut session = Session::start(transport, draft)?;
-    let expected_root = resolve_expected_root(&session.hello.home, remote_path)?;
-    let value = session.request(
-        &serde_json::json!({
-            "op": "library_source_write",
-            "root_path": remote_path,
-            "rel_path": rel_path,
-            "content": content,
-            "aux_files": aux_payload,
-        }),
-        true,
-    )?;
-    let parsed: RawLibrarySourceWriteResponse =
-        serde_json::from_value(value).map_err(|_| CoreError::RemoteUnconfirmed)?;
-    if Path::new(&parsed.path) != expected_root.join(rel_path) {
-        return Err(CoreError::RemoteDestinationChanged);
-    }
-    if parsed.sha256 != hash(content.as_bytes()) {
-        return Err(CoreError::RemoteUnconfirmed);
-    }
-    Ok(parsed.sha256)
-}
-
-pub fn delete_remote_library_item(
-    transport: &SshTransport,
-    draft: &SshEnvironmentDraft,
-    remote_path: &str,
-    rel_path: &str,
-) -> Result<(), CoreError> {
-    validate_remote_root_path(remote_path)?;
-    validate_library_rel_path(rel_path)?;
-    let mut session = Session::start(transport, draft)?;
-    let value = session.request(
-        &serde_json::json!({
-            "op": "library_source_delete",
-            "root_path": remote_path,
-            "rel_path": rel_path,
-        }),
-        true,
-    )?;
-    let _parsed: RawLibrarySourceDeleteResponse =
-        serde_json::from_value(value).map_err(|_| CoreError::RemoteUnconfirmed)?;
-    Ok(())
 }
 
 pub fn read_remote_sync_target(
@@ -1362,6 +1310,7 @@ pub fn write_remote_sync_target(
     expected_sha256: Option<&str>,
     content: &str,
     aux_files: Option<&[ImportSkillFile]>,
+    executables: &[String],
 ) -> Result<String, CoreError> {
     validate_sync_target_args(category, slug)?;
     if content.len() > MAX_REMOTE_PAYLOAD_BYTES {
@@ -1372,7 +1321,8 @@ pub fn write_remote_sync_target(
     if expected_sha256.is_some_and(str::is_empty) {
         return Err(err("Expected sha256 cannot be empty."));
     }
-    let aux_payload = encode_aux_payload(aux_files, category == ConfigCategory::Skills)?;
+    let aux_payload =
+        encode_aux_payload(aux_files, executables, category == ConfigCategory::Skills)?;
     let mut session = Session::start(transport, draft)?;
     let allowed = allowed_sync_target_paths(&session.hello.home, agent, category, slug)?;
     let value = session.request(

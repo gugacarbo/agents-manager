@@ -14,6 +14,10 @@ def read(path):
         return handle.read()
 
 
+def digest(data):
+    return rc.hashlib.sha256(data).hexdigest()
+
+
 def tree(root):
     out = {}
     for base, _, files in os.walk(root):
@@ -61,7 +65,7 @@ class Library(Base):
     def test_saving_skill_md_keeps_every_auxiliary(self):
         self.big_skill(self.skill)
         before = tree(self.skill)
-        rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", None)
+        rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", None, digest(b"old"))
         before["SKILL.md"] = b"new"
         self.assertEqual(tree(self.skill), before)
 
@@ -82,6 +86,57 @@ class Library(Base):
         with self.assertRaises(rc.IncompleteError):
             rc.library_source_delete(self.lib, "skills/foo/SKILL.md")
         self.assertEqual(tree(self.skill), before)
+
+
+class LibraryConflicts(Base):
+    def write(self, content, expected, **kwargs):
+        return rc.library_source_write(
+            self.lib, "skills/foo/SKILL.md", content, kwargs.get("files"), expected, kwargs.get("entry"))
+
+    def test_stale_or_missing_expectation_is_a_conflict(self):
+        put(os.path.join(self.skill, "SKILL.md"), b"theirs")
+        for expected in (None, digest(b"mine")):
+            for files in (None, []):
+                self.assertEqual(self.write("new", expected, files=files), {"error": "conflict"})
+        self.assertEqual(
+            rc.library_source_delete(self.lib, "skills/foo/SKILL.md", digest(b"mine")),
+            {"error": "conflict"})
+        self.assertEqual(tree(self.skill), {"SKILL.md": b"theirs"})
+
+    def test_full_replace_expects_the_tree_fingerprint(self):
+        put(os.path.join(self.skill, "SKILL.md"), b"old")
+        put(os.path.join(self.skill, "sub", "a"), b"1")
+        os.makedirs(os.path.join(self.skill, "empty"))
+        fingerprint = digest(b"SKILL.md" + b"old" + b"sub" + b"a" + b"1")
+        self.write("new", fingerprint, files=[])
+        self.assertEqual(tree(self.skill), {"SKILL.md": b"new"})
+
+    def test_rename_is_persisted_in_the_index(self):
+        entry = {"id": "skills--foo", "category": "skills", "agent": None, "name": "First"}
+        self.write("a", None, entry=entry)
+        self.write("a", digest(b"a"), entry=dict(entry, name="Renamed"))
+        items = rc.library_source_list(self.lib)["items"]
+        self.assertEqual([(i["id_hint"], i["name"]) for i in items], [("skills--foo", "Renamed")])
+
+    def test_unreadable_index_is_not_overwritten(self):
+        put(os.path.join(self.lib, "index.json"), b"{broken")
+        with self.assertRaises(ValueError):
+            self.write("a", None, entry={"id": "skills--foo", "category": "skills", "name": "n"})
+        self.assertEqual(read(os.path.join(self.lib, "index.json")), b"{broken")
+        self.assertFalse(os.path.exists(os.path.join(self.skill, "SKILL.md")))
+
+
+class Executables(Base):
+    def test_replace_keeps_and_carries_the_executable_bit(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        put(os.path.join(self.target, "run.sh"), b"a", 0o755)
+        snapshot = rc.read_sync_target("claude-code", "skills", "foo")
+        self.assertEqual([f["executable"] for f in snapshot["aux_files"]], [True])
+        rc.write_sync_target("claude-code", "skills", "foo", snapshot["fingerprint"], "new",
+                             [aux("run.sh", b"b", True), aux("new.sh", b"c", True), aux("data", b"d")])
+        modes = {name: os.stat(os.path.join(self.target, name)).st_mode & 0o777
+                 for name in ("run.sh", "new.sh", "data")}
+        self.assertEqual(modes, {"run.sh": 0o755, "new.sh": 0o700, "data": 0o600})
 
 
 class SyncTarget(Base):

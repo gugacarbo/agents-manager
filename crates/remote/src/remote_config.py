@@ -943,7 +943,77 @@ def library_source_list(root_path):
         os.close(root_fd)
 
 
-def library_source_write(root_path, rel_path, content, aux_files=None):
+def payload_fingerprint(dir_fd, hasher):
+    # Files only, matching the client's fingerprint of a transferred skill.
+    for name in sorted(os.listdir(dir_fd)):
+        st = os.lstat(name, dir_fd=dir_fd)
+        if stat.S_ISDIR(st.st_mode):
+            child_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            try:
+                if any(files for _, _, files, _ in os.fwalk(dir_fd=child_fd)):
+                    hasher.update(name.encode('utf-8'))
+                    payload_fingerprint(child_fd, hasher)
+            finally:
+                os.close(child_fd)
+        else:
+            hasher.update(name.encode('utf-8'))
+            hasher.update(read_bytes_at(dir_fd, name, LIMIT))
+
+
+def current_digest(parent_fd, filename, whole_tree):
+    """Digest of what a library write would replace, or None when nothing is there."""
+    if whole_tree:
+        if not os.listdir(parent_fd):
+            return None
+        require_complete_tree(parent_fd)
+        digest = hashlib.sha256()
+        payload_fingerprint(parent_fd, digest)
+        return digest.hexdigest()
+    try:
+        return hashlib.sha256(read_bytes_at(parent_fd, filename, LIMIT)).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def index_matches(entry, entry_id, rel_path):
+    if not isinstance(entry, dict):
+        return False
+    source = entry.get('sourcePath')
+    if isinstance(source, str) and (source == rel_path or source.replace('\\', '/').endswith('/' + rel_path)):
+        return True
+    return entry.get('id') == entry_id
+
+
+def read_index_for_update(root_fd):
+    # An index that cannot be parsed is never overwritten.
+    try:
+        raw = read_bytes_at(root_fd, 'index.json', LIMIT)
+    except FileNotFoundError:
+        return []
+    parsed = json.loads(raw.decode('utf-8'))
+    if not isinstance(parsed, list):
+        raise ValueError('unsupported')
+    return parsed
+
+
+def store_index(root_fd, entries):
+    atomic_write_at(root_fd, 'index.json', json.dumps(entries, indent=2).encode('utf-8'))
+
+
+def validate_index_entry(value):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError('unsupported')
+    entry = {key: value.get(key) for key in ('id', 'category', 'agent', 'name')}
+    if (not all(isinstance(entry[key], str) and entry[key].strip() for key in ('id', 'category', 'name'))
+            or entry['category'] not in ALLOWED_CATEGORIES
+            or entry['agent'] not in (None,) + ALLOWED_AGENTS):
+        raise ValueError('unsupported')
+    return entry
+
+
+def library_source_write(root_path, rel_path, content, aux_files=None, expected_sha256=None, index_entry=None):
     base_dir, root_parts = resolve_remote_root_parts(root_path)
     resolved_root = format_resolved_root(base_dir, root_parts)
     category, _, _, rel_parts = validate_library_rel_path(rel_path)
@@ -958,9 +1028,22 @@ def library_source_write(root_path, rel_path, content, aux_files=None):
         validated_aux = []
     else:
         validated_aux = validate_aux_files(aux_files)
+    entry = validate_index_entry(index_entry)
+    whole_tree = category == 'skills' and aux_files is not None
     parent_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-1], create=True)
     try:
-        if category == 'skills' and aux_files is not None:
+        current = current_digest(parent_fd, rel_parts[-1], whole_tree)
+        # A new main file must not adopt a directory that already holds others.
+        occupied = (category == 'skills' and current is None and expected_sha256 is None
+                    and os.listdir(parent_fd))
+        if current != expected_sha256 or occupied:
+            return {"error": "conflict"}
+        root_fd = open_dir_chain_abs(base_dir, root_parts)
+        try:
+            index = None if entry is None else read_index_for_update(root_fd)
+        finally:
+            os.close(root_fd)
+        if whole_tree:
             skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2])
             try:
                 replace_skill_tree(skills_fd, rel_parts[-2], data, validated_aux)
@@ -970,7 +1053,20 @@ def library_source_write(root_path, rel_path, content, aux_files=None):
         else:
             # Without an auxiliary set only SKILL.md changes; the rest stays.
             sha = atomic_write_at(parent_fd, rel_parts[-1], data)
-        return {"path": os.path.join(resolved_root, *rel_parts), "sha256": sha}
+        path = os.path.join(resolved_root, *rel_parts)
+        if entry is not None:
+            matches = [item for item in index if index_matches(item, entry['id'], rel_path)]
+            if matches:
+                for item in matches:
+                    item['name'] = entry['name']
+            else:
+                index.append(dict(entry, sourcePath=path))
+            root_fd = open_dir_chain_abs(base_dir, root_parts)
+            try:
+                store_index(root_fd, index)
+            finally:
+                os.close(root_fd)
+        return {"path": path, "sha256": sha}
     finally:
         os.close(parent_fd)
 
@@ -1000,7 +1096,7 @@ def remove_dir_tree_at(parent_fd, name):
         raise UnconfirmedError()
 
 
-def library_source_delete(root_path, rel_path):
+def library_source_delete(root_path, rel_path, expected_sha256=None):
     base_dir, root_parts = resolve_remote_root_parts(root_path)
     category, _, slug, rel_parts = validate_library_rel_path(rel_path)
     try:
@@ -1008,6 +1104,17 @@ def library_source_delete(root_path, rel_path):
     except FileNotFoundError:
         return {"deleted": False}
     try:
+        if expected_sha256 is not None:
+            try:
+                parent_fd = open_dir_chain_at(root_fd, rel_parts[:-1], create=False)
+                try:
+                    current = current_digest(parent_fd, rel_parts[-1], False)
+                finally:
+                    os.close(parent_fd)
+            except FileNotFoundError:
+                current = None
+            if current != expected_sha256:
+                return {"error": "conflict"}
         if category == 'skills':
             try:
                 skills_fd = open_dir_chain_at(root_fd, ('skills',), create=False)
@@ -1260,8 +1367,8 @@ if __name__ == '__main__':
             if op=='discover_library': reply(discover_library())
             elif op=='read_library_skill': reply(read_library_skill(request['relative_path']))
             elif op=='library_source_list': reply(library_source_list(request['root_path']))
-            elif op=='library_source_write': reply(library_source_write(request['root_path'],request['rel_path'],request['content'],request.get('aux_files')))
-            elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path']))
+            elif op=='library_source_write': reply(library_source_write(request['root_path'],request['rel_path'],request['content'],request.get('aux_files'),request.get('expected_sha256'),request.get('index_entry')))
+            elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path'],request.get('expected_sha256')))
             elif op=='read_sync_target': reply(read_sync_target(request['agent'],request['category'],request.get('slug')))
             elif op=='write_sync_target': reply(write_sync_target(request['agent'],request['category'],request.get('slug'),request.get('expected_sha256'),request['content'],request.get('aux_files')))
             else:

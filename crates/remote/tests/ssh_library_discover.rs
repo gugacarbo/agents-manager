@@ -320,7 +320,7 @@ int getpwuid_r(uid_t id, struct passwd *pwd, char *buf, size_t len, struct passw
     assert!(tainted.aux_files.is_empty());
 
     // Direct skill read works for clean skills and fails closed on symlinks & traversal
-    let (content, aux) = remote_config::read_remote_skill_files(
+    let (content, aux, _) = remote_config::read_remote_skill_files(
         &transport,
         &draft,
         ".claude/skills/deploy/SKILL.md",
