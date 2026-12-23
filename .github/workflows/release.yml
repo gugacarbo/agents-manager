@@ -290,8 +290,11 @@ jobs:
             console.log("Embedded updater pubkey matches the pubkey verified in prepare.");
           '
 
-      # Frontend build, build scripts and proc macros all run here, in a step
-      # that never receives the signing key.
+      # This step gets no signing key in its environment, but that is not
+      # isolation: the next step signs on the same runner and workspace, so code
+      # run here (build scripts, proc macros, Vite plugins) could alter files,
+      # PATH or environment used there and capture the key. Real isolation
+      # needs signing in a separate job.
       - name: Compile without signing keys
         run: bunx tauri build --ci --no-bundle ${{ matrix.args }} -- --locked
 
@@ -327,6 +330,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Checkout release SHA
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -381,10 +390,19 @@ jobs:
             console.log(`Verified latest.json and ${assetNames.size} assets for ${tag}.`);
           '
 
+      # Re-running only the failed jobs of an old run skips `prepare`, so check
+      # again here: publishing an older draft would make it "latest".
       - name: Publish draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          tags=$(gh api --paginate "repos/${{ github.repository }}/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")')
+          newest=$(bash scripts/release/newest-release-tag.sh <<< "$tags")
+          if [ "$newest" != "$RELEASE_TAG" ]; then
+            echo "::warning::Not publishing $RELEASE_TAG: the newest release tag is ${newest:-unknown}. The draft is kept."
+            exit 0
+          fi
           gh release edit "${{ needs.prepare.outputs.tag }}" \
             --repo "${{ github.repository }}" \
             --draft=false

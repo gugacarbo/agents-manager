@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Used as `tauriScript` of tauri-action in release.yml. The action always calls
-# `<script> build <args>`; the binary is already compiled by an earlier step that
-# has no signing key, so only bundle (and sign) it here.
+# `<script> build <args>`; the binary is already compiled by an earlier step, so
+# only bundle (and sign) it here. That step has no signing key in its
+# environment, but shares the runner and workspace with this one: it does not
+# protect the key from malicious build code.
 set -euo pipefail
 
 [[ "${1:-}" == build ]] || {
