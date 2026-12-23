@@ -1,23 +1,26 @@
 //! Refresh and sign-in flows against fake API, keyring and store directory.
 
+use std::path::Path;
 use std::sync::{Mutex, mpsc};
 
 use super::super::add::add_with;
-use super::super::env::{MetaEnv, MetaSecrets};
+use super::super::env::MetaEnv;
 use super::super::refresh::refresh_with;
 use super::super::*;
+use crate::provider_failure::ProviderFailure;
+use crate::secret_store::SecretIo;
 
 type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
 #[derive(Default)]
 struct FakeApi {
-    mint_error: Mutex<Option<String>>,
+    mint_error: Mutex<Option<ProviderFailure>>,
     validate_gate: Mutex<Option<Gate>>,
     renew_gate: Mutex<Option<Gate>>,
 }
 
 impl MetaApi for FakeApi {
-    fn validate_api_key(&self, _: &str) -> Result<(), String> {
+    fn validate_api_key(&self, _: &str) -> Result<(), ProviderFailure> {
         if let Some((entered, release)) = self.validate_gate.lock().unwrap().as_ref() {
             entered.send(()).unwrap();
             release.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -41,7 +44,7 @@ impl MetaApi for FakeApi {
             expires_in: Some(3600),
         })
     }
-    fn mint_key(&self, _: &str) -> Result<(String, MetaUsageSnapshot), String> {
+    fn mint_key(&self, _: &str) -> Result<(String, MetaUsageSnapshot), ProviderFailure> {
         if let Some(error) = self.mint_error.lock().unwrap().clone() {
             return Err(error);
         }
@@ -60,7 +63,7 @@ struct MemorySecrets(
     Mutex<bool>,
 );
 
-impl MetaSecrets for MemorySecrets {
+impl SecretIo for MemorySecrets {
     fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
     }
@@ -186,8 +189,9 @@ fn signing_in_again_discards_the_cached_rejection() {
     let env = env(dir.path(), &api, &secrets);
     let state = MetaAccountsState::default();
     let account = sign_in(&env, &state);
-    *api.mint_error.lock().unwrap() =
-        Some("Meta rejected this sign-in. Start sign-in again.".into());
+    *api.mint_error.lock().unwrap() = Some(ProviderFailure::auth_rejected(
+        "Meta rejected this sign-in. Start sign-in again.",
+    ));
     let rejected = refresh_with(&env, &state, &account.id, true).unwrap();
     assert_eq!(rejected.status, MetaAccountStatus::LoginRequired);
 
@@ -313,7 +317,7 @@ fn environment_account_is_removable_without_a_keyring() {
 #[derive(Default)]
 struct LockProbe(Mutex<Vec<bool>>);
 
-impl MetaSecrets for LockProbe {
+impl SecretIo for LockProbe {
     fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
@@ -321,7 +325,7 @@ impl MetaSecrets for LockProbe {
         Ok(())
     }
     fn remove(&self, _: &str) -> Result<(), String> {
-        let held = REGISTRY_LOCK.try_lock().is_err();
+        let held = REGISTRY_LOCKS.changing();
         self.0.lock().unwrap().push(held);
         Ok(())
     }
@@ -406,4 +410,63 @@ fn renewed_tokens_the_keyring_refused_are_saved_by_the_next_refresh() {
     let stored = secrets.0.lock().unwrap();
     assert_eq!(stored[&refresh_secret_key(&account.id)], "new-refresh");
     assert_eq!(stored[&account.id], "new-access");
+}
+
+/// Blocks inside `store`, like a keyring waiting for the user to unlock it.
+struct GatedSecrets(Mutex<Option<Gate>>);
+
+impl SecretIo for GatedSecrets {
+    fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        if let Some((entered, release)) = self.0.lock().unwrap().take() {
+            entered.send(()).unwrap();
+            let _ = release.recv_timeout(Duration::from_secs(10));
+        }
+        Ok(())
+    }
+    fn remove(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn listing_does_not_wait_for_a_keyring_write_in_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let secrets = GatedSecrets(Mutex::new(Some((entered_tx, release_rx))));
+    let env = MetaEnv {
+        dir: dir.path().to_path_buf(),
+        api: &api,
+        secrets: &secrets,
+    };
+    let state = MetaAccountsState::default();
+    let attempt = uuid::Uuid::new_v4().to_string();
+    state.inner.lock().unwrap().attempts.insert(
+        attempt.clone(),
+        DeviceAttempt {
+            device_code: "device".into(),
+            interval_secs: 5,
+            deadline: Instant::now() + Duration::from_secs(60),
+            next_poll: Instant::now(),
+        },
+    );
+    std::thread::scope(|scope| {
+        let sign_in =
+            scope.spawn(|| state.commit_login(&env, &attempt, "access".into(), None, None));
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("sign-in did not reach the keyring");
+        let (listed_tx, listed_rx) = mpsc::channel();
+        let env = &env;
+        scope.spawn(move || listed_tx.send(env.list().map(|accounts| accounts.len())));
+        let listed = listed_rx.recv_timeout(Duration::from_secs(5));
+        release_tx.send(()).unwrap();
+        assert_eq!(listed.expect("listing waited for the keyring"), Ok(0));
+        sign_in.join().unwrap().unwrap();
+    });
+    assert_eq!(env.list().unwrap().len(), 1);
 }

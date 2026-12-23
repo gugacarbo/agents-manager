@@ -135,6 +135,9 @@ export const commands = {
 	setClaudeSshImport: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("set_claude_ssh_import", { enabled }, options),
 	/**  Removes a saved non-active Claude Desktop account snapshot and state entry. */
 	removeClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("remove_claude_desktop_account", { accountId }, options),
+	/**  Damaged account registries that were set aside and not yet dismissed. */
+	getAccountRegistryNotices: (options?: InvokeOptions) => __TAURI_INVOKE<AccountRegistryNotice[]>("get_account_registry_notices", undefined, options),
+	dismissAccountRegistryNotice: (provider: AccountProvider, fileName: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_account_registry_notice", { provider, fileName }, options),
 	getCodexAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("get_codex_accounts", undefined, options),
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
@@ -168,6 +171,14 @@ export type AccountProblem =
 "signedOut" |
 /**  The saved access token expired. Switching still works and Claude Desktop can renew it. */
 "quotaTokenExpired";
+
+export type AccountProvider = "codex" | "platon" | "meta" | "openrouter";
+
+export type AccountRegistryNotice = {
+	provider: AccountProvider,
+	fileName: string,
+	path: string,
+};
 
 export type AccountUsage = AccountUsage_Serialize | AccountUsage_Deserialize;
 

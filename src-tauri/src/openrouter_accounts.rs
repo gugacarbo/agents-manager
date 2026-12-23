@@ -8,7 +8,6 @@
 
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -20,540 +19,34 @@ use std::{
 use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use specta::Type;
+
+use crate::account_store::{AccountStore, StoreLocks};
+use crate::secret_store::{Keyring, SecretIo};
 use uuid::Uuid;
 
 const API_ORIGIN: &str = "https://openrouter.ai";
 const KEY_PATH: &str = "/api/v1/key";
 const EXCHANGE_PATH: &str = "/api/v1/auth/keys";
-const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_CALLBACK_BYTES: usize = 16 * 1024;
 const CALLBACK_PATH: &str = "/callback";
 const CONNECT_DEADLINE: Duration = Duration::from_secs(600);
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const SECRET_APPLICATION: &str = "agents-manager-openrouter";
-const REGISTRY_FILE: &str = "accounts.json";
-static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum OpenRouterCredentialSource {
-    ApiKey,
-    #[serde(rename = "oauth")]
-    OAuth,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OpenRouterUsage {
-    pub daily_usd: f64,
-    pub weekly_usd: f64,
-    pub monthly_usd: f64,
-    pub limit_usd: Option<f64>,
-    pub remaining_usd: Option<f64>,
-    pub limit_reset: Option<String>,
-    pub expires_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OpenRouterAccount {
-    pub id: String,
-    pub name: String,
-    pub source: OpenRouterCredentialSource,
-    pub usage: Option<OpenRouterUsage>,
-    pub last_checked_at: Option<String>,
-    pub error: Option<String>,
-    #[serde(default)]
-    pub quota_icon: QuotaIconPlan,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StoredAccount {
-    id: String,
-    name: String,
-    source: OpenRouterCredentialSource,
-    #[serde(default)]
-    usage: Option<OpenRouterUsage>,
-    #[serde(default)]
-    last_checked_at: Option<String>,
-    #[serde(default)]
-    last_error: Option<String>,
-    #[serde(default)]
-    last_attempt_at: Option<String>,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Registry {
-    accounts: Vec<StoredAccount>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct SessionAccount {
-    usage: Option<OpenRouterUsage>,
-    last_checked_at: Option<String>,
-    error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct KeySnapshot {
-    label: Option<String>,
-    usage: OpenRouterUsage,
-}
+const KEY_LABEL: &str = "OpenRouter API key";
+static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 
 fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-fn pkce_code_challenge(verifier: &str) -> String {
-    let digest = Sha256::digest(verifier.as_bytes());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
-}
-
-fn new_code_verifier() -> String {
-    // Two random UUIDv4 values provide 244 random bits and 64 URL-safe chars.
-    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
-}
-
-fn new_state_value() -> String {
-    Uuid::new_v4().simple().to_string()
-}
-
-fn build_auth_url(
-    callback_url: &str,
-    code_challenge: &str,
-    state: &str,
-    key_label: Option<&str>,
-) -> Result<String, String> {
-    let mut url = url::Url::parse("https://openrouter.ai/auth")
-        .map_err(|_| "Could not prepare the OpenRouter sign-in.".to_owned())?;
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair("callback_url", callback_url);
-        pairs.append_pair("code_challenge", code_challenge);
-        pairs.append_pair("code_challenge_method", "S256");
-        pairs.append_pair("state", state);
-        if let Some(label) = key_label {
-            pairs.append_pair("key_label", label);
-        }
-    }
-    Ok(url.into())
-}
-
-fn validate_verification_url(url: &str) -> Result<(), String> {
-    let parsed =
-        url::Url::parse(url).map_err(|_| "Could not prepare the OpenRouter sign-in.".to_owned())?;
-    if parsed.scheme() != "https"
-        || parsed.host_str() != Some("openrouter.ai")
-        || parsed.port_or_known_default() != Some(443)
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-    {
-        return Err("Could not prepare the OpenRouter sign-in.".into());
-    }
-    Ok(())
-}
-
-fn open_browser(url: &str) -> Result<(), String> {
-    validate_verification_url(url)?;
-    crate::open_url::open_external_url(url)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum CallbackOutcome {
-    Code(String),
-    Denied,
-    /// No valid state: answer 400 and keep listening until the deadline.
-    Ignored,
-}
-
-fn classify_callback(request_target: &str, expected_state: &str) -> CallbackOutcome {
-    let Ok(parsed) = url::Url::parse(&format!("http://localhost{request_target}")) else {
-        return CallbackOutcome::Ignored;
-    };
-    if parsed.path() != CALLBACK_PATH {
-        return CallbackOutcome::Ignored;
-    }
-    let mut code = None;
-    let mut state = None;
-    let mut denied = false;
-    for (key, value) in parsed.query_pairs() {
-        match key.as_ref() {
-            "code" => {
-                if code.is_none() && !value.is_empty() {
-                    code = Some(value.into_owned());
-                }
-            }
-            "state" => {
-                if state.is_none() {
-                    state = Some(value.into_owned());
-                }
-            }
-            "error" => denied = true,
-            _ => {}
-        }
-    }
-    // Only a response carrying our state may end the flow — success or
-    // denial alike. Anything else (port scans, stray tabs, forged
-    // callbacks) is ignored so the real redirect can still arrive.
-    if state.as_deref() != Some(expected_state) {
-        return CallbackOutcome::Ignored;
-    }
-    if denied {
-        return CallbackOutcome::Denied;
-    }
-    code.map_or(CallbackOutcome::Ignored, CallbackOutcome::Code)
-}
-
-fn respond_page(mut stream: TcpStream, status_line: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 {status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-    // Half-close and briefly drain: dropping the socket with unread
-    // client bytes (or unacknowledged response data) makes macOS send
-    // RST, which can discard the response before the browser reads it.
-    let _ = stream.shutdown(std::net::Shutdown::Write);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
-    let mut drain = [0u8; 1024];
-    loop {
-        match stream.read(&mut drain) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-    }
-}
-
-fn read_request_target(stream: &mut TcpStream) -> Option<String> {
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    let mut request = Vec::new();
-    let mut buffer = [0u8; 4096];
-    loop {
-        match stream.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => {
-                request.extend_from_slice(&buffer[..read]);
-                if request.len() > MAX_CALLBACK_BYTES
-                    || request.windows(4).any(|window| window == b"\r\n\r\n")
-                {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    let head = String::from_utf8_lossy(&request);
-    let request_line = head.lines().next()?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next()?;
-    let target = parts.next()?;
-    (method == "GET").then(|| target.to_owned())
-}
-
 // Every response is a page, never a redirect. Only a matching-state
 // success or denial is terminal; invalid connections get a 400 and the
 // listener keeps waiting (see `wait_for_code`).
-fn handle_callback_connection(mut stream: TcpStream, expected_state: &str) -> CallbackOutcome {
-    let outcome = read_request_target(&mut stream).map_or(CallbackOutcome::Ignored, |target| {
-        classify_callback(&target, expected_state)
-    });
-    match &outcome {
-        CallbackOutcome::Code(_) => respond_page(
-            stream,
-            "200 OK",
-            "<html><body><h3>OpenRouter authorization received.</h3><p>You can close this tab and return to agents-manager.</p></body></html>",
-        ),
-        CallbackOutcome::Denied | CallbackOutcome::Ignored => respond_page(
-            stream,
-            "400 Bad Request",
-            "<html><body><h3>OpenRouter sign-in failed.</h3><p>Return to agents-manager and start again.</p></body></html>",
-        ),
-    }
-    outcome
-}
-
-#[derive(Default)]
-struct ConnectInner {
-    generation: u64,
-    active: bool,
-    cancel_requested: bool,
-}
-
-pub struct OpenRouterConnectState {
-    inner: Mutex<ConnectInner>,
-}
-
-impl Default for OpenRouterConnectState {
-    fn default() -> Self {
-        Self {
-            inner: Mutex::new(ConnectInner::default()),
-        }
-    }
-}
-
-impl OpenRouterConnectState {
-    fn begin(&self) -> Result<u64, String> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "OpenRouter sign-in state is unavailable.".to_owned())?;
-        if inner.active {
-            return Err(
-                "An OpenRouter sign-in is already in progress. Cancel it or wait for it to finish."
-                    .into(),
-            );
-        }
-        inner.generation += 1;
-        inner.active = true;
-        inner.cancel_requested = false;
-        Ok(inner.generation)
-    }
-
-    fn cancel(&self) {
-        if let Ok(mut inner) = self.inner.lock()
-            && inner.active
-        {
-            inner.cancel_requested = true;
-        }
-    }
-
-    fn check(&self, generation: u64) -> Result<(), String> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|_| "OpenRouter sign-in state is unavailable.".to_owned())?;
-        if !inner.active || inner.generation != generation {
-            return Err("The OpenRouter sign-in attempt ended.".into());
-        }
-        if inner.cancel_requested {
-            return Err("Sign-in was cancelled.".into());
-        }
-        Ok(())
-    }
-
-    fn finish(&self, generation: u64) {
-        if let Ok(mut inner) = self.inner.lock()
-            && inner.generation == generation
-        {
-            inner.active = false;
-            inner.cancel_requested = false;
-        }
-    }
-}
-
-fn connect_gate() -> &'static OpenRouterConnectState {
-    static GATE: OnceLock<OpenRouterConnectState> = OnceLock::new();
-    GATE.get_or_init(OpenRouterConnectState::default)
-}
-
-pub(crate) fn cancel_connection() {
-    connect_gate().cancel();
-}
-
-fn wait_for_code(
-    listener: &TcpListener,
-    expected_state: &str,
-    deadline: Instant,
-    generation: u64,
-) -> Result<String, String> {
-    listener
-        .set_nonblocking(true)
-        .map_err(|_| "Could not prepare the OpenRouter sign-in callback.".to_owned())?;
-    loop {
-        connect_gate().check(generation)?;
-        if Instant::now() >= deadline {
-            return Err("Sign-in timed out. Start again to retry.".into());
-        }
-        match listener.accept() {
-            Ok((stream, _)) => match handle_callback_connection(stream, expected_state) {
-                CallbackOutcome::Code(code) => return Ok(code),
-                CallbackOutcome::Denied => {
-                    return Err("Sign-in was denied. Start again to retry.".into());
-                }
-                // Invalid connection without a valid state: the 400 was
-                // already answered; keep listening until the deadline.
-                CallbackOutcome::Ignored => {}
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL_INTERVAL);
-            }
-            Err(_) => {
-                return Err("Could not receive the OpenRouter sign-in response.".into());
-            }
-        }
-    }
-}
-
-trait OpenRouterApi: Send + Sync {
-    fn fetch_key(&self, credential: &str) -> Result<KeySnapshot, String>;
-    fn exchange_code(&self, code: &str, verifier: &str) -> Result<String, String>;
-}
-
-struct HttpOpenRouterApi {
-    client: reqwest::blocking::Client,
-}
-
-impl HttpOpenRouterApi {
-    fn new() -> Result<Self, String> {
-        let client = reqwest::blocking::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(25))
-            .connect_timeout(Duration::from_secs(5))
-            .no_proxy()
-            .build()
-            .map_err(|_| "Could not prepare the OpenRouter connection.".to_owned())?;
-        Ok(Self { client })
-    }
-
-    fn read_json(
-        &self,
-        request: reqwest::blocking::RequestBuilder,
-    ) -> Result<(reqwest::StatusCode, Value), String> {
-        let response = request.send().map_err(|_| {
-            "Could not reach OpenRouter. Check the connection and try again.".to_owned()
-        })?;
-        let status = response.status();
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "OpenRouter returned an unreadable response.".to_owned())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err("OpenRouter returned a response that was too large.".into());
-        }
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Ok((status, value))
-    }
-}
-
-impl OpenRouterApi for HttpOpenRouterApi {
-    // Key validation only: this endpoint never runs inference.
-    fn fetch_key(&self, credential: &str) -> Result<KeySnapshot, String> {
-        let credential = normalize_credential(credential)?;
-        let (status, value) = self.read_json(
-            self.client
-                .get(format!("{API_ORIGIN}{KEY_PATH}"))
-                .bearer_auth(credential),
-        )?;
-        parse_key_response(status, &value)
-    }
-
-    fn exchange_code(&self, code: &str, verifier: &str) -> Result<String, String> {
-        let (status, value) = self.read_json(
-            self.client
-                .post(format!("{API_ORIGIN}{EXCHANGE_PATH}"))
-                .json(&json!({
-                    "code": code,
-                    "code_verifier": verifier,
-                    "code_challenge_method": "S256",
-                })),
-        )?;
-        parse_exchange_response(status, &value)
-    }
-}
 
 // Secrets live only in the Secret Service; the registry on disk holds metadata.
-trait SecretIo: Send + Sync {
-    fn store(&self, account_id: &str, secret: &str) -> Result<(), String>;
-    fn lookup(&self, account_id: &str) -> Result<String, String>;
-    fn lookup_optional(&self, account_id: &str) -> Result<Option<String>, String>;
-    fn remove(&self, account_id: &str) -> Result<(), String>;
-}
-
-struct SecretServiceStore;
-
-impl SecretIo for SecretServiceStore {
-    fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
-        crate::secret_store::store(SECRET_APPLICATION, account_id, "OpenRouter API key", secret)
-    }
-
-    fn lookup(&self, account_id: &str) -> Result<String, String> {
-        crate::secret_store::lookup(SECRET_APPLICATION, account_id)
-    }
-
-    fn lookup_optional(&self, account_id: &str) -> Result<Option<String>, String> {
-        crate::secret_store::lookup_optional(SECRET_APPLICATION, account_id)
-    }
-
-    fn remove(&self, account_id: &str) -> Result<(), String> {
-        crate::secret_store::remove(SECRET_APPLICATION, account_id)
-    }
-}
-
-fn private_store() -> Result<PathBuf, String> {
-    crate::commands::data_dir()
-        .map(|path| path.join("openrouter-accounts"))
-        .map_err(|_| "Could not locate the OpenRouter account store.".to_owned())
-}
-
-fn set_private_permissions(path: &Path, directory: bool) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            path,
-            fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }),
-        )
-        .map_err(|_| "Could not secure the OpenRouter account store.".to_owned())?;
-    }
-    #[cfg(not(unix))]
-    let _ = (path, directory);
-    Ok(())
-}
-
-fn read_registry_at(store: &Path) -> Result<Registry, String> {
-    fs::create_dir_all(store)
-        .map_err(|_| "Could not open the OpenRouter account store.".to_owned())?;
-    set_private_permissions(store, true)?;
-    crate::account_store::read_registry_file(
-        &store.join(REGISTRY_FILE),
-        "Could not open the OpenRouter account store.",
-    )
-}
-
-fn write_registry_at(store: &Path, registry: &Registry) -> Result<(), String> {
-    fs::create_dir_all(store).map_err(|_| "Could not save OpenRouter accounts.".to_owned())?;
-    set_private_permissions(store, true)?;
-    let path = store.join(REGISTRY_FILE);
-    let temporary = store.join(format!("accounts-{}.tmp", Uuid::new_v4()));
-    let bytes = serde_json::to_vec(registry)
-        .map_err(|_| "Could not save OpenRouter accounts.".to_owned())?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&temporary)
-        .map_err(|_| "Could not save OpenRouter accounts.".to_owned())?;
-    if file
-        .write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .is_err()
-    {
-        let _ = fs::remove_file(&temporary);
-        return Err("Could not save OpenRouter accounts.".to_owned());
-    }
-    set_private_permissions(&temporary, false)?;
-    fs::rename(&temporary, &path).map_err(|_| {
-        let _ = fs::remove_file(&temporary);
-        "Could not save OpenRouter accounts.".to_owned()
-    })?;
-    Ok(())
-}
-
-fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    REGISTRY_LOCK
-        .lock()
-        .map_err(|_| "OpenRouter account store is unavailable.".to_owned())
-}
 
 fn session_cache() -> &'static Mutex<HashMap<String, SessionAccount>> {
     static CACHE: OnceLock<Mutex<HashMap<String, SessionAccount>>> = OnceLock::new();
@@ -643,7 +136,7 @@ fn register_key(
     if let Some(generation) = connect_generation {
         connect_gate().check(generation)?;
     }
-    secrets.store(&id, credential)?;
+    secrets.store(&id, KEY_LABEL, credential)?;
     if let Some(generation) = connect_generation
         && let Err(error) = connect_gate().check(generation)
     {
@@ -654,15 +147,13 @@ fn register_key(
     // the push: a cancel landing while waiting for the lock (after the
     // post-store check above) fails here, and the Err branch below
     // compensates with `secrets.remove(&id)`.
-    let write_result = (|| {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry_at(store)?;
+    let write_result = store_at(store).update(|registry| {
         if let Some(generation) = connect_generation {
             connect_gate().check(generation)?;
         }
         registry.accounts.push(account.clone());
-        write_registry_at(store, &registry)
-    })();
+        Ok(())
+    });
     if let Err(error) = write_result {
         let _ = secrets.remove(&id);
         return Err(error);
@@ -691,7 +182,7 @@ pub(crate) fn add_account(name: Option<String>, key: &str) -> Result<OpenRouterA
         OpenRouterCredentialSource::ApiKey,
         snapshot,
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         None,
     )
 }
@@ -747,7 +238,7 @@ fn run_connect(name: Option<String>, generation: u64) -> Result<OpenRouterAccoun
         OpenRouterCredentialSource::OAuth,
         snapshot,
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         Some(generation),
     )
 }
@@ -762,8 +253,7 @@ fn previous_session(account_id: &str) -> SessionAccount {
 }
 
 pub(crate) fn list_accounts() -> Result<Vec<OpenRouterAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry_at(&private_store()?)?;
+    let registry = store_at(&private_store()?).read()?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
@@ -786,7 +276,7 @@ pub(crate) fn refresh_account_forced(account_id: &str) -> Result<OpenRouterAccou
 fn refresh_with_forced(account_id: &str, force: bool) -> Result<OpenRouterAccount, String> {
     refresh_with_inner(
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         &HttpOpenRouterApi::new()?,
         account_id,
         force,
@@ -810,22 +300,31 @@ fn refresh_with_inner(
     account_id: &str,
     force: bool,
 ) -> Result<OpenRouterAccount, String> {
-    let freshness_key = format!("openrouter:{account_id}:{store:?}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        let registry = read_registry_at(store)?;
-        let account = get_account(&registry, account_id)?;
-        let cache = session_cache()
-            .lock()
-            .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
-        return Ok(view_account(&account, cache.get(account_id)));
-    }
+    crate::quota_freshness::refresh(
+        &format!("openrouter:{account_id}:{store:?}"),
+        force,
+        || {
+            let registry = store_at(store).read()?;
+            let account = get_account(&registry, account_id)?;
+            let cache = session_cache()
+                .lock()
+                .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
+            Ok(view_account(&account, cache.get(account_id)))
+        },
+        || fetch_account(store, secrets, api, account_id),
+        |account| account.error.is_none(),
+    )
+}
+
+fn fetch_account(
+    store: &Path,
+    secrets: &dyn SecretIo,
+    api: &dyn OpenRouterApi,
+    account_id: &str,
+) -> Result<OpenRouterAccount, String> {
     // Short lock: resolve the account, then release it for the Secret
     // Service lookup and network fetch so other accounts stay responsive.
-    let account = {
-        let _guard = lock_registry()?;
-        let registry = read_registry_at(store)?;
-        get_account(&registry, account_id)?
-    };
+    let account = get_account(&store_at(store).read()?, account_id)?;
     let previous = previous_session(account_id);
     let previous_usage = previous.usage.clone().or_else(|| account.usage.clone());
     let previous_checked = previous
@@ -836,31 +335,29 @@ fn refresh_with_inner(
         .lookup(&account.id)
         .and_then(|credential| api.fetch_key(&credential));
     let attempt_at = now_rfc3339();
-    // Re-acquire only to persist, revalidating the account still exists.
-    let guard = lock_registry()?;
-    let mut registry = read_registry_at(store)?;
-    let Some(saved) = registry
-        .accounts
-        .iter_mut()
-        .find(|item| item.id == account_id)
-    else {
-        drop(guard);
-        return Err("OpenRouter account was not found.".to_owned());
-    };
-    match &outcome {
-        Ok(snapshot) => {
-            saved.usage = Some(snapshot.usage.clone());
-            saved.last_checked_at = Some(attempt_at.clone());
-            saved.last_error = None;
-            saved.last_attempt_at = Some(attempt_at.clone());
+    // Lock again only to persist, revalidating the account still exists.
+    store_at(store).update(|registry| {
+        let Some(saved) = registry
+            .accounts
+            .iter_mut()
+            .find(|item| item.id == account_id)
+        else {
+            return Err("OpenRouter account was not found.".to_owned());
+        };
+        match &outcome {
+            Ok(snapshot) => {
+                saved.usage = Some(snapshot.usage.clone());
+                saved.last_checked_at = Some(attempt_at.clone());
+                saved.last_error = None;
+                saved.last_attempt_at = Some(attempt_at.clone());
+            }
+            Err(error) => {
+                saved.last_error = Some(error.clone());
+                saved.last_attempt_at = Some(attempt_at.clone());
+            }
         }
-        Err(error) => {
-            saved.last_error = Some(error.clone());
-            saved.last_attempt_at = Some(attempt_at.clone());
-        }
-    }
-    write_registry_at(store, &registry)?;
-    drop(guard);
+        Ok(())
+    })?;
     match outcome {
         Ok(snapshot) => {
             save_session(
@@ -871,11 +368,8 @@ fn refresh_with_inner(
                     error: None,
                 },
             )?;
-            crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
-            // Release the claim so the next automatic refresh retries.
-            crate::quota_freshness::settle(&freshness_key, false);
             // The last successful snapshot stays cached next to the new
             // error, and the error is persisted so it survives a restart.
             save_session(
@@ -888,8 +382,7 @@ fn refresh_with_inner(
             )?;
         }
     }
-    let registry = read_registry_at(store)?;
-    let account = get_account(&registry, account_id)?;
+    let account = get_account(&store_at(store).read()?, account_id)?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
@@ -897,13 +390,12 @@ fn refresh_with_inner(
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    remove_with(&private_store()?, &SecretServiceStore, account_id)
+    remove_with(&private_store()?, &Keyring(SECRET_APPLICATION), account_id)
 }
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {
     {
-        let _guard = lock_registry()?;
-        let registry = read_registry_at(store)?;
+        let registry = store_at(store).read()?;
         get_account(&registry, account_id)?;
     }
     // Secret Service work happens outside the registry lock; the removal
@@ -911,20 +403,14 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
     // Removing is local-only: the key stays valid on OpenRouter.
     let secret = secrets.lookup_optional(account_id)?;
     secrets.remove(account_id)?;
-    let write_result = {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry_at(store)?;
-        match get_account(&registry, account_id) {
-            Ok(_) => {
-                registry.accounts.retain(|saved| saved.id != account_id);
-                write_registry_at(store, &registry)
-            }
-            Err(error) => Err(error),
-        }
-    };
+    let write_result = store_at(store).update(|registry| {
+        get_account(registry, account_id)?;
+        registry.accounts.retain(|saved| saved.id != account_id);
+        Ok(())
+    });
     if let Err(error) = write_result {
         if let Some(secret) = secret
-            && secrets.store(account_id, &secret).is_err()
+            && secrets.store(account_id, KEY_LABEL, &secret).is_err()
         {
             return Err("Could not save the account removal, and its key could not be restored. Remove this account and add the key again.".to_owned());
         }
@@ -938,6 +424,17 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
     Ok(())
 }
 
+mod api;
+mod oauth;
+mod storage;
+mod types;
+use api::{HttpOpenRouterApi, OpenRouterApi};
+pub(crate) use oauth::cancel_connection;
+use oauth::*;
+pub(crate) use storage::private_store;
+use storage::store_at;
+use types::{KeySnapshot, Registry, SessionAccount, StoredAccount};
+pub use types::{OpenRouterAccount, OpenRouterCredentialSource, OpenRouterUsage};
 mod parse;
 mod quota_icon;
 use parse::{parse_exchange_response, parse_key_response, sanitize_label};

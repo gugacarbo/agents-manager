@@ -1,8 +1,6 @@
 //! Parsing helpers for Platon usage snapshots (budget windows and pools).
 
-use serde_json::Value;
-
-use super::{PlatonBudgetWindow, PlatonPoolEntry};
+use super::*;
 
 pub(super) fn parse_number(value: Option<&Value>) -> Option<f64> {
     value.and_then(|v| {
@@ -52,6 +50,66 @@ pub(super) fn parse_pool_entry(value: &Value) -> PlatonPoolEntry {
         reset_at: parse_text(value.get("reset_at")),
         esgotado: parse_bool(value.get("esgotado")),
     }
+}
+
+pub(super) fn parse_usage_snapshot(value: Value) -> Result<PlatonUsageSnapshot, String> {
+    let looks_like_usage = value.is_object()
+        && (value.get("key_alias").is_some_and(Value::is_string)
+            || value.get("blocked").is_some_and(Value::is_boolean)
+            || value.get("total_spend").is_some_and(Value::is_number)
+            || value.get("credits_per_usd").is_some_and(Value::is_number)
+            || value.get("currency").is_some_and(Value::is_string)
+            || value.get("regime").is_some_and(Value::is_string)
+            || value.get("windows").is_some_and(Value::is_array)
+            || value.get("pools").is_some_and(Value::is_object)
+            || value.get("saldo").is_some_and(Value::is_object));
+    if !looks_like_usage {
+        return Err("Platon returned an incompatible usage response.".into());
+    }
+    let windows = value
+        .get("windows")
+        .and_then(Value::as_array)
+        .map(|values| values.iter().map(parse_window).collect())
+        .unwrap_or_default();
+    let pools = value
+        .get("pools")
+        .filter(|pools| pools.is_object())
+        .map(|pools| PlatonPools {
+            modo: parse_text(pools.get("modo")).unwrap_or_else(|| "pools".to_owned()),
+            auto: pools
+                .get("auto")
+                .and_then(Value::as_array)
+                .map(|entries| entries.iter().map(parse_pool_entry).collect())
+                .unwrap_or_default(),
+            nomeados: pools
+                .get("nomeados")
+                .and_then(Value::as_array)
+                .map(|entries| entries.iter().map(parse_pool_entry).collect())
+                .unwrap_or_default(),
+        })
+        // An empty pools object must not shadow valid budget windows.
+        .filter(|pools| !pools.auto.is_empty() || !pools.nomeados.is_empty());
+    let payg = value
+        .get("saldo")
+        .filter(|balance| balance.is_object())
+        .map(|balance| PlatonPaygBalance {
+            max_budget: parse_non_negative(balance.get("max_budget")),
+            spent: parse_non_negative(balance.get("spent")),
+            restante: parse_non_negative(balance.get("restante")),
+            esgotado: parse_bool(balance.get("esgotado")),
+        });
+    Ok(PlatonUsageSnapshot {
+        fetched_at: now_rfc3339(),
+        key_alias: parse_text(value.get("key_alias")),
+        blocked: parse_bool(value.get("blocked")),
+        total_spend: parse_non_negative(value.get("total_spend")),
+        credits_per_usd: parse_non_negative(value.get("credits_per_usd")),
+        currency: parse_text(value.get("currency")),
+        regime: parse_text(value.get("regime")),
+        windows,
+        pools,
+        payg,
+    })
 }
 
 #[cfg(test)]

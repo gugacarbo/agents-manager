@@ -728,7 +728,11 @@
 		"favoriteaccountsummarystale": "{{name}}: {{summary}} · Out of date",
 		"favorites": "Favorites",
 		"allProviders": "All providers",
-		"providerremaining": "{{provider}} · remaining"
+		"providerremaining": "{{provider}} · remaining",
+		"registrydamaged": "{{provider}} account list was damaged",
+		"registrydamageddescription": "The damaged file was kept at {{path}}. Add the accounts again.",
+		"dismissnotice": "Dismiss",
+		"dismissnoticefailed": "Could not dismiss the notice."
 	},
 	"configs": {
 		"previousversions": "Previous versions",

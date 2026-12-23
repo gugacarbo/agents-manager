@@ -60,7 +60,11 @@ impl RpcClient {
         })
     }
 
-    pub(super) fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub(super) fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ProviderFailure> {
         self.request_with_timeout(method, params, Duration::from_secs(30))
     }
 
@@ -69,7 +73,7 @@ impl RpcClient {
         method: &str,
         params: Value,
         timeout: Duration,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ProviderFailure> {
         // One total deadline for the whole response: interleaved
         // notifications are discarded, never extend the budget.
         let deadline = Instant::now() + timeout;
@@ -98,31 +102,31 @@ impl RpcClient {
                     // Authentication errors can mention "rateLimits" (the
                     // method name), so classify them before rate limiting.
                     if is_auth_required_error(&detail, code) {
-                        return Err(
-                            "This account needs a new login. Reconnect to continue.".to_owned()
-                        );
+                        return Err(needs_new_login());
                     }
                     if code == Some(429)
                         || detail.contains("rate limit")
                         || detail.contains("too many requests")
                     {
-                        return Err("The Codex service is rate limiting this account.".to_owned());
+                        return Err(ProviderFailure::rate_limited(
+                            "The Codex service is rate limiting this account.",
+                        ));
                     }
-                    return Err("The Codex account service rejected the request.".to_owned());
+                    return Err("The Codex account service rejected the request.".into());
                 }
                 return message.get("result").cloned().ok_or_else(|| {
-                    "The Codex account service returned an invalid response.".to_owned()
+                    "The Codex account service returned an invalid response.".into()
                 });
             }
         }
     }
 
-    pub(super) fn initialize(&mut self) -> Result<(), String> {
+    pub(super) fn initialize(&mut self) -> Result<(), ProviderFailure> {
         self.request(
             "initialize",
             json!({"clientInfo":{"name":"agents-manager","version":env!("CARGO_PKG_VERSION")}}),
         )?;
-        self.notification("initialized", json!({}))
+        Ok(self.notification("initialized", json!({}))?)
     }
 
     pub(super) fn notification(&mut self, method: &str, params: Value) -> Result<(), String> {
@@ -213,4 +217,8 @@ impl Drop for RpcClient {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+pub(super) fn needs_new_login() -> ProviderFailure {
+    ProviderFailure::auth_rejected("This account needs a new login. Reconnect to continue.")
 }

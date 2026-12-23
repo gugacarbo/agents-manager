@@ -15,6 +15,9 @@ mod openrouter_accounts;
 mod platon_accounts;
 mod preferences_state;
 #[cfg(unix)]
+mod provider_failure;
+mod provider_http;
+#[cfg(unix)]
 mod quota_freshness;
 #[cfg(unix)]
 mod secret_store;
@@ -53,6 +56,8 @@ macro_rules! with_all_commands {
             commands::claude_switcher::import_claude_desktop_chats::<$runtime>,
             commands::claude_switcher::set_claude_ssh_import::<$runtime>,
             commands::claude_switcher::remove_claude_desktop_account::<$runtime>,
+            commands::account_notices::get_account_registry_notices::<$runtime>,
+            commands::account_notices::dismiss_account_registry_notice::<$runtime>,
             commands::codex_accounts::get_codex_accounts::<$runtime>,
             commands::codex_accounts::start_codex_login::<$runtime>,
             commands::codex_accounts::complete_codex_login::<$runtime>,
