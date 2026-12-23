@@ -26,6 +26,8 @@ pub struct RemoteLibrarySource {
     pub relative_path: String,
     pub content: String,
     pub aux_files: Vec<ImportSkillFile>,
+    /// The discovery left files of this skill out of `aux_files`.
+    pub incomplete: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +41,8 @@ pub(super) struct RawRemoteLibraryItem {
     pub(super) content: String,
     #[serde(default)]
     pub(super) aux_files: Vec<RawRemoteAuxFile>,
+    #[serde(default)]
+    pub(super) incomplete: bool,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +85,7 @@ pub fn discover_library_sources(
             relative_path: item.relative_path,
             content: item.content,
             aux_files: decode_aux_files(item.aux_files)?,
+            incomplete: item.incomplete,
         });
     }
     Ok(out)

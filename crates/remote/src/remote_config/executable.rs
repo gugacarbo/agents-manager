@@ -38,7 +38,10 @@ fn is_executable(_metadata: &std::fs::Metadata) -> bool {
 }
 
 /// Makes each listed file under `skill_dir` executable by those who can read it.
+/// A path whose real location (after following symlinks) leaves `skill_dir` is refused.
 pub fn mark_executable(skill_dir: &Path, relative_paths: &[String]) -> Result<(), CoreError> {
+    #[cfg(unix)]
+    let root = skill_dir.canonicalize()?;
     #[cfg(unix)]
     for relative in relative_paths {
         use std::os::unix::fs::PermissionsExt;
@@ -48,6 +51,11 @@ pub fn mark_executable(skill_dir: &Path, relative_paths: &[String]) -> Result<()
             });
         }
         let path = skill_dir.join(relative);
+        if !path.canonicalize()?.starts_with(&root) {
+            return Err(CoreError::PathNotAllowed {
+                path: relative.clone(),
+            });
+        }
         let mode = std::fs::metadata(&path)?.permissions().mode();
         let executable = mode | 0o100 | ((mode & 0o444) >> 2);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(executable))?;

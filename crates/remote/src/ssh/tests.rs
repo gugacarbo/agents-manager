@@ -199,3 +199,22 @@ fn session_failure_ignores_ssh_debug_lines() {
     let text = format!("{:?}", classify_session_failure(&missing));
     assert!(text.contains("/usr/bin/python3"), "{text}");
 }
+
+#[test]
+fn remove_environment_refuses_duplicate_ids_and_keeps_both() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = temp.path().join("ssh-environments.json");
+    fs::write(
+        &registry,
+        r#"[
+          {"id":"dup","name":"First","connection":{"mode":"alias","alias":"one"}},
+          {"id":"dup","name":"Second","connection":{"mode":"alias","alias":"two"}}
+        ]"#,
+    )
+    .unwrap();
+    // Listing shows only the first entry; removing must not delete the hidden one.
+    assert!(remove_environment(&registry, "dup").is_err());
+    let remaining: Vec<serde_json::Value> =
+        serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap();
+    assert_eq!(remaining.len(), 2);
+}

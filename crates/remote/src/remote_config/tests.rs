@@ -427,3 +427,30 @@ assert rsk["fingerprint"] == h.hexdigest()
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn mark_executable_refuses_paths_that_escape_the_skill_through_symlinks() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let outside = temp.path().join("outside.sh");
+    std::fs::write(&outside, "echo secret\n").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let skill = temp.path().join("skill");
+    std::fs::create_dir(&skill).unwrap();
+    std::fs::write(skill.join("run.sh"), "echo ok\n").unwrap();
+    symlink(&outside, skill.join("link.sh")).unwrap();
+    symlink(temp.path(), skill.join("dir")).unwrap();
+
+    assert!(super::executable::mark_executable(&skill, &["link.sh".to_owned()]).is_err());
+    assert!(super::executable::mark_executable(&skill, &["dir/outside.sh".to_owned()]).is_err());
+    let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0, "file outside the skill must keep its mode");
+
+    super::executable::mark_executable(&skill, &["run.sh".to_owned()]).unwrap();
+    let mode = std::fs::metadata(skill.join("run.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_ne!(mode & 0o100, 0);
+}

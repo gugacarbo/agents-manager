@@ -134,6 +134,13 @@ pub async fn discover_library_import_candidates() -> Result<LibraryImportDiscove
                     }
                 };
             for remote in remote_sources {
+                if remote.incomplete {
+                    warnings.push(LibraryImportWarning {
+                        source_label: env.name.clone(),
+                        source_path: remote.relative_path.clone(),
+                        message: "Skill was not fully transferred from the SSH host (symlinks or size/count limits); the import may be partial.".to_owned(),
+                    });
+                }
                 let has_aux_secrets = remote.aux_files.iter().any(|aux| {
                     std::str::from_utf8(&aux.bytes).is_ok_and(|text| {
                         !agents_manager_core::config::detect_secrets(text).is_empty()
