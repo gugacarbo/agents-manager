@@ -99,8 +99,10 @@ export function PlatonAccountCard({
 							open={removeDialogOpen}
 							onOpenChange={setRemoveDialogOpen}
 							title={t("accounts.platon.removeplatonaccount")}
-							description={`Remove ${title} from this app? This does not revoke the key at Platon.`}
-							confirmLabel="Remove account"
+							description={t("accounts.platon.removeaccountdescription", {
+								name: title,
+							})}
+							confirmLabel={t("accounts.platon.removeaccount")}
 							variant="destructive"
 							pending={isBusy}
 							onConfirm={() => {

@@ -23,7 +23,10 @@ const actions = vi.hoisted(() => ({
 	refreshMeta: vi.fn(),
 }));
 
-const claudeState = vi.hoisted(() => ({ desktopRunning: false }));
+const claudeState = vi.hoisted(() => ({
+	loaded: true,
+	desktopRunning: false,
+}));
 
 const codexState = vi.hoisted(() => ({
 	accounts: [] as unknown[],
@@ -31,7 +34,9 @@ const codexState = vi.hoisted(() => ({
 
 vi.mock("@/features/claude-accounts", () => ({
 	useClaudeAccounts: () => ({
-		state: { accounts: [], desktopRunning: claudeState.desktopRunning },
+		state: claudeState.loaded
+			? { accounts: [], desktopRunning: claudeState.desktopRunning }
+			: null,
 		isLoading: false,
 		isError: false,
 		isBusy: false,
@@ -135,6 +140,7 @@ describe("CodingPlansPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		codexState.accounts = [];
+		claudeState.loaded = true;
 		claudeState.desktopRunning = false;
 		localStorage.removeItem("coding-plans-favorite-accounts");
 	});
@@ -341,6 +347,20 @@ describe("CodingPlansPage", () => {
 		claudeState.desktopRunning = true;
 		render(<CodingPlansPage initialProvider="claude" />);
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		expect(actions.addClaude).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Close and continue" }));
+		expect(actions.addClaude).toHaveBeenCalledOnce();
+	});
+
+	it("confirms before an overview add of Claude runs while its state has not loaded", () => {
+		claudeState.loaded = false;
+		render(<CodingPlansPage initialProvider="all" />);
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", {
+				name: "Claude",
+			}),
+		);
 		expect(actions.addClaude).not.toHaveBeenCalled();
 		fireEvent.click(screen.getByRole("button", { name: "Close and continue" }));
 		expect(actions.addClaude).toHaveBeenCalledOnce();

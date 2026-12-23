@@ -65,7 +65,8 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 		null,
 	);
 	function requestDesktopClose(action: DesktopCloseAction) {
-		if (claude.state?.desktopRunning) setDesktopClose(action);
+		// Unknown state (not loaded yet, or failed to load) also asks first.
+		if (claude.state?.desktopRunning !== false) setDesktopClose(action);
 		else runDesktopClose(action);
 	}
 	function runDesktopClose(action: DesktopCloseAction) {
