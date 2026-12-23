@@ -183,6 +183,12 @@ jobs:
           mkdir -p target/llvm-cov
           cargo llvm-cov --workspace --lcov --output-path target/llvm-cov/lcov.info --fail-under-lines 30
 
+      # crates/core holds the save, backup and sync rules, so it has its own
+      # floor: 85.84% lines measured (cargo llvm-cov 0.9.4, workspace tests,
+      # 2026-12-23), minus a few points of margin.
+      - name: Check crates/core coverage floor
+        run: cargo llvm-cov report --summary-only -p agents-manager-core --fail-under-lines 82
+
       - name: Publish Rust coverage summary
         if: always() && hashFiles('target/llvm-cov/lcov.info') != ''
         run: |
