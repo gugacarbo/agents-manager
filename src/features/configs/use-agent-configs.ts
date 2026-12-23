@@ -137,8 +137,12 @@ export function useAgentConfigs(
 		(Boolean(projectId) && projectsQuery.isLoading) || configsQuery.isLoading;
 	// A project id that is not in the registry must not show empty categories
 	// as if the agent had no configuration.
+	// The optimistic removal empties the registry before the backend answers.
 	const projectMissing =
-		Boolean(projectId) && projectsQuery.isSuccess && project === null;
+		Boolean(projectId) &&
+		projectsQuery.isSuccess &&
+		project === null &&
+		!removeProjectMutation.isPending;
 	const queryError = projectsQuery.isError
 		? projects.message(projectsQuery.error)
 		: configsQuery.isError
@@ -177,6 +181,7 @@ export function useAgentConfigs(
 		doc,
 		error,
 		loadFailed: queryError !== "",
+		projectMissing,
 		retry,
 		loading,
 		open,

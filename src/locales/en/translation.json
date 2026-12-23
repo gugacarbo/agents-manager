@@ -809,6 +809,7 @@
 		"projectconfiguration": "{{path}} · Project configuration",
 		"inspectnativeconfiguration": "Inspect and edit native configuration files.",
 		"projectunavailable": "Project unavailable",
+		"backtoprojects": "Back to projects",
 		"projectnotfound": "Project not found",
 		"retry": "Try again",
 		"projectunavailabledescription": "This project is unavailable — its folder may have been moved or deleted.",
