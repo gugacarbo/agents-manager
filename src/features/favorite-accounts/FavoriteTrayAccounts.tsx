@@ -1,6 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { TrayAccountItem } from "@/components/widgets/TrayAccountItem";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
+import {
+	quotaMeaning,
+	quotaMeaningLabel,
+	useQuotaDisplay,
+} from "@/lib/hooks/quota-display";
 import { cn } from "@/lib/utils/utils";
 import type {
 	FavoriteProvider,
@@ -44,6 +49,7 @@ function ProviderSection({
 	onSelectPrimaryAccount?: (accountKey: string) => void;
 }) {
 	const { t } = useTranslation();
+	const preference = useQuotaDisplay();
 	return (
 		<section
 			aria-label={t("codingPlans.favoriteprovideraccounts", {
@@ -54,16 +60,26 @@ function ProviderSection({
 			<h2 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
 				{title}
 			</h2>
+			<p className="text-2xs text-muted-foreground">
+				{t("accounts.quota.shown", {
+					meaning: quotaMeaningLabel(quotaMeaning(preference, provider)),
+				})}
+			</p>
 			{isLoading ? (
 				<p className="text-2xs text-muted-foreground">
 					{t("codingPlans.loadingquotas")}
 				</p>
-			) : isError ? (
+			) : isError && entries.length === 0 ? (
 				<p className="text-2xs text-muted-foreground">
 					{t("codingPlans.quotaunavailable")}
 				</p>
 			) : (
 				<ul className="grid gap-1.5">
+					{isError && (
+						<li role="status" className="text-2xs text-muted-foreground">
+							{t("accounts.common.staleData")}
+						</li>
+					)}
 					{entries.map((entry) => {
 						const accountKey = `${provider}:${entry.id}`;
 						const isPinnedPrimary = primaryAccountKey === accountKey;

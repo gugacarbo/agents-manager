@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { favoriteSidebarEntries } from "./favorite-tray-accounts-utils";
+import { favoriteSidebarEntries } from "./favorite-sidebar-entries";
+import { favoriteOpenRouterEntries } from "./favorite-tray-accounts-utils";
 
 const quotaIcon = {
 	outerPct: 10,
@@ -126,6 +127,80 @@ describe("favoriteSidebarEntries", () => {
 		});
 		expect(entries[1]?.windows).toEqual([
 			{ label: "Limit (monthly)", value: 50 },
+		]);
+	});
+});
+
+describe("Meta and OpenRouter gauges", () => {
+	const meta = (fiveHour: number, weekly: number) => ({
+		id: "m1",
+		name: "Meta",
+		status: "ready" as const,
+		credentialSource: "oAuth" as const,
+		email: null,
+		stale: false,
+		error: null,
+		usage: {
+			fetchedAt: "2026-01-01T00:00:00Z",
+			email: null,
+			plan: null,
+			subscriptionActive: true,
+			billingKind: "subscription",
+			fiveHour: {
+				usedPercent: fiveHour,
+				windowDurationMins: 300,
+				resetAt: null,
+			},
+			weekly: {
+				usedPercent: weekly,
+				windowDurationMins: 10_080,
+				resetAt: null,
+			},
+		},
+	});
+	const gauge = (account: ReturnType<typeof meta>) =>
+		favoriteSidebarEntries([], [], ["meta:m1"], [account])[0]?.quotaIcon;
+
+	it("applies the shared thresholds and the weekly bottleneck", () => {
+		expect(gauge(meta(95, 10))?.outerTone).toBe("critical");
+		expect(gauge(meta(20, 98))).toMatchObject({
+			outerTrackTone: "bottleneck",
+			showExclamation: true,
+		});
+	});
+
+	it("prefers the backend plan when present", () => {
+		expect(gauge({ ...meta(95, 10), quotaIcon } as never)).toEqual(quotaIcon);
+	});
+
+	it("does not show the OpenRouter key expiry as a quota reset", () => {
+		const [entry] = favoriteOpenRouterEntries(
+			[
+				{
+					id: "o1",
+					name: "Router",
+					source: "api_key",
+					lastCheckedAt: null,
+					error: null,
+					usage: {
+						dailyUsd: 1,
+						weeklyUsd: 1,
+						monthlyUsd: 1,
+						limitUsd: 3,
+						remainingUsd: 2,
+						limitReset: "monthly",
+						expiresAt: "2027-06-01T00:00:00Z",
+					},
+				},
+			],
+			["openrouter:o1"],
+		);
+		expect(entry?.windows).toEqual([
+			{
+				label: "Limit (monthly)",
+				used: expect.closeTo(33.33, 1),
+				resetAt: null,
+			},
 		]);
 	});
 });

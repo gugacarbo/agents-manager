@@ -1,6 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import {
+	forceRefreshAccounts,
+	metaAccountsQueryOptions,
+	openRouterAccountsQueryOptions,
+	platonAccountsQueryOptions,
+} from "@/lib/hooks/provider-account-queries";
+import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
@@ -28,11 +34,9 @@ import {
 } from "./favorite-tray-accounts-utils";
 
 /**
- * Reads favorite Codex, Platon, Meta, and OpenRouter accounts from the
- * canonical per-provider queries (shared with the Coding Plans page and the
- * sidebar in the main window; the tray window has its own cache seeded by the
- * same refresh functions). Changing `refreshKey` manually re-runs the
- * canonical queries instead of maintaining separate tray-only queries.
+ * Reads favorite Codex, Platon, Meta, and OpenRouter accounts for the tray,
+ * with the same per-provider query keys and options as the main window.
+ * Changing `refreshKey` forces a fresh read of every favorite provider.
  */
 export function useFavoriteTrayAccounts(
 	favorites: string[],
@@ -42,67 +46,62 @@ export function useFavoriteTrayAccounts(
 	const refreshInterval = useQuotaRefreshInterval();
 	const refetchInterval = quotaRefetchInterval(refreshInterval);
 
-	const codexFavorites = favorites.filter((id) => id.startsWith("codex:"));
-	const platonFavorites = favorites.filter((id) => id.startsWith("platon:"));
-	const metaFavorites = favorites.filter((id) => id.startsWith("meta:"));
-	const openRouterFavorites = favorites.filter((id) =>
-		id.startsWith("openrouter:"),
-	);
+	const has = (provider: string) =>
+		favorites.some((id) => id.startsWith(`${provider}:`));
+	const hasCodex = has("codex");
+	const hasPlaton = has("platon");
+	const hasMeta = has("meta");
+	const hasOpenRouter = has("openrouter");
 
 	const codex = useQuery({
 		queryKey: codexAccountsQueryKey,
 		queryFn: () => refreshAllCodexAccountQuotas(),
-		enabled: codexFavorites.length > 0,
+		enabled: hasCodex,
 		staleTime: 30_000,
 		refetchInterval,
+		refetchOnWindowFocus: true,
 		retry: false,
 	});
-
 	const platon = useQuery({
-		queryKey: platonAccountsQueryKey,
-		queryFn: () => refreshAllPlatonAccounts(),
-		enabled: platonFavorites.length > 0,
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
+		...platonAccountsQueryOptions(refetchInterval),
+		enabled: hasPlaton,
 	});
-
 	const meta = useQuery({
-		queryKey: metaAccountsQueryKey,
-		queryFn: () => refreshAllMetaAccounts(),
-		enabled: metaFavorites.length > 0,
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
+		...metaAccountsQueryOptions(refetchInterval),
+		enabled: hasMeta,
 	});
-
 	const openRouter = useQuery({
-		queryKey: openRouterAccountsQueryKey,
-		queryFn: () => refreshAllOpenRouterAccounts(),
-		enabled: openRouterFavorites.length > 0,
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
+		...openRouterAccountsQueryOptions(refetchInterval),
+		enabled: hasOpenRouter,
 	});
 
 	const previousRefreshKey = useRef(refreshKey);
 	useEffect(() => {
 		if (previousRefreshKey.current === refreshKey) return;
 		previousRefreshKey.current = refreshKey;
-		void queryClient.invalidateQueries({
-			predicate: (query) =>
-				query.queryKey[0] === codexAccountsQueryKey[0] ||
-				query.queryKey[0] === platonAccountsQueryKey[0] ||
-				query.queryKey[0] === metaAccountsQueryKey[0] ||
-				query.queryKey[0] === openRouterAccountsQueryKey[0],
-		});
-	}, [queryClient, refreshKey]);
+		if (hasCodex)
+			void forceRefreshAccounts(queryClient, codexAccountsQueryKey, () =>
+				refreshAllCodexAccountQuotas(true),
+			);
+		if (hasPlaton)
+			void forceRefreshAccounts(queryClient, platonAccountsQueryKey, () =>
+				refreshAllPlatonAccounts(true),
+			);
+		if (hasMeta)
+			void forceRefreshAccounts(queryClient, metaAccountsQueryKey, () =>
+				refreshAllMetaAccounts(true),
+			);
+		if (hasOpenRouter)
+			void forceRefreshAccounts(queryClient, openRouterAccountsQueryKey, () =>
+				refreshAllOpenRouterAccounts(true),
+			);
+	}, [queryClient, refreshKey, hasCodex, hasPlaton, hasMeta, hasOpenRouter]);
 
 	return [
 		{
 			provider: "codex" as const,
 			title: "Codex",
-			enabled: codexFavorites.length > 0,
+			enabled: hasCodex,
 			isLoading: codex.isPending,
 			isError: codex.isError,
 			entries: favoriteCodexEntries(codex.data ?? [], favorites),
@@ -110,7 +109,7 @@ export function useFavoriteTrayAccounts(
 		{
 			provider: "platon" as const,
 			title: "Platon",
-			enabled: platonFavorites.length > 0,
+			enabled: hasPlaton,
 			isLoading: platon.isPending,
 			isError: platon.isError,
 			entries: favoritePlatonEntries(platon.data ?? [], favorites),
@@ -118,7 +117,7 @@ export function useFavoriteTrayAccounts(
 		{
 			provider: "meta" as const,
 			title: "Meta",
-			enabled: metaFavorites.length > 0,
+			enabled: hasMeta,
 			isLoading: meta.isPending,
 			isError: meta.isError,
 			entries: favoriteMetaEntries(meta.data ?? [], favorites),
@@ -126,7 +125,7 @@ export function useFavoriteTrayAccounts(
 		{
 			provider: "openrouter" as const,
 			title: "OpenRouter",
-			enabled: openRouterFavorites.length > 0,
+			enabled: hasOpenRouter,
 			isLoading: openRouter.isPending,
 			isError: openRouter.isError,
 			entries: favoriteOpenRouterEntries(openRouter.data ?? [], favorites),
