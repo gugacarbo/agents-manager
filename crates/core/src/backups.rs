@@ -116,6 +116,15 @@ pub(crate) fn record(dir: &Path, backup: &Path, original: &Path) {
     }
 }
 
+/// Whether another spelling of a backed up path is the file `target`. A path
+/// that is itself a link now may have held content of its own when it was
+/// backed up (a destination later linked to the library), so only its own
+/// name lists it.
+fn same_file(original: &Path, target: &Path) -> bool {
+    !fs::symlink_metadata(original).is_ok_and(|m| m.is_symlink())
+        && fs::canonicalize(original).is_ok_and(|o| o == target)
+}
+
 /// Manifest entries of `path` whose backup is still a regular file directly
 /// inside `dir` (skill tree snapshots and links are left out).
 fn entries_for<'a>(
@@ -129,7 +138,7 @@ fn entries_for<'a>(
             let same = entry.original_path == path
                 || target
                     .as_ref()
-                    .is_some_and(|t| fs::canonicalize(&entry.original_path).is_ok_and(|o| o == *t));
+                    .is_some_and(|t| same_file(Path::new(&entry.original_path), t));
             let plain = Path::new(&entry.file).file_name() == Some(entry.file.as_ref());
             let file = dir.join(&entry.file);
             let regular = plain && fs::symlink_metadata(&file).is_ok_and(|m| m.is_file());
