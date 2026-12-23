@@ -169,3 +169,21 @@ fn saving_and_deleting_an_item_check_the_hash_and_keep_backups() {
     saved.sort();
     assert_eq!(saved, ["edited elsewhere", "mine"]);
 }
+
+#[test]
+fn an_edit_elsewhere_in_a_commented_json_target_stays_in_sync() {
+    let env = Env::new();
+    let id = env.save(
+        None,
+        ConfigCategory::Mcps,
+        "server",
+        r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+    );
+    let target = env.root.join(".claude.json");
+    std::fs::write(&target, "{\n  // mine\n  \"theme\": \"dark\"\n}\n").unwrap();
+    assert!(env.sync(&id, ConfigCategory::Mcps, &target, true).applied);
+    let synced = std::fs::read_to_string(&target).unwrap();
+    assert!(synced.contains("// mine"), "{synced}");
+    std::fs::write(&target, synced.replace("dark", "light")).unwrap();
+    assert_eq!(env.status(&id), SyncTargetStatus::InSync);
+}

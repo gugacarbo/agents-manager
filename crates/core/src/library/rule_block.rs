@@ -38,13 +38,57 @@ fn marker(line: &str) -> Option<(&str, bool)> {
         .strip_prefix(MARKER)?
         .strip_prefix(' ')?
         .strip_suffix(" -->")?;
-    let (id, kind) = inner.split_once(' ')?;
+    // An id from a hand-named file of an SSH library may hold spaces.
+    let (id, kind) = inner.rsplit_once(' ')?;
     let is_start = match kind {
         "start" => true,
         "end" => false,
         _ => return None,
     };
-    (!id.is_empty() && !id.contains(char::is_whitespace)).then_some((id, is_start))
+    valid_id(id).then_some((id, is_start))
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.trim() == id && !id.contains(['\n', '\r']) && !id.contains("-->")
+}
+
+/// Fence character, run length and the text after the run of a Markdown code
+/// fence line.
+fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let line = line.trim_start_matches(BOM);
+    let text = line.trim_start_matches(' ');
+    let mark = text.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let rest = text.trim_start_matches(mark);
+    let run = text.len() - rest.len();
+    (line.len() - text.len() < 4 && run >= 3).then_some((mark, run, rest.trim_end()))
+}
+
+/// Whether the marker lines of `lines` form complete, unnested blocks.
+fn balanced(lines: &[&str]) -> bool {
+    let mut open = None;
+    for line in lines.iter().filter(|line| is_marker(line)) {
+        match (open, marker(line.trim_end_matches(['\r', '\n']))) {
+            (None, Some((id, true))) => open = Some(id),
+            (Some(opened), Some((id, false))) if opened == id => open = None,
+            _ => return false,
+        }
+    }
+    open.is_none()
+}
+
+/// Lines in the closed code fence that `lines` starts with, both fence lines
+/// included: markers shown there are the user's example, not blocks. A fence
+/// that would split a block (an unclosed one of the user, closed by a fence
+/// inside a block appended later) does not count.
+fn fenced_example(lines: &[&str]) -> Option<usize> {
+    let (mark, run, info) = fence(lines.first()?)?;
+    if mark == '`' && info.contains('`') {
+        return None;
+    }
+    let close = 1 + lines.iter().skip(1).position(|line| {
+        fence(line).is_some_and(|(m, r, rest)| m == mark && r >= run && rest.is_empty())
+    })?;
+    balanced(&lines[1..close]).then_some(close + 1)
 }
 
 fn parse(content: &str, path: &str) -> Result<Vec<Block>, CoreError> {
@@ -56,7 +100,9 @@ fn parse(content: &str, path: &str) -> Result<Vec<Block>, CoreError> {
     // Id, offset, body offset and line number of the block still open.
     let mut open: Option<(&str, usize, usize, usize)> = None;
     let mut offset = 0;
-    for (index, raw) in content.split_inclusive('\n').enumerate() {
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let mut skipped_until = 0;
+    for (index, raw) in lines.iter().copied().enumerate() {
         let number = index + 1;
         let line_start = offset;
         offset += raw.len();
@@ -68,6 +114,15 @@ fn parse(content: &str, path: &str) -> Result<Vec<Block>, CoreError> {
         {
             line = rest;
             start += BOM.len_utf8();
+        }
+        if index < skipped_until {
+            continue;
+        }
+        if open.is_none()
+            && let Some(length) = fenced_example(&lines[index..])
+        {
+            skipped_until = index + length;
+            continue;
         }
         if !is_marker(line) {
             continue;
@@ -125,7 +180,7 @@ pub(super) fn upsert(
     source: &str,
     path: &str,
 ) -> Result<String, CoreError> {
-    if id.is_empty() || id.contains(char::is_whitespace) {
+    if !valid_id(id) {
         return Err(io("library item id cannot name a block"));
     }
     let blocks = parse(current, path)?;

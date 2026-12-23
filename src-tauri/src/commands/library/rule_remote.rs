@@ -37,14 +37,29 @@ pub(super) fn remove_remote_rule_blocks(
         return Ok(());
     }
     let envs = configured_ssh_environments(&ssh_registry()?)?;
-    let transport = SshTransport::default();
+    remove_from_targets(
+        &SshTransport::default(),
+        &envs,
+        &data_dir()?.join("backups"),
+        item_id,
+        targets,
+    )
+}
+
+fn remove_from_targets(
+    transport: &SshTransport,
+    envs: &[SshEnvironment],
+    backups: &Path,
+    item_id: &str,
+    targets: Vec<RemoteRuleTarget>,
+) -> Result<(), CoreError> {
     let mut planned = Vec::new();
     for target in targets {
         let Some(env) = envs.iter().find(|env| env.id == target.ssh_env_id) else {
             continue;
         };
         let snapshot = read_remote_sync_target(
-            &transport,
+            transport,
             &env_draft(env),
             target.agent,
             ConfigCategory::Rules,
@@ -62,17 +77,16 @@ pub(super) fn remove_remote_rule_blocks(
             });
         }
     }
-    let backups = data_dir()?.join("backups");
     for removal in planned {
         let draft = env_draft(&removal.env);
         backup_remote_content(
-            &backups,
+            backups,
             &removal.env.id,
             &removal.target.target_path,
             &removal.current,
         )?;
         let written = write_remote_sync_target(
-            &transport,
+            transport,
             &draft,
             removal.target.agent,
             ConfigCategory::Rules,
@@ -86,7 +100,7 @@ pub(super) fn remove_remote_rule_blocks(
             Ok(_) => {}
             Err(CoreError::RemoteUnconfirmed) => {
                 let after = read_remote_sync_target(
-                    &transport,
+                    transport,
                     &draft,
                     removal.target.agent,
                     ConfigCategory::Rules,
@@ -101,3 +115,6 @@ pub(super) fn remove_remote_rule_blocks(
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

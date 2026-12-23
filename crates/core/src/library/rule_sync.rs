@@ -1,8 +1,8 @@
 //! Rules against their recorded links: what a sync writes, how a destination
 //! compares with the item, and removing its block again.
 use super::{
-    Link, acquire_library_locks, atomic::atomic, backup::backup_file, hash, links, recheck_target,
-    rule_block,
+    Link, acquire_library_locks, atomic::atomic, backup::backup_file, hash, io, links,
+    recheck_target, rule_block,
 };
 use crate::{
     domain::{AgentKind, SyncStrategy, SyncTargetStatus},
@@ -169,7 +169,8 @@ pub(super) fn plan_removal(state: &[Link], link: &Link) -> Result<Option<Removal
     let current = match fs::read_to_string(&path) {
         Ok(current) => current,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
+        // Name the file: deleting an item reads every one of its targets.
+        Err(e) => return Err(io(format!("{}: {e}", link.target_path))),
     };
     let Some(content) = rule_block::remove_rule_block(&current, &link.item_id, &link.target_path)?
     else {

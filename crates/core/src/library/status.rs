@@ -16,7 +16,7 @@ fn parse(content: &str, format: ConfigFormat) -> Option<Value> {
         ConfigFormat::Toml => {
             serde_json::to_value(toml::from_str::<toml::Value>(content).ok()?).ok()
         }
-        _ => serde_json::from_str(content).ok(),
+        _ => crate::jsonc::parse(content).ok(),
     }
 }
 
