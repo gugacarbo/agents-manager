@@ -37,6 +37,11 @@ const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const SECRET_APPLICATION: &str = "agents-manager-openrouter";
 const KEY_LABEL: &str = "OpenRouter API key";
 static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
+/// One removal at a time: a second one must not take the key while the first
+/// is still deciding whether to restore it.
+static REMOVAL_LOCK: Mutex<()> = Mutex::new(());
+/// Held across a registry write and the session cache update that mirrors it.
+static SESSION_COMMIT_LOCK: Mutex<()> = Mutex::new(());
 
 fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339()
@@ -59,6 +64,12 @@ fn save_session(id: &str, session: SessionAccount) -> Result<(), String> {
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?
         .insert(id.to_owned(), session);
     Ok(())
+}
+
+fn commit_guard() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    SESSION_COMMIT_LOCK
+        .lock()
+        .map_err(|_| "OpenRouter account data is unavailable.".to_owned())
 }
 
 fn view_account(account: &StoredAccount, session: Option<&SessionAccount>) -> OpenRouterAccount {
@@ -147,6 +158,7 @@ fn register_key(
     // the push: a cancel landing while waiting for the lock (after the
     // post-store check above) fails here, and the Err branch below
     // compensates with `secrets.remove(&id)`.
+    let _commit = commit_guard()?;
     let write_result = store_at(store).update(|registry| {
         if let Some(generation) = connect_generation {
             connect_gate().check(generation)?;
@@ -325,17 +337,21 @@ fn fetch_account(
     // Short lock: resolve the account, then release it for the Secret
     // Service lookup and network fetch so other accounts stay responsive.
     let account = get_account(&store_at(store).read()?, account_id)?;
-    let previous = previous_session(account_id);
-    let previous_usage = previous.usage.clone().or_else(|| account.usage.clone());
-    let previous_checked = previous
-        .last_checked_at
-        .clone()
-        .or_else(|| account.last_checked_at.clone());
     let outcome = secrets
         .lookup(&account.id)
         .and_then(|credential| api.fetch_key(&credential));
     let attempt_at = now_rfc3339();
-    // Lock again only to persist, revalidating the account still exists.
+    // Lock again only to persist, revalidating the account still exists. The
+    // cache follows under the same guard, so neither a removal nor another
+    // refresh can land between the two.
+    let _commit = commit_guard()?;
+    // Read now, not before the fetch: a newer success may have landed since.
+    let account = get_account(&store_at(store).read()?, account_id)?;
+    let previous = previous_session(account_id);
+    let previous_usage = previous.usage.or_else(|| account.usage.clone());
+    let previous_checked = previous
+        .last_checked_at
+        .or_else(|| account.last_checked_at.clone());
     store_at(store).update(|registry| {
         let Some(saved) = registry
             .accounts
@@ -395,6 +411,9 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
 }
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {
+    let _removal = REMOVAL_LOCK
+        .lock()
+        .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
     {
         let registry = store_at(store).read()?;
         get_account(&registry, account_id)?;
@@ -404,6 +423,7 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
     // Removing is local-only: the key stays valid on OpenRouter.
     let secret = secrets.lookup_optional(account_id)?;
     secrets.remove(account_id)?;
+    let _commit = commit_guard()?;
     let write_result = store_at(store).update(|registry| {
         get_account(registry, account_id)?;
         registry.accounts.retain(|saved| saved.id != account_id);

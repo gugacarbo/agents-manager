@@ -153,9 +153,19 @@ fn late_refresh_of_a_replaced_profile_is_discarded() {
         wait_for(&old.join("entered-read"));
         let (attempt, profile) = held_login(&fixture, Some("one"), "one");
         fs::remove_file(profile.join("hold-quota")).unwrap();
-        // Retiring the old profile releases the paused refresh.
-        fixture.service.complete_login(&attempt, false).unwrap();
+        let service = &fixture.service;
+        let login = scope.spawn(move || service.complete_login(&attempt, false));
+        // The old profile stays while the refresh is still reading it.
+        thread::sleep(Duration::from_millis(500));
+        assert!(
+            old.join("entered-read").exists(),
+            "profile was deleted in use"
+        );
+        assert!(!login.is_finished());
+        fs::remove_file(old.join("hold-read")).unwrap();
+        login.join().unwrap().unwrap();
         refresh.join().unwrap().unwrap();
+        assert!(!old.exists());
     });
     let account = &fixture.service.list().unwrap()[0];
     assert_eq!(account.status, CodexAccountStatus::Ready);
@@ -190,4 +200,31 @@ fn unreadable_registry_keeps_every_profile() {
     fs::write(fixture.root.join("accounts.json"), "not json").unwrap();
     orphans::sweep(&fixture.root, load_registry(&fixture.root), Duration::ZERO);
     assert!(fixture.root.join("profiles/one").exists());
+}
+
+#[test]
+fn cancelling_a_slow_service_does_not_hold_the_accounts_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("stubborn-codex");
+    // Answers the sign-in, then ignores end of input until it is killed.
+    let script = FAKE_CODEX.to_owned() + "time.sleep(30)\n";
+    fs::write(&executable, script).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let service =
+        CodexAccountsState::with_runtime(directory.path().join("store"), executable.into(), false);
+    let attempt = service.start_login(None).unwrap().attempt_id;
+
+    thread::scope(|scope| {
+        let cancel = scope.spawn(|| service.cancel_login(&attempt));
+        let started = Instant::now();
+        while !service.lock_inner().unwrap().attempts.is_empty() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(
+            !cancel.is_finished(),
+            "the service should still be stopping"
+        );
+        cancel.join().unwrap().unwrap();
+    });
 }

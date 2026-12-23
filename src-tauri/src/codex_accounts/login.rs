@@ -51,6 +51,19 @@ impl CodexAccountsState {
             .map_err(|_| "Codex account service is unavailable.".to_owned())
     }
 
+    /// Waits for an in-flight quota read of the account. Reads starting after
+    /// the reconnect was saved already use the new profile.
+    fn wait_for_refresh(&self, account_id: &str) -> Result<(), String> {
+        let mut inner = self.lock_inner()?;
+        while inner.refreshing.contains(account_id) {
+            inner = self
+                .refresh_done
+                .wait(inner)
+                .map_err(|_| "Codex account service is unavailable.".to_owned())?;
+        }
+        Ok(())
+    }
+
     fn is_cancelled(&self, attempt_id: &str) -> Result<bool, String> {
         Ok(self.lock_inner()?.completing.get(attempt_id) == Some(&true))
     }
@@ -152,8 +165,17 @@ impl CodexAccountsState {
         if matches!(completion, CodexLoginCompletion::Completed { .. }) {
             attempt.profile_committed = true;
             if let Some(previous) = replaced_profile.filter(|old| *old != attempt.profile_id) {
-                // Outside any lock: retire spawns a process and deletes files.
-                retire_profile(&root, &previous, &self.executable);
+                // A quota read may still be running on the old profile. The
+                // reconnect is already saved, so a failed wait only leaves the
+                // old profile for the orphan sweep.
+                let idle = attempt
+                    .reconnect_id
+                    .as_deref()
+                    .is_none_or(|account_id| self.wait_for_refresh(account_id).is_ok());
+                if idle {
+                    // Outside any lock: retire spawns a process and deletes files.
+                    retire_profile(&root, &previous, &self.executable);
+                }
             }
         }
         Ok(done(completion))
