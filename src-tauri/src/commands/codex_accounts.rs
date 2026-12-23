@@ -68,6 +68,24 @@ pub async fn cancel_codex_login<R: Runtime>(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn remove_codex_account<R: Runtime>(
+    app: AppHandle<R>,
+    _state: State<'_, CodexAccountsState>,
+    account_id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<CodexAccountsState>();
+        state.remove_account(&account_id)?;
+        let accounts = state.list()?;
+        crate::tray::notify_codex_accounts(&accounts);
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn refresh_codex_account_quotas<R: Runtime>(
     app: AppHandle<R>,
     _state: State<'_, CodexAccountsState>,

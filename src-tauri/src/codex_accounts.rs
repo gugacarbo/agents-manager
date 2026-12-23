@@ -37,7 +37,9 @@ pub struct CodexIdentity {
 mod identity;
 mod login;
 mod orphans;
+mod removal;
 use identity::{IdentityMatch, compare_identity};
+use removal::retire_profile;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -356,6 +358,8 @@ struct StateInner {
     refreshing: HashSet<String>,
     /// Attempts taken out of `attempts` while completing; `true` once cancelled.
     completing: HashMap<String, bool>,
+    /// Account targeted by a reconnect whose attempt is completing.
+    completing_reconnects: HashMap<String, String>,
 }
 
 pub struct CodexAccountsState {
@@ -585,23 +589,6 @@ fn save_registry(root: &Path, registry: &Registry) -> Result<(), String> {
         .map_err(|_| "Codex account data could not be saved.".to_owned())?;
     write_private(&root.join("accounts.json"), &bytes)
         .map_err(|_| "Codex account data could not be saved.".to_owned())
-}
-
-fn retire_profile(root: &Path, profile_id: &str, executable: &OsStr) {
-    if !safe_account_id(profile_id) {
-        return;
-    }
-    let profile = root.join("profiles").join(profile_id);
-    if !fs::symlink_metadata(&profile)
-        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
-    {
-        return;
-    }
-    let _ = RpcClient::spawn_with(&profile, executable).and_then(|mut client| {
-        client.initialize()?;
-        client.request("account/logout", Value::Null).map(|_| ())
-    });
-    let _ = fs::remove_dir_all(profile);
 }
 
 /// Reads the persisted tray-icons config to resolve the Codex weekly-bottleneck

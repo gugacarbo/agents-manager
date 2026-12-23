@@ -122,6 +122,7 @@ export const commands = {
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
 	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
+	removeCodexAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_codex_account", { accountId }, options),
 	refreshCodexAccountQuotas: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId, force }, options),
 	refreshAllCodexAccountQuotas: (force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", { force }, options),
 	getPlatonAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize[]>("get_platon_accounts", undefined, options),

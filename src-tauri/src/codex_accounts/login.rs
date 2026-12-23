@@ -21,12 +21,18 @@ impl CodexAccountsState {
                     message: "This sign-in attempt has expired. Start again to retry.".to_owned(),
                 });
             };
+            if let Some(account_id) = attempt.reconnect_id.clone() {
+                inner
+                    .completing_reconnects
+                    .insert(attempt_id.to_owned(), account_id);
+            }
             inner.completing.insert(attempt_id.to_owned(), false);
             attempt
         };
         let finished = self.finish_login(attempt_id, attempt, confirm_identity);
         let mut inner = self.lock_inner()?;
         let cancelled = inner.completing.remove(attempt_id) == Some(true);
+        inner.completing_reconnects.remove(attempt_id);
         let (completion, pending) = finished?;
         if let Some(attempt) = pending {
             if cancelled {
@@ -39,7 +45,7 @@ impl CodexAccountsState {
         Ok(completion)
     }
 
-    fn lock_inner(&self) -> Result<MutexGuard<'_, StateInner>, String> {
+    pub(super) fn lock_inner(&self) -> Result<MutexGuard<'_, StateInner>, String> {
         self.inner
             .lock()
             .map_err(|_| "Codex account service is unavailable.".to_owned())
