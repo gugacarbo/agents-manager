@@ -313,8 +313,13 @@ fn fail_session_start(
 impl Session {
     fn start(transport: &SshTransport, draft: &SshEnvironmentDraft) -> Result<Self, CoreError> {
         let port = transport.resolved_port(draft)?;
-        let quoted = format!("'{}'", SCRIPT.replace('\'', "'\\''"));
-        let remote = format!("/usr/bin/python3 -u -c {quoted}");
+        // The script travels base64-encoded and is decoded by the remote
+        // `/bin/sh`, so the login shell (fish, csh, ...) never parses its
+        // quoting. Tools are absolute: the session PATH may be minimal.
+        let remote = format!(
+            "/bin/sh -c '/usr/bin/python3 -u -c \"$(printf %s {} | /usr/bin/base64 -d)\"'",
+            encode_base64(SCRIPT.as_bytes())
+        );
         let mut command = transport.remote_command(draft, &remote)?;
         let mut child = ssh::spawn_retrying_txtbusy(&mut command).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -945,7 +950,7 @@ fn category_str(category: ConfigCategory) -> &'static str {
     }
 }
 
-fn encode_base64(input: &[u8]) -> String {
+pub(crate) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {

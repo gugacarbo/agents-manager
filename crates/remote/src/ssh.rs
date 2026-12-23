@@ -11,6 +11,18 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+/// POSIX inventory probe run on the remote host (see `inventory_command`).
+const INVENTORY_SCRIPT: &str = r#"am_has_agent() {
+    command -v "$1" >/dev/null 2>&1 ||
+        { test -n "${HOME:-}" && test -f "$HOME/.local/bin/$1" && test -x "$HOME/.local/bin/$1"; }
+}
+printf 'AM_SSH_INVENTORY_V1\n'
+printf 'host='; hostname
+printf 'user='; id -un
+if am_has_agent claude; then printf 'claude=1\n'; else printf 'claude=0\n'; fi
+if am_has_agent codex; then printf 'codex=1\n'; else printf 'codex=0\n'; fi
+printf 'AM_SSH_END_V1\n'"#;
+
 fn error(kind: SshErrorKind, message: &str) -> CoreError {
     CoreError::SshError {
         kind,
@@ -549,18 +561,12 @@ impl SshTransport {
             }
         }
         if !config_only {
-            command.arg(
-                r#"am_has_agent() {
-    command -v "$1" >/dev/null 2>&1 ||
-        { test -n "${HOME:-}" && test -f "$HOME/.local/bin/$1" && test -x "$HOME/.local/bin/$1"; }
-}
-printf 'AM_SSH_INVENTORY_V1\n'
-printf 'host='; hostname
-printf 'user='; id -un
-if am_has_agent claude; then printf 'claude=1\n'; else printf 'claude=0\n'; fi
-if am_has_agent codex; then printf 'codex=1\n'; else printf 'codex=0\n'; fi
-printf 'AM_SSH_END_V1\n'"#,
-            );
+            // Sent base64-encoded and run by a piped `/bin/sh`, so the login
+            // shell (fish, csh, ...) never parses the POSIX script.
+            command.arg(format!(
+                "printf %s {} | /usr/bin/base64 -d | /bin/sh",
+                crate::remote_config::encode_base64(INVENTORY_SCRIPT.as_bytes())
+            ));
         }
         let mut child = spawn_retrying_txtbusy(&mut command).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
