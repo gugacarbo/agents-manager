@@ -245,7 +245,7 @@
 			"week": "semana",
 			"used": "usado",
 			"remaining": "restante",
-			"shown": "Exibindo cota: {{meaning}}",
+			"shown": "Exibindo percentual {{meaning}}",
 			"notAvailable": "N/D",
 			"now": "agora",
 			"hoverReset": "{{label}} {{percent}} - renova {{clock}}",
