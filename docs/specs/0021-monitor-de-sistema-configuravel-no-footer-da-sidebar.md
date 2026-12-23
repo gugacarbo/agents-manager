@@ -75,11 +75,14 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 
 ### Preferências e apresentação na UI
 
-- O interruptor geral do System Monitor (`enabled`) é guardado no backend, na tabela `meta` do
-  `system-monitor.db` (chave `monitor_enabled`, `1` ou `0`), porque o gravador de `SPEC-0022`
-  precisa conhecê-lo antes de qualquer janela abrir. O backend expõe `get_system_monitor_enabled`,
-  `set_system_monitor_enabled` e `migrate_system_monitor_enabled`, todos em
-  `src-tauri/src/commands/system_monitor.rs`. Padrão em instalação nova: ligado.
+- O interruptor geral do System Monitor (`enabled`) é guardado no backend, no `preferences.json` do
+  app (chave `systemMonitorEnabled`, `true` ou `false`), porque o gravador de `SPEC-0022` precisa
+  conhecê-lo antes de qualquer janela abrir. Não fica no banco de histórico: assim, um histórico
+  danificado, movido para o lado ou em memória não liga a coleta de novo. `set_app_preferences`
+  preserva essa chave e os campos desconhecidos do arquivo ao salvar as demais preferências. O
+  backend expõe `get_system_monitor_enabled`, `set_system_monitor_enabled` e
+  `migrate_system_monitor_enabled`, todos em `src-tauri/src/commands/system_monitor.rs`. Padrão em
+  instalação nova: ligado.
 - A troca grava primeiro no backend e só então altera o gravador. Se a gravação falhar, o
   interruptor volta ao valor anterior e um `toast` de erro é exibido.
 - Na primeira carga da UI, um valor `enabled` que versões anteriores deixaram no `localStorage` é
@@ -172,14 +175,22 @@ python3 scripts/docs-check                                                     #
 
 Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 
-- `cargo test --workspace system_monitor` — exit 0; crate `agents-manager`: 47 testes passaram.
-- `bun run test:ts -- <arquivos do DoD>` — exit 0; 9 arquivos, 55 testes passaram.
-- `bun run check:guards` — exit 0 (`check-rust-file-size`: 158 arquivos).
+- `cargo test --workspace` — exit 0; 587 testes passaram (inclui
+  `committed_typescript_bindings_are_up_to_date`).
+- `cargo test --workspace system_monitor` — exit 0; 49 testes passaram, incluindo o interruptor
+  desligado sobrevivendo a histórico movido para o lado e a histórico em memória após reinício.
+- `cargo test -p agents-manager --lib preferences_file` — exit 0; 4 testes (interruptor, campos
+  desconhecidos preservados, arquivo corrompido, migração).
+- `cargo fmt --all -- --check` e `cargo clippy --workspace --all-targets -- -D warnings` — exit 0.
+- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
+- `bun run check:guards` — exit 0 (`check-rust-file-size`: 195 arquivos; `commands/preferences.rs`
+  segue no teto de 637 linhas).
 - `bun run check` — exit 0 (Biome com avisos, sem erros; tsc; `cargo fmt --check`; clippy
   `-D warnings`).
-- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
-- `python3 scripts/docs-check --emit-index` e `python3 scripts/docs-check` — exit 0 (48 docs, 0
-  erros).
+- `python3 scripts/docs-check` — exit 0 (48 docs, 0 erros).
+- `bun run test:ts` (Vitest completo) — 704 passaram, 13 falharam, todas em `src/App.test.tsx` (erro
+  `Expected enabled to be a boolean` em `TraySystemMonitorIcons`, arquivo de tray). As mesmas 13
+  falham no commit anterior às mudanças desta revisão (90dd366), portanto não são causadas por elas.
 - Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
   linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
   (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.

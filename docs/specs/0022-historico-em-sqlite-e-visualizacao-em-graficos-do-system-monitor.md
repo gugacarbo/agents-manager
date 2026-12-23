@@ -51,13 +51,14 @@ e ação para limpar o histórico.
   banco) enquanto o processo desktop estiver ativo **e o interruptor do monitor estiver ligado**
   (`src-tauri/src/system_monitor/recorder.rs`). Executa expurgo de amostras anteriores a
   `now - retention_days` periodicamente e na inicialização, inclusive com o monitor desligado.
-- O interruptor (`monitor_enabled`, na tabela `meta`, padrão ligado) é lido na inicialização, antes
-  de qualquer janela abrir, e é a única fonte de verdade para o gravador
-  (`src-tauri/src/system_monitor/switch.rs`). Desligar interrompe o ciclo em curso no mesmo instante
-  (sem esperar o intervalo); ligar retoma a amostragem imediatamente, primeiro preparando os deltas
-  de CPU, rede e disco, de modo que a primeira linha gravada cubra um intervalo completo. O período
-  desligado aparece como lacuna no gráfico (`insertGapPoints`), nunca como linha. O histórico
-  gravado é mantido.
+- O interruptor (`systemMonitorEnabled` em `preferences.json`, padrão ligado) é lido na
+  inicialização, antes de qualquer janela abrir, e é a única fonte de verdade para o gravador
+  (`src-tauri/src/system_monitor/switch.rs`, `src-tauri/src/preferences_file.rs`). A escrita é
+  atômica e mescla os campos existentes do arquivo, então salvar outras preferências não o perde.
+  Desligar interrompe o ciclo em curso no mesmo instante (sem esperar o intervalo); ligar retoma a
+  amostragem imediatamente, primeiro preparando os deltas de CPU, rede e disco, de modo que a
+  primeira linha gravada cubra um intervalo completo. O período desligado aparece como lacuna no
+  gráfico (`insertGapPoints`), nunca como linha. O histórico gravado é mantido.
 - Enquanto o interruptor está desligado, o ícone de monitor da bandeja recebe um snapshot vazio e
   mostra "sem leitura" em vez de congelar no último valor. Ele não dispara amostragem própria; as
   leituras ao vivo usadas pelo ícone não reiniciam o gravador. O comando `get_system_metrics` também
@@ -89,8 +90,9 @@ e ação para limpar o histórico.
 - Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
   encapsulados em `src/lib/ipc/system-monitor.ts` com validação `zod`:
   - `get_system_monitor_enabled() -> bool`: retorna o interruptor atual do gravador.
-  - `set_system_monitor_enabled(enabled: bool) -> bool`: grava `monitor_enabled` primeiro e só então
-    altera o gravador. Se a gravação falhar, retorna erro e o gravador permanece no estado anterior.
+  - `set_system_monitor_enabled(enabled: bool) -> bool`: grava `systemMonitorEnabled` primeiro e só
+    então altera o gravador. Se a gravação falhar, retorna erro e o gravador permanece no estado
+    anterior.
   - `migrate_system_monitor_enabled(enabled: bool) -> bool`: grava o valor legado somente se não
     houver valor salvo, e retorna o valor em vigor.
   - `get_system_metrics_history(range_secs: u32, max_points: u32) -> SystemMetricsHistoryResponse`:
@@ -162,6 +164,7 @@ e ação para limpar o histórico.
 | 17  | O relógio de parede está adiantado na inicialização (ex.: 8 dias)                  | Expurgar pela referência salva mais o uptime decorrido, preservando o histórico recente.                                             |
 | 18  | O arquivo do histórico está danificado na abertura ou durante o uso                | Mover o arquivo para `.corrupt-<ms>`, começar um histórico novo e manter `persistent: true` quando o arquivo novo for criado.        |
 | 19  | O banco está bloqueado, ocupado ou o disco está cheio                              | Não mover o arquivo; registrar sem persistência (`persistent: false`) e mostrar o aviso em `/system-monitor`.                        |
+| 20  | O monitor está desligado e o histórico é movido para o lado ou fica em memória     | Reiniciar mantendo o monitor desligado, porque o interruptor vem de `preferences.json`, não do banco.                                |
 | 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
 
 ## Out of scope
@@ -201,14 +204,22 @@ python3 scripts/docs-check                                                # exit
 
 Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 
-- `cargo test --workspace system_monitor` — exit 0; crate `agents-manager`: 47 testes passaram.
-- `bun run test:ts -- <arquivos do DoD>` — exit 0; 9 arquivos, 55 testes passaram.
-- `bun run check:guards` — exit 0 (`check-rust-file-size`: 158 arquivos).
+- `cargo test --workspace` — exit 0; 587 testes passaram (inclui
+  `committed_typescript_bindings_are_up_to_date`).
+- `cargo test --workspace system_monitor` — exit 0; 49 testes passaram, incluindo o interruptor
+  desligado sobrevivendo a histórico movido para o lado e a histórico em memória após reinício.
+- `cargo test -p agents-manager --lib preferences_file` — exit 0; 4 testes (interruptor, campos
+  desconhecidos preservados, arquivo corrompido, migração).
+- `cargo fmt --all -- --check` e `cargo clippy --workspace --all-targets -- -D warnings` — exit 0.
+- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
+- `bun run check:guards` — exit 0 (`check-rust-file-size`: 195 arquivos; `commands/preferences.rs`
+  segue no teto de 637 linhas).
 - `bun run check` — exit 0 (Biome com avisos, sem erros; tsc; `cargo fmt --check`; clippy
   `-D warnings`).
-- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
-- `python3 scripts/docs-check --emit-index` e `python3 scripts/docs-check` — exit 0 (48 docs, 0
-  erros).
+- `python3 scripts/docs-check` — exit 0 (48 docs, 0 erros).
+- `bun run test:ts` (Vitest completo) — 704 passaram, 13 falharam, todas em `src/App.test.tsx` (erro
+  `Expected enabled to be a boolean` em `TraySystemMonitorIcons`, arquivo de tray). As mesmas 13
+  falham no commit anterior às mudanças desta revisão (90dd366), portanto não são causadas por elas.
 - Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
   linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
   (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.

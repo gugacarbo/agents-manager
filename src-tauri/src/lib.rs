@@ -14,6 +14,7 @@ mod open_url;
 mod openrouter_accounts;
 #[cfg(unix)]
 mod platon_accounts;
+mod preferences_file;
 mod preferences_state;
 #[cfg(unix)]
 mod provider_failure;
@@ -206,7 +207,7 @@ fn configure_app<R: tauri::Runtime>(
     });
     let recorder_storage = std::sync::Arc::clone(&monitor_storage);
     let recorder_control = std::sync::Arc::new(system_monitor::recorder::RecorderControl::new(
-        system_monitor::switch::initial_enabled(&monitor_storage),
+        system_monitor::switch::initial_enabled_at_startup(),
     ));
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())

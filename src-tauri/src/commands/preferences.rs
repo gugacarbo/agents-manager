@@ -77,13 +77,13 @@ fn sync_autostart<R: tauri::Runtime>(
 
 static PREFERENCES_LOCK: Mutex<()> = Mutex::new(());
 
-fn preferences_lock() -> Result<MutexGuard<'static, ()>, CoreError> {
+pub(crate) fn preferences_lock() -> Result<MutexGuard<'static, ()>, CoreError> {
     PREFERENCES_LOCK.lock().map_err(|err| CoreError::IoError {
         message: err.to_string(),
     })
 }
 
-fn preferences_path() -> Result<PathBuf, CoreError> {
+pub(crate) fn preferences_path() -> Result<PathBuf, CoreError> {
     Ok(data_dir()?.join("preferences.json"))
 }
 
@@ -288,7 +288,7 @@ pub fn set_app_preferences<R: tauri::Runtime>(
     let os_sync = state.os_shortcut_sync_enabled();
 
     // Order: persist -> in-memory state -> OS effects.
-    let saved = agents_manager_core::preferences::save_preferences(&path, preferences)?;
+    let saved = crate::preferences_file::save_preferences(&path, preferences)?;
     state.update(&saved);
 
     let effect_result = (|| -> Result<(), CoreError> {
