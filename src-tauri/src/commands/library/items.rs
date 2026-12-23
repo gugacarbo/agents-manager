@@ -3,19 +3,26 @@ use super::*;
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_library_source() -> Result<LibrarySourceConfig, CoreError> {
-    let _guard = registry_lock()?;
-    agents_manager_core::library::load_source_config(
-        &library_state_dir()?,
-        &default_library_source_dir()?,
-    )
+pub async fn get_library_source() -> Result<LibrarySourceConfig, CoreError> {
+    run_blocking(|| {
+        let _guard = registry_lock()?;
+        agents_manager_core::library::load_source_config(
+            &library_state_dir()?,
+            &default_library_source_dir()?,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_library_source(
-    mut config: LibrarySourceConfig,
+pub async fn set_library_source(
+    config: LibrarySourceConfig,
 ) -> Result<LibrarySourceConfig, CoreError> {
+    run_blocking(move || store_library_source(config)).await
+}
+
+fn store_library_source(mut config: LibrarySourceConfig) -> Result<LibrarySourceConfig, CoreError> {
     let _guard = registry_lock()?;
     match config.kind {
         LibrarySourceKind::Local => {

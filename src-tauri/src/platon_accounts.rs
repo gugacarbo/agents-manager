@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use specta::Type;
 
 use crate::account_store::{AccountStore, StoreLocks};
-use crate::secret_store::{Keyring, SecretIo};
+use crate::secret_store::{Keyring, SecretIo, for_user};
 
 const API_ORIGIN: &str = "https://inference.platoncloud.com";
 const DEFAULT_ENVIRONMENT_NAME: &str = "PLATON_LLM_KEY";
@@ -258,7 +258,7 @@ pub(crate) fn refresh_account(account_id: &str) -> Result<PlatonAccount, String>
 
 /// Refreshes one account; `force` bypasses the automatic freshness window.
 pub(crate) fn refresh_account_forced(account_id: &str) -> Result<PlatonAccount, String> {
-    refresh_account_inner(account_id, true)
+    for_user(|| refresh_account_inner(account_id, true))
 }
 
 fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount, String> {
@@ -371,9 +371,11 @@ pub(crate) fn test_account_rate_limits(
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     let account = get_account(&registry_store()?.read()?, account_id)?;
     let secret = if account.credential_source == PlatonCredentialSource::SecretService {
-        let secret = keyring().lookup_optional(account_id)?;
-        keyring().remove(account_id)?;
-        secret
+        for_user(|| {
+            let secret = keyring().lookup_optional(account_id)?;
+            keyring().remove(account_id)?;
+            Ok::<_, String>(secret)
+        })?
     } else {
         None
     };

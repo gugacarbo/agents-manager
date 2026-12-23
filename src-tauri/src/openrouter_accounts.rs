@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use specta::Type;
 
 use crate::account_store::{AccountStore, StoreLocks};
-use crate::secret_store::{Keyring, SecretIo};
+use crate::secret_store::{Keyring, SecretIo, for_user};
 use uuid::Uuid;
 
 const API_ORIGIN: &str = "https://openrouter.ai";
@@ -270,7 +270,7 @@ pub(crate) fn refresh_account(account_id: &str) -> Result<OpenRouterAccount, Str
 
 /// Refreshes one account; `force` bypasses the automatic freshness window.
 pub(crate) fn refresh_account_forced(account_id: &str) -> Result<OpenRouterAccount, String> {
-    refresh_with_forced(account_id, true)
+    for_user(|| refresh_with_forced(account_id, true))
 }
 
 fn refresh_with_forced(account_id: &str, force: bool) -> Result<OpenRouterAccount, String> {
@@ -390,7 +390,8 @@ fn fetch_account(
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    remove_with(&private_store()?, &Keyring(SECRET_APPLICATION), account_id)
+    let store = private_store()?;
+    for_user(|| remove_with(&store, &Keyring(SECRET_APPLICATION), account_id))
 }
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {

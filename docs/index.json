@@ -342,7 +342,15 @@
       "ADR-0005"
     ],
     "superseded-by": null,
-    "implemented-by": [],
+    "implemented-by": [
+      "crates/core/src/projects.rs",
+      "crates/core/src/structured.rs",
+      "crates/core/src/backups.rs",
+      "src-tauri/src/commands/projects.rs",
+      "src-tauri/src/commands/configs.rs",
+      "src/features/configs",
+      "src/components/widgets/PreviousVersions.tsx"
+    ],
     "design-ref": "docs/UI-PLAN.md"
   },
   {
@@ -359,7 +367,14 @@
       "ADR-0005"
     ],
     "superseded-by": null,
-    "implemented-by": [],
+    "implemented-by": [
+      "crates/core/src/library.rs",
+      "crates/core/src/library",
+      "src-tauri/src/commands/library.rs",
+      "src-tauri/src/commands/library",
+      "src/lib/ipc/library.ts",
+      "src/features/library"
+    ],
     "design-ref": "docs/UI-PLAN.md"
   },
   {

@@ -427,7 +427,7 @@ describe("sync review", () => {
 			await screen.findByRole("button", { name: "Confirm delete" }),
 		);
 		await waitFor(() =>
-			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost"),
+			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost", undefined),
 		);
 		await waitFor(() => expect(onClose).toHaveBeenCalled());
 	});

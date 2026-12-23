@@ -25,6 +25,7 @@ mod state;
 mod status;
 mod store;
 mod sync;
+mod versions;
 use atomic::atomic;
 use backup::{backup_file, backup_skill_tree};
 pub use import::{
@@ -34,8 +35,8 @@ pub use import::{
 pub use import_apply::{import_single_item, import_single_item_with_state};
 use items::*;
 pub use items::{
-    delete_item, delete_item_with_state, extract_mcp_server_content, list_items,
-    list_items_with_state, normalize_mcp_content, normalize_settings_content, promote,
+    delete_item, delete_item_with_state, ensure_item_unchanged, extract_mcp_server_content,
+    list_items, list_items_with_state, normalize_mcp_content, normalize_settings_content, promote,
     promote_with_state, read_item, read_item_with_state, save_item, save_item_with_state,
 };
 pub use link_ops::{
@@ -70,6 +71,7 @@ pub use sync::{
     apply_sync, apply_sync_with_state, apply_sync_with_state_from, detect_item_secrets,
     is_managed_target, is_managed_target_with_state,
 };
+pub use versions::{list_item_versions, read_item_version, restore_item_version};
 
 #[cfg(test)]
 mod import_tests;

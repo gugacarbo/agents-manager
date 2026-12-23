@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-11-26
 builds-on: [ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005]
-implemented-by: []
+# prettier-ignore
+implemented-by: [crates/core/src/library.rs, crates/core/src/library, src-tauri/src/commands/library.rs, src-tauri/src/commands/library, src/lib/ipc/library.ts, src/features/library]
 design-ref: docs/UI-PLAN.md
 ---
 
@@ -35,6 +36,10 @@ TOML** em MCPs e Settings e alerta explícito contra promoção inadvertida de s
    cirúrgico), atualiza `library/sync-state.json` e retorna o resultado por destino.
 6. A UI exibe o status de cada destino vinculado (`In sync`, `Outdated`, `Drifted`, `Not linked` ou
    `Broken symlink`), permitindo inspecionar divergências e ressincronizar com segurança.
+7. Na biblioteca local, **Versões anteriores** de um item lista o conteúdo substituído por
+   salvamentos anteriores, mostra o diff contra o atual com segredos mascarados e, após confirmação,
+   restaura a versão pelo mesmo caminho de salvamento (a atual vira backup). Em Skills, cobre o
+   `SKILL.md`.
 
 ## Contract
 
@@ -97,7 +102,11 @@ conteúdo da regra
 - `list_library_items() -> Result<Vec<LibraryItem>, CoreError>`
 - `promote_to_library(request: PromoteLibraryRequest) -> Result<LibraryItem, CoreError>`
 - `save_library_item(request: SaveLibraryItemRequest) -> Result<LibraryItem, CoreError>`
-- `delete_library_item(item_id: String) -> Result<(), CoreError>`
+- `delete_library_item(item_id: String, expectedSha256: Option<String>) -> Result<(), CoreError>`
+  (`expectedSha256`: hash do conteúdo exibido ao usuário; ausente quando o item não pode ser lido)
+- `list_library_item_versions(item_id: String) -> Result<Vec<ConfigBackup>, CoreError>`
+- `read_library_item_version(item_id: String, version_id: String) -> Result<ConfigBackupPreview, CoreError>`
+- `restore_library_item_version(item_id: String, version_id: String, expectedSha256: String) -> Result<LibraryItem, CoreError>`
 - `preview_sync(request: SyncPreviewRequest) -> Result<Vec<SyncPreviewItem>, CoreError>`
 - `apply_sync(request: SyncApplyRequest) -> Result<Vec<SyncApplyResult>, CoreError>`
 
@@ -139,6 +148,9 @@ conteúdo da regra
 | 21  | An SSH target cannot be reached while unlinking or deleting a Rule whose SSH environment is still registered | Report the error and keep the item and link; an environment no longer registered is skipped                                                                                      |
 | 22  | Complete marker pairs appear inside a closed code fence of a rules file                                      | Treat them as the user's text: sync, unlink, deletion and import leave the fenced example as it is                                                                               |
 | 23  | A JSON target of an MCP or Settings item already has comments                                                | Edit it in place, keeping comments and untouched text; its status compares the parsed values                                                                                     |
+| 24  | The item content changed since it was shown and the user deletes it                                          | Fail with `ExternalConflict` before touching the item or any linked target                                                                                                       |
+| 25  | A previous version is restored over content that changed since it was shown                                  | Fail with `ExternalConflict` and keep the item as it is                                                                                                                          |
+| 26  | The library source is a remote SSH host                                                                      | Offer no previous versions; the version commands fail without reading or writing                                                                                                 |
 
 ## Out of scope
 
@@ -152,11 +164,11 @@ Nenhum item em aberto (decisões fechadas no brainstorm).
 ## Definition of Done
 
 ```bash
-cargo test -p agents-manager-core     # exit 0 — blocos de Regras, migração e SSH (cases 8, 10–21); layout XDG library/, tradução JSON ↔ TOML, symlinks + cópia apenas por opt-in explícito, drift, broken symlink e ExternalConflict (cases 2, 3, 4, 5, 7, 8, 9, 10)
+cargo test -p agents-manager-core     # exit 0 — blocos de Regras, migração e SSH (cases 8, 10–21); layout XDG library/, tradução JSON ↔ TOML, symlinks + cópia apenas por opt-in explícito, drift, broken symlink e ExternalConflict (cases 2, 3, 4, 5, 7, 8, 9, 10, 24, 25)
 cargo test -p agents-manager-adapters # exit 0 — resolução de destinos de sync por agente e escopo (cases 3, 5)
 bun run check                         # exit 0 — Biome + tsc --noEmit + cargo fmt --check + cargo clippy --workspace
 bun run check:guards                  # exit 0 — boundaries, tamanho de componente, style drift, stories, TanStack e design system
-bun run test:ts                       # exit 0 — empty state da library, alerta de segredos na promoção, preview diff obrigatório, fallback de cópia e estados Drifted/Broken (cases 1, 2, 4, 6, 8, 9)
+bun run test:ts                       # exit 0 — empty state da library, alerta de segredos na promoção, preview diff obrigatório, fallback de cópia e estados Drifted/Broken, versões anteriores e exclusão com hash (cases 1, 2, 4, 6, 8, 9, 24, 26)
 bun run test:storybook                # exit 0 — stories renderizadas em Chromium
 bun run test:e2e                      # exit 0 — fluxo Library → Preview sync → Apply sync e navegação por teclado
 python3 scripts/docs-check            # exit 0 — integridade CASA

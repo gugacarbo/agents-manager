@@ -82,6 +82,29 @@ pub(super) fn read_item_source_content(meta: &ItemMeta) -> Result<String, CoreEr
         Ok(raw)
     }
 }
+/// Conflict when the stored content is no longer the one `expected` hashes.
+fn ensure_content_is(meta: &ItemMeta, expected: Option<&str>) -> Result<(), CoreError> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let current = read_item_source_content(meta)
+        .ok()
+        .map(|content| hash(content.as_bytes()));
+    if current.as_deref() != Some(expected) {
+        return Err(CoreError::ExternalConflict);
+    }
+    Ok(())
+}
+
+/// Lets a caller refuse a stale delete before it changes anything elsewhere.
+pub fn ensure_item_unchanged(
+    source_dir: &Path,
+    id: &str,
+    expected_sha256: Option<&str>,
+) -> Result<(), CoreError> {
+    ensure_content_is(&get(source_dir, id)?, expected_sha256)
+}
+
 pub fn list_items_with_state(
     source_dir: &Path,
     state_dir: &Path,
@@ -178,14 +201,7 @@ pub fn save_item_with_state(
         }) {
             return Err(io("library item already exists"));
         }
-        if let Some(expected) = &request.expected_sha256
-            && read_item_source_content(&m)
-                .ok()
-                .map(|c| hash(c.as_bytes()))
-                != Some(expected.clone())
-        {
-            return Err(CoreError::ExternalConflict);
-        }
+        ensure_content_is(&m, request.expected_sha256.as_deref())?;
         m.name = request.name.clone();
         m
     } else {
@@ -394,9 +410,11 @@ pub fn delete_item_with_state(
     source_dir: &Path,
     state_dir: &Path,
     id: &str,
+    expected_sha256: Option<&str>,
 ) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(Some(source_dir), state_dir)?;
     let meta = get(source_dir, id)?;
+    ensure_content_is(&meta, expected_sha256)?;
     let path = Path::new(&meta.source_path);
     ensure_contained(source_dir, path)?;
     let mut state = links(state_dir)?;
@@ -438,5 +456,5 @@ pub fn delete_item_with_state(
     Ok(())
 }
 pub fn delete_item(dir: &Path, id: &str) -> Result<(), CoreError> {
-    delete_item_with_state(dir, dir, id)
+    delete_item_with_state(dir, dir, id, None)
 }

@@ -6,12 +6,7 @@ use crate::{
     jsonc,
 };
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io::Write, path::Path};
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -109,20 +104,6 @@ fn log_sync_dir_failure(dir: &Path, error: &std::io::Error) {
         "failed to sync directory {} after save (rename may not be durable): {error}",
         dir.display()
     );
-}
-
-fn rotate_backups(backups_dir: &Path, prefix: &str) -> Result<(), CoreError> {
-    let mut snapshots = fs::read_dir(backups_dir)?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    snapshots.sort();
-    let excess = snapshots.len().saturating_sub(20);
-    for old in snapshots.into_iter().take(excess) {
-        fs::remove_file(old)?;
-    }
-    Ok(())
 }
 
 /// Replaces `path` atomically with `content` only if the on-disk hash still
@@ -246,19 +227,7 @@ pub(crate) fn save(
     let prefix = hash(request.path.as_bytes());
     let mut backup_path = String::new();
     if let Some(bytes) = &original {
-        fs::create_dir_all(backups_dir)?;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| CoreError::IoError {
-                message: e.to_string(),
-            })?
-            .as_nanos();
-        let mut backup = tempfile::Builder::new()
-            .prefix(&format!("{prefix}-{nanos:039}-"))
-            .tempfile_in(backups_dir)?;
-        backup.write_all(bytes)?;
-        backup.as_file().sync_all()?;
-        let (_, kept) = backup.keep().map_err(|e| CoreError::from(e.error))?;
+        let kept = backups::snapshot(backups_dir, &prefix, bytes)?;
         if let Err(error) = sync_dir(backups_dir) {
             log_sync_dir_failure(backups_dir, &error);
         }
@@ -296,13 +265,13 @@ pub(crate) fn save(
     }
     if let Err(e) = persisted {
         // Best-effort rotation also on failure so orphan backups do not pile up.
-        let _ = rotate_backups(backups_dir, &format!("{prefix}-"));
+        backups::rotate(backups_dir, &prefix);
         return Err(e);
     }
     // Rotation is best-effort after a successful persist: the save already
     // landed, so a rotation failure must not be reported as a failed save.
     if !backup_path.is_empty() {
-        let _ = rotate_backups(backups_dir, &format!("{prefix}-"));
+        backups::rotate(backups_dir, &prefix);
         backups::record(backups_dir, Path::new(&backup_path), path);
     }
     Ok(SaveConfigResult {

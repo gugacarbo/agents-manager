@@ -399,6 +399,12 @@
           "markdownDescription": "Enables the list_config_backups command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_library_item_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-library-item-versions",
+          "markdownDescription": "Enables the list_library_item_versions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_library_items command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-library-items",
@@ -481,6 +487,12 @@
           "type": "string",
           "const": "allow-read-library-item",
           "markdownDescription": "Enables the read_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-library-item-version",
+          "markdownDescription": "Enables the read_library_item_version command without any pre-configured scope."
         },
         {
           "description": "Enables the refresh_all_codex_account_quotas command without any pre-configured scope.",
@@ -583,6 +595,12 @@
           "type": "string",
           "const": "allow-restore-config-backup",
           "markdownDescription": "Enables the restore_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-library-item-version",
+          "markdownDescription": "Enables the restore_library_item_version command without any pre-configured scope."
         },
         {
           "description": "Enables the save_ai_key command without any pre-configured scope.",
@@ -975,6 +993,12 @@
           "markdownDescription": "Denies the list_config_backups command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_library_item_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-library-item-versions",
+          "markdownDescription": "Denies the list_library_item_versions command without any pre-configured scope."
+        },
+        {
           "description": "Denies the list_library_items command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-library-items",
@@ -1057,6 +1081,12 @@
           "type": "string",
           "const": "deny-read-library-item",
           "markdownDescription": "Denies the read_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-library-item-version",
+          "markdownDescription": "Denies the read_library_item_version command without any pre-configured scope."
         },
         {
           "description": "Denies the refresh_all_codex_account_quotas command without any pre-configured scope.",
@@ -1159,6 +1189,12 @@
           "type": "string",
           "const": "deny-restore-config-backup",
           "markdownDescription": "Denies the restore_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-library-item-version",
+          "markdownDescription": "Denies the restore_library_item_version command without any pre-configured scope."
         },
         {
           "description": "Denies the save_ai_key command without any pre-configured scope.",

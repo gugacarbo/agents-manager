@@ -41,6 +41,7 @@ mod removal;
 mod rule_remote;
 mod source;
 mod ssh_write;
+mod versions;
 pub use apply::*;
 pub use discover::*;
 pub use import::*;
@@ -58,6 +59,7 @@ use ssh_write::{
     Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
     remote_skill_tree_backup, seen_digest, skill_executables, write_staged_item,
 };
+pub use versions::*;
 
 #[cfg(test)]
 mod tests;

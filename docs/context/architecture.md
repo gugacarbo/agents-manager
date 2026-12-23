@@ -130,6 +130,16 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   device-code próprio contra `auth.meta.com`, cujas janelas de 5 horas/semanal vêm de
   `POST /muse-code/key` (endpoint sem contrato público, com cache de 5 minutos por conta).
 
+## Saída HTTP e proxy
+
+- Chamadas com credencial de conta (login, renovação de token e cota de Claude, Meta, OpenRouter e
+  Platon) usam conexão **direta**: `.no_proxy()`, sem redirects e sem retry, em
+  `src-tauri/src/provider_http.rs` e `crates/claude-accounts/src/source.rs`. Um proxy vindo do
+  ambiente nunca entra no caminho do token. Provider novo usa `ProviderHttp`.
+- Exceção: o catálogo de modelos (`src-tauri/src/commands/ai_models.rs`, chave da Artificial
+  Analysis) segue o proxy do sistema. Não é credencial de conta, há quem só alcance a rede por proxy
+  corporativo, e sobre HTTPS o proxy apenas encaminha os bytes cifrados.
+
 ## Guardrails de Qualidade e Arquitetura
 
 - `scripts/docs-check`: valida `AGENTS.md` (metadados CASA, DoD global, ponteiros em `Context map` e

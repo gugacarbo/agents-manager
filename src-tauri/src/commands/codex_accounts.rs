@@ -6,13 +6,17 @@ use crate::codex_accounts::{
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_codex_accounts<R: Runtime>(
-    _app: AppHandle<R>,
-    state: State<'_, CodexAccountsState>,
+pub async fn get_codex_accounts<R: Runtime>(
+    app: AppHandle<R>,
+    _state: State<'_, CodexAccountsState>,
 ) -> Result<Vec<CodexAccount>, String> {
-    let accounts = state.list()?;
-    crate::tray::notify_codex_accounts(&accounts);
-    Ok(accounts)
+    tauri::async_runtime::spawn_blocking(move || {
+        let accounts = app.state::<CodexAccountsState>().list()?;
+        crate::tray::notify_codex_accounts(&accounts);
+        Ok(accounts)
+    })
+    .await
+    .map_err(|_| "Codex account service is unavailable.".to_owned())?
 }
 
 #[tauri::command]

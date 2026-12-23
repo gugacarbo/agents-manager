@@ -1,5 +1,6 @@
-//! The way back to the versions replaced by a save. Each backup directory has
-//! a `manifest.json` mapping its files to the path they were taken from.
+//! Snapshots taken before a save or removal, and the way back to them. Each
+//! backup directory has a `manifest.json` mapping its files to the path they
+//! were taken from.
 use crate::{
     config::{self, detect_secrets},
     domain::{ConfigBackup, ConfigBackupPreview, SaveConfigRequest, SaveConfigResult},
@@ -10,9 +11,12 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const MANIFEST_NAME: &str = "manifest.json";
+/// Snapshots kept for each original path.
+const KEPT_PER_PATH: usize = 20;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +40,59 @@ fn write_manifest(dir: &Path, entries: &[ManifestEntry]) -> Result<(), CoreError
     temp.persist(dir.join(MANIFEST_NAME))
         .map_err(|e| CoreError::from(e.error))?;
     Ok(())
+}
+
+fn now_nanos() -> Result<u128, CoreError> {
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| CoreError::IoError {
+            message: e.to_string(),
+        })?
+        .as_nanos())
+}
+
+/// A snapshot name that sorts by creation time among those of one `prefix`.
+pub(crate) fn snapshot_name(prefix: &str) -> Result<String, CoreError> {
+    Ok(format!("{prefix}-{:039}", now_nanos()?))
+}
+
+/// Writes `bytes` to a new snapshot file in `dir`.
+pub(crate) fn snapshot(dir: &Path, prefix: &str, bytes: &[u8]) -> Result<PathBuf, CoreError> {
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!("{}-", snapshot_name(prefix)?))
+        .tempfile_in(dir)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    let (_, path) = file.keep().map_err(|e| CoreError::from(e.error))?;
+    Ok(path)
+}
+
+/// Removes the oldest snapshots (files or trees) named `{prefix}-*` beyond the
+/// limit. Best-effort: a failure must not fail the save it follows.
+pub(crate) fn rotate(dir: &Path, prefix: &str) {
+    let Ok(found) = fs::read_dir(dir) else {
+        return;
+    };
+    let prefix = format!("{prefix}-");
+    let mut snapshots = found
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    snapshots.sort();
+    let excess = snapshots.len().saturating_sub(KEPT_PER_PATH);
+    for old in snapshots.into_iter().take(excess) {
+        let is_dir = fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir());
+        let removed = if is_dir {
+            fs::remove_dir_all(&old)
+        } else {
+            fs::remove_file(&old)
+        };
+        if let Err(error) = removed {
+            eprintln!("failed to rotate backup {}: {error}", old.display());
+        }
+    }
 }
 
 /// Adds a backup to the manifest and drops rotated entries. Best-effort: the
@@ -93,7 +150,7 @@ pub fn list(dirs: &[PathBuf], path: &str) -> Vec<ConfigBackup> {
     backups
 }
 
-fn content(dirs: &[PathBuf], path: &str, id: &str) -> Result<String, CoreError> {
+pub(crate) fn content(dirs: &[PathBuf], path: &str, id: &str) -> Result<String, CoreError> {
     let (file, _) = entries_for(dirs, path)
         .find(|(_, entry)| entry.file == id)
         .ok_or_else(|| CoreError::NotFound {
