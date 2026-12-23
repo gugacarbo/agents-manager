@@ -185,10 +185,10 @@ impl SystemMonitorState {
         {
             return snapshot.clone();
         }
-        let started = Instant::now();
+        // Counts the wait for the lock as well as the sampling.
         let snapshot = sample();
         // Stamped when the sample is ready: a slow one must not be born stale.
-        *published = Some((now + started.elapsed(), snapshot.clone()));
+        *published = Some((now + now.elapsed(), snapshot.clone()));
         snapshot
     }
 

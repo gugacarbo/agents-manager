@@ -21,7 +21,8 @@ dias), resumo por minuto do histórico com mais de 24 horas e ação para limpar
    amostras do System Monitor no banco SQLite em `data_dir()/system-monitor.db` (inclusive quando a
    janela principal está minimizada na bandeja) enquanto o interruptor do monitor estiver ligado, e
    expurga amostras mais antigas que a retenção configurada (padrão `7` dias). Com o interruptor
-   desligado, o coletor não amostra, não grava e não consulta sensores externos até ser religado.
+   desligado, o coletor não amostra, não grava amostras e não consulta sensores externos até ser
+   religado.
 2. Na sidebar desktop, o usuário clica no cabeçalho, em qualquer linha de métrica ou no ícone
    compacto (quando a sidebar está recolhida) do System Monitor para navegar até `/system-monitor`.
 3. A tela `/system-monitor` exibe os cartões com gráficos de séries temporais (CPU, RAM & SWAP, GPU,

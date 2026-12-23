@@ -101,8 +101,8 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
   widget e a seção de Configurações correspondente não executam polling nem exibem erros.
 - Quando `enabled` é `false` ou todas as 7 métricas estão desabilitadas, o polling IPC é
   interrompido (`enabled: false` no TanStack Query). O polling também não roda em segundo plano
-  (`refetchIntervalInBackground: false`). Com `enabled` desligado, o gravador de segundo plano
-  também para por completo (ver `SPEC-0022`).
+  (`refetchIntervalInBackground: false`). Com `enabled` desligado, o gravador de segundo plano para
+  de amostrar e só expira o histórico antigo (ver `SPEC-0022`).
 - Na página `/system-monitor`, com o monitor desligado, um aviso com o botão "Ligar monitor" é
   exibido acima dos gráficos; o botão chama a mesma troca do interruptor.
 - Toda string visível (rótulos, tooltips, popover, seção em Configurações, busca em Configurações e

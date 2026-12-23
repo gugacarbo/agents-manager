@@ -393,7 +393,6 @@ fn assert_list_agents_response(home: &Path) {
     }
 }
 
-/// The real capabilities apply here: the tray popover may call only what it is granted.
 /// The other windows learn about the switch from this event.
 fn assert_monitor_switch_is_announced(
     app: &tauri::App<test::MockRuntime>,
@@ -423,6 +422,7 @@ fn assert_monitor_switch_is_announced(
     assert_eq!(payload, "false");
 }
 
+/// The real capabilities apply here: the tray popover may call only what it is granted.
 fn assert_tray_menu_is_limited(app: &tauri::App<test::MockRuntime>) {
     let tray = WebviewWindowBuilder::new(app, "tray-menu", Default::default())
         .build()
