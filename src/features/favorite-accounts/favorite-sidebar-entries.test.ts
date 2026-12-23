@@ -131,48 +131,7 @@ describe("favoriteSidebarEntries", () => {
 	});
 });
 
-describe("Meta and OpenRouter gauges", () => {
-	const meta = (fiveHour: number, weekly: number) => ({
-		id: "m1",
-		name: "Meta",
-		status: "ready" as const,
-		credentialSource: "oAuth" as const,
-		email: null,
-		stale: false,
-		error: null,
-		usage: {
-			fetchedAt: "2026-01-01T00:00:00Z",
-			email: null,
-			plan: null,
-			subscriptionActive: true,
-			billingKind: "subscription",
-			fiveHour: {
-				usedPercent: fiveHour,
-				windowDurationMins: 300,
-				resetAt: null,
-			},
-			weekly: {
-				usedPercent: weekly,
-				windowDurationMins: 10_080,
-				resetAt: null,
-			},
-		},
-	});
-	const gauge = (account: ReturnType<typeof meta>) =>
-		favoriteSidebarEntries([], [], ["meta:m1"], [account])[0]?.quotaIcon;
-
-	it("applies the shared thresholds and the weekly bottleneck", () => {
-		expect(gauge(meta(95, 10))?.outerTone).toBe("critical");
-		expect(gauge(meta(20, 98))).toMatchObject({
-			outerTrackTone: "bottleneck",
-			showExclamation: true,
-		});
-	});
-
-	it("prefers the backend plan when present", () => {
-		expect(gauge({ ...meta(95, 10), quotaIcon } as never)).toEqual(quotaIcon);
-	});
-
+describe("OpenRouter entries", () => {
 	it("does not show the OpenRouter key expiry as a quota reset", () => {
 		const [entry] = favoriteOpenRouterEntries(
 			[
@@ -182,6 +141,7 @@ describe("Meta and OpenRouter gauges", () => {
 					source: "api_key",
 					lastCheckedAt: null,
 					error: null,
+					quotaIcon,
 					usage: {
 						dailyUsd: 1,
 						weeklyUsd: 1,

@@ -36,7 +36,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	stale: z.boolean(),
 	error: z.string().nullable(),
-	quotaIcon: quotaIconPlanSchema.optional(),
+	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<MetaAccount_Serialize>;
 
 const loginAttemptSchema = z.object({

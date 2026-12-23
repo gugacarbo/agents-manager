@@ -254,6 +254,16 @@ describe("FavoriteTrayAccounts", () => {
 			},
 			stale: false,
 			error: null,
+			quotaIcon: {
+				outerPct: 0,
+				outerTone: "offline",
+				outerTrackTone: "offline",
+				innerPct: null,
+				innerTone: "offline",
+				innerTrackTone: "offline",
+				showExclamation: false,
+				offline: true,
+			},
 		};
 		const openRouterAccount: openRouterApi.OpenRouterAccount = {
 			id: "or-1",
@@ -270,6 +280,16 @@ describe("FavoriteTrayAccounts", () => {
 			},
 			lastCheckedAt: "2026-12-07T10:00:00Z",
 			error: null,
+			quotaIcon: {
+				outerPct: 0,
+				outerTone: "offline",
+				outerTrackTone: "offline",
+				innerPct: null,
+				innerTone: "offline",
+				innerTrackTone: "offline",
+				showExclamation: false,
+				offline: true,
+			},
 		};
 		vi.mocked(metaApi.refreshAllMetaAccounts).mockResolvedValue([metaAccount]);
 		vi.mocked(openRouterApi.refreshAllOpenRouterAccounts).mockResolvedValue([

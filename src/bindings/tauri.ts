@@ -122,6 +122,7 @@ export const commands = {
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
 	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
+	removeCodexAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_codex_account", { accountId }, options),
 	refreshCodexAccountQuotas: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId, force }, options),
 	refreshAllCodexAccountQuotas: (force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", { force }, options),
 	getPlatonAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize[]>("get_platon_accounts", undefined, options),
@@ -651,6 +652,7 @@ export type MetaAccount_Deserialize = {
 	usage?: MetaUsageSnapshot_Deserialize | null,
 	stale: boolean,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type MetaAccount_Serialize = {
@@ -662,6 +664,7 @@ export type MetaAccount_Serialize = {
 	usage: MetaUsageSnapshot_Serialize | null,
 	stale: boolean,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type MetaCredentialInput = MetaCredentialInput_Serialize | MetaCredentialInput_Deserialize;
@@ -741,6 +744,7 @@ export type OpenRouterAccount_Deserialize = {
 	usage?: OpenRouterUsage_Deserialize | null,
 	lastCheckedAt?: string | null,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type OpenRouterAccount_Serialize = {
@@ -750,6 +754,7 @@ export type OpenRouterAccount_Serialize = {
 	usage: OpenRouterUsage_Serialize | null,
 	lastCheckedAt: string | null,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type OpenRouterCredentialSource = "api_key" | "oauth";

@@ -116,6 +116,7 @@ mod tests {
             status: MetaAccountStatus::Ready,
             credential_source: MetaCredentialSource::OAuth,
             email: Some("meta@example.com".to_owned()),
+            quota_icon: agents_manager_claude_accounts::quota_icon::QuotaIconPlan::offline(),
             usage: with_usage.then(|| MetaUsageSnapshot {
                 fetched_at: "2026-12-10T12:00:00Z".to_owned(),
                 email: Some("meta@example.com".to_owned()),
@@ -152,6 +153,7 @@ mod tests {
                 limit_reset: Some("monthly".to_owned()),
                 expires_at: None,
             }),
+            quota_icon: Default::default(),
             last_checked_at: Some("2026-12-10T12:00:00Z".to_owned()),
             error: None,
         }

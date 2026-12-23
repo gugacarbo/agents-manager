@@ -31,6 +31,16 @@ const account: OpenRouterAccount = {
 	usage: null,
 	lastCheckedAt: null,
 	error: null,
+	quotaIcon: {
+		outerPct: 0,
+		outerTone: "offline",
+		outerTrackTone: "offline",
+		innerPct: null,
+		innerTone: "offline",
+		innerTrackTone: "offline",
+		showExclamation: false,
+		offline: true,
+	},
 };
 
 function expectSecretNotPersisted(secret: string) {

@@ -24,7 +24,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	lastCheckedAt: z.string().nullable(),
 	error: z.string().nullable(),
-	quotaIcon: quotaIconPlanSchema.optional(),
+	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<OpenRouterAccount_Serialize>;
 export type OpenRouterAccount = z.infer<typeof accountSchema>;
 

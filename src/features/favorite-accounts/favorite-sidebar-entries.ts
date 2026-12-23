@@ -1,17 +1,9 @@
-import type { WeeklyBottleneckProviders } from "@/lib/hooks/quota-weekly-bottleneck";
-import { getWeeklyBottleneckProviders } from "@/lib/hooks/quota-weekly-bottleneck";
 import { i18n } from "@/lib/i18n";
 import type { CodexAccountView } from "@/lib/ipc/codex-accounts";
 import type { MetaAccount } from "@/lib/ipc/meta-accounts";
 import type { OpenRouterAccount } from "@/lib/ipc/openrouter-accounts-api";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import type { QuotaIconPlan } from "@/lib/ipc/quota-icon-plan";
-import {
-	DEFAULT_QUOTA_THRESHOLDS,
-	type QuotaThresholds,
-	quotaIconPlanFromUsage,
-	shouldShowWeeklyBottleneck,
-} from "@/lib/ipc/quota-icon-plan-from-usage";
 import {
 	limitLabel,
 	openRouterUsedPct,
@@ -30,41 +22,6 @@ export interface FavoriteSidebarEntry {
 	windows: { label: string; value: number | null }[];
 }
 
-function offlinePlan(pct: number | null): QuotaIconPlan {
-	return {
-		outerPct: pct,
-		outerTone: "offline",
-		outerTrackTone: "offline",
-		innerPct: null,
-		innerTone: "offline",
-		innerTrackTone: "offline",
-		showExclamation: true,
-		offline: true,
-	};
-}
-
-export interface SidebarGaugeOptions {
-	thresholds?: QuotaThresholds;
-	weeklyBottleneck?: WeeklyBottleneckProviders;
-}
-
-function metaGaugePlan(
-	account: MetaAccount,
-	hasProblem: boolean,
-	thresholds: QuotaThresholds,
-	bottleneckEnabled: boolean,
-): QuotaIconPlan {
-	const fiveHour = account.usage?.fiveHour?.usedPercent ?? null;
-	const weekly = account.usage?.weekly?.usedPercent ?? null;
-	if (hasProblem) return offlinePlan(fiveHour);
-	return quotaIconPlanFromUsage(
-		fiveHour,
-		weekly,
-		bottleneckEnabled && shouldShowWeeklyBottleneck(fiveHour, weekly),
-		thresholds,
-	);
-}
-
 /**
  * Compact sidebar entries for favorite Codex/Platon accounts, derived from
  * the canonical accounts query (same source as the Coding Plans page).
@@ -75,10 +32,6 @@ export function favoriteSidebarEntries(
 	favorites: string[],
 	metaAccounts: MetaAccount[] = [],
 	openRouterAccounts: OpenRouterAccount[] = [],
-	{
-		thresholds = DEFAULT_QUOTA_THRESHOLDS,
-		weeklyBottleneck = getWeeklyBottleneckProviders(),
-	}: SidebarGaugeOptions = {},
 ): FavoriteSidebarEntry[] {
 	return [
 		...codexAccounts
@@ -152,14 +105,7 @@ export function favoriteSidebarEntries(
 					stale: account.stale,
 					status: account.status,
 					hasProblem,
-					quotaIcon:
-						account.quotaIcon ??
-						metaGaugePlan(
-							account,
-							hasProblem,
-							thresholds,
-							weeklyBottleneck.meta,
-						),
+					quotaIcon: account.quotaIcon,
 					windows,
 				};
 			}),
@@ -176,11 +122,7 @@ export function favoriteSidebarEntries(
 					stale: hasProblem && usage !== null,
 					status: account.error ? "unavailable" : "ready",
 					hasProblem,
-					quotaIcon:
-						account.quotaIcon ??
-						(hasProblem || pct === null
-							? offlinePlan(pct)
-							: quotaIconPlanFromUsage(pct, null, false, thresholds)),
+					quotaIcon: account.quotaIcon,
 					windows:
 						pct === null
 							? []

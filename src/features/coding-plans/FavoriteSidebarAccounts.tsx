@@ -29,7 +29,6 @@ import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
-import { useWeeklyBottleneckProviders } from "@/lib/hooks/quota-weekly-bottleneck";
 import { quotaWindowTone, summarizeQuotaWindows } from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
 
@@ -43,7 +42,6 @@ export function FavoriteSidebarAccounts({
 	const preference = useQuotaDisplay();
 	const gaugeColors = useQuotaGaugeColors();
 	const thresholds = useQuotaGaugeThresholds();
-	const weeklyBottleneck = useWeeklyBottleneckProviders();
 	const refreshInterval = useQuotaRefreshInterval();
 	const refetchInterval = quotaRefetchInterval(refreshInterval);
 	// Canonical queries shared with the Coding Plans page: mounting the
@@ -69,7 +67,6 @@ export function FavoriteSidebarAccounts({
 		favorites,
 		meta.data ?? [],
 		openRouter.data ?? [],
-		{ thresholds, weeklyBottleneck },
 	);
 	const errorByProvider = {
 		codex: codex.isError,

@@ -1,4 +1,5 @@
 #[cfg(target_os = "linux")]
+mod account_store;
 mod appimage_restart;
 #[cfg(unix)]
 mod codex_accounts;
@@ -56,6 +57,7 @@ macro_rules! with_all_commands {
             commands::codex_accounts::start_codex_login::<$runtime>,
             commands::codex_accounts::complete_codex_login::<$runtime>,
             commands::codex_accounts::cancel_codex_login::<$runtime>,
+            commands::codex_accounts::remove_codex_account::<$runtime>,
             commands::codex_accounts::refresh_codex_account_quotas::<$runtime>,
             commands::codex_accounts::refresh_all_codex_account_quotas::<$runtime>,
             commands::platon_accounts::get_platon_accounts::<$runtime>,
