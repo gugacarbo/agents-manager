@@ -45,6 +45,8 @@ seletor de cadastro.
   entrega como `AccountRegistryNotice { provider, fileName, path }` em
   `get_account_registry_notices`; `dismiss_account_registry_notice` dispensa o aviso sem apagar o
   arquivo.
+- Listar contas nunca espera uma gravação no cofre em andamento: a lista mostra o último estado
+  salvo.
 
 ## Edge cases
 
@@ -60,6 +62,7 @@ seletor de cadastro.
 | 8   | Uma conta tem dados de cota parciais ou desatualizados         | Mostrar os dados disponíveis e o estado da leitura, respeitando a preferência de cotas                      |
 | 9   | A lista salva de um provedor está corrompida                   | Guardar o arquivo sem sobrescrevê-lo, avisar o provedor e o caminho e seguir com a lista vazia              |
 | 10  | O usuário dispensa o aviso                                     | Ocultar o aviso também após reabrir o app e manter o arquivo guardado                                       |
+| 11  | Uma gravação no cofre aguarda o usuário                        | Listar as contas sem esperar por ela                                                                        |
 
 ## Open questions
 
@@ -72,7 +75,7 @@ bun run test:ts                                   # exit 0 — casos 1–8: filt
 bun run test:e2e tests/e2e/codex-accounts.spec.ts # exit 0 — casos 1–3: navegação e cadastro simulado, com axe e capturas em tema claro e escuro
 bun run check                                     # exit 0 — análise estática, tipos e formatação Rust
 bun run check:guards                              # exit 0 — guardrails de arquitetura e interface
-cargo test -p agents-manager --lib account_       # exit 0 — casos 9–10: quarentena, aviso e dispensa
+cargo test -p agents-manager --lib account        # exit 0 — casos 9–11: quarentena, aviso e listagem
 python3 scripts/docs-check                        # exit 0 — integridade CASA
 ```
 

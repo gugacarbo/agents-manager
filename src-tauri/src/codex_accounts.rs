@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+use crate::account_store::StoreLocks;
+
 pub(crate) const PRIVATE_STORE_NAME: &str = "codex-accounts";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -81,7 +83,7 @@ struct StateInner {
 pub struct CodexAccountsState {
     inner: Arc<Mutex<StateInner>>,
     refresh_done: Condvar,
-    registry_lock: Mutex<()>,
+    registry_locks: StoreLocks,
     swept: std::sync::Once,
     data_root: Option<PathBuf>,
     executable: OsString,
@@ -93,7 +95,7 @@ impl Default for CodexAccountsState {
         Self {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
-            registry_lock: Mutex::new(()),
+            registry_locks: StoreLocks::new(),
             swept: std::sync::Once::new(),
             data_root: store_root().ok(),
             executable: OsString::from("codex"),
@@ -116,7 +118,7 @@ impl CodexAccountsState {
         Self {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
-            registry_lock: Mutex::new(()),
+            registry_locks: StoreLocks::new(),
             swept: std::sync::Once::new(),
             data_root: Some(root),
             executable,
@@ -136,7 +138,7 @@ impl CodexAccountsState {
         change: impl FnOnce(&mut Registry) -> Result<R, String>,
     ) -> Result<R, String> {
         crate::account_store::AccountStore {
-            lock: &self.registry_lock,
+            locks: &self.registry_locks,
             load: &|| load_registry(root),
             save: &|registry| save_registry(root, registry),
         }

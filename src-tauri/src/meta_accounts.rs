@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+use crate::account_store::StoreLocks;
+
 const API_ORIGIN: &str = "https://api.meta.ai";
 const AUTH_ORIGIN: &str = "https://auth.meta.com";
 const DEVICE_AUTHORIZATION_PATH: &str = "/oidc/device/authorization/";
@@ -34,7 +36,7 @@ const CLIENT_ID: &str = "1031625952748946";
 const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const API_VERSION: &str = "1.0.0";
 const MIN_KEY_CALL_INTERVAL: Duration = Duration::from_secs(300);
-static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
+static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 static ATTEMPTS_LOCK: Mutex<()> = Mutex::new(());
 
 mod add;

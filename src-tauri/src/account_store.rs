@@ -14,33 +14,57 @@ use serde::de::DeserializeOwned;
 
 pub(crate) mod notices;
 
+/// The locks of one registry. `change` serializes read-modify-write
+/// transactions, which may wait on the keyring; `file` is only ever held for
+/// the file access itself, so reading never waits for a transaction.
+pub(crate) struct StoreLocks {
+    change: Mutex<()>,
+    file: Mutex<()>,
+}
+
+impl StoreLocks {
+    pub(crate) const fn new() -> Self {
+        Self {
+            change: Mutex::new(()),
+            file: Mutex::new(()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn changing(&self) -> bool {
+        self.change.try_lock().is_err()
+    }
+}
+
 pub(crate) struct AccountStore<'a, T> {
-    pub lock: &'a Mutex<()>,
+    pub locks: &'a StoreLocks,
     pub load: &'a dyn Fn() -> Result<T, String>,
     pub save: &'a dyn Fn(&T) -> Result<(), String>,
 }
 
-impl<T> AccountStore<'_, T> {
-    fn guard(&self) -> Result<MutexGuard<'_, ()>, String> {
-        self.lock
-            .lock()
-            .map_err(|_| "The account store is unavailable.".to_owned())
-    }
+fn guard(lock: &Mutex<()>) -> Result<MutexGuard<'_, ()>, String> {
+    lock.lock()
+        .map_err(|_| "The account store is unavailable.".to_owned())
+}
 
+impl<T> AccountStore<'_, T> {
+    /// The last saved registry. Writes replace the file atomically.
     pub(crate) fn read(&self) -> Result<T, String> {
-        let _guard = self.guard()?;
+        // Loading may set a damaged file aside, which must not race a save.
+        let _file = guard(&self.locks.file)?;
         (self.load)()
     }
 
     /// Applies `change` to a freshly loaded registry and saves it only when
-    /// `change` succeeds. `change` must not access the same store.
+    /// `change` succeeds. `change` must not update the same store.
     pub(crate) fn update<R>(
         &self,
         change: impl FnOnce(&mut T) -> Result<R, String>,
     ) -> Result<R, String> {
-        let _guard = self.guard()?;
-        let mut registry = (self.load)()?;
+        let _change = guard(&self.locks.change)?;
+        let mut registry = self.read()?;
         let result = change(&mut registry)?;
+        let _file = guard(&self.locks.file)?;
         (self.save)(&registry)?;
         Ok(result)
     }

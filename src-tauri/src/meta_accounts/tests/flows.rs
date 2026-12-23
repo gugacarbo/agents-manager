@@ -321,7 +321,7 @@ impl MetaSecrets for LockProbe {
         Ok(())
     }
     fn remove(&self, _: &str) -> Result<(), String> {
-        let held = REGISTRY_LOCK.try_lock().is_err();
+        let held = REGISTRY_LOCKS.changing();
         self.0.lock().unwrap().push(held);
         Ok(())
     }
@@ -406,4 +406,63 @@ fn renewed_tokens_the_keyring_refused_are_saved_by_the_next_refresh() {
     let stored = secrets.0.lock().unwrap();
     assert_eq!(stored[&refresh_secret_key(&account.id)], "new-refresh");
     assert_eq!(stored[&account.id], "new-access");
+}
+
+/// Blocks inside `store`, like a keyring waiting for the user to unlock it.
+struct GatedSecrets(Mutex<Option<Gate>>);
+
+impl MetaSecrets for GatedSecrets {
+    fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        if let Some((entered, release)) = self.0.lock().unwrap().take() {
+            entered.send(()).unwrap();
+            let _ = release.recv_timeout(Duration::from_secs(10));
+        }
+        Ok(())
+    }
+    fn remove(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn listing_does_not_wait_for_a_keyring_write_in_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let secrets = GatedSecrets(Mutex::new(Some((entered_tx, release_rx))));
+    let env = MetaEnv {
+        dir: dir.path().to_path_buf(),
+        api: &api,
+        secrets: &secrets,
+    };
+    let state = MetaAccountsState::default();
+    let attempt = uuid::Uuid::new_v4().to_string();
+    state.inner.lock().unwrap().attempts.insert(
+        attempt.clone(),
+        DeviceAttempt {
+            device_code: "device".into(),
+            interval_secs: 5,
+            deadline: Instant::now() + Duration::from_secs(60),
+            next_poll: Instant::now(),
+        },
+    );
+    std::thread::scope(|scope| {
+        let sign_in =
+            scope.spawn(|| state.commit_login(&env, &attempt, "access".into(), None, None));
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("sign-in did not reach the keyring");
+        let (listed_tx, listed_rx) = mpsc::channel();
+        let env = &env;
+        scope.spawn(move || listed_tx.send(env.list().map(|accounts| accounts.len())));
+        let listed = listed_rx.recv_timeout(Duration::from_secs(5));
+        release_tx.send(()).unwrap();
+        assert_eq!(listed.expect("listing waited for the keyring"), Ok(0));
+        sign_in.join().unwrap().unwrap();
+    });
+    assert_eq!(env.list().unwrap().len(), 1);
 }

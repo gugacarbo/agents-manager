@@ -44,7 +44,7 @@ impl<'a> MetaEnv<'a> {
 
     fn with_store<R>(&self, run: impl FnOnce(AccountStore<'_, Registry>) -> R) -> R {
         run(AccountStore {
-            lock: &REGISTRY_LOCK,
+            locks: &REGISTRY_LOCKS,
             load: &|| read_registry_at(&self.dir),
             save: &|registry| write_registry_at(&self.dir, registry),
         })
