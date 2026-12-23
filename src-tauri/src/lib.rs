@@ -393,7 +393,26 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(target_os = "linux")]
             appimage_restart::handle_run_event(_app, &_event);
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = &_event
+            {
+                show_main_window_on_reopen(_app);
+            }
         });
+}
+
+/// A Dock click with the main window hidden brings it back, as macOS users expect.
+#[cfg(target_os = "macos")]
+fn show_main_window_on_reopen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager as _;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 #[cfg(test)]
