@@ -124,7 +124,7 @@ export function SyncDestinations({
 	}
 
 	const localSkillTargets =
-		(category === "skills" || category === "rules") && !sourceIsSsh
+		category === "skills" && !sourceIsSsh
 			? targets.filter((option) => !option.sshEnvId)
 			: [];
 

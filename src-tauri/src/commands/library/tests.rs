@@ -107,6 +107,7 @@ fn import_resolve_fingerprint_matches_candidate_for_mcp_and_settings() {
             .unwrap();
         let resolved_content = normalize_import_content(
             candidate.category,
+            &source.source_path,
             source.format,
             &source.content,
             candidate.mcp_server_name.as_deref(),

@@ -291,6 +291,18 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0023",
+    "path": "docs/adr/0023-sincronizar-regras-como-blocos-marcados-no-arquivo-do-agente.md",
+    "layer": "adr",
+    "title": "Sincronizar regras como blocos marcados no arquivo do agente",
+    "status": "proposed",
+    "builds-on": [
+      "ADR-0002"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",

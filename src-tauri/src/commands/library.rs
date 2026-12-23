@@ -13,7 +13,8 @@ use agents_manager_core::domain::{
 };
 use agents_manager_core::error::CoreError;
 use agents_manager_core::library::{
-    ExternalLibraryItem, ImportSkillFile, ImportSourceEntry, LOCAL_SOURCE_ID,
+    ExternalLibraryItem, ImportSkillFile, ImportSourceEntry, LOCAL_SOURCE_ID, check_rule_removal,
+    remove_rule_blocks,
 };
 use agents_manager_remote::{
     remote_config::{
@@ -29,9 +30,16 @@ use std::path::{Path, PathBuf};
 const MAX_REMOTE_BACKUPS: usize = 20;
 
 mod global_sources;
+mod import_checks;
 mod local_target;
+mod rule_remote;
 mod ssh_write;
+use import_checks::{
+    import_fingerprint_error, import_project_error, import_settings_agent_error,
+    normalize_import_content,
+};
 use local_target::resolve_local_sync_target;
+use rule_remote::remove_remote_rule_blocks;
 use ssh_write::{
     Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
     remote_skill_tree_backup, seen_digest, skill_executables, write_staged_item,
@@ -496,6 +504,10 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                 source_dir,
                 state_dir,
             } => {
+                if item_id.starts_with("rules--") {
+                    check_rule_removal(&state_dir, LOCAL_SOURCE_ID, &item_id)?;
+                    remove_remote_rule_blocks(&state_dir, LOCAL_SOURCE_ID, &item_id, None)?;
+                }
                 let _guard = registry_lock()?;
                 agents_manager_core::library::delete_item_with_state(
                     &source_dir,
@@ -519,6 +531,12 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                 let expected = seen_digest(&env.id, &remote_path, &item_id).unwrap_or_else(|| {
                     agents_manager_core::library::content_sha256(entry.content.as_bytes())
                 });
+                if item_id.starts_with("rules--") {
+                    check_rule_removal(&state_dir, &env.id, &item_id)?;
+                    remove_remote_rule_blocks(&state_dir, &env.id, &item_id, None)?;
+                    let _guard = registry_lock()?;
+                    remove_rule_blocks(&state_dir, &env.id, &item_id)?;
+                }
                 ssh_write::backup_before_delete(&data_dir()?.join("backups"), &env.id, &entry)?;
                 delete_remote_library_item(
                     &transport,
@@ -548,6 +566,18 @@ pub async fn unlink_sync(
     run_blocking(move || {
         let path = Path::new(&target_path);
         reject_account_path(path)?;
+        if let Some(env_id) = ssh_env_id.as_deref()
+            && item_id.starts_with("rules--")
+        {
+            let (source_id, state_dir) = match resolve_active_source()? {
+                ActiveLibrarySource::Local { state_dir, .. } => {
+                    (LOCAL_SOURCE_ID.to_owned(), state_dir)
+                }
+                ActiveLibrarySource::Ssh { env, state_dir, .. } => (env.id, state_dir),
+            };
+            let target = Some((env_id, target_path.as_str()));
+            remove_remote_rule_blocks(&state_dir, &source_id, &item_id, target)?;
+        }
         let _guard = registry_lock()?;
         let (source_id, source_dir, state_dir) = match resolve_active_source_unlocked()? {
             ActiveLibrarySource::Local {
@@ -792,6 +822,7 @@ pub async fn preview_sync(
                 )?;
                 let preview = agents_manager_core::library::preview_remote_sync(
                     &source_dir,
+                    &state_dir,
                     &item.id,
                     plan.resolved.entry.agent,
                     ConfigScope::Global,
@@ -1445,23 +1476,6 @@ pub async fn discover_library_import_candidates() -> Result<LibraryImportDiscove
     .await
 }
 
-fn normalize_import_content(
-    category: ConfigCategory,
-    format: ConfigFormat,
-    raw: &str,
-    mcp_server_name: Option<&str>,
-) -> Result<String, CoreError> {
-    match category {
-        ConfigCategory::Mcps => {
-            agents_manager_core::library::normalize_mcp_content(raw, format, mcp_server_name)
-        }
-        ConfigCategory::Settings => {
-            agents_manager_core::library::normalize_settings_content(raw, format)
-        }
-        ConfigCategory::Skills | ConfigCategory::Rules => Ok(raw.to_owned()),
-    }
-}
-
 fn fetch_ssh_sources<'a>(
     ssh_cache: &'a mut HashMap<String, Result<Vec<RemoteLibrarySource>, CoreError>>,
     transport: &SshTransport,
@@ -1484,59 +1498,6 @@ struct ResolvedImportSource {
     local_skill_source_dir: Option<PathBuf>,
     detected_agent: Option<AgentKind>,
     fingerprint: String,
-}
-
-/// Settings items are agent-scoped: an explicit selection agent that
-/// diverges from the resolved source agent must fail the item (mirrors
-/// `promote`, which derives the agent from the source entry). Authorization
-/// itself stays path-based (`authorized_entry` / SSH discovery membership).
-fn import_settings_agent_error(
-    category: ConfigCategory,
-    selection_agent: Option<AgentKind>,
-    detected_agent: AgentKind,
-) -> Option<CoreError> {
-    if category == ConfigCategory::Settings
-        && selection_agent.is_some_and(|agent| agent != detected_agent)
-    {
-        Some(io_err(
-            "selection agent does not match source agent for settings",
-        ))
-    } else {
-        None
-    }
-}
-
-/// Explicit `project_id` on a selection must agree with the resolved source:
-/// a Project selection naming a project whose root does not contain the
-/// source path fails, as does any `project_id` on a Global/SSH selection
-/// (those candidates never carry one). Absent `project_id` keeps the
-/// path-based authorization only.
-fn import_project_error(
-    source_kind: ImportSourceKind,
-    selection_project_id: Option<&str>,
-    project_root: Option<&Path>,
-    entry_path: &Path,
-) -> Option<CoreError> {
-    match source_kind {
-        ImportSourceKind::Project => match selection_project_id {
-            None => None,
-            Some(_) => match project_root {
-                Some(root) if entry_path.starts_with(root) => None,
-                _ => Some(CoreError::PathNotAllowed {
-                    path: entry_path.to_string_lossy().into_owned(),
-                }),
-            },
-        },
-        ImportSourceKind::Global | ImportSourceKind::Ssh => {
-            if selection_project_id.is_some() {
-                Some(CoreError::PathNotAllowed {
-                    path: entry_path.to_string_lossy().into_owned(),
-                })
-            } else {
-                None
-            }
-        }
-    }
 }
 
 fn resolve_import_source(
@@ -1592,6 +1553,7 @@ fn resolve_import_source(
             let raw = std::fs::read_to_string(&entry.path)?;
             let content = normalize_import_content(
                 selection.category,
+                &entry.path,
                 entry.format,
                 &raw,
                 selection.mcp_server_name.as_deref(),
@@ -1696,6 +1658,7 @@ fn resolve_import_source(
             }
             let content = normalize_import_content(
                 selection.category,
+                &source.path,
                 source.format,
                 &source.content,
                 selection.mcp_server_name.as_deref(),
@@ -1709,20 +1672,6 @@ fn resolve_import_source(
                 fingerprint: agents_manager_core::library::content_sha256(content.as_bytes()),
             })
         }
-    }
-}
-
-/// Fingerprint gate for import: a missing/empty candidate hash fails the
-/// item (never silently skipped); a present-but-different hash is an
-/// external conflict.
-fn import_fingerprint_error(
-    expected: Option<&str>,
-    resolved_fingerprint: &str,
-) -> Option<CoreError> {
-    match expected.map(str::trim).filter(|value| !value.is_empty()) {
-        None => Some(io_err("missing source fingerprint for import")),
-        Some(expected) if expected != resolved_fingerprint => Some(CoreError::ExternalConflict),
-        Some(_) => None,
     }
 }
 

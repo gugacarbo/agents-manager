@@ -26,3 +26,4 @@
 | [ADR-0020](0020-adotar-i18next-com-catalogos-empacotados-para-a-interface-react.md) | Adotar i18next com catálogos empacotados para a interface React | accepted |
 | [ADR-0021](0021-persistir-historico-de-telemetria-do-sistema-em-sqlite-embarcado.md) | Persistir histórico de telemetria do sistema em SQLite embarcado | accepted |
 | [ADR-0022](0022-ler-cotas-meta-por-endpoint-sem-contrato-publico.md) | Ler cotas Meta por endpoint sem contrato público | proposed |
+| [ADR-0023](0023-sincronizar-regras-como-blocos-marcados-no-arquivo-do-agente.md) | Sincronizar regras como blocos marcados no arquivo do agente | proposed |
