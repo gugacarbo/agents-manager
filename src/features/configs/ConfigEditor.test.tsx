@@ -27,6 +27,7 @@ const { state, toastMocks } = vi.hoisted(() => ({
 		changed: (_hash: string | null) => {},
 		reads: 0,
 		readSha: "latest",
+		readFails: false,
 		save: vi.fn(),
 		preview: vi.fn(),
 		saveStructured: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock("@/lib/ipc/configs", () => ({
 		},
 		read: async () => {
 			state.reads++;
+			if (state.readFails) throw new Error("unreadable");
 			return {
 				entry: {
 					agent: "codex",
@@ -403,5 +405,45 @@ describe("save feedback", () => {
 		await waitFor(() => expect(state.saveStructured).toHaveBeenCalled());
 		await waitFor(() => expect(toastMocks.success).toHaveBeenCalled());
 		state.readSha = "latest";
+	});
+
+	it("keeps the old hash when a structured save cannot be read back", async () => {
+		state.preview.mockResolvedValue({ content: '{"old":2}', secretSpans: [] });
+		state.saveStructured.mockReset();
+		state.saveStructured.mockResolvedValue({
+			sha256: "saved",
+			backupPath: "/backup",
+		});
+		renderWithQueryClient(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: '{"old":1}',
+					sha256: "old",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Structured" }));
+		fireEvent.change(screen.getByLabelText("old"), { target: { value: "2" } });
+		fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+		await screen.findByText(/"old":2/);
+		state.readFails = true;
+		const save = screen.getByRole("button", { name: "Save" });
+		fireEvent.click(save);
+		await screen.findByRole("alert");
+		fireEvent.click(save);
+		await waitFor(() => expect(state.saveStructured).toHaveBeenCalledTimes(2));
+		expect(state.saveStructured.mock.calls[1]?.[0]).toMatchObject({
+			expectedSha256: "old",
+		});
+		state.readFails = false;
 	});
 });
