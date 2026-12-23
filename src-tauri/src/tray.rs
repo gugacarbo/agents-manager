@@ -25,6 +25,7 @@ use crate::preferences_state::PreferencesState;
 mod legacy_entries;
 #[cfg(unix)]
 mod provider_sync;
+mod quota_schedule;
 mod sync;
 mod window_events;
 #[cfg(target_os = "linux")]
@@ -1552,24 +1553,30 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
                 }
             }
 
-            // One sync tick: configured interval (secs), or None when disabled.
-            fn tick<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<u64> {
-                let mins = app
-                    .try_state::<PreferencesState>()?
-                    .quota_refresh_interval_mins()?;
+            // One sync tick; returns the configured interval, or None when disabled.
+            fn tick<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<u32> {
+                let mins = quota_schedule::configured_interval_mins(app)?;
                 let _refresh_loading = begin_loading();
                 if let Ok(state) = refresh_all_accounts_quota().or_else(|_| read_current_state()) {
                     publish_switcher_state(app, &state);
                 }
                 refresh_all_non_claude_accounts(app);
-                Some(u64::from(mins) * 60)
+                Some(mins)
             }
             loop {
                 if is_closed() {
                     break;
                 }
-                let secs = tick(&app).unwrap_or(60);
-                std::thread::sleep(Duration::from_secs(secs));
+                let mins = tick(&app);
+                let started = Instant::now();
+                let secs = mins.map_or(60, |m| u64::from(m) * 60);
+                quota_schedule::sleep_until_next_tick(
+                    started,
+                    secs,
+                    mins,
+                    || quota_schedule::configured_interval_mins(&app),
+                    || is_closed(),
+                );
             }
         });
 }
