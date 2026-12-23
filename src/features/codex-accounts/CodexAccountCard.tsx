@@ -173,14 +173,16 @@ export function CodexAccountCard({
 			onClick: () => onReconnect(account.id),
 		});
 	}
-	actions.push({
-		id: "remove",
-		label: t("accounts.common.remove"),
-		ariaLabel: t("accounts.common.removeAccountName", { account: title }),
-		icon: <Trash2 aria-hidden="true" />,
-		disabled: isBusy,
-		onClick: () => setRemoveDialogOpen(true),
-	});
+	if (!overview) {
+		actions.push({
+			id: "remove",
+			label: t("accounts.common.remove"),
+			ariaLabel: t("accounts.common.removeAccountName", { account: title }),
+			icon: <Trash2 aria-hidden="true" />,
+			disabled: isBusy,
+			onClick: () => setRemoveDialogOpen(true),
+		});
+	}
 
 	return (
 		<ProviderAccountCard
