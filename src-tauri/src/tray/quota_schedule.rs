@@ -40,6 +40,7 @@ pub(super) fn sleep_until_next_tick(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use std::cell::Cell;
 
