@@ -1,9 +1,7 @@
 use super::{
     authorized_in, claude_config_dir, codex_home, data_dir, default_library_source_dir, home,
-    library_state_dir, registry, registry_lock, reject_account_path,
-    ssh::{ssh_registry, ssh_snapshot_unchanged},
+    library_state_dir, registry, registry_lock, reject_account_path, ssh::ssh_registry,
 };
-use crate::remote_state::RemoteState;
 use agents_manager_core::domain::{
     AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope, ImportConflictAction,
     ImportSourceKind, LibraryImportDiscovery, LibraryImportItemResult, LibraryImportItemStatus,
@@ -1262,19 +1260,11 @@ pub async fn apply_sync(
     .await
 }
 
-fn connected_ssh_environments(
-    remote_state: &RemoteState,
-) -> Result<Vec<SshEnvironment>, CoreError> {
-    let connected = remote_state.connected_environments()?;
-    if connected.is_empty() {
-        return Ok(Vec::new());
-    }
+/// Every registered SSH environment: the import can reach each one over SSH,
+/// with or without an open remote-editor session.
+fn configured_ssh_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
     let _guard = registry_lock()?;
-    let reg = ssh_registry()?;
-    Ok(connected
-        .into_iter()
-        .filter(|env| ssh_snapshot_unchanged(&reg, env).unwrap_or(false))
-        .collect())
+    agents_manager_remote::ssh::list_environments(registry)
 }
 
 fn push_local_sources(
@@ -1342,10 +1332,8 @@ fn push_local_sources(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn discover_library_import_candidates(
-    remote_state: tauri::State<'_, RemoteState>,
-) -> Result<LibraryImportDiscovery, CoreError> {
-    let ssh_envs = connected_ssh_environments(&remote_state)?;
+pub async fn discover_library_import_candidates() -> Result<LibraryImportDiscovery, CoreError> {
+    let ssh_envs = configured_ssh_environments(&ssh_registry()?)?;
     run_blocking(move || {
         let mut sources = Vec::new();
         let mut warnings: Vec<LibraryImportWarning> = Vec::new();
@@ -1765,9 +1753,8 @@ fn import_fingerprint_error(
 #[specta::specta]
 pub async fn import_to_library(
     request: LibraryImportRequest,
-    remote_state: tauri::State<'_, RemoteState>,
 ) -> Result<LibraryImportResult, CoreError> {
-    let ssh_envs: HashMap<String, SshEnvironment> = connected_ssh_environments(&remote_state)?
+    let ssh_envs: HashMap<String, SshEnvironment> = configured_ssh_environments(&ssh_registry()?)?
         .into_iter()
         .map(|env| (env.id.clone(), env))
         .collect();

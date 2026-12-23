@@ -475,3 +475,17 @@ fn remote_skill_backup_never_degrades_silently() {
         "aux"
     );
 }
+
+#[test]
+fn import_lists_registered_ssh_environments_without_open_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = temp.path().join("ssh.json");
+    std::fs::write(
+        &registry,
+        r#"[{"id":"a","name":"Work","connection":{"mode":"alias","alias":"work"}}]"#,
+    )
+    .unwrap();
+    let envs = configured_ssh_environments(&registry).unwrap();
+    assert_eq!(envs.len(), 1);
+    assert_eq!(envs[0].id, "a");
+}
