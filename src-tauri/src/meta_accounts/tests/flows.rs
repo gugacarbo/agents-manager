@@ -276,3 +276,71 @@ fn removal_refused_by_the_keyring_keeps_the_account_for_a_retry() {
     remove_with(&env, &account.id).unwrap();
     assert!(env.list().unwrap().is_empty());
 }
+
+#[test]
+fn environment_account_is_removable_without_a_keyring() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    *secrets.2.lock().unwrap() = true;
+    let env = env(dir.path(), &api, &secrets);
+    env.update(|registry| {
+        registry.accounts.push(StoredAccount {
+            id: "from-env".into(),
+            name: "Meta".into(),
+            credential_source: MetaCredentialSource::Environment,
+            environment_name: Some("META_API_KEY".into()),
+            email: None,
+            status: MetaAccountStatus::Ready,
+            oauth_expires_at: None,
+        });
+        Ok(())
+    })
+    .unwrap();
+
+    super::super::remove::remove_with(&env, "from-env").unwrap();
+
+    assert!(env.list().unwrap().is_empty());
+}
+
+/// Records whether each removal ran while the registry lock was held.
+#[derive(Default)]
+struct LockProbe(Mutex<Vec<bool>>);
+
+impl MetaSecrets for LockProbe {
+    fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove(&self, _: &str) -> Result<(), String> {
+        let held = REGISTRY_LOCK.try_lock().is_err();
+        self.0.lock().unwrap().push(held);
+        Ok(())
+    }
+}
+
+#[test]
+fn oauth_secrets_are_removed_while_refreshes_cannot_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let account = sign_in(
+        &env(dir.path(), &api, &secrets),
+        &MetaAccountsState::default(),
+    );
+    let probe = LockProbe::default();
+
+    super::super::remove::remove_with(
+        &MetaEnv {
+            dir: dir.path().to_path_buf(),
+            api: &api,
+            secrets: &probe,
+        },
+        &account.id,
+    )
+    .unwrap();
+
+    assert_eq!(*probe.0.lock().unwrap(), [true, true]);
+}
