@@ -294,6 +294,7 @@
 				"confirmPrompt": "Close Claude Desktop and switch to {{account}}?",
 				"loading": "Loading accounts...",
 				"noFavorites": "No favorite accounts yet.",
+				"noFavoritesHint": "Use the star on an account to add it to favorites. They appear here and in the tray.",
 				"confirmQuit": "Confirm quit",
 				"quit": "Quit"
 			},
