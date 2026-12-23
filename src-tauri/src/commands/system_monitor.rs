@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use crate::commands::{preferences_lock, preferences_path};
 use crate::system_monitor::recorder::RecorderControl;
 use crate::system_monitor::storage::now_ms;
 use crate::system_monitor::switch;
@@ -87,18 +88,21 @@ pub async fn get_system_monitor_enabled(
     Ok(control.is_enabled())
 }
 
-/// Switches background collection on or off and saves the choice. If the save fails, nothing
-/// changes and the error is returned.
+/// Switches background collection on or off and saves the choice in the preferences file. If the
+/// save fails, nothing changes and the error is returned.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_system_monitor_enabled(
     enabled: bool,
-    storage: State<'_, Arc<SystemMonitorStorage>>,
     control: State<'_, Arc<RecorderControl>>,
 ) -> Result<bool, String> {
-    let storage = Arc::clone(&storage);
     let control = Arc::clone(&control);
-    blocking(move || switch::set_enabled(&storage, &control, enabled).map(|()| enabled)).await?
+    blocking(move || {
+        let _guard = preferences_lock().map_err(|err| err.to_string())?;
+        let path = preferences_path().map_err(|err| err.to_string())?;
+        switch::set_enabled(&path, &control, enabled).map(|()| enabled)
+    })
+    .await?
 }
 
 /// Applies the localStorage value kept by earlier versions, once. A value already saved wins.
@@ -107,10 +111,13 @@ pub async fn set_system_monitor_enabled(
 #[specta::specta]
 pub async fn migrate_system_monitor_enabled(
     enabled: bool,
-    storage: State<'_, Arc<SystemMonitorStorage>>,
     control: State<'_, Arc<RecorderControl>>,
 ) -> Result<bool, String> {
-    let storage = Arc::clone(&storage);
     let control = Arc::clone(&control);
-    blocking(move || switch::adopt_legacy_enabled(&storage, &control, enabled)).await?
+    blocking(move || {
+        let _guard = preferences_lock().map_err(|err| err.to_string())?;
+        let path = preferences_path().map_err(|err| err.to_string())?;
+        switch::adopt_legacy_enabled(&path, &control, enabled)
+    })
+    .await?
 }

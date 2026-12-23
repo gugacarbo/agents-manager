@@ -69,8 +69,8 @@ export const commands = {
 	/**  Returns whether background system monitor collection is switched on. */
 	getSystemMonitorEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_system_monitor_enabled", undefined, options),
 	/**
-	 *  Switches background collection on or off and saves the choice. If the save fails, nothing
-	 *  changes and the error is returned.
+	 *  Switches background collection on or off and saves the choice in the preferences file. If the
+	 *  save fails, nothing changes and the error is returned.
 	 */
 	setSystemMonitorEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_system_monitor_enabled", { enabled }, options),
 	/**

@@ -1,21 +1,59 @@
-//! The persisted on/off switch of the system monitor, read at startup and changed by commands.
+//! The persisted on/off switch of the system monitor. It is stored in `preferences.json` (see
+//! `preferences_file.rs`), not in the history database. A damaged or in-memory history therefore
+//! cannot switch collection on again.
 
-use super::SystemMonitorStorage;
+use std::path::Path;
+
 use super::recorder::RecorderControl;
+use crate::preferences_file;
 
 /// Used until the switch is saved for the first time: a new installation starts with the monitor on.
 pub const DEFAULT_ENABLED: bool = true;
 
-/// Returns the switch value saved in the database, or the default when none is saved or it cannot
-/// be read. Called before any window opens, so the recorder starts in the right state.
-pub fn initial_enabled(storage: &SystemMonitorStorage) -> bool {
-    match storage.monitor_enabled() {
+/// Returns the switch value saved in the preferences file at `path`, or the default when none is
+/// saved or the file cannot be read. Called before any window opens, so the recorder starts in
+/// the right state.
+pub fn initial_enabled(path: &Path) -> bool {
+    match preferences_file::monitor_enabled(path) {
         Ok(saved) => saved.unwrap_or(DEFAULT_ENABLED),
         Err(err) => {
             eprintln!("system monitor switch could not be read ({err}); using the default");
             DEFAULT_ENABLED
         }
     }
+}
+
+/// `initial_enabled` for the app's own preferences file.
+pub fn initial_enabled_at_startup() -> bool {
+    match crate::commands::preferences_path() {
+        Ok(path) => initial_enabled(&path),
+        Err(err) => {
+            eprintln!("system monitor switch could not be read ({err}); using the default");
+            DEFAULT_ENABLED
+        }
+    }
+}
+
+/// Saves the switch first and changes the recorder only after the save succeeded. On failure the
+/// recorder keeps its previous state and the error is returned.
+pub fn set_enabled(path: &Path, control: &RecorderControl, enabled: bool) -> Result<(), String> {
+    preferences_file::set_monitor_enabled(path, enabled).map_err(|err| err.to_string())?;
+    control.set_enabled(enabled);
+    Ok(())
+}
+
+/// Applies the value the UI kept in localStorage before the switch moved to the backend. A value
+/// saved earlier wins, so the migration can run more than once without overriding a choice.
+/// Returns the value in effect.
+pub fn adopt_legacy_enabled(
+    path: &Path,
+    control: &RecorderControl,
+    enabled: bool,
+) -> Result<bool, String> {
+    let effective =
+        preferences_file::adopt_monitor_enabled(path, enabled).map_err(|err| err.to_string())?;
+    control.set_enabled(effective);
+    Ok(effective)
 }
 
 /// Live reading for the UI. While the switch is off it returns an empty snapshot and does not
@@ -31,54 +69,112 @@ pub fn live_snapshot(
     }
 }
 
-/// Saves the switch first and changes the recorder only after the save succeeded. On failure the
-/// recorder keeps its previous state and the error is returned.
-pub fn set_enabled(
-    storage: &SystemMonitorStorage,
-    control: &RecorderControl,
-    enabled: bool,
-) -> Result<(), String> {
-    storage.set_monitor_enabled(enabled)?;
-    control.set_enabled(enabled);
-    Ok(())
-}
-
-/// Applies the value the UI kept in localStorage before the switch moved to the backend. A value
-/// saved earlier wins, so the migration can run more than once without overriding a choice.
-/// Returns the value in effect.
-pub fn adopt_legacy_enabled(
-    storage: &SystemMonitorStorage,
-    control: &RecorderControl,
-    enabled: bool,
-) -> Result<bool, String> {
-    let effective = storage.adopt_monitor_enabled(enabled)?;
-    control.set_enabled(effective);
-    Ok(effective)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::system_monitor::SystemMonitorStorage;
+    use crate::system_monitor::recovery::open_or_recover;
+
+    fn damage(path: &Path) {
+        std::fs::write(path, vec![b'x'; 4096]).unwrap();
+    }
 
     #[test]
     fn a_new_installation_starts_with_the_monitor_on() {
-        let storage = SystemMonitorStorage::open_in_memory().unwrap();
-        assert!(initial_enabled(&storage));
+        let temp = tempfile::tempdir().unwrap();
+        assert!(initial_enabled(&temp.path().join("preferences.json")));
     }
 
     #[test]
     fn a_saved_switch_is_known_at_startup_after_a_restart() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("system-monitor.db");
+        let path = temp.path().join("preferences.json");
         let control = RecorderControl::new(true);
-        {
-            let storage = SystemMonitorStorage::open(&path).unwrap();
-            set_enabled(&storage, &control, false).unwrap();
-        }
+        set_enabled(&path, &control, false).unwrap();
 
-        let reopened = SystemMonitorStorage::open(&path).unwrap();
-        assert!(!initial_enabled(&reopened));
+        assert!(!initial_enabled(&path));
+    }
+
+    #[test]
+    fn off_stays_off_after_the_history_database_is_moved_aside_and_a_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let prefs = temp.path().join("preferences.json");
+        let db = temp.path().join("system-monitor.db");
+        let control = RecorderControl::new(true);
+        set_enabled(&prefs, &control, false).unwrap();
+
+        damage(&db);
+        drop(open_or_recover(&db).expect("the damaged history is moved aside"));
+        assert!(std::fs::read_dir(temp.path()).unwrap().any(|e| {
+            e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".corrupt-")
+        }));
+
+        assert!(!initial_enabled(&prefs));
+    }
+
+    #[test]
+    fn off_stays_off_when_the_history_is_in_memory_and_after_a_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let prefs = temp.path().join("preferences.json");
+        let control = RecorderControl::new(true);
+        let in_memory = SystemMonitorStorage::open_in_memory().unwrap();
+        assert!(!in_memory.is_persistent());
+        set_enabled(&prefs, &control, false).unwrap();
+        drop(in_memory);
+
+        // The restart opens no history at all; the switch comes from the preferences file.
+        assert!(!initial_enabled(&prefs));
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_recorder_in_its_previous_state() {
+        let temp = tempfile::tempdir().unwrap();
+        // A regular file in place of the directory makes the save fail.
+        let blocker = temp.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let control = RecorderControl::new(true);
+
+        assert!(set_enabled(&blocker.join("preferences.json"), &control, false).is_err());
+        assert!(control.is_enabled());
+    }
+
+    #[test]
+    fn switching_applies_the_new_value_to_the_recorder() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("preferences.json");
+        let control = RecorderControl::new(true);
+
+        set_enabled(&path, &control, false).unwrap();
+        assert!(!control.is_enabled());
+        set_enabled(&path, &control, true).unwrap();
+        assert!(control.is_enabled());
+    }
+
+    #[test]
+    fn migration_applies_the_legacy_value_when_nothing_is_saved_yet() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("preferences.json");
+        let control = RecorderControl::new(true);
+
+        assert!(!adopt_legacy_enabled(&path, &control, false).unwrap());
+        assert!(!control.is_enabled());
+        assert!(!initial_enabled(&path));
+    }
+
+    #[test]
+    fn migration_keeps_a_value_saved_before_and_does_not_repeat_over_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("preferences.json");
+        let control = RecorderControl::new(true);
+        set_enabled(&path, &control, true).unwrap();
+        set_enabled(&path, &control, false).unwrap();
+
+        assert!(!adopt_legacy_enabled(&path, &control, true).unwrap());
+        assert!(!control.is_enabled());
     }
 
     #[test]
@@ -99,46 +195,5 @@ mod tests {
             super::super::SystemMetricsSnapshot::default()
         });
         assert!(sampled_when_on);
-    }
-
-    #[test]
-    fn a_failed_save_leaves_the_recorder_in_its_previous_state() {
-        let storage = SystemMonitorStorage::unavailable();
-        let control = RecorderControl::new(true);
-
-        assert!(set_enabled(&storage, &control, false).is_err());
-        assert!(control.is_enabled());
-    }
-
-    #[test]
-    fn switching_applies_the_new_value_to_the_recorder() {
-        let storage = SystemMonitorStorage::open_in_memory().unwrap();
-        let control = RecorderControl::new(true);
-
-        set_enabled(&storage, &control, false).unwrap();
-        assert!(!control.is_enabled());
-        set_enabled(&storage, &control, true).unwrap();
-        assert!(control.is_enabled());
-    }
-
-    #[test]
-    fn migration_applies_the_legacy_value_when_nothing_is_saved_yet() {
-        let storage = SystemMonitorStorage::open_in_memory().unwrap();
-        let control = RecorderControl::new(true);
-
-        assert!(!adopt_legacy_enabled(&storage, &control, false).unwrap());
-        assert!(!control.is_enabled());
-        assert!(!initial_enabled(&storage));
-    }
-
-    #[test]
-    fn migration_keeps_a_value_saved_before_and_does_not_repeat_over_it() {
-        let storage = SystemMonitorStorage::open_in_memory().unwrap();
-        let control = RecorderControl::new(true);
-        set_enabled(&storage, &control, true).unwrap();
-        set_enabled(&storage, &control, false).unwrap();
-
-        assert!(!adopt_legacy_enabled(&storage, &control, true).unwrap());
-        assert!(!control.is_enabled());
     }
 }
