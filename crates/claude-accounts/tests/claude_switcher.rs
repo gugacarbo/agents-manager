@@ -531,6 +531,8 @@ fn sync_spaces_strips_org_bound_keys_and_tracks_deletions() {
         serde_json::from_slice(&fs::read(root.join("b").join("ob").join("spaces.json")).unwrap())
             .unwrap();
     assert_eq!(b_after["spaces"].as_array().unwrap().len(), 1);
+    // A third sync must still not bring the deleted sp-2 back.
+    assert_eq!(sync_spaces(&root, "b", "ob", &seen).unwrap(), 0);
 }
 
 #[test]
