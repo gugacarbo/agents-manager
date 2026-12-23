@@ -20,6 +20,8 @@ export const commands = {
 	 *  dropped by `WatchState::unwatch` when its editor closes it.
 	 */
 	watchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("watch_config_file", { path }, options),
+	/**  Releases one watch reference for a config file when its editor closes it. */
+	unwatchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("unwatch_config_file", { path }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("list_projects", undefined, options),
 	registerProject: (rootPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary>("register_project", { rootPath }, options),
 	removeProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { projectId }, options),

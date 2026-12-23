@@ -12,44 +12,61 @@ pub type ChangeEmitter = Arc<dyn Fn(PathBuf) + Send + Sync>;
 
 /// Multi-path watcher state: one watcher per watched file, keyed by
 /// path. Opening a second file keeps the first watch alive (events for
-/// either path still fire); re-watching the same path replaces its
-/// watcher (the old one is dropped, unwatched); `unwatch` removes a
-/// path's watcher when its editor closes so no stale watchers leak.
+/// either path still fire). Each `watch` call takes a reference on its
+/// path; `unwatch` releases one and drops the watcher when the last
+/// reference goes, so repeated opens never leak watchers (inotify limit).
 #[derive(Default)]
 pub struct WatchState {
-    pub watchers: Mutex<HashMap<PathBuf, RecommendedWatcher>>,
+    pub watchers: Mutex<HashMap<PathBuf, WatchEntry>>,
     pub emitter: Mutex<Option<ChangeEmitter>>,
 }
 
+pub struct WatchEntry {
+    // Held only for its Drop: dropping the watcher unregisters the inotify watch.
+    _watcher: RecommendedWatcher,
+    references: usize,
+}
+
+fn lock_err(err: impl std::fmt::Display) -> CoreError {
+    CoreError::IoError {
+        message: err.to_string(),
+    }
+}
+
 impl WatchState {
-    /// Starts watching `path`, replacing any previous watcher for the
-    /// same path (the dropped watcher unwatches the old registration).
+    /// Starts watching `path` and takes a reference on it. A repeated watch
+    /// of the same path replaces its watcher and counts one more reference.
     pub fn watch(
         &self,
         path: &Path,
         on_change: impl Fn(PathBuf) + Send + 'static,
     ) -> Result<(), CoreError> {
         let watcher = watch_path(path, on_change)?;
-        self.watchers
-            .lock()
-            .map_err(|err| CoreError::IoError {
-                message: err.to_string(),
-            })?
-            .insert(path.to_path_buf(), watcher);
+        let mut watchers = self.watchers.lock().map_err(lock_err)?;
+        let references = watchers.get(path).map_or(0, |entry| entry.references) + 1;
+        watchers.insert(
+            path.to_path_buf(),
+            WatchEntry {
+                _watcher: watcher,
+                references,
+            },
+        );
         Ok(())
     }
 
-    /// Stops watching `path` (dropping its watcher unwatches it).
-    /// Returns whether a watcher was actually removed.
+    /// Releases one reference on `path`; the watcher is dropped (unwatching
+    /// it) when the last reference goes. Returns whether a reference was
+    /// released, so a second unwatch of an unwatched path is a no-op.
     pub fn unwatch(&self, path: &Path) -> Result<bool, CoreError> {
-        Ok(self
-            .watchers
-            .lock()
-            .map_err(|err| CoreError::IoError {
-                message: err.to_string(),
-            })?
-            .remove(path)
-            .is_some())
+        let mut watchers = self.watchers.lock().map_err(lock_err)?;
+        let Some(entry) = watchers.get_mut(path) else {
+            return Ok(false);
+        };
+        entry.references = entry.references.saturating_sub(1);
+        if entry.references == 0 {
+            watchers.remove(path);
+        }
+        Ok(true)
     }
 
     /// Paths currently watched, for diagnostics/tests.
@@ -57,13 +74,23 @@ impl WatchState {
         Ok(self
             .watchers
             .lock()
-            .map_err(|err| CoreError::IoError {
-                message: err.to_string(),
-            })?
+            .map_err(lock_err)?
             .keys()
             .cloned()
             .collect())
     }
+}
+
+/// Releases one watch reference for a config file when its editor closes it.
+#[tauri::command]
+#[specta::specta]
+pub fn unwatch_config_file(
+    state: tauri::State<'_, WatchState>,
+    path: String,
+) -> Result<(), CoreError> {
+    crate::commands::authorized(&path)?;
+    state.unwatch(Path::new(&path))?;
+    Ok(())
 }
 
 pub fn watch_path(
@@ -149,6 +176,19 @@ mod tests {
     }
 
     #[test]
+    fn repeated_open_and_close_does_not_leak_watchers() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.json");
+        fs::write(&a, "a-0").unwrap();
+        let state = WatchState::default();
+        for _ in 0..200 {
+            state.watch(&a, |_| {}).unwrap();
+            assert!(state.unwatch(&a).unwrap());
+        }
+        assert!(state.watched_paths().unwrap().is_empty());
+    }
+
+    #[test]
     fn opening_second_file_keeps_first_watch_and_unwatch_stops_it() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a.json");
@@ -197,9 +237,12 @@ mod tests {
             .unwrap();
         assert_eq!(state.watched_paths().unwrap().len(), 2);
 
-        // Unwatching A stops its events; B keeps firing.
+        // A has two references (open + re-watch): one release keeps it alive.
         assert!(state.unwatch(&a).unwrap());
-        assert!(!state.unwatch(&a).unwrap(), "second unwatch is a no-op");
+        assert_eq!(state.watched_paths().unwrap().len(), 2);
+        // Releasing the last reference stops A's events; B keeps firing.
+        assert!(state.unwatch(&a).unwrap());
+        assert!(!state.unwatch(&a).unwrap(), "unwatch past zero is a no-op");
         assert_eq!(state.watched_paths().unwrap(), vec![b.clone()]);
         assert_eq!(
             write_until_event(&b, &rx, "b3").as_deref(),

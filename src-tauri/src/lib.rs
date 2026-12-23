@@ -97,6 +97,7 @@ macro_rules! build_specta {
                 commands::read_config_file,
                 commands::save_config_file,
                 commands::watch_config_file,
+                watcher::unwatch_config_file,
                 commands::list_projects,
                 commands::register_project,
                 commands::remove_project,
