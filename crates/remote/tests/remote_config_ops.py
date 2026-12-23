@@ -1,5 +1,5 @@
 """Executes the remote script's library and sync-target writers in a temp HOME."""
-import base64, os, sys, tempfile, unittest
+import base64, json, os, sys, tempfile, unittest
 
 import remote_config as rc
 
@@ -66,6 +66,31 @@ class HomeBehindSymlink(Base):
         os.symlink(os.path.join(real, ".claude", "skills"), os.path.join(real, ".claude", "linked"))
         with self.assertRaises(OSError):
             os.close(rc.parent_for(["linked", "foo"]))
+
+
+class NonUtf8Names(Base):
+    def test_a_non_utf8_skill_name_does_not_break_discovery(self):
+        skills = os.path.join(rc.home, ".claude", "skills")
+        put(os.path.join(skills, "good", "SKILL.md"), b"# good")
+        os.mkdir(os.path.join(os.fsencode(skills), b"bad-\xff"))
+        put(os.path.join(skills, "bad-\udcff", "SKILL.md"), b"# bad")
+        found = rc.discover_library()
+        text = json.dumps(found, ensure_ascii=True)
+        self.assertNotIn("\\udc", text)
+        self.assertIn("good", text)
+
+
+class StdinEncoding(Base):
+    def test_utf8_request_is_written_whatever_the_stdin_encoding(self):
+        import subprocess
+        request = {"op": "library_source_write", "root_path": self.lib,
+                   "rel_path": "skills/foo/SKILL.md", "content": "ação",
+                   "aux_files": None, "expected_sha256": None, "index_entry": None}
+        env = dict(os.environ, PYTHONIOENCODING="latin-1")
+        script = os.path.join(os.path.dirname(os.path.abspath(rc.__file__)), "remote_config.py")
+        subprocess.run([sys.executable, script], input=(json.dumps(request) + "\n").encode("utf-8"),
+                       env=env, capture_output=True, check=True, timeout=30)
+        self.assertEqual(read(os.path.join(self.skill, "SKILL.md")), "ação".encode("utf-8"))
 
 
 class Library(Base):

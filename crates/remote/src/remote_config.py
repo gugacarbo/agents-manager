@@ -17,6 +17,19 @@ MAX_SKILL_AUX_FILES = 64
 MAX_SKILL_AUX_FILE_SIZE = 256 * 1024
 MAX_SKILL_AUX_TOTAL = 1024 * 1024
 MAX_DISCOVER_TOTAL = 4 * 1024 * 1024
+def utf8_names(fd):
+    # Names that are not valid UTF-8 cannot be reported as JSON (the app
+    # rejects lone surrogates), so they are skipped instead of failing the
+    # whole listing.
+    names = []
+    for name in os.listdir(fd):
+        try:
+            name.encode('utf-8')
+        except UnicodeEncodeError:
+            continue
+        names.append(name)
+    return names
+
 STAGE_PREFIX = '.agents-manager-'
 ALLOWED_AGENTS = ("claude-code", "codex", "antigravity")
 ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
@@ -323,7 +336,7 @@ def discover_library():
         rules_fd = None
     if rules_fd is not None:
         try:
-            for name in sorted(os.listdir(rules_fd)):
+            for name in sorted(utf8_names(rules_fd)):
                 if not name.endswith(".md"):
                     continue
                 add_file("antigravity", "rules", "markdown", (".gemini", "config", "rules", name))
@@ -343,7 +356,7 @@ def discover_library():
         except OSError:
             continue
         try:
-            for skill_name in sorted(os.listdir(root_fd)):
+            for skill_name in sorted(utf8_names(root_fd)):
                 if skill_name.startswith(STAGE_PREFIX):
                     continue
                 try:
@@ -838,7 +851,7 @@ def library_source_list(root_path):
             mcps_fd = None
         if mcps_fd is not None:
             try:
-                for fname in sorted(os.listdir(mcps_fd)):
+                for fname in sorted(utf8_names(mcps_fd)):
                     if fname.endswith('.json') and is_valid_slug(fname[:-5]):
                         add_source_file(mcps_fd, fname, 'mcps', None, fname[:-5], ('mcps', fname))
             finally:
@@ -851,7 +864,7 @@ def library_source_list(root_path):
             rules_fd = None
         if rules_fd is not None:
             try:
-                for fname in sorted(os.listdir(rules_fd)):
+                for fname in sorted(utf8_names(rules_fd)):
                     if fname.endswith('.md') and is_valid_slug(fname[:-3]):
                         add_source_file(rules_fd, fname, 'rules', None, fname[:-3], ('rules', fname))
             finally:
@@ -864,7 +877,7 @@ def library_source_list(root_path):
             settings_fd = None
         if settings_fd is not None:
             try:
-                for fname in sorted(os.listdir(settings_fd)):
+                for fname in sorted(utf8_names(settings_fd)):
                     if fname.endswith('.json') and is_valid_slug(fname[:-5]):
                         add_source_file(settings_fd, fname, 'settings', None, fname[:-5], ('settings', fname))
                 for agent in ALLOWED_AGENTS:
@@ -873,7 +886,7 @@ def library_source_list(root_path):
                     except OSError:
                         continue
                     try:
-                        for fname in sorted(os.listdir(agent_fd)):
+                        for fname in sorted(utf8_names(agent_fd)):
                             if (fname.endswith('.json') or fname.endswith('.toml')) and is_valid_slug(fname[:-5]):
                                 add_source_file(
                                     agent_fd,
@@ -895,7 +908,7 @@ def library_source_list(root_path):
             skills_fd = None
         if skills_fd is not None:
             try:
-                for skill_slug in sorted(os.listdir(skills_fd)):
+                for skill_slug in sorted(utf8_names(skills_fd)):
                     if not is_valid_slug(skill_slug):
                         continue
                     try:
@@ -1364,8 +1377,10 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
 
 if __name__ == '__main__':
     reply({"host":socket.gethostname(),"user":account.pw_name,"home":home})
-    for line in sys.stdin:
+    # Requests are UTF-8 whatever the remote locale says, so read bytes.
+    for raw_line in sys.stdin.buffer:
         try:
+            line = raw_line.decode('utf-8')
             if len(line) > 8 * LIMIT: raise ValueError('unsupported')
             request=json.loads(line)
             op=request['op']
