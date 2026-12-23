@@ -19,8 +19,9 @@ e ação para limpar o histórico.
 
 1. Ao iniciar o aplicativo desktop, um coletor em segundo plano no backend Rust grava periodicamente
    amostras do System Monitor no banco SQLite em `data_dir()/system-monitor.db` (inclusive quando a
-   janela principal está minimizada na bandeja) e expurga amostras mais antigas que a retenção
-   configurada (padrão `7` dias).
+   janela principal está minimizada na bandeja) enquanto o interruptor do monitor estiver ligado, e
+   expurga amostras mais antigas que a retenção configurada (padrão `7` dias). Com o interruptor
+   desligado, o coletor não amostra, não grava e não consulta sensores externos até ser religado.
 2. Na sidebar desktop, o usuário clica no cabeçalho, em qualquer linha de métrica ou no ícone
    compacto (quando a sidebar está recolhida) do System Monitor para navegar até `/system-monitor`.
 3. A tela `/system-monitor` exibe os cartões com gráficos de séries temporais (CPU, RAM & SWAP, GPU,
@@ -46,11 +47,29 @@ e ação para limpar o histórico.
   - Tabela `meta`: chave-valor persistindo `retention_days` (padrão `7`, valores aceitos `1`, `7`,
     `30`).
 - Um gravador em background iniciado em `configure_app` (`src-tauri/src/lib.rs`) coleta e persiste
-  amostras continuamente (intervalo padrão de gravação de 5 segundos para equilibrar granularidade e
-  tamanho do banco) enquanto o processo desktop estiver ativo, executando expurgo de amostras
-  anteriores a `now - retention_days` periodicamente e na inicialização.
+  amostras (intervalo padrão de gravação de 5 segundos para equilibrar granularidade e tamanho do
+  banco) enquanto o processo desktop estiver ativo **e o interruptor do monitor estiver ligado**
+  (`src-tauri/src/system_monitor/recorder.rs`). Executa expurgo de amostras anteriores a
+  `now - retention_days` periodicamente e na inicialização, inclusive com o monitor desligado.
+- O interruptor (`monitor_enabled`, na tabela `meta`, padrão ligado) é lido na inicialização, antes
+  de qualquer janela abrir, e é a única fonte de verdade para o gravador
+  (`src-tauri/src/system_monitor/switch.rs`). Desligar interrompe o ciclo em curso no mesmo instante
+  (sem esperar o intervalo); ligar retoma a amostragem imediatamente, primeiro preparando os deltas
+  de CPU, rede e disco, de modo que a primeira linha gravada cubra um intervalo completo. O período
+  desligado aparece como lacuna no gráfico (`insertGapPoints`), nunca como linha. O histórico
+  gravado é mantido.
+- Enquanto o interruptor está desligado, o ícone de monitor da bandeja recebe um snapshot vazio e
+  mostra "sem leitura" em vez de congelar no último valor. Ele não dispara amostragem própria; as
+  leituras ao vivo usadas pelo ícone não reiniciam o gravador.
+- O relógio de retenção avança também durante o período desligado, sem passar do relógio de parede,
+  para que a retenção de 1, 7 ou 30 dias continue correspondendo ao tempo real.
 - Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
   encapsulados em `src/lib/ipc/system-monitor.ts` com validação `zod`:
+  - `get_system_monitor_enabled() -> bool`: retorna o interruptor atual do gravador.
+  - `set_system_monitor_enabled(enabled: bool) -> bool`: grava `monitor_enabled` primeiro e só então
+    altera o gravador. Se a gravação falhar, retorna erro e o gravador permanece no estado anterior.
+  - `migrate_system_monitor_enabled(enabled: bool) -> bool`: grava o valor legado somente se não
+    houver valor salvo, e retorna o valor em vigor.
   - `get_system_metrics_history(range_secs: u32, max_points: u32) -> SystemMetricsHistoryResponse`:
     retorna `points: Vec<SystemMetricsHistoryPoint>` ordenados por `timestampMs` crescente dentro de
     `[now - range_secs, now]`. Quando há mais registros brutos do que `max_points`, agrega em
@@ -100,20 +119,24 @@ e ação para limpar o histórico.
 
 ## Edge cases
 
-| #   | WHEN                                                                               | THE SYSTEM SHALL                                                                                                            |
-| --- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 1   | O aplicativo desktop inicia pela primeira vez sem banco SQLite existente           | Criar `data_dir()/system-monitor.db` em modo WAL com retenção padrão de 7 dias e iniciar a gravação contínua.               |
-| 2   | O usuário clica no widget do System Monitor (expandido ou recolhido) na sidebar    | Navegar para `/system-monitor` mantendo o estado da sidebar intacto.                                                        |
-| 3   | O usuário alterna a janela de tempo (`15m`, `1h`, `6h`, `24h`, `7d`)               | Consultar o histórico para o novo intervalo e atualizar todos os gráficos e eixos de tempo formatados pelo locale.          |
-| 4   | O intervalo selecionado possui mais amostras brutas que `max_points`               | Agregar em buckets uniformes no backend retornando no máximo `max_points` pontos ordenados sem travar a interface.          |
-| 5   | Não há amostras salvas no período selecionado (ou logo após limpar o histórico)    | Exibir `EmptyState` claro na tela de gráficos sem erro nem gráficos quebrados.                                              |
-| 6   | Uma métrica não possui leituras válidas no período (ex.: sem SWAP, GPU ou energia) | Mostrar indicação de sensor indisponível no cartão correspondente sem plotar zeros artificiais.                             |
-| 7   | O usuário altera a retenção (ex.: de `7` para `1` dia)                             | Persistir o novo valor no SQLite, expurgar imediatamente amostras mais antigas que a nova janela e atualizar os contadores. |
-| 8   | O usuário solicita limpar o histórico                                              | Exigir confirmação em `ConfirmDialog`; ao confirmar, remover todas as amostras, exibir toast de sucesso e zerar a contagem. |
-| 9   | O usuário cancela a limpeza no `ConfirmDialog`                                     | Manter todas as amostras no SQLite sem alteração.                                                                           |
-| 10  | A leitura ou limpeza do histórico falha no backend                                 | Exibir `ErrorState` (em leitura) ou `toast.error` (em ação) sem apresentar a operação como concluída.                       |
-| 11  | A rota `/system-monitor` é acessada fora do runtime desktop (preview web)          | Redirecionar para `/` sem disparar chamadas IPC de SQLite.                                                                  |
-| 12  | O idioma alterna entre `en` e `pt-BR`                                              | Atualizar títulos, rótulos de gráficos, legendas, tooltips, diálogos e formatação de horários/números via `Intl.*`.         |
+| #   | WHEN                                                                               | THE SYSTEM SHALL                                                                                                                     |
+| --- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | O aplicativo desktop inicia pela primeira vez sem banco SQLite existente           | Criar `data_dir()/system-monitor.db` em modo WAL com retenção padrão de 7 dias e iniciar a gravação contínua.                        |
+| 2   | O usuário clica no widget do System Monitor (expandido ou recolhido) na sidebar    | Navegar para `/system-monitor` mantendo o estado da sidebar intacto.                                                                 |
+| 3   | O usuário alterna a janela de tempo (`15m`, `1h`, `6h`, `24h`, `7d`)               | Consultar o histórico para o novo intervalo e atualizar todos os gráficos e eixos de tempo formatados pelo locale.                   |
+| 4   | O intervalo selecionado possui mais amostras brutas que `max_points`               | Agregar em buckets uniformes no backend retornando no máximo `max_points` pontos ordenados sem travar a interface.                   |
+| 5   | Não há amostras salvas no período selecionado (ou logo após limpar o histórico)    | Exibir `EmptyState` claro na tela de gráficos sem erro nem gráficos quebrados.                                                       |
+| 6   | Uma métrica não possui leituras válidas no período (ex.: sem SWAP, GPU ou energia) | Mostrar indicação de sensor indisponível no cartão correspondente sem plotar zeros artificiais.                                      |
+| 7   | O usuário altera a retenção (ex.: de `7` para `1` dia)                             | Persistir o novo valor no SQLite, expurgar imediatamente amostras mais antigas que a nova janela e atualizar os contadores.          |
+| 8   | O usuário solicita limpar o histórico                                              | Exigir confirmação em `ConfirmDialog`; ao confirmar, remover todas as amostras, exibir toast de sucesso e zerar a contagem.          |
+| 9   | O usuário cancela a limpeza no `ConfirmDialog`                                     | Manter todas as amostras no SQLite sem alteração.                                                                                    |
+| 10  | A leitura ou limpeza do histórico falha no backend                                 | Exibir `ErrorState` (em leitura) ou `toast.error` (em ação) sem apresentar a operação como concluída.                                |
+| 11  | A rota `/system-monitor` é acessada fora do runtime desktop (preview web)          | Redirecionar para `/` sem disparar chamadas IPC de SQLite.                                                                           |
+| 12  | O idioma alterna entre `en` e `pt-BR`                                              | Atualizar títulos, rótulos de gráficos, legendas, tooltips, diálogos e formatação de horários/números via `Intl.*`.                  |
+| 13  | O monitor é desligado com um ciclo de gravação em andamento                        | Interromper o ciclo no mesmo instante, sem nova amostragem, nova gravação ou consulta a sensores externos.                           |
+| 14  | O monitor fica desligado por um período e depois é religado                        | Retomar a amostragem imediatamente com deltas preparados; a primeira linha surge em até um intervalo; o período aparece como lacuna. |
+| 15  | O aplicativo reinicia com o monitor desligado                                      | Não gravar amostras enquanto estiver desligado, manter o histórico existente e executar o expurgo de retenção na inicialização.      |
+| 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
 
 ## Out of scope
 
@@ -132,8 +155,8 @@ SQLite com retenção padrão de 7 dias e limpeza confirmada definidas com o pro
 ## Definition of Done
 
 ```bash
-cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8: schema SQLite WAL, inserção, bucketing/downsampling, retenção e limpeza
-bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12: gráficos, períodos, retenção, ConfirmDialog, estados e i18n
+cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–16: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
+bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12, 14: gráficos, períodos, retenção, ConfirmDialog, estados, lacuna de pausa e i18n
 bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx     # exit 0 — caso 2: navegação para /system-monitor pelo widget expandido e recolhido
 bun run check:guards                                                      # exit 0 — guardrails de arquitetura, UI, tokens, tamanho, stories e i18n
 bun run check                                                             # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
