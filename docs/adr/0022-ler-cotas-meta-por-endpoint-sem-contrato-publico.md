@@ -66,7 +66,7 @@ revisão dos termos de uso da Meta pelo responsável do projeto.
 
 - Positivas: o cartão mostra janelas reais de 5 horas e semanal, com preferência de uso ou restante.
 - Negativas: uma mudança do endpoint faz a janela ficar indisponível até uma correção; o app se
-  identifica com o cabeçalho `muse-code/1.0.2` (`src-tauri/src/meta_accounts.rs`), que imita o
+  identifica com o cabeçalho `muse-code/1.0.2` (`src-tauri/src/meta_accounts/api.rs`), que imita o
   cliente oficial e precisa ser avaliado na revisão de termos.
 - Obrigatório: avisar na tela de contas e no login que a leitura não é oficial. O responsável pediu
   para manter a leitura com esse aviso; a revisão dos termos de uso continua pendente.
