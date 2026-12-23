@@ -14,8 +14,6 @@ pub async fn fetch_ai_models() -> Result<String, String> {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
-            // Same as the account providers: the key never goes through an ambient proxy.
-            .no_proxy()
             .build()
             .map_err(|_| "Could not initialize the HTTP client.".to_owned())?;
         let deadline = std::time::Instant::now() + FETCH_DEADLINE;

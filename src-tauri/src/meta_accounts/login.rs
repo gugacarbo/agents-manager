@@ -100,13 +100,14 @@ impl MetaAccountsState {
                 status: MetaAccountStatus::Ready,
                 oauth_expires_at: oauth_expires_at.clone(),
             };
+            // Set first: a failure from here on must delete what was stored.
+            created = true;
             env.secrets.store(&id, "Meta API key", &secret)?;
             if let Some(refresh) = refresh_token.as_deref() {
                 env.secrets
                     .store(&refresh_secret_key(&id), "Meta refresh token", refresh)?;
             }
             registry.accounts.push(account.clone());
-            created = true;
             save_session(
                 &id,
                 SessionAccount {

@@ -401,13 +401,20 @@
 				"finishSignIn": "Não foi possível concluir o login do Codex.",
 				"confirmAccount": "Não foi possível confirmar esta conta do Codex.",
 				"refreshAll": "Não foi possível atualizar as cotas da conta do Codex.",
-				"refreshOne": "Não foi possível atualizar esta conta do Codex."
+				"refreshOne": "Não foi possível atualizar esta conta do Codex.",
+				"remove": "Não foi possível remover esta conta Codex."
 			},
 			"toasts": {
 				"added": "Conta do Codex adicionada.",
-				"reconnected": "Conta do Codex reconectada."
+				"reconnected": "Conta do Codex reconectada.",
+				"removed": "Conta Codex removida."
 			},
-			"account": "Conta Codex"
+			"account": "Conta Codex",
+			"remove": {
+				"title": "Remover conta Codex?",
+				"description": "Remover {{name}} deste app? O login do Codex salvo neste computador será apagado.",
+				"confirm": "Remover conta"
+			}
 		},
 		"meta": {
 			"title": "Meta",

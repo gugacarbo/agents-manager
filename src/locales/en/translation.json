@@ -401,13 +401,20 @@
 				"finishSignIn": "Could not finish Codex sign-in.",
 				"confirmAccount": "Could not confirm this Codex account.",
 				"refreshAll": "Could not refresh Codex account quotas.",
-				"refreshOne": "Could not refresh this Codex account."
+				"refreshOne": "Could not refresh this Codex account.",
+				"remove": "Could not remove this Codex account."
 			},
 			"toasts": {
 				"added": "Codex account added.",
-				"reconnected": "Codex account reconnected."
+				"reconnected": "Codex account reconnected.",
+				"removed": "Codex account removed."
 			},
-			"account": "Codex account"
+			"account": "Codex account",
+			"remove": {
+				"title": "Remove Codex account?",
+				"description": "Remove {{name}} from this app? The Codex sign-in saved on this computer is deleted.",
+				"confirm": "Remove account"
+			}
 		},
 		"meta": {
 			"title": "Meta",

@@ -52,14 +52,20 @@ impl MetaApi for FakeApi {
 }
 
 #[derive(Default)]
-struct MemorySecrets(Mutex<HashMap<String, String>>, Mutex<bool>, Mutex<bool>);
+struct MemorySecrets(
+    Mutex<HashMap<String, String>>,
+    Mutex<bool>,
+    Mutex<bool>,
+    /// Refuses to store refresh tokens only.
+    Mutex<bool>,
+);
 
 impl MetaSecrets for MemorySecrets {
     fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
     }
     fn store(&self, key: &str, _: &str, secret: &str) -> Result<(), String> {
-        if *self.1.lock().unwrap() {
+        if *self.1.lock().unwrap() || (*self.3.lock().unwrap() && key.ends_with("-refresh")) {
             return Err("System keyring is locked.".into());
         }
         self.0.lock().unwrap().insert(key.into(), secret.into());
@@ -275,4 +281,129 @@ fn removal_refused_by_the_keyring_keeps_the_account_for_a_retry() {
     *secrets.2.lock().unwrap() = false;
     remove_with(&env, &account.id).unwrap();
     assert!(env.list().unwrap().is_empty());
+}
+
+#[test]
+fn environment_account_is_removable_without_a_keyring() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    *secrets.2.lock().unwrap() = true;
+    let env = env(dir.path(), &api, &secrets);
+    env.update(|registry| {
+        registry.accounts.push(StoredAccount {
+            id: "from-env".into(),
+            name: "Meta".into(),
+            credential_source: MetaCredentialSource::Environment,
+            environment_name: Some("META_API_KEY".into()),
+            email: None,
+            status: MetaAccountStatus::Ready,
+            oauth_expires_at: None,
+        });
+        Ok(())
+    })
+    .unwrap();
+
+    super::super::remove::remove_with(&env, "from-env").unwrap();
+
+    assert!(env.list().unwrap().is_empty());
+}
+
+/// Records whether each removal ran while the registry lock was held.
+#[derive(Default)]
+struct LockProbe(Mutex<Vec<bool>>);
+
+impl MetaSecrets for LockProbe {
+    fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove(&self, _: &str) -> Result<(), String> {
+        let held = REGISTRY_LOCK.try_lock().is_err();
+        self.0.lock().unwrap().push(held);
+        Ok(())
+    }
+}
+
+#[test]
+fn oauth_secrets_are_removed_while_refreshes_cannot_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let account = sign_in(
+        &env(dir.path(), &api, &secrets),
+        &MetaAccountsState::default(),
+    );
+    let probe = LockProbe::default();
+
+    super::super::remove::remove_with(
+        &MetaEnv {
+            dir: dir.path().to_path_buf(),
+            api: &api,
+            secrets: &probe,
+        },
+        &account.id,
+    )
+    .unwrap();
+
+    assert_eq!(*probe.0.lock().unwrap(), [true, true]);
+}
+
+#[test]
+fn a_refused_refresh_token_leaves_no_secret_of_an_unsaved_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    *secrets.3.lock().unwrap() = true;
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    state.inner.lock().unwrap().attempts.insert(
+        "attempt".into(),
+        DeviceAttempt {
+            device_code: "device".into(),
+            interval_secs: 5,
+            deadline: Instant::now() + Duration::from_secs(60),
+            next_poll: Instant::now(),
+        },
+    );
+
+    let result = state.commit_login(
+        &env,
+        "attempt",
+        "access".into(),
+        Some("refresh".into()),
+        None,
+    );
+
+    assert!(result.is_err());
+    assert!(secrets.0.lock().unwrap().is_empty());
+    assert!(env.list().unwrap().is_empty());
+}
+
+#[test]
+fn renewed_tokens_the_keyring_refused_are_saved_by_the_next_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+    env.update(|registry| {
+        registry.accounts[0].oauth_expires_at = Some("2000-01-01T00:00:00Z".into());
+        Ok(())
+    })
+    .unwrap();
+    *secrets.1.lock().unwrap() = true;
+    let failed = refresh_with(&env, &state, &account.id, true).unwrap();
+    assert!(failed.error.is_some());
+
+    *secrets.1.lock().unwrap() = false;
+    let recovered = refresh_with(&env, &state, &account.id, true).unwrap();
+
+    assert!(recovered.error.is_none(), "{:?}", recovered.error);
+    let stored = secrets.0.lock().unwrap();
+    assert_eq!(stored[&refresh_secret_key(&account.id)], "new-refresh");
+    assert_eq!(stored[&account.id], "new-access");
 }

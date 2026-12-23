@@ -17,6 +17,7 @@ import {
 	getCodexAccounts,
 	refreshAllCodexAccountQuotas,
 	refreshCodexAccountQuotas,
+	removeCodexAccount,
 	startCodexLogin,
 } from "@/lib/ipc/codex-accounts";
 import { appHotkeys } from "@/lib/utils/app-hotkeys";
@@ -30,6 +31,7 @@ const codexApi = vi.hoisted(() => ({
 	cancelCodexLogin: vi.fn(),
 	refreshCodexAccountQuotas: vi.fn(),
 	refreshAllCodexAccountQuotas: vi.fn(),
+	removeCodexAccount: vi.fn(),
 }));
 
 vi.mock("@/lib/ipc/codex-accounts", () => codexApi);
@@ -440,5 +442,63 @@ describe("CodexAccountsPage", () => {
 			),
 		).toBeVisible();
 		expect(completeCodexLogin).toHaveBeenCalledWith("reconnect-1", true);
+	});
+
+	it("removes an account and its favorite only after the removal succeeds", async () => {
+		setupDesktopMocks();
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["codex:account-personal"]),
+		);
+		// A favorite is also drawn as a gauge in the sidebar.
+		const view = accountView({
+			quotaIcon: {
+				outerPct: null,
+				outerTone: "offline",
+				outerTrackTone: "offline",
+				innerPct: null,
+				innerTone: "offline",
+				innerTrackTone: "offline",
+				showExclamation: false,
+				offline: true,
+			},
+		});
+		vi.mocked(getCodexAccounts).mockResolvedValue([view] as never);
+		vi.mocked(refreshAllCodexAccountQuotas).mockResolvedValue([view] as never);
+		vi.mocked(removeCodexAccount)
+			.mockRejectedValueOnce(new Error("Finish the sign-in first."))
+			.mockResolvedValueOnce(undefined);
+
+		renderRouter("/accounts/codex");
+		const remove = async () => {
+			const button = await screen.findByRole("button", {
+				name: "Remove personal@example.com",
+			});
+			await vi.waitFor(() => expect(button).toBeEnabled());
+			fireEvent.click(button);
+			fireEvent.click(
+				within(await screen.findByRole("alertdialog")).getByRole("button", {
+					name: "Remove account",
+				}),
+			);
+		};
+
+		await remove();
+		expect(await screen.findByText("Finish the sign-in first.")).toBeVisible();
+		expect(localStorage.getItem("coding-plans-favorite-accounts")).toContain(
+			"codex:account-personal",
+		);
+
+		vi.mocked(getCodexAccounts).mockResolvedValue([]);
+		await remove();
+		await vi.waitFor(() =>
+			expect(
+				screen.queryByRole("article", { name: "personal@example.com" }),
+			).not.toBeInTheDocument(),
+		);
+		expect(
+			localStorage.getItem("coding-plans-favorite-accounts"),
+		).not.toContain("codex:account-personal");
+		expect(removeCodexAccount).toHaveBeenCalledWith("account-personal");
 	});
 });

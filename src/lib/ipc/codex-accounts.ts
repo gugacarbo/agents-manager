@@ -117,6 +117,14 @@ export async function cancelCodexLogin(attemptId: string): Promise<void> {
 	}
 }
 
+export async function removeCodexAccount(accountId: string): Promise<void> {
+	try {
+		await commands.removeCodexAccount(accountId);
+	} catch (error) {
+		throw normalizeIpcError(error);
+	}
+}
+
 export async function refreshCodexAccountQuotas(
 	accountId: string,
 	force: boolean | null = null,
