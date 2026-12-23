@@ -1,6 +1,7 @@
 //! Private directories and registry file of the Codex accounts.
 
 use super::*;
+use crate::account_store::RegistryFile;
 
 pub(crate) fn store_root() -> Result<PathBuf, String> {
     directories::ProjectDirs::from("", "", "agents-manager")
@@ -57,52 +58,45 @@ pub(super) fn create_private_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    create_private_dir(parent)?;
-    let temporary = path.with_extension(format!("tmp-{}", make_id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+impl RegistryFile for Registry {
+    const UNREADABLE: &'static str = "Codex account data could not be read.";
+    const UNSAVED: &'static str = "Codex account data could not be saved.";
+
+    /// Refuses a redirected store instead of creating one.
+    fn prepare_read(root: &Path) -> Result<(), String> {
+        let is_link = |path: &Path| {
+            fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+        };
+        if is_link(root) || is_link(&root.join("accounts.json")) {
+            return Err(Self::UNREADABLE.to_owned());
+        }
+        Ok(())
     }
-    let result = (|| {
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
+
+    fn prepare_write(root: &Path) -> std::io::Result<()> {
+        create_private_dir(root)
     }
-    result
+
+    fn loaded(&mut self) -> Result<(), String> {
+        for account in &mut self.accounts {
+            if account.profile_id.is_empty() {
+                account.profile_id.clone_from(&account.id);
+            }
+            if !safe_account_id(&account.id) || !safe_account_id(&account.profile_id) {
+                return Err(Self::UNREADABLE.to_owned());
+            }
+        }
+        Ok(())
+    }
 }
 
+/// Unlocked access for tests that arrange or inspect the file.
+#[cfg(test)]
 pub(super) fn load_registry(root: &Path) -> Result<Registry, String> {
-    let path = root.join("accounts.json");
-    if fs::symlink_metadata(root).is_ok_and(|metadata| metadata.file_type().is_symlink())
-        || fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
-    {
-        return Err("Codex account data could not be read.".to_owned());
-    }
-    let mut registry: Registry =
-        crate::account_store::read_registry_file(&path, "Codex account data could not be read.")?;
-    for account in &mut registry.accounts {
-        if account.profile_id.is_empty() {
-            account.profile_id.clone_from(&account.id);
-        }
-        if !safe_account_id(&account.id) || !safe_account_id(&account.profile_id) {
-            return Err("Codex account data could not be read.".to_owned());
-        }
-    }
-    Ok(registry)
+    crate::account_store::load(root)
 }
 
+#[cfg(test)]
 pub(super) fn save_registry(root: &Path, registry: &Registry) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(registry)
-        .map_err(|_| "Codex account data could not be saved.".to_owned())?;
-    write_private(&root.join("accounts.json"), &bytes)
-        .map_err(|_| "Codex account data could not be saved.".to_owned())
+    crate::account_store::save(root, registry)
 }

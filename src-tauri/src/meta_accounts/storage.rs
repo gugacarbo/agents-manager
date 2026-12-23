@@ -1,6 +1,7 @@
 //! Private registry file of the Meta accounts.
 
 use super::*;
+use crate::account_store::RegistryFile;
 
 pub(crate) fn private_store() -> Result<PathBuf, String> {
     crate::commands::data_dir()
@@ -8,59 +9,7 @@ pub(crate) fn private_store() -> Result<PathBuf, String> {
         .map_err(|_| "Could not locate the Meta account store.".to_owned())
 }
 
-pub(super) fn set_private_permissions(path: &Path, directory: bool) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            path,
-            fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }),
-        )
-        .map_err(|_| "Could not secure the Meta account store.".to_owned())?;
-    }
-    #[cfg(not(unix))]
-    let _ = (path, directory);
-    Ok(())
-}
-
-pub(super) fn read_registry_at(store: &Path) -> Result<Registry, String> {
-    fs::create_dir_all(store).map_err(|_| "Could not open the Meta account store.".to_owned())?;
-    set_private_permissions(store, true)?;
-    crate::account_store::read_registry_file(
-        &store.join(REGISTRY_FILE),
-        "Could not open the Meta account store.",
-    )
-}
-
-pub(super) fn write_registry_at(store: &Path, registry: &Registry) -> Result<(), String> {
-    fs::create_dir_all(store).map_err(|_| "Could not save Meta accounts.".to_owned())?;
-    set_private_permissions(store, true)?;
-    let path = store.join(REGISTRY_FILE);
-    let temporary = store.join(format!("accounts-{}.tmp", uuid::Uuid::new_v4()));
-    let bytes =
-        serde_json::to_vec(registry).map_err(|_| "Could not save Meta accounts.".to_owned())?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&temporary)
-        .map_err(|_| "Could not save Meta accounts.".to_owned())?;
-    if file
-        .write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .is_err()
-    {
-        let _ = fs::remove_file(&temporary);
-        return Err("Could not save Meta accounts.".to_owned());
-    }
-    set_private_permissions(&temporary, false)?;
-    fs::rename(&temporary, &path).map_err(|_| {
-        let _ = fs::remove_file(&temporary);
-        "Could not save Meta accounts.".to_owned()
-    })?;
-    Ok(())
+impl RegistryFile for Registry {
+    const UNREADABLE: &'static str = "Could not open the Meta account store.";
+    const UNSAVED: &'static str = "Could not save Meta accounts.";
 }

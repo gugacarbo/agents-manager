@@ -207,8 +207,7 @@ fn add_with_store(
 }
 
 fn list_with_store(store: &Path) -> Result<Vec<OpenRouterAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry_at(store)?;
+    let registry = store_at(store).read()?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;

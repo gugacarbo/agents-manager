@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    fs::{self, OpenOptions},
+    fs::{self},
     io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
-use crate::account_store::StoreLocks;
+use crate::account_store::{AccountStore, StoreLocks};
 
 pub(crate) const PRIVATE_STORE_NAME: &str = "codex-accounts";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -129,7 +129,13 @@ impl CodexAccountsState {
     /// Runs before the first list or sign-in of this instance; `Once` keeps a
     /// concurrent sign-in from creating a profile while it runs.
     fn sweep_orphans_once(&self, root: &Path) {
-        self.swept.call_once(|| orphans::sweep(root, LOGIN_TIMEOUT));
+        self.swept.call_once(|| {
+            orphans::sweep(root, self.registry(root).read(), LOGIN_TIMEOUT);
+        });
+    }
+
+    fn registry(&self, root: &Path) -> AccountStore<'_, Registry> {
+        AccountStore::new(root.to_path_buf(), &self.registry_locks)
     }
 
     fn update_registry<R>(
@@ -137,12 +143,7 @@ impl CodexAccountsState {
         root: &Path,
         change: impl FnOnce(&mut Registry) -> Result<R, String>,
     ) -> Result<R, String> {
-        crate::account_store::AccountStore {
-            locks: &self.registry_locks,
-            load: &|| load_registry(root),
-            save: &|registry| save_registry(root, registry),
-        }
-        .update(change)
+        self.registry(root).update(change)
     }
 
     fn root(&self) -> Result<PathBuf, String> {
@@ -332,7 +333,9 @@ impl CodexAccountsState {
         create_private_dir(&root)
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
         self.sweep_orphans_once(&root);
-        Ok(load_registry(&root)?
+        Ok(self
+            .registry(&root)
+            .read()?
             .accounts
             .iter()
             .map(account_view)
@@ -348,7 +351,7 @@ impl CodexAccountsState {
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
         self.sweep_orphans_once(&root);
         if let Some(id) = &reconnect_id {
-            let registry = load_registry(&root)?;
+            let registry = self.registry(&root).read()?;
             if !registry.accounts.iter().any(|account| &account.id == id) {
                 return Err("The selected Codex account no longer exists.".to_owned());
             }
@@ -451,7 +454,7 @@ impl CodexAccountsState {
                 .wait(inner)
                 .map_err(|_| "Codex account service is unavailable.".to_owned())?;
         }
-        let registry = load_registry(&root)?;
+        let registry = self.registry(&root).read()?;
         let Some(account) = registry
             .accounts
             .iter()

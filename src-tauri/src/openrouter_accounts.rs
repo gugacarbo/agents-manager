@@ -8,7 +8,6 @@
 
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -23,6 +22,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use specta::Type;
+
+use crate::account_store::{AccountStore, StoreLocks};
 use uuid::Uuid;
 
 const API_ORIGIN: &str = "https://openrouter.ai";
@@ -34,8 +35,7 @@ const CALLBACK_PATH: &str = "/callback";
 const CONNECT_DEADLINE: Duration = Duration::from_secs(600);
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const SECRET_APPLICATION: &str = "agents-manager-openrouter";
-const REGISTRY_FILE: &str = "accounts.json";
-static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
+static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 
 fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339()
@@ -46,12 +46,6 @@ fn now_rfc3339() -> String {
 // listener keeps waiting (see `wait_for_code`).
 
 // Secrets live only in the Secret Service; the registry on disk holds metadata.
-
-fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    REGISTRY_LOCK
-        .lock()
-        .map_err(|_| "OpenRouter account store is unavailable.".to_owned())
-}
 
 fn session_cache() -> &'static Mutex<HashMap<String, SessionAccount>> {
     static CACHE: OnceLock<Mutex<HashMap<String, SessionAccount>>> = OnceLock::new();
@@ -152,15 +146,13 @@ fn register_key(
     // the push: a cancel landing while waiting for the lock (after the
     // post-store check above) fails here, and the Err branch below
     // compensates with `secrets.remove(&id)`.
-    let write_result = (|| {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry_at(store)?;
+    let write_result = store_at(store).update(|registry| {
         if let Some(generation) = connect_generation {
             connect_gate().check(generation)?;
         }
         registry.accounts.push(account.clone());
-        write_registry_at(store, &registry)
-    })();
+        Ok(())
+    });
     if let Err(error) = write_result {
         let _ = secrets.remove(&id);
         return Err(error);
@@ -260,8 +252,7 @@ fn previous_session(account_id: &str) -> SessionAccount {
 }
 
 pub(crate) fn list_accounts() -> Result<Vec<OpenRouterAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry_at(&private_store()?)?;
+    let registry = store_at(&private_store()?).read()?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
@@ -312,7 +303,7 @@ fn refresh_with_inner(
         &format!("openrouter:{account_id}:{store:?}"),
         force,
         || {
-            let registry = read_registry_at(store)?;
+            let registry = store_at(store).read()?;
             let account = get_account(&registry, account_id)?;
             let cache = session_cache()
                 .lock()
@@ -332,11 +323,7 @@ fn fetch_account(
 ) -> Result<OpenRouterAccount, String> {
     // Short lock: resolve the account, then release it for the Secret
     // Service lookup and network fetch so other accounts stay responsive.
-    let account = {
-        let _guard = lock_registry()?;
-        let registry = read_registry_at(store)?;
-        get_account(&registry, account_id)?
-    };
+    let account = get_account(&store_at(store).read()?, account_id)?;
     let previous = previous_session(account_id);
     let previous_usage = previous.usage.clone().or_else(|| account.usage.clone());
     let previous_checked = previous
@@ -347,31 +334,29 @@ fn fetch_account(
         .lookup(&account.id)
         .and_then(|credential| api.fetch_key(&credential));
     let attempt_at = now_rfc3339();
-    // Re-acquire only to persist, revalidating the account still exists.
-    let guard = lock_registry()?;
-    let mut registry = read_registry_at(store)?;
-    let Some(saved) = registry
-        .accounts
-        .iter_mut()
-        .find(|item| item.id == account_id)
-    else {
-        drop(guard);
-        return Err("OpenRouter account was not found.".to_owned());
-    };
-    match &outcome {
-        Ok(snapshot) => {
-            saved.usage = Some(snapshot.usage.clone());
-            saved.last_checked_at = Some(attempt_at.clone());
-            saved.last_error = None;
-            saved.last_attempt_at = Some(attempt_at.clone());
+    // Lock again only to persist, revalidating the account still exists.
+    store_at(store).update(|registry| {
+        let Some(saved) = registry
+            .accounts
+            .iter_mut()
+            .find(|item| item.id == account_id)
+        else {
+            return Err("OpenRouter account was not found.".to_owned());
+        };
+        match &outcome {
+            Ok(snapshot) => {
+                saved.usage = Some(snapshot.usage.clone());
+                saved.last_checked_at = Some(attempt_at.clone());
+                saved.last_error = None;
+                saved.last_attempt_at = Some(attempt_at.clone());
+            }
+            Err(error) => {
+                saved.last_error = Some(error.clone());
+                saved.last_attempt_at = Some(attempt_at.clone());
+            }
         }
-        Err(error) => {
-            saved.last_error = Some(error.clone());
-            saved.last_attempt_at = Some(attempt_at.clone());
-        }
-    }
-    write_registry_at(store, &registry)?;
-    drop(guard);
+        Ok(())
+    })?;
     match outcome {
         Ok(snapshot) => {
             save_session(
@@ -396,8 +381,7 @@ fn fetch_account(
             )?;
         }
     }
-    let registry = read_registry_at(store)?;
-    let account = get_account(&registry, account_id)?;
+    let account = get_account(&store_at(store).read()?, account_id)?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
@@ -410,8 +394,7 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {
     {
-        let _guard = lock_registry()?;
-        let registry = read_registry_at(store)?;
+        let registry = store_at(store).read()?;
         get_account(&registry, account_id)?;
     }
     // Secret Service work happens outside the registry lock; the removal
@@ -419,17 +402,11 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
     // Removing is local-only: the key stays valid on OpenRouter.
     let secret = secrets.lookup_optional(account_id)?;
     secrets.remove(account_id)?;
-    let write_result = {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry_at(store)?;
-        match get_account(&registry, account_id) {
-            Ok(_) => {
-                registry.accounts.retain(|saved| saved.id != account_id);
-                write_registry_at(store, &registry)
-            }
-            Err(error) => Err(error),
-        }
-    };
+    let write_result = store_at(store).update(|registry| {
+        get_account(registry, account_id)?;
+        registry.accounts.retain(|saved| saved.id != account_id);
+        Ok(())
+    });
     if let Err(error) = write_result {
         if let Some(secret) = secret
             && secrets.store(account_id, &secret).is_err()
@@ -454,7 +431,7 @@ use api::{HttpOpenRouterApi, OpenRouterApi};
 pub(crate) use oauth::cancel_connection;
 use oauth::*;
 pub(crate) use storage::private_store;
-use storage::{SecretIo, SecretServiceStore, read_registry_at, write_registry_at};
+use storage::{SecretIo, SecretServiceStore, store_at};
 use types::{KeySnapshot, Registry, SessionAccount, StoredAccount};
 pub use types::{OpenRouterAccount, OpenRouterCredentialSource, OpenRouterUsage};
 mod parse;

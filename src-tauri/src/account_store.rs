@@ -6,13 +6,19 @@
 use std::{
     fs,
     io::ErrorKind,
-    path::Path,
+    marker::PhantomData,
+    path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
 };
 
 use serde::de::DeserializeOwned;
 
+mod files;
 pub(crate) mod notices;
+
+pub(crate) use files::RegistryFile;
+#[cfg(test)]
+pub(crate) use files::{load, save};
 
 /// The locks of one registry. `change` serializes read-modify-write
 /// transactions, which may wait on the keyring; `file` is only ever held for
@@ -36,10 +42,11 @@ impl StoreLocks {
     }
 }
 
+/// Locked access to the registry kept in one directory.
 pub(crate) struct AccountStore<'a, T> {
-    pub locks: &'a StoreLocks,
-    pub load: &'a dyn Fn() -> Result<T, String>,
-    pub save: &'a dyn Fn(&T) -> Result<(), String>,
+    dir: PathBuf,
+    locks: &'a StoreLocks,
+    registry: PhantomData<T>,
 }
 
 fn guard(lock: &Mutex<()>) -> Result<MutexGuard<'_, ()>, String> {
@@ -47,12 +54,20 @@ fn guard(lock: &Mutex<()>) -> Result<MutexGuard<'_, ()>, String> {
         .map_err(|_| "The account store is unavailable.".to_owned())
 }
 
-impl<T> AccountStore<'_, T> {
+impl<'a, T: RegistryFile> AccountStore<'a, T> {
+    pub(crate) fn new(dir: PathBuf, locks: &'a StoreLocks) -> Self {
+        Self {
+            dir,
+            locks,
+            registry: PhantomData,
+        }
+    }
+
     /// The last saved registry. Writes replace the file atomically.
     pub(crate) fn read(&self) -> Result<T, String> {
         // Loading may set a damaged file aside, which must not race a save.
         let _file = guard(&self.locks.file)?;
-        (self.load)()
+        files::load(&self.dir)
     }
 
     /// Applies `change` to a freshly loaded registry and saves it only when
@@ -65,8 +80,18 @@ impl<T> AccountStore<'_, T> {
         let mut registry = self.read()?;
         let result = change(&mut registry)?;
         let _file = guard(&self.locks.file)?;
-        (self.save)(&registry)?;
+        files::save(&self.dir, &registry)?;
         Ok(result)
+    }
+
+    /// Runs `act` on the current registry while no update can change it, so
+    /// state kept beside it cannot outlive a removed account.
+    pub(crate) fn with_current<R>(
+        &self,
+        act: impl FnOnce(&T) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let _change = guard(&self.locks.change)?;
+        act(&self.read()?)
     }
 }
 

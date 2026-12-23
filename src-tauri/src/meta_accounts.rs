@@ -8,9 +8,8 @@
 
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    io::Read,
+    path::PathBuf,
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -31,7 +30,6 @@ const MODELS_PATH: &str = "/v1/models";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_ENVIRONMENT_NAME: &str = "META_API_KEY";
 const SECRET_APPLICATION: &str = "agents-manager-meta";
-const REGISTRY_FILE: &str = "accounts.json";
 const CLIENT_ID: &str = "1031625952748946";
 const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const API_VERSION: &str = "1.0.0";
@@ -58,7 +56,6 @@ use env::MetaEnv;
 use parse::*;
 use remove::remove_with;
 pub(crate) use storage::private_store;
-use storage::{read_registry_at, write_registry_at};
 pub use types::{
     MetaAccount, MetaAccountStatus, MetaCredentialInput, MetaCredentialSource, MetaLoginAttempt,
     MetaLoginCompletion, MetaQuotaWindow, MetaUsageSnapshot,

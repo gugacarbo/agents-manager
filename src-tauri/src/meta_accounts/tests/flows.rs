@@ -1,5 +1,6 @@
 //! Refresh and sign-in flows against fake API, keyring and store directory.
 
+use std::path::Path;
 use std::sync::{Mutex, mpsc};
 
 use super::super::add::add_with;

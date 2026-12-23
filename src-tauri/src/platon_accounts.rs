@@ -3,9 +3,8 @@
 
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    io::Read,
+    path::PathBuf,
     sync::{Mutex, OnceLock},
     time::Duration,
 };
@@ -15,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+use crate::account_store::{AccountStore, StoreLocks};
+
 const API_ORIGIN: &str = "https://inference.platoncloud.com";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_ENVIRONMENT_NAME: &str = "PLATON_LLM_KEY";
 const SECRET_APPLICATION: &str = "agents-manager-platon";
-const REGISTRY_FILE: &str = "accounts.json";
-static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
+static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 
 fn session_cache() -> &'static Mutex<HashMap<String, SessionAccount>> {
     static CACHE: OnceLock<Mutex<HashMap<String, SessionAccount>>> = OnceLock::new();
@@ -149,8 +149,7 @@ fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> Pla
 }
 
 pub(crate) fn list_accounts() -> Result<Vec<PlatonAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry()?;
+    let registry = registry_store()?.read()?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "Platon account data is unavailable.".to_owned())?;
@@ -162,19 +161,16 @@ pub(crate) fn list_accounts() -> Result<Vec<PlatonAccount>, String> {
 }
 
 fn save_session(id: &str, session: SessionAccount) -> Result<(), String> {
-    // Revalidate existence immediately before inserting, holding the
-    // registry lock across the cache insert (same lock order as
-    // list_accounts): an interleaved removal either lands first (and this
-    // fails with not-found) or waits for the insert and then evicts the
-    // cache entry itself — never an orphaned session.
-    let _guard = lock_registry()?;
-    let registry = read_registry()?;
-    get_account(&registry, id)?;
-    session_cache()
-        .lock()
-        .map_err(|_| "Platon account data is unavailable.".to_owned())?
-        .insert(id.to_owned(), session);
-    Ok(())
+    // Revalidating and inserting while no update can run means an interleaved
+    // removal either lands first (not found) or evicts the entry afterwards.
+    registry_store()?.with_current(|registry| {
+        get_account(registry, id)?;
+        session_cache()
+            .lock()
+            .map_err(|_| "Platon account data is unavailable.".to_owned())?
+            .insert(id.to_owned(), session);
+        Ok(())
+    })
 }
 
 pub(crate) fn add_account(
@@ -228,12 +224,10 @@ pub(crate) fn add_account(
         store_secret(&id, &credential)?;
         secret_stored = true;
     }
-    let write_result = {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry()?;
+    let write_result = registry_store()?.update(|registry| {
         registry.accounts.push(account.clone());
-        write_registry(&registry)
-    };
+        Ok(())
+    });
     if let Err(error) = write_result {
         if secret_stored {
             discard_secret(&id);
@@ -279,56 +273,48 @@ fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount,
 }
 
 fn fetch_account(account_id: &str) -> Result<PlatonAccount, String> {
-    // Short lock: resolve account + previous session, then release for the
-    // credential lookup and network fetch.
-    let (account, previous) = {
-        let _guard = lock_registry()?;
-        let registry = read_registry()?;
-        let account = get_account(&registry, account_id)?;
-        let previous = session_cache()
-            .lock()
-            .map_err(|_| "Platon account data is unavailable.".to_owned())?
-            .get(account_id)
-            .map(|session| SessionAccount {
-                usage: session.usage.clone(),
-                rate_limits: session.rate_limits.clone(),
-                stale: session.stale,
-                error: session.error.clone(),
-            })
-            .unwrap_or_default();
-        (account, previous)
-    };
+    let account = get_account(&registry_store()?.read()?, account_id)?;
+    let previous = session_cache()
+        .lock()
+        .map_err(|_| "Platon account data is unavailable.".to_owned())?
+        .get(account_id)
+        .map(|session| SessionAccount {
+            usage: session.usage.clone(),
+            rate_limits: session.rate_limits.clone(),
+            stale: session.stale,
+            error: session.error.clone(),
+        })
+        .unwrap_or_default();
     let outcome = credential_for(&account)
         .and_then(|credential| HttpPlatonApi::new()?.fetch_usage(&credential));
-    // Re-acquire only to persist, revalidating the account still exists.
-    let guard = lock_registry()?;
-    let mut registry = read_registry()?;
-    let Some(saved) = registry
-        .accounts
-        .iter_mut()
-        .find(|saved| saved.id == account_id)
-    else {
-        return Err("Platon account was not found.".to_owned());
-    };
+    // Lock again only to persist, revalidating the account still exists.
     let mut account = account;
-    match &outcome {
-        Ok(usage) => {
-            saved.key_alias = usage.key_alias.clone().or_else(|| saved.key_alias.clone());
-            saved.status = if usage.blocked == Some(true) {
-                PlatonAccountStatus::Unavailable
-            } else {
-                PlatonAccountStatus::Ready
-            };
-            account.key_alias = saved.key_alias.clone();
-            account.status = saved.status;
+    registry_store()?.update(|registry| {
+        let Some(saved) = registry
+            .accounts
+            .iter_mut()
+            .find(|saved| saved.id == account_id)
+        else {
+            return Err("Platon account was not found.".to_owned());
+        };
+        match &outcome {
+            Ok(usage) => {
+                saved.key_alias = usage.key_alias.clone().or_else(|| saved.key_alias.clone());
+                saved.status = if usage.blocked == Some(true) {
+                    PlatonAccountStatus::Unavailable
+                } else {
+                    PlatonAccountStatus::Ready
+                };
+                account.key_alias = saved.key_alias.clone();
+                account.status = saved.status;
+            }
+            Err(_) => {
+                saved.status = PlatonAccountStatus::Unavailable;
+                account.status = PlatonAccountStatus::Unavailable;
+            }
         }
-        Err(_) => {
-            saved.status = PlatonAccountStatus::Unavailable;
-            account.status = PlatonAccountStatus::Unavailable;
-        }
-    }
-    write_registry(&registry)?;
-    drop(guard);
+        Ok(())
+    })?;
     match outcome {
         Ok(usage) => {
             save_session(
@@ -361,39 +347,25 @@ fn fetch_account(account_id: &str) -> Result<PlatonAccount, String> {
 pub(crate) fn test_account_rate_limits(
     account_id: &str,
 ) -> Result<PlatonRateLimitSnapshot, String> {
-    // Resolve the credential under a short lock, then probe without it:
-    // the rate-limit test performs up to three network calls.
-    let account = {
-        let _guard = lock_registry()?;
-        let registry = read_registry()?;
-        get_account(&registry, account_id)?
-    };
+    // The probe performs up to three network calls, so no lock is held.
+    let account = get_account(&registry_store()?.read()?, account_id)?;
     let credential = credential_for(&account)?;
     let api = HttpPlatonApi::new()?;
     let snapshot = sample_rate_limits_with(&api, &credential);
-    // The account may have been removed while the probe ran; only record
-    // the session if it still exists in the registry. The registry guard
-    // stays held across the cache insert (same rule as save_session) so
-    // an interleaved removal cannot slip between check and insert.
-    let _guard = lock_registry()?;
-    {
-        let registry = read_registry()?;
-        get_account(&registry, account_id)?;
-    }
-    let mut cache = session_cache()
-        .lock()
-        .map_err(|_| "Platon account data is unavailable.".to_owned())?;
-    let session = cache.entry(account_id.to_owned()).or_default();
-    session.rate_limits = Some(snapshot.clone());
+    // Recorded only if the account still exists (same rule as save_session).
+    registry_store()?.with_current(|registry| {
+        get_account(registry, account_id)?;
+        let mut cache = session_cache()
+            .lock()
+            .map_err(|_| "Platon account data is unavailable.".to_owned())?;
+        cache.entry(account_id.to_owned()).or_default().rate_limits = Some(snapshot.clone());
+        Ok(())
+    })?;
     Ok(snapshot)
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    let account = {
-        let _guard = lock_registry()?;
-        let registry = read_registry()?;
-        get_account(&registry, account_id)?
-    };
+    let account = get_account(&registry_store()?.read()?, account_id)?;
     let secret = if account.credential_source == PlatonCredentialSource::SecretService {
         let secret = lookup_secret_optional(account_id)?;
         remove_secret(account_id)?;
@@ -401,17 +373,11 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     } else {
         None
     };
-    let write_result = {
-        let _guard = lock_registry()?;
-        let mut registry = read_registry()?;
-        match get_account(&registry, account_id) {
-            Ok(_) => {
-                registry.accounts.retain(|saved| saved.id != account_id);
-                write_registry(&registry)
-            }
-            Err(error) => Err(error),
-        }
-    };
+    let write_result = registry_store()?.update(|registry| {
+        get_account(registry, account_id)?;
+        registry.accounts.retain(|saved| saved.id != account_id);
+        Ok(())
+    });
     if let Err(error) = write_result {
         if let Some(secret) = secret
             && store_secret(account_id, &secret).is_err()

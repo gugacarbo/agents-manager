@@ -95,7 +95,9 @@ impl CodexAccountsState {
         // registry must be loaded afresh when the result is applied.
         let existing = match attempt.reconnect_id.as_ref() {
             Some(existing_id) => {
-                let Some(existing) = load_registry(&root)?
+                let Some(existing) = self
+                    .registry(&root)
+                    .read()?
                     .accounts
                     .into_iter()
                     .find(|account| &account.id == existing_id)

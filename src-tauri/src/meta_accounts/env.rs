@@ -42,23 +42,19 @@ impl<'a> MetaEnv<'a> {
         })
     }
 
-    fn with_store<R>(&self, run: impl FnOnce(AccountStore<'_, Registry>) -> R) -> R {
-        run(AccountStore {
-            locks: &REGISTRY_LOCKS,
-            load: &|| read_registry_at(&self.dir),
-            save: &|registry| write_registry_at(&self.dir, registry),
-        })
+    fn store(&self) -> AccountStore<'static, Registry> {
+        AccountStore::new(self.dir.clone(), &REGISTRY_LOCKS)
     }
 
     pub(super) fn read(&self) -> Result<Registry, String> {
-        self.with_store(|store| store.read())
+        self.store().read()
     }
 
     pub(super) fn update<R>(
         &self,
         change: impl FnOnce(&mut Registry) -> Result<R, String>,
     ) -> Result<R, String> {
-        self.with_store(|store| store.update(change))
+        self.store().update(change)
     }
 
     pub(super) fn list(&self) -> Result<Vec<MetaAccount>, String> {

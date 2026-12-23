@@ -47,7 +47,7 @@ fn auth_required_is_classified_before_rate_limit_substrings() {
 fn private_store_files_have_restricted_permissions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("private/accounts.json");
-    write_private(&path, b"{} ").unwrap();
+    save_registry(path.parent().unwrap(), &Registry::default()).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

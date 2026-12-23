@@ -2,14 +2,14 @@
 
 use std::{collections::HashSet, fs, path::Path, time::Duration};
 
-use super::load_registry;
+use super::Registry;
 
 /// Deletes profiles no account refers to. Nothing is deleted when the registry
 /// cannot be read or a damaged copy was set aside, since either may still own
 /// them. Profiles younger than `min_age` may belong to a sign-in in another
 /// running instance and are kept.
-pub(super) fn sweep(root: &Path, min_age: Duration) {
-    let Ok(registry) = load_registry(root) else {
+pub(super) fn sweep(root: &Path, registry: Result<Registry, String>, min_age: Duration) {
+    let Ok(registry) = registry else {
         return;
     };
     let set_aside = fs::read_dir(root).is_ok_and(|entries| {

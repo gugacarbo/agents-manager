@@ -188,6 +188,6 @@ fn first_listing_removes_profiles_left_by_an_interrupted_sign_in() {
 fn unreadable_registry_keeps_every_profile() {
     let fixture = fixture();
     fs::write(fixture.root.join("accounts.json"), "not json").unwrap();
-    orphans::sweep(&fixture.root, Duration::ZERO);
+    orphans::sweep(&fixture.root, load_registry(&fixture.root), Duration::ZERO);
     assert!(fixture.root.join("profiles/one").exists());
 }

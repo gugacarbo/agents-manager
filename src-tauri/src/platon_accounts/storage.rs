@@ -1,6 +1,7 @@
 //! Private registry file and keyring entries of the Platon accounts.
 
 use super::*;
+use crate::account_store::RegistryFile;
 
 pub(crate) fn private_store() -> Result<PathBuf, String> {
     crate::commands::data_dir()
@@ -8,70 +9,13 @@ pub(crate) fn private_store() -> Result<PathBuf, String> {
         .map_err(|_| "Could not locate the Platon account store.".to_owned())
 }
 
-pub(super) fn set_private_permissions(path: &Path, directory: bool) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            path,
-            fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }),
-        )
-        .map_err(|_| "Could not secure the Platon account store.".to_owned())?;
-    }
-    #[cfg(not(unix))]
-    let _ = (path, directory);
-    Ok(())
+impl RegistryFile for Registry {
+    const UNREADABLE: &'static str = "Could not open the Platon account store.";
+    const UNSAVED: &'static str = "Could not save Platon accounts.";
 }
 
-pub(super) fn read_registry() -> Result<Registry, String> {
-    let store = private_store()?;
-    fs::create_dir_all(&store)
-        .map_err(|_| "Could not open the Platon account store.".to_owned())?;
-    set_private_permissions(&store, true)?;
-    crate::account_store::read_registry_file(
-        &store.join(REGISTRY_FILE),
-        "Could not open the Platon account store.",
-    )
-}
-
-pub(super) fn write_registry(registry: &Registry) -> Result<(), String> {
-    let store = private_store()?;
-    fs::create_dir_all(&store).map_err(|_| "Could not save Platon accounts.".to_owned())?;
-    set_private_permissions(&store, true)?;
-    let path = store.join(REGISTRY_FILE);
-    let temporary = store.join(format!("accounts-{}.tmp", uuid::Uuid::new_v4()));
-    let bytes =
-        serde_json::to_vec(registry).map_err(|_| "Could not save Platon accounts.".to_owned())?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&temporary)
-        .map_err(|_| "Could not save Platon accounts.".to_owned())?;
-    if file
-        .write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .is_err()
-    {
-        let _ = fs::remove_file(&temporary);
-        return Err("Could not save Platon accounts.".to_owned());
-    }
-    set_private_permissions(&temporary, false)?;
-    fs::rename(&temporary, &path).map_err(|_| {
-        let _ = fs::remove_file(&temporary);
-        "Could not save Platon accounts.".to_owned()
-    })?;
-    Ok(())
-}
-
-pub(super) fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    REGISTRY_LOCK
-        .lock()
-        .map_err(|_| "Platon account store is unavailable.".to_owned())
+pub(super) fn registry_store() -> Result<AccountStore<'static, Registry>, String> {
+    Ok(AccountStore::new(private_store()?, &REGISTRY_LOCKS))
 }
 
 pub(super) fn lookup_secret_optional(account_id: &str) -> Result<Option<String>, String> {
