@@ -61,7 +61,6 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 	),
 }));
 vi.mock("@/lib/ipc/configs", () => ({
-	configDocumentQueryKey: (path: string) => ["config-document", path] as const,
 	configs: {
 		watch: async (_path: string, changed: (hash: string | null) => void) => {
 			state.changed = changed;

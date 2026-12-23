@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	type ConfigDocument,
-	configDocumentQueryKey,
 	configs,
 	isExternalConflict,
 	type StructuredRequest,
@@ -124,20 +123,12 @@ export function useConfigEditorActions(args: {
 		}) => structuredConfigs.preview(request, draftContent),
 	});
 
-	function syncCachedDocument(document: ConfigDocument) {
-		const key = configDocumentQueryKey(document.entry.path);
-		if (queryClient.getQueryData(key) !== undefined) {
-			queryClient.setQueryData(key, document);
-		}
-	}
-
 	async function reload(review: boolean) {
 		setBusy(true);
 		try {
 			const current = await reloadMutation.mutateAsync();
 			baseRef.current = current;
 			setBase(current);
-			syncCachedDocument(current);
 			if (!review) {
 				setStructured(null);
 				setStructuredDirty(false);
@@ -194,7 +185,6 @@ export function useConfigEditorActions(args: {
 			}
 			baseRef.current = current;
 			setBase(current);
-			syncCachedDocument(current);
 			setEditorSpans(current.secretSpans);
 			setMaskedDraft(maskContent(current.content, current.secretSpans));
 			setConflict(false);

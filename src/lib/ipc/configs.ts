@@ -38,8 +38,6 @@ export const configsScopeQueryKey = (
 	projectId: string | undefined,
 	kind: z.infer<typeof agentKindSchema>,
 ) => ["configs", projectId ?? "global", kind] as const;
-export const configDocumentQueryKey = (path: string) =>
-	["config-document", path] as const;
 
 /** Payload of the `config-file-changed` event (Rust `ConfigFileChanged`). */
 const configFileChangedSchema = z.object({
