@@ -161,3 +161,33 @@ fn late_refresh_of_a_replaced_profile_is_discarded() {
     assert_eq!(account.status, CodexAccountStatus::Ready);
     assert_eq!(account.error, None);
 }
+
+#[test]
+fn first_listing_removes_profiles_left_by_an_interrupted_sign_in() {
+    let fixture = fixture();
+    let profiles = fixture.root.join("profiles");
+    let orphan = profiles.join("orphan");
+    let recent = profiles.join("recent");
+    create_private_dir(&orphan).unwrap();
+    create_private_dir(&recent).unwrap();
+    fs::write(orphan.join("auth.json"), "{}").unwrap();
+    let long_ago = SystemTime::now() - Duration::from_secs(3600);
+    for name in ["orphan", "one"] {
+        let directory = fs::File::open(profiles.join(name)).unwrap();
+        directory.set_modified(long_ago).unwrap();
+    }
+
+    fixture.service.list().unwrap();
+
+    assert!(!orphan.exists());
+    assert!(recent.exists(), "another instance may still be signing in");
+    assert!(profiles.join("one").exists());
+}
+
+#[test]
+fn unreadable_registry_keeps_every_profile() {
+    let fixture = fixture();
+    fs::write(fixture.root.join("accounts.json"), "not json").unwrap();
+    orphans::sweep(&fixture.root, Duration::ZERO);
+    assert!(fixture.root.join("profiles/one").exists());
+}

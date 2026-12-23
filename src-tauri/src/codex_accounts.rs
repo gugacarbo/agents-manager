@@ -36,6 +36,7 @@ pub struct CodexIdentity {
 
 mod identity;
 mod login;
+mod orphans;
 use identity::{IdentityMatch, compare_identity};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -361,6 +362,7 @@ pub struct CodexAccountsState {
     inner: Arc<Mutex<StateInner>>,
     refresh_done: Condvar,
     registry_lock: Mutex<()>,
+    swept: std::sync::Once,
     data_root: Option<PathBuf>,
     executable: OsString,
     launch_browser: bool,
@@ -372,6 +374,7 @@ impl Default for CodexAccountsState {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
             registry_lock: Mutex::new(()),
+            swept: std::sync::Once::new(),
             data_root: store_root().ok(),
             executable: OsString::from("codex"),
             launch_browser: true,
@@ -394,10 +397,17 @@ impl CodexAccountsState {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
             registry_lock: Mutex::new(()),
+            swept: std::sync::Once::new(),
             data_root: Some(root),
             executable,
             launch_browser,
         }
+    }
+
+    /// Runs before the first list or sign-in of this instance; `Once` keeps a
+    /// concurrent sign-in from creating a profile while it runs.
+    fn sweep_orphans_once(&self, root: &Path) {
+        self.swept.call_once(|| orphans::sweep(root, LOGIN_TIMEOUT));
     }
 
     fn update_registry<R>(
@@ -750,6 +760,7 @@ impl CodexAccountsState {
         let root = self.root()?;
         create_private_dir(&root)
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
+        self.sweep_orphans_once(&root);
         Ok(load_registry(&root)?
             .accounts
             .iter()
@@ -764,6 +775,7 @@ impl CodexAccountsState {
         let root = self.root()?;
         create_private_dir(&root)
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
+        self.sweep_orphans_once(&root);
         if let Some(id) = &reconnect_id {
             let registry = load_registry(&root)?;
             if !registry.accounts.iter().any(|account| &account.id == id) {
