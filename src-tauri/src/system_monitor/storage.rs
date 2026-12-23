@@ -290,8 +290,12 @@ impl SystemMonitorStorage {
     /// Clears all telemetry samples, compacts the database, and returns updated info.
     pub fn clear_history(&self) -> Result<SystemMonitorStorageInfo, String> {
         self.with_conn(|conn| {
-            conn.execute_batch("BEGIN; DELETE FROM samples; DELETE FROM summaries; COMMIT;")
-                .map_err(|err| format!("failed to clear system monitor samples: {err}"))?;
+            let fail = |err| format!("failed to clear system monitor samples: {err}");
+            // Dropping the transaction rolls it back, so a failure never leaves it open.
+            let tx = conn.unchecked_transaction().map_err(fail)?;
+            tx.execute_batch("DELETE FROM samples; DELETE FROM summaries;")
+                .map_err(fail)?;
+            tx.commit().map_err(fail)?;
             compact_with_conn(conn)?;
             storage_info_with_conn(conn, self.size_path(), self.is_persistent())
         })

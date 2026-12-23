@@ -230,3 +230,28 @@ fn history_is_readable_while_the_writer_is_busy() {
         })
         .unwrap();
 }
+
+/// Edge case 24: a clear that fails halfway removes nothing and leaves no transaction open, or
+/// every later sample would stay uncommitted and be lost on exit.
+#[test]
+fn a_failed_clear_is_rolled_back_and_later_samples_are_committed() {
+    let storage = SystemMonitorStorage::open_in_memory().unwrap();
+    insert(&storage, BASE, 1.0);
+    storage.summarize_old_samples(CLOCK).unwrap();
+    insert(&storage, CLOCK, 2.0);
+    storage
+        .with_conn(|conn| {
+            conn.execute_batch(
+                "CREATE TRIGGER refuse BEFORE DELETE ON summaries
+                 BEGIN SELECT RAISE(FAIL, 'refused'); END;",
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+
+    assert!(storage.clear_history().is_err());
+
+    let autocommit = storage.with_conn(|conn| Ok(conn.is_autocommit())).unwrap();
+    assert!(autocommit, "the failed clear left a transaction open");
+    assert_eq!(storage.storage_info().unwrap().sample_count, 2);
+}
