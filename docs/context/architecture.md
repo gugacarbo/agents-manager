@@ -137,24 +137,25 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   (`docs/index.json`, `docs/adr/README.md`, `docs/specs/README.md`).
 - `scripts/ci/validate.ts`: executa `guards`, `fast` e `local`. Os quatorze guardrails em
   `scripts/guards/` cobrem: `check-feature-boundaries.ts` (sem imports profundos/cruzados entre
-  `src/features/*` e sem imports não-tipo de `src/bindings/` nem `@tauri-apps/api/core` fora de
-  `src/lib/ipc/`), `check-naming-conventions.ts` (`PascalCase.tsx` para componentes, `kebab-case.ts`
-  para módulos e kebab-case para diretórios em `src/components/` exceto `ui/`, `src/features/` e
-  `src/lib/`), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de `src/components/` e
-  `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem `style={{...}}`,
-  classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`, `src/components/patterns/`,
-  componentes em `src/components/shell/` e `src/components/widgets/` e `src/router.tsx`),
-  `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de
-  allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades
-  customizadas inline fora do design system), `check-css-files.ts` (garante `src/index.css` como
-  stylesheet única e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy
-  Budget de até 110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em
-  `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
-  `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes compartilhados),
-  `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige `tableFeatures(...)`
-  no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens obrigatórios, paridade
-  `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
-  `src/index.css`).
+  `src/features/*`, sem imports de `src/features/` em `src/components/`, `src/hooks/` e `src/lib/`
+  (o app compõe o conteúdo), sem imports não-tipo de `src/bindings/` nem `@tauri-apps/api/core` fora
+  de `src/lib/ipc/`), `check-naming-conventions.ts` (`PascalCase.tsx` para componentes,
+  `kebab-case.ts` para módulos e kebab-case para diretórios em `src/components/` exceto `ui/`,
+  `src/features/` e `src/lib/`), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de
+  `src/components/` e `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem
+  `style={{...}}`, classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`,
+  `src/components/patterns/`, componentes em `src/components/shell/` e `src/components/widgets/` e
+  `src/router.tsx`), `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções
+  de cor CSS fora de allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)`
+  e propriedades customizadas inline fora do design system), `check-css-files.ts` (garante
+  `src/index.css` como stylesheet única e proíbe `<style>` fora de `src/components/ui/`),
+  `check-ui-conventions.ts` (Copy Budget de até 110 caracteres em `description` de `<PageShell>` e
+  bloqueio de `max-w-*` em `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas
+  baseadas em `PageShell`), `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes
+  compartilhados), `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige
+  `tableFeatures(...)` no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens
+  obrigatórios, paridade `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora
+  dos blocos de tema em `src/index.css`).
 - `check-rust-file-size.ts` limita arquivos `.rs` de `crates/` e `src-tauri/src/` (exceto `tests/`)
   a 600 linhas; arquivos legados ficam em `RUST_SIZE_BASELINE` como teto que só pode diminuir (nunca
   adicione entradas). Os guards compartilham `scripts/guards/lib.ts` (`ROOT`, `walkFiles`,

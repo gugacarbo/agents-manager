@@ -522,7 +522,7 @@
     "builds-on": [],
     "superseded-by": null,
     "implemented-by": [
-      "src/components/shell/AppPreferencesMenu.tsx",
+      "src/features/app-settings/AppPreferencesMenu.tsx",
       "src/features/app-settings/SettingsNavigation.tsx",
       "src/features/app-settings/index.ts"
     ]
