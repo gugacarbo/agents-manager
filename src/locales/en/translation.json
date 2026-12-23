@@ -268,7 +268,7 @@
 			},
 			"remove": {
 				"title": "Remove account?",
-				"description": "Remove this saved Claude account?"
+				"description": "Remove {{account}} from the saved Claude accounts?"
 			},
 			"switch": {
 				"title": "Switch Claude Desktop account?",
@@ -483,6 +483,7 @@
 	"patterns": {
 		"reset": "Reset",
 		"reset2": "Reset:",
+		"confirm": "Confirm",
 		"somethingwentwrong": "Something went wrong",
 		"lastchecked": "Last checked: {{value}}",
 		"hidesecrets": "Hide secrets",
@@ -574,6 +575,7 @@
 		"outofdate": "Out of date",
 		"attention": "Attention",
 		"quotaunavailable": "Quota unavailable",
+		"quotabar": "{{label}} quota",
 		"activeaccount": "{{label}} (Active)",
 		"switchtoaccount": "Switch to {{label}}",
 		"unpinfromtray": "Unpin {{label}} from tray icon",
@@ -924,6 +926,7 @@
 		"syncresultapplied": "{{path}}: Applied ({{strategy}})",
 		"syncresultfailed": "{{path}}: Failed: {{error}}",
 		"openitem": "Open {{name}}",
+		"open": "Open",
 		"selectansshenvironmentrequired": "Select an SSH environment.",
 		"enteraremotedirectorypath": "Enter a remote directory path.",
 		"savesource": "Save source",
