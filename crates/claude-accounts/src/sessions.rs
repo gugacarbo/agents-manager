@@ -248,28 +248,27 @@ pub fn sync_archived_index(dir: &Path) -> io::Result<()> {
     };
 
     let mut archived = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
-                continue;
-            };
-            if !(name.starts_with("local_") && name.ends_with(".json")) {
-                continue;
-            }
-            let stem = name.strip_suffix(".json").unwrap_or(&name).to_owned();
-            let parsed = fs::read(entry.path())
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-            match parsed {
-                Some(val) => {
-                    if val.get("isArchived").and_then(|v| v.as_bool()) == Some(true) {
-                        archived.push(stem);
-                    }
+    // An unlisted folder must not empty the index.
+    for entry in fs::read_dir(dir)?.flatten() {
+        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
+            continue;
+        };
+        if !(name.starts_with("local_") && name.ends_with(".json")) {
+            continue;
+        }
+        let stem = name.strip_suffix(".json").unwrap_or(&name).to_owned();
+        let parsed = fs::read(entry.path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        match parsed {
+            Some(val) => {
+                if val.get("isArchived").and_then(|v| v.as_bool()) == Some(true) {
+                    archived.push(stem);
                 }
-                None => {
-                    if old.contains(&stem) {
-                        archived.push(stem);
-                    }
+            }
+            None => {
+                if old.contains(&stem) {
+                    archived.push(stem);
                 }
             }
         }

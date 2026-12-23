@@ -55,6 +55,7 @@ const syncIssueSchema = z.object({
 		"projects",
 		"archivedIndex",
 		"sshChats",
+		"sshHost",
 		"chatCleanup",
 		"desktopOpen",
 	]),

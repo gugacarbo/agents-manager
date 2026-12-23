@@ -4,12 +4,15 @@
 
 mod support;
 
+use agents_manager_claude_accounts::sessions::sync_archived_index;
 use agents_manager_claude_accounts::switcher::{
     SwitcherError, SwitcherStateView, SyncIssue, SyncIssueCode,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::SystemTime;
 use support::{Env, write_file};
 
 const BROKEN: &[u8] = b"{ not json";
@@ -141,6 +144,78 @@ fn import_reports_the_corrupt_file_and_syncs_the_rest() {
     assert!(has(&view, SyncIssueCode::Projects, &target));
     assert_untouched(&[&broken, &target]);
     assert!(chat(&env, "acc-a", "local_x.json").is_file());
+}
+
+#[test]
+fn unreachable_ssh_host_is_named_in_the_issues() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    env.switcher.set_ssh_import(true).unwrap();
+    seed_chats(&env);
+
+    let view = env.switcher.switch_account("acc-b").unwrap();
+
+    assert!(has(&view, SyncIssueCode::SshHost, Path::new("h")));
+}
+
+#[test]
+fn desktop_reopened_during_the_sync_stops_it_before_the_next_write() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    seed_chats(&env);
+    write_file(&projects(&env, "acc-a"), br#"{"spaces":[{"id":"p"}]}"#);
+    let copied = chat(&env, "acc-b", "local_new.json");
+    let process = env.process.clone();
+    let switcher = env.switcher_with_clock(Arc::new(move || {
+        // The clock is read between two sync steps.
+        if copied.exists() {
+            process.running.store(true, Ordering::SeqCst);
+        }
+        SystemTime::now()
+    }));
+
+    let view = switcher.switch_account("acc-b").unwrap();
+
+    assert!(has(&view, SyncIssueCode::DesktopOpen, env.desktop.dir()));
+    assert!(chat(&env, "acc-a", "local_old.json").is_file());
+    assert!(!env.store.join("superseded-chats").exists());
+}
+
+#[test]
+fn retiring_a_chat_keeps_the_copy_retired_before() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    seed_chats(&env);
+    let retired = env.store.join("superseded-chats/acc-a/org-acc-a");
+    write_file(&retired.join("local_old.json"), b"earlier");
+
+    env.switcher.switch_account("acc-b").unwrap();
+
+    assert_eq!(
+        fs::read(retired.join("local_old.json")).unwrap(),
+        b"earlier"
+    );
+    assert!(retired.join("local_old.json.1").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn archived_index_of_an_unlistable_folder_is_not_emptied() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let index = dir.path().join("archived-sessions.idx");
+    write_file(&index, br#"{"v":1,"archived":["local_a"]}"#);
+    let mode = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o300);
+    let listable = fs::read_dir(dir.path()).is_ok();
+    let result = sync_archived_index(dir.path());
+    mode(0o700);
+
+    // Permissions do not apply to root.
+    if !listable {
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read(&index).unwrap(),
+            br#"{"v":1,"archived":["local_a"]}"#
+        );
+    }
 }
 
 #[test]

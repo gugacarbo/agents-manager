@@ -17,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub const TOKEN_A: &str = "tok-acc-a";
 
@@ -164,6 +164,21 @@ impl Env {
             api,
             switcher,
         }
+    }
+
+    /// A second switcher over the same folders, reading `clock` instead of the system time.
+    pub fn switcher_with_clock(
+        &self,
+        clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    ) -> ClaudeDesktopSwitcher {
+        ClaudeDesktopSwitcher::new(
+            self.store.clone(),
+            self.desktop.clone(),
+            self.process.clone(),
+            self.api.clone(),
+            Arc::new(NoSsh),
+        )
+        .with_clock(clock)
     }
 
     pub fn active(&self) -> Option<String> {

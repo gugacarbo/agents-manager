@@ -360,6 +360,7 @@
 					"projects": "Projects not synced: {{path}}",
 					"archivedIndex": "Archived chat list not updated: {{path}}",
 					"sshChats": "SSH chats not imported: {{path}}",
+					"sshHost": "SSH host did not respond; chats already known were kept: {{path}}",
 					"chatCleanup": "Replaced chat not moved: {{path}}",
 					"desktopOpen": "Nothing was synced because Claude Desktop was reopened: {{path}}"
 				}

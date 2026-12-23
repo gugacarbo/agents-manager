@@ -14,7 +14,7 @@ fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::R
     let rel = path
         .strip_prefix(sessions_root)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let dst = backup_dir.join(rel);
+    let dst = unused_path(backup_dir.join(rel));
     if let Some(parent) = dst.parent() {
         create_private_dir_all(parent)?;
     }
@@ -24,6 +24,19 @@ fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::R
         fs::remove_file(path).map_err(|_| err)?;
     }
     Ok(())
+}
+
+/// `path`, or the first numbered sibling not holding an earlier retired chat.
+fn unused_path(path: PathBuf) -> PathBuf {
+    let mut candidate = path.clone();
+    let mut number = 1u32;
+    while candidate.symlink_metadata().is_ok() {
+        let mut name = path.clone().into_os_string();
+        name.push(format!(".{number}"));
+        candidate = PathBuf::from(name);
+        number += 1;
+    }
+    candidate
 }
 
 /// Moves SSH-imported session entries that duplicate or cannot resume another chat into
