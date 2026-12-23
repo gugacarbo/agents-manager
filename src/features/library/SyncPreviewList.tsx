@@ -37,7 +37,7 @@ export function SyncPreviewList({ items, sshEnvs = [] }: SyncPreviewListProps) {
 					: null;
 				return (
 					<Card
-						key={`${item.sshEnvId ?? "local"}:${item.targetPath}`}
+						key={`${item.sshEnvId ?? "local"}:${item.agent}:${item.targetPath}`}
 						className="rounded-md"
 					>
 						<CardContent className="space-y-2 p-3">
