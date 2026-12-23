@@ -373,3 +373,34 @@ fn comments_are_accepted_only_where_the_file_already_has_them() {
         assert_eq!(result.is_ok(), accepted, "{disk}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn restore_refuses_links_and_paths_named_by_a_tampered_manifest() {
+    use agents_manager_core::backups;
+    let dir = tempfile::tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    std::fs::create_dir(&backups_dir).unwrap();
+    let dirs = [backups_dir.clone()];
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "{}").unwrap();
+    let text = path.to_string_lossy().into_owned();
+    let outside = dir.path().join("secret.json");
+    std::fs::write(&outside, "{\"k\":1}").unwrap();
+    std::os::unix::fs::symlink(&outside, backups_dir.join("link")).unwrap();
+    let absolute = outside.to_string_lossy().into_owned();
+    let ids = ["link", "../secret.json", absolute.as_str()];
+    let manifest: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({"file": id, "originalPath": text, "createdAt": "2026"}))
+        .collect();
+    std::fs::write(
+        backups_dir.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(backups::list(&dirs, &text).is_empty());
+    for id in ids {
+        assert!(backups::read(&dirs, &text, id).is_err(), "{id}");
+    }
+}
