@@ -51,7 +51,8 @@ esse inventário com o desktop. Esta entrega é utilizável sem o editor remoto.
 ## Out of scope
 
 Instalar agentes, provisionar hosts, oferecer terminal, gerir credenciais ou editar arquivos
-remotos. Edição: [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md).
+remotos. O editor remoto da [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) foi
+removido.
 
 ## Open questions
 
