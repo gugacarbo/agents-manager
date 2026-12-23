@@ -8,9 +8,11 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod backup;
 mod mcp_translate;
 mod proposed;
 mod status;
+use backup::{backup_file, backup_skill_tree};
 pub use proposed::compute_proposed_content;
 use status::{source_hash, status};
 
@@ -787,6 +789,14 @@ pub fn save_item_with_state(
         }) {
             return Err(io("library item already exists"));
         }
+        if let Some(expected) = &request.expected_sha256
+            && read_item_source_content(&m)
+                .ok()
+                .map(|c| hash(c.as_bytes()))
+                != Some(expected.clone())
+        {
+            return Err(CoreError::ExternalConflict);
+        }
         m.name = request.name.clone();
         m
     } else {
@@ -821,6 +831,7 @@ pub fn save_item_with_state(
         request.content.clone()
     };
     ensure_contained(source_dir, Path::new(&meta.source_path))?;
+    backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
     atomic(Path::new(&meta.source_path), disk_content.as_bytes())?;
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());
@@ -1036,6 +1047,7 @@ pub fn promote_with_state(
             name: name.into(),
             content,
             confirm_literal_secrets: confirm,
+            expected_sha256: None,
         },
     )?;
     if entry.category == ConfigCategory::Skills {
@@ -1085,12 +1097,14 @@ pub fn delete_item_with_state(
     let mut state = links(state_dir)?;
     if meta.category == ConfigCategory::Skills {
         let parent = path.parent().ok_or_else(|| io("missing skill directory"))?;
+        backup_skill_tree(&state_dir.join("backups"), parent)?;
         match fs::remove_dir_all(parent) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
     } else {
+        backup_file(&state_dir.join("backups"), path)?;
         match fs::remove_file(path) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -1628,40 +1642,6 @@ pub fn record_remote_sync_link(
     });
     write_json(&state_dir.join("sync-state.json"), &state)
 }
-fn backup_file(dir: &Path, target: &Path) -> Result<Option<String>, CoreError> {
-    let bytes = match fs::read(target) {
-        Ok(v) => v,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    fs::create_dir_all(dir)?;
-    let prefix = hash(target.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let mut f = tempfile::Builder::new()
-        .prefix(&format!("{prefix}-{nanos:039}-"))
-        .tempfile_in(dir)?;
-    f.write_all(&bytes)?;
-    f.as_file().sync_all()?;
-    let (_, path) = f.keep().map_err(|e| CoreError::from(e.error))?;
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .starts_with(&format!("{prefix}-"))
-        })
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        fs::remove_file(old)?;
-    }
-    Ok(Some(path.to_string_lossy().into_owned()))
-}
 fn copy_tree_into(source: &Path, target: &Path) -> Result<(), CoreError> {
     copy_tree_into_inner(source, target, true)
 }
@@ -1695,31 +1675,6 @@ fn copy_tree_into_inner(source: &Path, target: &Path, skill_root: bool) -> Resul
         }
     }
     Ok(())
-}
-fn backup_skill_tree(dir: &Path, skill_dir: &Path) -> Result<Option<String>, CoreError> {
-    if fs::symlink_metadata(skill_dir).is_err() {
-        return Ok(None);
-    }
-    fs::create_dir_all(dir)?;
-    let prefix = hash(skill_dir.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let bucket = dir.join(format!("skill-{prefix}-{nanos:039}"));
-    copy_tree_into(skill_dir, &bucket)?;
-    let bucket_prefix = format!("skill-{prefix}-");
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&bucket_prefix))
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        let _ = fs::remove_dir_all(&old);
-    }
-    Ok(Some(bucket.to_string_lossy().into_owned()))
 }
 fn unique_sibling(parent: &Path, prefix: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()

@@ -10,7 +10,7 @@ export const MAX_RUST_FILE_LINES = 600;
  * ceiling; when it drops to the limit or below, delete the entry. Never add new entries.
  */
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
-	"crates/core/src/library.rs": 3221,
+	"crates/core/src/library.rs": 3176,
 	"src-tauri/src/tray.rs": 1863,
 	"crates/remote/src/remote_config.rs": 1893,
 	"src-tauri/src/commands/library.rs": 2568,
@@ -25,7 +25,6 @@ export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/claude-accounts/src/process.rs": 665,
 	"src-tauri/src/secret_store.rs": 607,
 	"crates/adapters/src/lib.rs": 1272,
-	"crates/core/src/domain.rs": 653,
 	"crates/core/src/projects.rs": 799,
 	"crates/remote/src/ssh.rs": 1025,
 	"src-tauri/src/commands/preferences.rs": 637,

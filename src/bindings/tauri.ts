@@ -1098,6 +1098,8 @@ export type SaveLibraryItemRequest_Deserialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets?: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256?: string | null,
 };
 
 export type SaveLibraryItemRequest_Serialize = {
@@ -1107,6 +1109,8 @@ export type SaveLibraryItemRequest_Serialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256: string | null,
 };
 
 export type SecretSpan = {

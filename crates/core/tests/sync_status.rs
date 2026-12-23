@@ -37,6 +37,7 @@ impl Env {
                 name: name.into(),
                 content: content.into(),
                 confirm_literal_secrets: None,
+                expected_sha256: None,
             },
         )
         .unwrap()
@@ -142,4 +143,34 @@ fn switching_a_symlink_to_a_copy_replaces_the_link() {
         env.save(Some(&id), category, "s", "v2");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "v1");
     }
+}
+
+#[test]
+fn saving_and_deleting_an_item_check_the_hash_and_keep_backups() {
+    let env = Env::new();
+    let id = env.save(None, ConfigCategory::Rules, "r", "v1");
+    let source = env.library.join("rules/r.md");
+    std::fs::write(&source, "edited elsewhere").unwrap();
+    let mut request = SaveLibraryItemRequest {
+        item_id: Some(id.clone()),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "r".into(),
+        content: "mine".into(),
+        confirm_literal_secrets: None,
+        expected_sha256: Some(agents_manager_core::library::content_sha256(b"v1")),
+    };
+    assert!(matches!(
+        save_item(&env.library, &request),
+        Err(agents_manager_core::error::CoreError::ExternalConflict)
+    ));
+    request.expected_sha256 = None;
+    save_item(&env.library, &request).unwrap();
+    agents_manager_core::library::delete_item(&env.library, &id).unwrap();
+    let mut saved: Vec<String> = std::fs::read_dir(env.library.join("backups"))
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    saved.sort();
+    assert_eq!(saved, ["edited elsewhere", "mine"]);
 }

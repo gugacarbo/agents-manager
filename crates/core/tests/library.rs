@@ -21,6 +21,7 @@ fn literal_secrets_require_confirmation() {
         name: "server".into(),
         content: r#"{"mcpServers":{"x":{"env":{"TOKEN":"literal"}}}}"#.into(),
         confirm_literal_secrets: Some(false),
+        expected_sha256: None,
     };
     assert!(library::save_item(tmp.path(), &req).is_err());
     assert!(library::list_items(tmp.path()).unwrap().is_empty());
@@ -40,6 +41,7 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
             name: "rule".into(),
             content: "hello".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -87,6 +89,7 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
             name: "my-skill".into(),
             content: "# Skill".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -170,6 +173,7 @@ fn create(
             name: "example".into(),
             content: content.into(),
             confirm_literal_secrets: Some(true),
+            expected_sha256: None,
         },
     )
     .unwrap()
@@ -600,6 +604,7 @@ fn source_dir_and_state_dir_stay_isolated() {
             name: "team-rule".into(),
             content: "# Always test".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -655,6 +660,7 @@ fn discovers_external_git_files_and_normalizes_toml_settings_without_duplicates(
             name: "Shared Rule".into(),
             content: "v1".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -782,6 +788,7 @@ fn per_agent_settings_are_stored_and_listed_separately() {
             name: "default".into(),
             content: r#"{"theme":"dark"}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -795,6 +802,7 @@ fn per_agent_settings_are_stored_and_listed_separately() {
             name: "default".into(),
             content: r#"{"model":"gpt-5"}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -952,6 +960,7 @@ fn empty_and_whitespace_json_targets_merge_cleanly_and_invalid_json_reports_path
             name: "playwright".into(),
             content: r#"{"mcpServers":{"playwright":{"command":"npx"}}}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1111,6 +1120,7 @@ fn index_source_path_outside_library_is_repaired_and_phantom_is_flagged_missing(
             name: "evil".into(),
             content: "inside-content".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1148,6 +1158,7 @@ fn index_source_path_outside_library_is_repaired_and_phantom_is_flagged_missing(
             name: "evil".into(),
             content: "inside-again".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1202,6 +1213,7 @@ fn save_rejects_source_path_escaping_via_symlinked_parent() {
             name: "evil".into(),
             content: "inside-content".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1576,6 +1588,7 @@ fn legacy_unlink_with_only_ssh_link_is_explicit_error_and_retains_link() {
             name: "scoped".into(),
             content: "body".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1656,6 +1669,7 @@ fn symlinked_root_skill_md_syncs_end_to_end_and_preview_carries_project_id() {
             name: "linked-sync".into(),
             content: "# Original".into(),
             confirm_literal_secrets: Some(true),
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1814,6 +1828,7 @@ fn corrupt_sync_state_is_quarantined_and_listing_starts_empty() {
             name: "survivor".into(),
             content: "body".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1931,6 +1946,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: name.into(),
         content: "body".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     let alpha = library::save_item(&lib, &mk("alpha")).unwrap();
     let beta = library::save_item(&lib, &mk("beta")).unwrap();
@@ -1942,6 +1958,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: "Alpha".into(),
         content: "body2".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     assert!(library::save_item(&lib, &dup).is_err());
     // Renaming to its own name (any case) still works.
@@ -1952,6 +1969,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: "ALPHA".into(),
         content: "body3".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     library::save_item(&lib, &own).unwrap();
 }
