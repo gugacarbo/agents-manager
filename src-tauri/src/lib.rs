@@ -190,7 +190,6 @@ fn configure_app<R: tauri::Runtime>(
         system_monitor::SystemMonitorStorage::open_in_memory()
             .unwrap_or_else(|_| system_monitor::SystemMonitorStorage::open_default())
     });
-    let recorder_state = std::sync::Arc::clone(&monitor_state);
     let recorder_storage = std::sync::Arc::clone(&monitor_storage);
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
@@ -231,10 +230,7 @@ fn configure_app<R: tauri::Runtime>(
                 }));
             if enable_tray {
                 tray::setup_tray(app)?;
-                spawn_system_monitor_recorder(
-                    std::sync::Arc::clone(&recorder_state),
-                    std::sync::Arc::clone(&recorder_storage),
-                );
+                system_monitor::recorder::spawn(std::sync::Arc::clone(&recorder_storage));
                 // Autostart is accessory: a failure (unwritable autostart dir,
                 // full disk) must not abort app startup.
                 if let Err(err) = commands::sync_autostart_with_preferences(app.handle()) {
@@ -246,35 +242,6 @@ fn configure_app<R: tauri::Runtime>(
             Ok(())
         })
         .invoke_handler(specta.invoke_handler())
-}
-
-fn spawn_system_monitor_recorder(
-    monitor_state: std::sync::Arc<system_monitor::SystemMonitorState>,
-    storage: std::sync::Arc<system_monitor::SystemMonitorStorage>,
-) {
-    let _ = std::thread::Builder::new()
-        .name("system-monitor-recorder".into())
-        .spawn(move || {
-            // Prime delta counters before the first persisted 5-second interval.
-            let initial_snapshot = monitor_state.snapshot();
-            tray::notify_system_monitor_snapshot(&initial_snapshot);
-            let mut sample_counter: u32 = 0;
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(5));
-                let now_ms = system_monitor::storage::now_ms();
-                let snapshot = monitor_state.snapshot();
-                tray::notify_system_monitor_snapshot(&snapshot);
-                if let Err(err) = storage.insert_snapshot(now_ms, &snapshot) {
-                    eprintln!("failed to record system monitor sample: {err}");
-                }
-                sample_counter = sample_counter.wrapping_add(1);
-                if sample_counter.is_multiple_of(60)
-                    && let Err(err) = storage.prune_expired(now_ms)
-                {
-                    eprintln!("failed to prune expired system monitor samples: {err}");
-                }
-            }
-        });
 }
 
 /// Works around a WebKitGTK/GTK bug where a transparent, undecorated window starts with a stale
