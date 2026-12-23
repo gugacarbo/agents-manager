@@ -427,21 +427,14 @@ impl CodexAccountsState {
     }
 
     pub fn refresh_one(&self, account_id: &str) -> Result<CodexAccount, String> {
-        self.refresh_one_inner(account_id, false)
+        self.refresh_one_shared(account_id, false)
     }
 
     /// Refreshes one account; `force` bypasses the automatic freshness window.
     /// The `refreshing` set already coalesces concurrent refreshes; this only
     /// reuses a snapshot fetched within the TTL by an automatic caller.
     pub fn refresh_one_forced(&self, account_id: &str) -> Result<CodexAccount, String> {
-        self.refresh_one_inner(account_id, true)
-    }
-
-    fn refresh_one_inner(&self, account_id: &str, force: bool) -> Result<CodexAccount, String> {
-        if !force {
-            return self.refresh_one_inner_fresh(account_id);
-        }
-        self.refresh_one_fetch(account_id)
+        self.refresh_one_shared(account_id, true)
     }
 
     fn refresh_one_fetch(&self, account_id: &str) -> Result<CodexAccount, String> {

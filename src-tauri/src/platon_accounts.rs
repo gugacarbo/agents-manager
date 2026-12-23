@@ -264,13 +264,21 @@ pub(crate) fn refresh_account_forced(account_id: &str) -> Result<PlatonAccount, 
 }
 
 fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount, String> {
-    let freshness_key = format!("platon:{account_id}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        return list_accounts()?
-            .into_iter()
-            .find(|item| item.id == account_id)
-            .ok_or_else(|| "Platon account was not found.".to_owned());
-    }
+    crate::quota_freshness::refresh(
+        &format!("platon:{account_id}"),
+        force,
+        || {
+            list_accounts()?
+                .into_iter()
+                .find(|item| item.id == account_id)
+                .ok_or_else(|| "Platon account was not found.".to_owned())
+        },
+        || fetch_account(account_id),
+        |account| account.error.is_none(),
+    )
+}
+
+fn fetch_account(account_id: &str) -> Result<PlatonAccount, String> {
     // Short lock: resolve account + previous session, then release for the
     // credential lookup and network fetch.
     let (account, previous) = {
@@ -332,13 +340,8 @@ fn refresh_account_inner(account_id: &str, force: bool) -> Result<PlatonAccount,
                     error: None,
                 },
             )?;
-            crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
-            // The freshness claim was recorded before the fetch; releasing
-            // it lets the next automatic refresh retry instead of silently
-            // reusing this failed attempt for the rest of the window.
-            crate::quota_freshness::invalidate(&freshness_key);
             save_session(
                 account_id,
                 SessionAccount {

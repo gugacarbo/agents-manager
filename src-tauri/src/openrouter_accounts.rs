@@ -308,15 +308,28 @@ fn refresh_with_inner(
     account_id: &str,
     force: bool,
 ) -> Result<OpenRouterAccount, String> {
-    let freshness_key = format!("openrouter:{account_id}:{store:?}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        let registry = read_registry_at(store)?;
-        let account = get_account(&registry, account_id)?;
-        let cache = session_cache()
-            .lock()
-            .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
-        return Ok(view_account(&account, cache.get(account_id)));
-    }
+    crate::quota_freshness::refresh(
+        &format!("openrouter:{account_id}:{store:?}"),
+        force,
+        || {
+            let registry = read_registry_at(store)?;
+            let account = get_account(&registry, account_id)?;
+            let cache = session_cache()
+                .lock()
+                .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;
+            Ok(view_account(&account, cache.get(account_id)))
+        },
+        || fetch_account(store, secrets, api, account_id),
+        |account| account.error.is_none(),
+    )
+}
+
+fn fetch_account(
+    store: &Path,
+    secrets: &dyn SecretIo,
+    api: &dyn OpenRouterApi,
+    account_id: &str,
+) -> Result<OpenRouterAccount, String> {
     // Short lock: resolve the account, then release it for the Secret
     // Service lookup and network fetch so other accounts stay responsive.
     let account = {
@@ -369,11 +382,8 @@ fn refresh_with_inner(
                     error: None,
                 },
             )?;
-            crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
-            // Release the claim so the next automatic refresh retries.
-            crate::quota_freshness::settle(&freshness_key, false);
             // The last successful snapshot stays cached next to the new
             // error, and the error is persisted so it survives a restart.
             save_session(

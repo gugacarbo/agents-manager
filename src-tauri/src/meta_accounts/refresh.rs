@@ -116,10 +116,20 @@ pub(super) fn refresh_with(
     account_id: &str,
     force: bool,
 ) -> Result<MetaAccount, String> {
-    let freshness_key = format!("meta:{account_id}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        return env.find(account_id);
-    }
+    crate::quota_freshness::refresh(
+        &format!("meta:{account_id}"),
+        force,
+        || env.find(account_id),
+        || fetch_quota(env, state, account_id),
+        |account| account.error.is_none(),
+    )
+}
+
+fn fetch_quota(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+) -> Result<MetaAccount, String> {
     // Read before the credential: a sign-in committed after this point makes
     // every write below of this refresh stale, so it is discarded.
     let generation = state.sign_in_generation(account_id);
@@ -127,7 +137,6 @@ pub(super) fn refresh_with(
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
     let fail = |message: String| -> Result<MetaAccount, String> {
-        crate::quota_freshness::settle(&freshness_key, false);
         let stale = previous.usage.is_some();
         let login_required = is_login_required_error(&message);
         let current = write_if_current(env, state, account_id, generation, |registry| {
@@ -280,7 +289,6 @@ pub(super) fn refresh_with(
                     if !current {
                         return env.find(account_id);
                     }
-                    crate::quota_freshness::record_success(&freshness_key);
                     env.find(account_id)
                 }
                 Err(message) => {
@@ -338,7 +346,6 @@ pub(super) fn refresh_with(
                     if !current {
                         return env.find(account_id);
                     }
-                    crate::quota_freshness::record_success(&freshness_key);
                     env.find(account_id)
                 }
                 Err(message) => fail(message),

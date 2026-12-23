@@ -47,6 +47,9 @@ seletor de cadastro.
   arquivo.
 - Listar contas nunca espera uma gravação no cofre em andamento: a lista mostra o último estado
   salvo.
+- Atualizações automáticas da mesma conta compartilham uma única consulta: quem chega com ela em
+  andamento espera o fim e recebe o resultado, inclusive o erro. Uma consulta que falha não conta
+  como recente.
 
 ## Edge cases
 
@@ -63,6 +66,7 @@ seletor de cadastro.
 | 9   | A lista salva de um provedor está corrompida                   | Guardar o arquivo sem sobrescrevê-lo, avisar o provedor e o caminho e seguir com a lista vazia              |
 | 10  | O usuário dispensa o aviso                                     | Ocultar o aviso também após reabrir o app e manter o arquivo guardado                                       |
 | 11  | Uma gravação no cofre aguarda o usuário                        | Listar as contas sem esperar por ela                                                                        |
+| 12  | Uma atualização automática chega com outra em andamento        | Esperar e devolver o resultado dela, sem nova consulta                                                      |
 
 ## Open questions
 
@@ -76,6 +80,7 @@ bun run test:e2e tests/e2e/codex-accounts.spec.ts # exit 0 — casos 1–3: nave
 bun run check                                     # exit 0 — análise estática, tipos e formatação Rust
 bun run check:guards                              # exit 0 — guardrails de arquitetura e interface
 cargo test -p agents-manager --lib account        # exit 0 — casos 9–11: quarentena, aviso e listagem
+cargo test -p agents-manager --lib freshness      # exit 0 — caso 12: atualização compartilhada
 python3 scripts/docs-check                        # exit 0 — integridade CASA
 ```
 
