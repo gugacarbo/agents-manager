@@ -877,6 +877,8 @@ fn refresh_with_inner(
             crate::quota_freshness::record_success(&freshness_key);
         }
         Err(error) => {
+            // Release the claim so the next automatic refresh retries.
+            crate::quota_freshness::settle(&freshness_key, false);
             // The last successful snapshot stays cached next to the new
             // error, and the error is persisted so it survives a restart.
             save_session(

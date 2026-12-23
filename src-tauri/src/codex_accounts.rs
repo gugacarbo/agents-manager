@@ -37,6 +37,7 @@ pub struct CodexIdentity {
 mod identity;
 mod login;
 mod orphans;
+mod refresh;
 mod removal;
 mod stdout;
 use identity::{IdentityMatch, compare_identity};
@@ -851,20 +852,6 @@ impl CodexAccountsState {
             return self.refresh_one_inner_fresh(account_id);
         }
         self.refresh_one_fetch(account_id)
-    }
-
-    fn refresh_one_inner_fresh(&self, account_id: &str) -> Result<CodexAccount, String> {
-        let key = format!("codex:{account_id}");
-        if !crate::quota_freshness::claim_automatic(&key) {
-            return self
-                .list()?
-                .into_iter()
-                .find(|item| item.id == account_id)
-                .ok_or_else(|| "The selected Codex account no longer exists.".to_owned());
-        }
-        let account = self.refresh_one_fetch(account_id)?;
-        crate::quota_freshness::record_success(&key);
-        Ok(account)
     }
 
     fn refresh_one_fetch(&self, account_id: &str) -> Result<CodexAccount, String> {

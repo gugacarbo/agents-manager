@@ -62,6 +62,16 @@ pub(crate) fn claim_automatic(key: &str) -> bool {
     true
 }
 
+/// Settles the claim taken by [`claim_automatic`]: a success keeps the window,
+/// a failure releases it so the next automatic caller retries.
+pub(crate) fn settle(key: &str, succeeded: bool) {
+    if succeeded {
+        record_success(key);
+    } else {
+        invalidate(key);
+    }
+}
+
 /// Forgets `key`, e.g. when its account or credential changes.
 pub(crate) fn invalidate(key: &str) {
     if let Ok(mut checks) = last_successful_checks().lock() {
@@ -83,5 +93,18 @@ mod tests {
         assert!(is_fresh(key));
         invalidate(key);
         assert!(!is_fresh(key));
+    }
+
+    #[test]
+    fn failed_automatic_refresh_releases_the_claim_for_a_retry() {
+        let key = "test:settle-failure";
+        invalidate(key);
+        assert!(claim_automatic(key));
+        assert!(!claim_automatic(key));
+        settle(key, false);
+        assert!(claim_automatic(key));
+        settle(key, true);
+        assert!(!claim_automatic(key));
+        invalidate(key);
     }
 }

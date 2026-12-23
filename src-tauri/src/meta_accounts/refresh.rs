@@ -49,6 +49,7 @@ pub(super) fn refresh_with(
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
     let fail = |message: String| -> Result<MetaAccount, String> {
+        crate::quota_freshness::settle(&freshness_key, false);
         let stale = previous.usage.is_some();
         let login_required = is_login_required_error(&message);
         let current = write_if_current(env, state, account_id, generation, |registry| {
