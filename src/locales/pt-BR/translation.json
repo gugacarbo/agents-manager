@@ -732,7 +732,12 @@
 		"serverenvkeyunique": "Servidor \"{{name}}\": as chaves de ambiente devem ser únicas.",
 		"structuredjsonnote": "Nota: salvamentos JSON estruturados preservam chaves desconhecidas, ordem das chaves e indentação detectada.",
 		"previewchanges": "Pré-visualizar alterações",
-		"switchtoraw": "Alternar para Raw"
+		"switchtoraw": "Alternar para Raw",
+		"jsonrootnotobject": "A raiz do JSON deve ser um objeto.",
+		"remotesaveconfirmed": "Gravação remota confirmada. Reabra o arquivo para editar novamente.",
+		"remotematchesdraft": "O conteúdo remoto atual é igual ao rascunho. O resultado da gravação anterior não foi confirmado.",
+		"remotedifferssdraft": "O conteúdo remoto atual é diferente do rascunho. Revise novamente antes de gravar.",
+		"remoteloadedpreserved": "Versão remota atual carregada; seu rascunho foi preservado."
 	},
 	"diff": {
 		"changesfromoriginal": "Alterações em relação ao original",
@@ -770,7 +775,16 @@
 		"somesshaliasesmaybemissing": "Alguns alias SSH podem estar faltando: {{warnings}}",
 		"editsshenvironment": "Editar ambiente SSH",
 		"sshenvironment": "Ambiente SSH",
-		"agentdetectionstatus": "{{name}}: {{status}}"
+		"agentdetectionstatus": "{{name}}: {{status}}",
+		"validation": {
+			"displayname": "Informe um nome de exibição.",
+			"alias": "Informe um alias válido, sem espaços nem hífen no início.",
+			"hostuser": "Informe um host e um usuário válidos, sem espaços nem hífen no início.",
+			"port": "Informe uma porta entre 1 e 65535.",
+			"sshconnect": "Não foi possível conectar ao ambiente SSH."
+		},
+		"removeconfirmdescription": "Remover {{name}} deste aplicativo? O servidor não será alterado.",
+		"confirmremoval": "Confirmar remoção"
 	},
 	"library": {
 		"confirmdeletion": "Confirmar exclusão",

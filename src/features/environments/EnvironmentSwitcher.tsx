@@ -165,8 +165,10 @@ export function EnvironmentSwitcher({ children }: { children: ReactNode }) {
 						if (!open) setRemoving(null);
 					}}
 					title={t("environments.removesshenvironment")}
-					description={`Remove ${removing.name} from this app? The server will not be changed.`}
-					confirmLabel="Confirm removal"
+					description={t("environments.removeconfirmdescription", {
+						name: removing.name,
+					})}
+					confirmLabel={t("environments.confirmremoval")}
 					variant="destructive"
 					onConfirm={remove}
 				/>

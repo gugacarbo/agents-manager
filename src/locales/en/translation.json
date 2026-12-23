@@ -732,7 +732,12 @@
 		"serverenvkeyunique": "Server \"{{name}}\": env keys must be unique.",
 		"structuredjsonnote": "Note: structured JSON saves preserve unknown keys, key order and detected indentation.",
 		"previewchanges": "Preview changes",
-		"switchtoraw": "Switch to Raw"
+		"switchtoraw": "Switch to Raw",
+		"jsonrootnotobject": "JSON root must be an object.",
+		"remotesaveconfirmed": "Remote save confirmed. Reopen the file to edit again.",
+		"remotematchesdraft": "The current remote content matches the draft. The previous save result was not confirmed.",
+		"remotedifferssdraft": "The current remote content differs from the draft. Review again before saving.",
+		"remoteloadedpreserved": "Loaded the current remote version; your draft is preserved."
 	},
 	"diff": {
 		"changesfromoriginal": "Changes from original",
@@ -770,7 +775,16 @@
 		"somesshaliasesmaybemissing": "Some SSH aliases may be missing: {{warnings}}",
 		"editsshenvironment": "Edit SSH environment",
 		"sshenvironment": "SSH environment",
-		"agentdetectionstatus": "{{name}}: {{status}}"
+		"agentdetectionstatus": "{{name}}: {{status}}",
+		"validation": {
+			"displayname": "Enter a display name.",
+			"alias": "Enter a valid alias without whitespace or a leading hyphen.",
+			"hostuser": "Enter a valid host and user without whitespace or a leading hyphen.",
+			"port": "Enter a port between 1 and 65535.",
+			"sshconnect": "Could not connect to the SSH environment."
+		},
+		"removeconfirmdescription": "Remove {{name}} from this app? The server will not be changed.",
+		"confirmremoval": "Confirm removal"
 	},
 	"library": {
 		"confirmdeletion": "Confirm deletion",
