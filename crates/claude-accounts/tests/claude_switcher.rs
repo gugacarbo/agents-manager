@@ -448,7 +448,7 @@ fn sync_sessions_handles_deleted_cli_session_aliases_and_mtimes() {
     write_session("a", "oa", "tie", "cli-tie", 500, 2000, "Tie Newer Mtime");
     write_session("b", "ob", "tie", "cli-tie", 500, 1000, "Tie Older Mtime");
 
-    let written = sync_sessions(&root, "b", "ob").unwrap();
+    let written = sync_sessions(&root, "b", "ob", &mut Vec::new()).unwrap();
     // Expect: one, two (newer activity), tie (newer mtime) = 3. `alias_b` skipped due to `cli-shared` identity!
     assert_eq!(written, 3);
 
@@ -474,7 +474,7 @@ fn sync_sessions_handles_deleted_cli_session_aliases_and_mtimes() {
     );
 
     // Second sync writes nothing.
-    assert_eq!(sync_sessions(&root, "b", "ob").unwrap(), 0);
+    assert_eq!(sync_sessions(&root, "b", "ob", &mut Vec::new()).unwrap(), 0);
 
     // Archived index sync.
     write_file(
@@ -506,7 +506,7 @@ fn sync_spaces_strips_org_bound_keys_and_tracks_deletions() {
         br#"{"spaces":[{"id":"sp-1","name":"Old Alpha","updatedAt":100,"projects":["b-proj"],"migration":{"b":1}}]}"#,
     );
 
-    let written = sync_spaces(&root, "b", "ob", &seen).unwrap();
+    let written = sync_spaces(&root, "b", "ob", &seen, &mut Vec::new()).unwrap();
     assert_eq!(written, 2);
 
     let b_spaces: serde_json::Value =
@@ -528,14 +528,17 @@ fn sync_spaces_strips_org_bound_keys_and_tracks_deletions() {
         &root.join("b").join("ob").join("spaces.json"),
         br#"{"spaces":[{"id":"sp-1","name":"Alpha","updatedAt":200,"projects":["b-proj"]}]}"#,
     );
-    let written_again = sync_spaces(&root, "b", "ob", &seen).unwrap();
+    let written_again = sync_spaces(&root, "b", "ob", &seen, &mut Vec::new()).unwrap();
     assert_eq!(written_again, 0);
     let b_after: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("b").join("ob").join("spaces.json")).unwrap())
             .unwrap();
     assert_eq!(b_after["spaces"].as_array().unwrap().len(), 1);
     // A third sync must still not bring the deleted sp-2 back.
-    assert_eq!(sync_spaces(&root, "b", "ob", &seen).unwrap(), 0);
+    assert_eq!(
+        sync_spaces(&root, "b", "ob", &seen, &mut Vec::new()).unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -614,7 +617,7 @@ fn ssh_import_fetches_caches_failed_hosts_writes_and_tidies_superseded() {
         &target_dir.join("archived-sessions.idx"),
         br#"{"v":1,"archived":["local_sess-down"]}"#,
     );
-    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[]).unwrap();
+    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[], &mut Vec::new());
     assert_eq!(moved, vec![target_dir.clone()]);
     assert!(!target_dir.join("local_sess-down.json").exists());
     assert!(
@@ -625,7 +628,14 @@ fn ssh_import_fetches_caches_failed_hosts_writes_and_tidies_superseded() {
             .exists()
     );
 
-    tidy_chats(&sessions, &superseded_dir, "acc-a", "org-a", &[]).unwrap();
+    tidy_chats(
+        &sessions,
+        &superseded_dir,
+        "acc-a",
+        "org-a",
+        &[],
+        &mut Vec::new(),
+    );
     let idx: serde_json::Value =
         serde_json::from_slice(&fs::read(target_dir.join("archived-sessions.idx")).unwrap())
             .unwrap();
@@ -695,7 +705,14 @@ fn ssh_import_skips_and_retires_chats_whose_remote_cwd_is_gone() {
     assert!(target_dir.join("local_sess-ok.json").exists());
     assert!(!target_dir.join("local_sess-new.json").exists());
 
-    tidy_chats(&sessions, &superseded_dir, "acc-a", "org-a", &chats).unwrap();
+    tidy_chats(
+        &sessions,
+        &superseded_dir,
+        "acc-a",
+        "org-a",
+        &chats,
+        &mut Vec::new(),
+    );
     assert!(!target_dir.join("local_sess-gone.json").exists());
     assert!(
         superseded_dir
@@ -737,7 +754,7 @@ fn ssh_import_keeps_one_chat_per_remote_worktree() {
         br#"{"sessionId":"local_other-host","cliSessionId":"other-host","cwd":"/srv/r/.claude/worktrees/wt-imp","lastActivityAt":1,"sshConfig":{"sshHost":"otherbox"}}"#,
     );
 
-    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[]).unwrap();
+    let moved = remove_superseded_ssh_chats(&sessions, &superseded_dir, &[], &mut Vec::new());
     assert_eq!(moved, vec![dir_a.clone()]);
     assert!(dir_a.join("local_native.json").exists());
     assert!(!dir_a.join("local_cli-native-old.json").exists());

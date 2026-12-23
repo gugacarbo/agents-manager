@@ -190,6 +190,8 @@ mod tests {
             last_switch_at: None,
             desktop_running: false,
             persist_failed: false,
+            relaunch_failed: false,
+            sync_issues: vec![],
         };
 
         publish_switcher_state(app.handle(), &state);
@@ -257,6 +259,8 @@ mod tests {
             last_switch_at: Some("2026-12-01T12:00:00Z".into()),
             desktop_running: false,
             persist_failed: false,
+            relaunch_failed: false,
+            sync_issues: vec![],
         };
 
         let ok_response = InvokeResponse::from(Ok::<_, SwitcherError>(view));

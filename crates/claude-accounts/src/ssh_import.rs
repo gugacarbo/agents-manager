@@ -1,7 +1,5 @@
 use crate::desktop::{create_private_dir_all, write_file_atomic};
-use crate::sessions::{
-    account_org_dirs, prior_cli_sessions, read_session_index, sync_archived_index,
-};
+use crate::sessions::{account_org_dirs, prior_cli_sessions, read_session_index};
 use agents_manager_core::host_command::HostCommandExt;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -661,6 +659,9 @@ fn build_ssh_record(chat: &SshChat, first: DateTime<Utc>, now: DateTime<Utc>) ->
     serde_json::Value::Object(map)
 }
 
+mod tidy;
+pub use tidy::{remove_superseded_ssh_chats, tidy_chats};
+
 /// One `local_*.json` entry that points at an SSH host.
 struct SshRecord {
     path: PathBuf,
@@ -775,101 +776,6 @@ fn newer_record(a: &SshRecord, b: &SshRecord) -> bool {
         Some(std::cmp::Ordering::Less) => false,
         _ => a.name > b.name,
     }
-}
-
-fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::Result<()> {
-    let rel = path
-        .strip_prefix(sessions_root)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let dst = backup_dir.join(rel);
-    if let Some(parent) = dst.parent() {
-        create_private_dir_all(parent)?;
-    }
-    if let Err(err) = fs::rename(path, &dst) {
-        let data = fs::read(path)?;
-        write_file_atomic(&dst, &data)?;
-        fs::remove_file(path).map_err(|_| err)?;
-    }
-    Ok(())
-}
-
-/// Moves SSH-imported session entries that duplicate or cannot resume another chat into
-/// `backup_dir` (preserving `<account>/<org>/` structure). Returns modified folders.
-///
-/// An imported entry (`local_<cli>.json` with `sshConfig`) is removed when:
-/// - another chat lists its CLI session as a prior one;
-/// - a native Desktop chat, or a more recent imported one, in the same folder uses the same
-///   remote worktree (the same Desktop chat seen through several transcripts);
-/// - the latest scan of its host reported its working directory as gone (`stale`).
-///
-/// Native Desktop entries are never touched.
-pub fn remove_superseded_ssh_chats(
-    sessions_root: &Path,
-    backup_dir: &Path,
-    stale: &[SshChat],
-) -> io::Result<Vec<PathBuf>> {
-    let dirs = account_org_dirs(sessions_root);
-
-    let mut prior = HashSet::new();
-    for dir in &dirs {
-        for path in session_entry_paths(dir) {
-            for id in prior_cli_sessions(&path) {
-                prior.insert(id);
-            }
-        }
-    }
-    let stale: HashSet<(&str, &str)> = stale
-        .iter()
-        .filter(|chat| chat.stale)
-        .map(|chat| (chat.host.as_str(), chat.session.as_str()))
-        .collect();
-
-    let mut changed = Vec::new();
-    for dir in dirs {
-        let records = read_ssh_records(&dir);
-        let mut moved_any = false;
-        for record in &records {
-            if !record.imported {
-                continue;
-            }
-            let duplicate = record.worktree.as_ref().is_some_and(|worktree| {
-                records.iter().any(|other| {
-                    other.name != record.name
-                        && other.host == record.host
-                        && other.worktree.as_ref() == Some(worktree)
-                        && (!other.imported || newer_record(other, record))
-                })
-            });
-            let is_stale = stale.contains(&(record.host.as_str(), record.cli.as_str()));
-            if !(prior.contains(&record.cli) || duplicate || is_stale) {
-                continue;
-            }
-            move_to_backup(sessions_root, backup_dir, &record.path)?;
-            moved_any = true;
-        }
-        if moved_any {
-            changed.push(dir);
-        }
-    }
-    Ok(changed)
-}
-
-/// Moves superseded SSH chats out and syncs `archived-sessions.idx` for affected directories.
-pub fn tidy_chats(
-    sessions_root: &Path,
-    superseded_dir: &Path,
-    account: &str,
-    org: &str,
-    stale: &[SshChat],
-) -> io::Result<()> {
-    let mut dirs = remove_superseded_ssh_chats(sessions_root, superseded_dir, stale)?;
-    dirs.push(sessions_root.join(account).join(org));
-    dirs.sort();
-    dirs.dedup();
-    for dir in dirs {
-        sync_archived_index(&dir)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

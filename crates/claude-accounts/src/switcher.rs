@@ -4,7 +4,6 @@ use crate::desktop::{
 };
 use crate::problem::AccountProblem;
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
-use crate::sessions::sync_sessions;
 use crate::snapshots::{
     backup, clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
     snapshot_account,
@@ -12,11 +11,7 @@ use crate::snapshots::{
 use crate::source::{
     AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
 };
-use crate::spaces::sync_spaces;
-use crate::ssh_import::{
-    SshRunner, fetch_ssh_chats, keep_failed_hosts, load_ssh_cache, save_ssh_cache, tidy_chats,
-    write_ssh_chats,
-};
+use crate::ssh_import::SshRunner;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -25,9 +20,10 @@ mod discovery;
 mod journal;
 mod quotas;
 mod removal;
-mod rollback;
+mod sync;
 
-use rollback::{MutationSnapshot, prune_quarantine_buckets};
+pub use sync::{SyncIssue, SyncIssueCode};
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, TryLockError};
@@ -47,12 +43,6 @@ const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
 /// The tray loop and the automatic quota queries share one fetch per account
 /// instead of duplicating upstream calls when both fire in the same minute.
 const AUTO_REFRESH_FRESH_TTL: Duration = Duration::from_secs(60);
-/// Rollback-quarantine buckets kept under `backups/rollback-quarantine/`.
-/// Pruning drops older buckets even when they hold a user's quarantined
-/// rescue file — that rescue is lost past this bound, deliberately kept
-/// conservative (10) so quarantine cannot grow without limit.
-const QUARANTINE_KEEP_BUCKETS: usize = 10;
-
 #[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUsage {
@@ -118,7 +108,12 @@ pub struct SwitcherStateView {
     pub ssh_import: bool,
     pub last_switch_at: Option<String>,
     pub desktop_running: bool,
+    /// The action took effect but the app could not save its own state.
     pub persist_failed: bool,
+    /// The action took effect but Claude Desktop could not be reopened.
+    pub relaunch_failed: bool,
+    /// Chats or projects the last switch or import could not synchronise.
+    pub sync_issues: Vec<SyncIssue>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Type, PartialEq, Eq)]
@@ -305,18 +300,6 @@ impl ClaudeDesktopSwitcher {
         self.store_dir.join("backups")
     }
 
-    fn spaces_seen_path(&self) -> PathBuf {
-        self.store_dir.join("spaces-seen.json")
-    }
-
-    fn ssh_cache_path(&self) -> PathBuf {
-        self.store_dir.join("ssh-chats.json")
-    }
-
-    fn superseded_dir(&self) -> PathBuf {
-        self.store_dir.join("superseded-chats")
-    }
-
     fn now(&self) -> SystemTime {
         (self.clock)()
     }
@@ -496,6 +479,8 @@ impl ClaudeDesktopSwitcher {
             last_switch_at: state.last_switch_at.clone(),
             desktop_running: self.desktop_running(),
             persist_failed: false,
+            relaunch_failed: false,
+            sync_issues: Vec::new(),
         }
     }
 
@@ -541,136 +526,24 @@ impl ClaudeDesktopSwitcher {
         self.process.start(exe, &launch.args).map_err(Into::into)
     }
 
-    fn run_ssh_fetch(&self, timeout: Duration) {
-        let (fresh, failed) = fetch_ssh_chats(
-            &*self.ssh,
-            self.desktop.dir(),
-            &self.desktop.sessions_dir(),
-            timeout,
-        );
-        let merged = if failed.is_empty() {
-            fresh
-        } else {
-            let cached = load_ssh_cache(&self.ssh_cache_path()).unwrap_or_default();
-            keep_failed_hosts(fresh, &cached, &failed)
-        };
-        let _ = save_ssh_cache(&self.ssh_cache_path(), &merged);
-    }
-
-    fn sync_target_chats(&self, account: &PersistedAccount) -> Result<(), SwitcherError> {
-        if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
-            return Err(SwitcherError::InvalidConfig);
-        }
-        sync_sessions(
-            &self.desktop.sessions_dir(),
-            &account.uuid,
-            &account.org_uuid,
-        )
-        .map_err(|_| SwitcherError::StorageUnavailable)?;
-        sync_spaces(
-            &self.desktop.spaces_dir(),
-            &account.uuid,
-            &account.org_uuid,
-            &self.spaces_seen_path(),
-        )
-        .map_err(|_| SwitcherError::StorageUnavailable)?;
-        Ok(())
-    }
-
-    fn import_ssh_and_tidy(
-        &self,
-        ssh_import: bool,
-        account: &PersistedAccount,
-    ) -> Result<(), SwitcherError> {
-        if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
-            return Err(SwitcherError::InvalidConfig);
-        }
-        let chats = if ssh_import {
-            load_ssh_cache(&self.ssh_cache_path()).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        if !chats.is_empty() {
-            let now_dt: DateTime<Utc> = self.now().into();
-            write_ssh_chats(
-                &self.desktop.sessions_dir(),
-                &account.uuid,
-                &account.org_uuid,
-                &chats,
-                now_dt,
-            )
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
-        }
-        tidy_chats(
-            &self.desktop.sessions_dir(),
-            &self.superseded_dir(),
-            &account.uuid,
-            &account.org_uuid,
-            &chats,
-        )
-        .map_err(|_| SwitcherError::StorageUnavailable)?;
-        Ok(())
-    }
-
-    /// Captures the session/space files a switch or import may overwrite, so
-    /// a failed mutation can undo those side effects along with the backup.
-    fn snapshot_mutation_side_effects(
-        &self,
-        account: &PersistedAccount,
-    ) -> Result<MutationSnapshot, SwitcherError> {
-        // Stamp the capture before reading anything: files that appear after
-        // this instant were not captured and must never be deleted on
-        // rollback (they are quarantined instead, see MutationSnapshot).
-        let captured_at = SystemTime::now();
-        let captured_ms = captured_at
-            .duration_since(UNIX_EPOCH)
-            .map(|age| age.as_millis())
-            .unwrap_or_default();
-        let quarantine_root = self.backups_dir().join("rollback-quarantine");
-        // Bound quarantine growth at capture time (best effort: a prune
-        // failure must not abort the mutation before it even starts).
-        let _ = prune_quarantine_buckets(&quarantine_root, QUARANTINE_KEEP_BUCKETS);
-        let mut snapshot = MutationSnapshot {
-            captured_at,
-            quarantine_dir: Some(
-                quarantine_root.join(format!("{captured_ms}-{}", std::process::id())),
-            ),
-            ..MutationSnapshot::default()
-        };
-        if !is_valid_account_id(&account.uuid) || !is_valid_account_id(&account.org_uuid) {
-            // Never resolve (or later recreate) paths from untrusted ids.
-            return Ok(snapshot);
-        }
-        for root in [self.desktop.sessions_dir(), self.desktop.spaces_dir()] {
-            let dir = root.join(&account.uuid).join(&account.org_uuid);
-            snapshot.capture_dir(dir);
-        }
-        let seen = self.spaces_seen_path();
-        snapshot.files.insert(seen.clone(), fs::read(&seen).ok());
-        Ok(snapshot)
-    }
-
-    /// Restores the sign-in backup and any captured session/space files,
-    /// then relaunches Desktop. A restore failure is reported distinctly
+    /// Restores the sign-in backup, then relaunches Desktop. A restore failure is reported distinctly
     /// ([`SwitcherError::RollbackFailed`]) instead of being swallowed.
     fn rollback_mutation(
         &self,
         backup_dir: &Path,
         launch: &DesktopLaunch,
         fallback_exe: Option<&Path>,
-        snapshot: Option<&MutationSnapshot>,
     ) -> Result<(), SwitcherError> {
         // Never restore over an open Desktop; the journal recovers once it closes.
         let closed = self.ensure_desktop_quit();
         closed.map_err(|_| SwitcherError::RollbackFailed)?;
         let restored = restore_backup(&self.desktop, backup_dir);
-        let side_restored = snapshot.map_or(Ok(()), MutationSnapshot::restore);
         if restored.is_ok() {
             let _ = self.clear_journal();
         }
         // Relaunch even when the restore failed so Desktop is not stranded.
         let _ = self.restart_desktop(launch, fallback_exe);
-        if restored.is_err() || side_restored.is_err() {
+        if restored.is_err() {
             return Err(SwitcherError::RollbackFailed);
         }
         Ok(())
@@ -716,7 +589,7 @@ impl ClaudeDesktopSwitcher {
         })();
 
         if let Err(err) = mutation {
-            return match self.rollback_mutation(&bk, &launch, state.app_exe.as_deref(), None) {
+            return match self.rollback_mutation(&bk, &launch, state.app_exe.as_deref()) {
                 Ok(()) => Err(err),
                 Err(rollback_err) => Err(rollback_err),
             };
@@ -724,10 +597,14 @@ impl ClaudeDesktopSwitcher {
 
         // The mutation is already effective; a relaunch failure leaves
         // Desktop closed but must not be reported as a failed switch.
-        let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
+        let relaunch_failed = self
+            .restart_desktop(&launch, state.app_exe.as_deref())
+            .is_err();
         let active = self.read_active_account()?;
         self.record_active_without_sign_in(active.as_deref());
-        Ok(self.build_view(&state, active.as_deref()))
+        let mut view = self.build_view(&state, active.as_deref());
+        view.relaunch_failed = relaunch_failed;
+        Ok(view)
     }
 
     /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
@@ -744,6 +621,10 @@ impl ClaudeDesktopSwitcher {
             .find(|a| a.uuid == account_id)
             .cloned()
             .ok_or(SwitcherError::AccountNotFound)?;
+        // The ids name folders the sync writes to after the sign-in is committed.
+        if !is_valid_account_id(&target.uuid) || !is_valid_account_id(&target.org_uuid) {
+            return Err(SwitcherError::InvalidConfig);
+        }
 
         let current_active = self.read_active_account()?;
         if current_active.as_deref() == Some(account_id) {
@@ -765,9 +646,12 @@ impl ClaudeDesktopSwitcher {
         }
 
         self.settle_sign_in();
-        if state.ssh_import {
-            self.run_ssh_fetch(SSH_SWITCH_WAIT);
-        }
+        let mut issues = Vec::new();
+        let ssh_chats = if state.ssh_import {
+            self.run_ssh_fetch(SSH_SWITCH_WAIT, &mut issues)
+        } else {
+            Vec::new()
+        };
 
         let launch = self.process.restart_launch();
         if let Some(ref exe) = launch.exe {
@@ -781,13 +665,12 @@ impl ClaudeDesktopSwitcher {
         let bk = backup(&self.desktop, &self.backups_dir())
             .map_err(|_| SwitcherError::StorageUnavailable);
         let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-        let snapshot = self.snapshot_mutation_side_effects(&target);
-        let snapshot = self.relaunch_on_err(&launch, state.app_exe.as_deref(), snapshot)?;
 
         self.requit_desktop(&launch, state.app_exe.as_deref())?;
-        let mutation = (|| -> Result<(), SwitcherError> {
+        let mutation = (|| -> Result<bool, SwitcherError> {
             let active = self.read_active_account()?;
-            if active.as_deref() != Some(account_id) {
+            let changed = active.as_deref() != Some(account_id);
+            if changed {
                 if let Some(ref prev) = active {
                     if !is_registered(&state, prev) {
                         return Err(SwitcherError::InvalidConfig);
@@ -798,42 +681,36 @@ impl ClaudeDesktopSwitcher {
                 self.begin_journal(&bk, Some(account_id))?;
                 restore_profile(&self.desktop, &self.profile_dir(account_id))
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
-                self.sync_target_chats(&target)?;
-                self.import_ssh_and_tidy(state.ssh_import, &target)?;
             }
-            self.commit_journal()
+            self.commit_journal()?;
+            Ok(changed)
         })();
 
-        if let Err(err) = mutation {
-            return match self.rollback_mutation(
-                &bk,
-                &launch,
-                state.app_exe.as_deref(),
-                Some(&snapshot),
-            ) {
-                Ok(()) => Err(err),
-                Err(rollback_err) => Err(rollback_err),
-            };
+        let changed = match mutation {
+            Ok(changed) => changed,
+            Err(err) => {
+                return match self.rollback_mutation(&bk, &launch, state.app_exe.as_deref()) {
+                    Ok(()) => Err(err),
+                    Err(rollback_err) => Err(rollback_err),
+                };
+            }
+        };
+
+        // The sign-in is committed: chats are best effort and never undo it.
+        if changed {
+            self.sync_chats(&target, &ssh_chats, &mut issues);
         }
 
         state.last_switch_at = Some(format_rfc3339(self.now()));
         let persist_result = self.save_state(&state);
 
-        // The switch is already effective in the Desktop directory. A
-        // relaunch failure leaves Desktop closed but is not a failed
-        // switch; a persist failure is retried after relaunching via the
-        // persisted executable and only then reported.
-        let restart_result = self.restart_desktop(&launch, state.app_exe.as_deref());
-        if persist_result.is_err() {
-            // Desktop was relaunched with the new account: the switch is
-            // effective even if persisting state keeps failing. Report the
-            // consistent view (desktop_running republished by build_view)
-            // instead of an error for a completed switch. One retry was
-            // already attempted implicitly by the save below after refresh.
-            let _ = self.save_state(&state);
-        }
-        let _ = restart_result;
-        let persist_failed = self.save_state(&state).is_err();
+        // The switch is already effective in the Desktop directory: neither a
+        // relaunch nor a persist failure makes it a failed switch. Persisting
+        // is retried after relaunching and only then reported.
+        let relaunch_failed = self
+            .restart_desktop(&launch, state.app_exe.as_deref())
+            .is_err();
+        let persist_failed = persist_result.is_err() && self.save_state(&state).is_err();
 
         let active = self.read_active_account()?;
         self.record_active_without_sign_in(active.as_deref());
@@ -847,85 +724,9 @@ impl ClaudeDesktopSwitcher {
         self.record_active_without_sign_in(active.as_deref());
         let mut view = self.build_view(&state, active.as_deref());
         view.persist_failed = persist_failed;
+        view.relaunch_failed = relaunch_failed;
+        view.sync_issues = issues;
         Ok(view)
-    }
-
-    /// Syncs sessions, spaces, and optional SSH chats into the currently signed-in account.
-    pub fn import_chats(&self) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        self.settle_interrupted()?;
-        let mut state = self.load_state()?;
-
-        self.settle_sign_in();
-        if state.ssh_import {
-            self.run_ssh_fetch(SSH_IMPORT_WAIT);
-        }
-
-        let launch = self.process.restart_launch();
-        if let Some(ref exe) = launch.exe {
-            state.app_exe = Some(exe.clone());
-            self.save_state(&state)?;
-        }
-
-        self.quit_desktop()?;
-        self.clear_signed_in_at();
-
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-        let snapshot = self
-            .read_active_account()
-            .ok()
-            .flatten()
-            .and_then(|active| {
-                state
-                    .accounts
-                    .iter()
-                    .find(|account| account.uuid == active)
-                    .cloned()
-            })
-            .and_then(|acct| self.snapshot_mutation_side_effects(&acct).ok());
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
-        let mutation = (|| -> Result<(), SwitcherError> {
-            let active = self
-                .read_active_account()?
-                .ok_or(SwitcherError::Unauthenticated)?;
-            if !is_valid_account_id(&active) {
-                return Err(SwitcherError::InvalidConfig);
-            }
-            let acct = state
-                .accounts
-                .iter()
-                .find(|a| a.uuid == active)
-                .cloned()
-                .ok_or(SwitcherError::AccountNotFound)?;
-            if !is_valid_account_id(&acct.uuid) || !is_valid_account_id(&acct.org_uuid) {
-                return Err(SwitcherError::InvalidConfig);
-            }
-            save_profile_for(&self.desktop, &self.profile_dir(&active), &active)
-                .map_err(|_| SwitcherError::StorageUnavailable)?;
-            self.sync_target_chats(&acct)?;
-            self.import_ssh_and_tidy(state.ssh_import, &acct)?;
-            Ok(())
-        })();
-
-        if let Err(err) = mutation {
-            return match self.rollback_mutation(
-                &bk,
-                &launch,
-                state.app_exe.as_deref(),
-                snapshot.as_ref(),
-            ) {
-                Ok(()) => Err(err),
-                Err(rollback_err) => Err(rollback_err),
-            };
-        }
-
-        // Import is already effective; a relaunch failure is not a failure.
-        let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
-        let active = self.read_active_account()?;
-        Ok(self.build_view(&state, active.as_deref()))
     }
 
     /// Enables or disables automatic SSH chat discovery during switches and imports.

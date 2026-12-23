@@ -3,7 +3,7 @@ use crate::sessions::account_org_dirs;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ORG_BOUND_SPACE_KEYS: [&str; 2] = ["projects", "migration"];
 
@@ -12,8 +12,16 @@ type SpaceFile = serde_json::Map<String, serde_json::Value>;
 
 /// Copies projects (`spaces.json`) from every other `<account>/<org>` folder into the
 /// target account's `spaces.json`, stripping `projects` and `migration` on new copies
-/// and tracking deleted projects in `seen_path` (`spaces-seen.json`).
-pub fn sync_spaces(root: &Path, account: &str, org: &str, seen_path: &Path) -> io::Result<usize> {
+/// and tracking deleted projects in `seen_path` (`spaces-seen.json`). Files that cannot be
+/// read or written are never replaced and are listed in `failed`; a corrupt target or
+/// deletion record stops the merge.
+pub fn sync_spaces(
+    root: &Path,
+    account: &str,
+    org: &str,
+    seen_path: &Path,
+    failed: &mut Vec<PathBuf>,
+) -> io::Result<usize> {
     let target_dir = root.join(account).join(org);
     let target_path = target_dir.join("spaces.json");
 
@@ -25,8 +33,14 @@ pub fn sync_spaces(root: &Path, account: &str, org: &str, seen_path: &Path) -> i
             continue;
         }
         let path = dir.join("spaces.json");
-        let Ok((_, spaces)) = read_spaces(&path) else {
-            continue;
+        let spaces = match read_spaces(&path) {
+            Ok((_, spaces)) => spaces,
+            Err(err) => {
+                if err.kind() != io::ErrorKind::NotFound {
+                    failed.push(path);
+                }
+                continue;
+            }
         };
         for sp in spaces {
             let id = space_id(&sp);
@@ -46,11 +60,18 @@ pub fn sync_spaces(root: &Path, account: &str, org: &str, seen_path: &Path) -> i
     let (mut file, mut spaces) = match read_spaces(&target_path) {
         Ok(res) => res,
         Err(err) if err.kind() == io::ErrorKind::NotFound => (SpaceFile::new(), Vec::new()),
-        Err(err) => return Err(err),
+        Err(_) => {
+            failed.push(target_path);
+            return Ok(0);
+        }
     };
 
     let key = format!("{account}/{org}");
-    let mut seen = read_seen(seen_path);
+    // Without the deletion record a deleted project would come back.
+    let Ok(mut seen) = read_seen(seen_path) else {
+        failed.push(seen_path.to_path_buf());
+        return Ok(0);
+    };
     let had: HashSet<String> = seen.get(&key).into_iter().flatten().cloned().collect();
     let mut index: HashMap<String, usize> = spaces
         .iter()
@@ -88,15 +109,22 @@ pub fn sync_spaces(root: &Path, account: &str, org: &str, seen_path: &Path) -> i
         file.insert("spaces".to_owned(), list);
         let data = serde_json::to_vec_pretty(&file)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        create_private_dir_all(&target_dir)?;
-        write_file_atomic(&target_path, &data)?;
+        if create_private_dir_all(&target_dir)
+            .and_then(|()| write_file_atomic(&target_path, &data))
+            .is_err()
+        {
+            failed.push(target_path);
+            return Ok(0);
+        }
     }
 
     // Keep every id ever synced so a deleted space is not re-created later.
     let mut ids = had;
     ids.extend(spaces.iter().map(space_id));
     seen.insert(key, ids.into_iter().collect());
-    write_seen(seen_path, &seen)?;
+    if write_seen(seen_path, &seen).is_err() {
+        failed.push(seen_path.to_path_buf());
+    }
     Ok(written)
 }
 
@@ -146,11 +174,14 @@ fn refresh_space(dst: &Space, src: &Space) -> Space {
     out
 }
 
-fn read_seen(path: &Path) -> HashMap<String, Vec<String>> {
-    fs::read(path)
-        .ok()
-        .and_then(|data| serde_json::from_slice(&data).ok())
-        .unwrap_or_default()
+fn read_seen(path: &Path) -> io::Result<HashMap<String, Vec<String>>> {
+    match fs::read(path) {
+        Ok(data) => {
+            serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(err) => Err(err),
+    }
 }
 
 fn write_seen(path: &Path, seen: &HashMap<String, Vec<String>>) -> io::Result<()> {

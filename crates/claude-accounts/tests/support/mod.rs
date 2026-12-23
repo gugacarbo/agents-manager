@@ -1,3 +1,5 @@
+#![allow(dead_code)] // each test binary uses part of this.
+
 use aes::Aes128;
 use agents_manager_claude_accounts::desktop::{
     ClaudeDesktopDir, DesktopLaunch, DesktopProcessController, ProcessError,
@@ -44,6 +46,7 @@ pub struct FakeProcess {
     pub running: AtomicBool,
     quit_calls: AtomicUsize,
     pub start_calls: AtomicUsize,
+    pub fail_start: AtomicBool,
 }
 
 impl FakeProcess {
@@ -66,6 +69,9 @@ impl DesktopProcessController for FakeProcess {
     }
     fn start(&self, _exe: Option<&Path>, _args: &[String]) -> Result<(), ProcessError> {
         self.start_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_start.load(Ordering::SeqCst) {
+            return Err(ProcessError::LaunchFailed);
+        }
         self.running.store(true, Ordering::SeqCst);
         Ok(())
     }

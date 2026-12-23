@@ -1256,7 +1256,12 @@ export type SwitcherStateView_Deserialize = {
 	sshImport: boolean,
 	lastSwitchAt?: string | null,
 	desktopRunning: boolean,
+	/**  The action took effect but the app could not save its own state. */
 	persistFailed: boolean,
+	/**  The action took effect but Claude Desktop could not be reopened. */
+	relaunchFailed: boolean,
+	/**  Chats or projects the last switch or import could not synchronise. */
+	syncIssues: SyncIssue[],
 };
 
 export type SwitcherStateView_Serialize = {
@@ -1265,7 +1270,12 @@ export type SwitcherStateView_Serialize = {
 	sshImport: boolean,
 	lastSwitchAt: string | null,
 	desktopRunning: boolean,
+	/**  The action took effect but the app could not save its own state. */
 	persistFailed: boolean,
+	/**  The action took effect but Claude Desktop could not be reopened. */
+	relaunchFailed: boolean,
+	/**  Chats or projects the last switch or import could not synchronise. */
+	syncIssues: SyncIssue[],
 };
 
 export type SyncApplyRequest = SyncApplyRequest_Serialize | SyncApplyRequest_Deserialize;
@@ -1309,6 +1319,15 @@ export type SyncApplyTarget_Serialize = {
 	selection: SyncSelection_Serialize,
 	expectedSha256: string | null,
 };
+
+export type SyncIssue = {
+	code: SyncIssueCode,
+	path: string,
+};
+
+export type SyncIssueCode = "chats" | "projects" | "archivedIndex" | "sshChats" | "chatCleanup" |
+/**  Desktop was reopened and could not be closed again: nothing was synchronised. */
+"desktopOpen";
 
 export type SyncPreviewAuxFile = SyncPreviewAuxFile_Serialize | SyncPreviewAuxFile_Deserialize;
 

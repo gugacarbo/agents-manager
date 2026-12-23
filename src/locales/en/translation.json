@@ -348,6 +348,21 @@
 			"problems": {
 				"signedOut": "Signed out. Add this account again.",
 				"quotaTokenExpired": "The saved token expired, so the quota could not be read. Open Claude Desktop with this account to renew it."
+			},
+			"notice": {
+				"addTitle": "Sign-in prepared, with warnings",
+				"switchTitle": "Account switched, with warnings",
+				"importTitle": "Chat import was incomplete",
+				"relaunchFailed": "Claude Desktop could not be reopened. Open it manually.",
+				"persistFailed": "The app could not save its own state, so what it shows may be out of date.",
+				"issue": {
+					"chats": "Chat not synced: {{path}}",
+					"projects": "Projects not synced: {{path}}",
+					"archivedIndex": "Archived chat list not updated: {{path}}",
+					"sshChats": "SSH chats not imported: {{path}}",
+					"chatCleanup": "Replaced chat not moved: {{path}}",
+					"desktopOpen": "Nothing was synced because Claude Desktop was reopened: {{path}}"
+				}
 			}
 		},
 		"codex": {

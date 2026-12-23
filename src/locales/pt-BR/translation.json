@@ -348,6 +348,21 @@
 			"problems": {
 				"signedOut": "Sessão encerrada. Adicione esta conta novamente.",
 				"quotaTokenExpired": "O token salvo expirou e a cota não pôde ser lida. Abra o Claude Desktop com esta conta para renová-lo."
+			},
+			"notice": {
+				"addTitle": "Login preparado, com avisos",
+				"switchTitle": "Conta trocada, com avisos",
+				"importTitle": "A importação de chats ficou incompleta",
+				"relaunchFailed": "Não foi possível reabrir o Claude Desktop. Abra-o manualmente.",
+				"persistFailed": "O app não conseguiu salvar o próprio estado; o que ele mostra pode estar desatualizado.",
+				"issue": {
+					"chats": "Chat não sincronizado: {{path}}",
+					"projects": "Projetos não sincronizados: {{path}}",
+					"archivedIndex": "Lista de chats arquivados não atualizada: {{path}}",
+					"sshChats": "Chats SSH não importados: {{path}}",
+					"chatCleanup": "Chat substituído não movido: {{path}}",
+					"desktopOpen": "Nada foi sincronizado porque o Claude Desktop foi reaberto: {{path}}"
+				}
 			}
 		},
 		"codex": {
