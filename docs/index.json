@@ -451,7 +451,6 @@
     ],
     "superseded-by": null,
     "implemented-by": [
-      "crates/core/src/domain.rs",
       "crates/remote/src/remote_config.rs",
       "src-tauri/src/commands/library.rs"
     ],
@@ -543,10 +542,7 @@
       "SPEC-0016"
     ],
     "superseded-by": null,
-    "implemented-by": [
-      "crates/claude-accounts/src/source.rs",
-      "src/features/library/LibrarySourceDialog.tsx"
-    ]
+    "implemented-by": []
   },
   {
     "id": "SPEC-0020",
@@ -572,9 +568,7 @@
     ],
     "superseded-by": null,
     "implemented-by": [
-      "src-tauri/src/commands/system_monitor.rs",
       "src/components/shell/SidebarUsagePanel.tsx",
-      "src/lib/hooks/system-monitor-preferences.ts",
       "src/lib/ipc/system-monitor.ts"
     ]
   },
@@ -591,9 +585,8 @@
     ],
     "superseded-by": null,
     "implemented-by": [
-      "src-tauri/src/system_monitor/storage.rs",
-      "src/features/system-monitor/SystemMonitorPage.tsx",
-      "src/lib/ipc/system-monitor.ts"
+      "src-tauri/src/system_monitor",
+      "src/features/system-monitor"
     ]
   }
 ]

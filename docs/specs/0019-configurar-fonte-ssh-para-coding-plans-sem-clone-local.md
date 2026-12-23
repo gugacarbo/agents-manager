@@ -2,7 +2,7 @@
 status: draft
 date: 2026-12-10
 builds-on: [ADR-0019, SPEC-0016]
-implemented-by: [crates/claude-accounts/src/source.rs, src/features/library/LibrarySourceDialog.tsx]
+implemented-by: []
 ---
 
 # Configurar fonte SSH para coding plans sem clone local
