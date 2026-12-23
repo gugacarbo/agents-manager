@@ -31,6 +31,8 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	const [category, setCategory] = useState<Category>(item?.category ?? "mcps");
 	const [agent, setAgent] = useState<AgentKind | "">(item?.agent ?? "");
 	const [draftContent, setDraftContent] = useState<string | null>(null);
+	// The stored content the draft started from, even if a refetch replaces it.
+	const [draftBase, setDraftBase] = useState<string>();
 	const [reveal, setReveal] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
 	const [needsConfirmation, setNeedsConfirmation] = useState(false);
@@ -117,6 +119,7 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 			name,
 			content,
 			confirmLiteralSecrets: confirmed,
+			baseContent: item ? (draftBase ?? itemQuery.data?.content) : undefined,
 		});
 	}
 
@@ -131,7 +134,10 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		setAgent,
 		content,
 		spans,
-		setDraftContent,
+		setDraftContent: (value: string) => {
+			setDraftBase((current) => current ?? itemQuery.data?.content);
+			setDraftContent(value);
+		},
 		reveal,
 		setReveal,
 		confirmed,
