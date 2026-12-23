@@ -19,7 +19,7 @@ pub(super) fn parse_non_negative(value: Option<&Value>) -> Option<f64> {
 
 /// Percentages are clamped into the 0-100 range.
 pub(super) fn parse_percent(value: Option<&Value>) -> Option<f64> {
-    parse_number(value).map(|number| number.clamp(0.0, 100.0))
+    parse_number(value).map(|number| (number.clamp(0.0, 100.0) * 10.0).round() / 10.0)
 }
 
 pub(super) fn parse_text(value: Option<&Value>) -> Option<String> {
@@ -51,5 +51,21 @@ pub(super) fn parse_pool_entry(value: &Value) -> PlatonPoolEntry {
         pct: parse_percent(value.get("pct")),
         reset_at: parse_text(value.get("reset_at")),
         esgotado: parse_bool(value.get("esgotado")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::parse_percent;
+
+    #[test]
+    fn percent_is_rounded_to_one_decimal_and_clamped() {
+        assert_eq!(parse_percent(Some(&json!(33.333_333))), Some(33.3));
+        assert_eq!(parse_percent(Some(&json!(66.66))), Some(66.7));
+        assert_eq!(parse_percent(Some(&json!(-4.2))), Some(0.0));
+        assert_eq!(parse_percent(Some(&json!(104.0))), Some(100.0));
+        assert_eq!(parse_percent(None), None);
     }
 }
