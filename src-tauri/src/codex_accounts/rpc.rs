@@ -50,7 +50,7 @@ impl RpcClient {
             .stdout
             .take()
             .ok_or_else(|| "Could not start the Codex account service.".to_owned())?;
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(stdout::QUEUE_CAPACITY);
         thread::spawn(move || forward_json_lines(BufReader::new(stdout), &sender));
         Ok(Self {
             child,
@@ -196,6 +196,8 @@ impl RpcClient {
         self.stdin = None;
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
+            // A full queue would leave the service blocked writing to stdout.
+            while self.receiver.try_recv().is_ok() {}
             if self.child.try_wait().is_ok_and(|status| status.is_some()) {
                 return;
             }

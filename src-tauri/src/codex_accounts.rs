@@ -158,10 +158,12 @@ fn spawn_expiry_cleanup(inner: Weak<Mutex<StateInner>>, attempt_id: String, dead
     thread::spawn(move || {
         loop {
             if SystemTime::now() >= deadline {
-                if let Some(inner) = inner.upgrade()
-                    && let Ok(mut state) = inner.lock()
-                {
-                    state.attempts.remove(&attempt_id);
+                if let Some(inner) = inner.upgrade() {
+                    // Dropped after the guard: stopping the process is slow.
+                    let _expired = inner
+                        .lock()
+                        .ok()
+                        .and_then(|mut state| state.attempts.remove(&attempt_id));
                 }
                 break;
             }
@@ -431,10 +433,13 @@ impl CodexAccountsState {
             .inner
             .lock()
             .map_err(|_| "Codex account service is unavailable.".to_owned())?;
-        inner.attempts.remove(attempt_id);
+        let attempt = inner.attempts.remove(attempt_id);
         if let Some(cancelled) = inner.completing.get_mut(attempt_id) {
             *cancelled = true;
         }
+        // Stopping the process takes up to `STOP_GRACE`: never under the lock.
+        drop(inner);
+        drop(attempt);
         Ok(())
     }
 

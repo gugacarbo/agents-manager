@@ -410,3 +410,118 @@ fn unknown_accounts_are_rejected_sanitely() {
     );
     assert!(remove_with(store.path(), &secrets, "missing-id").is_err());
 }
+
+/// Holds each key read back until a second one happens (or a short timeout),
+/// which is how two removals of one account used to interleave.
+#[derive(Default)]
+struct RendezvousSecrets {
+    inner: MemorySecrets,
+    reads: std::sync::Mutex<usize>,
+    arrived: std::sync::Condvar,
+}
+
+impl SecretIo for RendezvousSecrets {
+    fn store(&self, account_id: &str, label: &str, secret: &str) -> Result<(), String> {
+        self.inner.store(account_id, label, secret)
+    }
+
+    fn lookup(&self, account_id: &str) -> Result<String, String> {
+        self.inner.lookup(account_id)
+    }
+
+    fn lookup_optional(&self, account_id: &str) -> Result<Option<String>, String> {
+        let secret = self.inner.lookup_optional(account_id);
+        let mut reads = self.reads.lock().expect("reads");
+        *reads += 1;
+        self.arrived.notify_all();
+        let _wait = self
+            .arrived
+            .wait_timeout_while(reads, Duration::from_millis(300), |reads| *reads < 2)
+            .expect("reads");
+        secret
+    }
+
+    fn remove(&self, account_id: &str) -> Result<(), String> {
+        self.inner.remove(account_id)
+    }
+}
+
+#[test]
+fn concurrent_removals_leave_no_key_behind() {
+    let store = tempfile::tempdir().expect("temporary store");
+    let store_path = store.path().to_path_buf();
+    let secrets = RendezvousSecrets::default();
+    let account = add_with_store(
+        None,
+        "sk-or-v1-abc",
+        OpenRouterCredentialSource::ApiKey,
+        &store_path,
+        &secrets,
+        &MockApi::ok(sample_usage()),
+    )
+    .expect("account added");
+
+    let removed = std::thread::scope(|scope| {
+        let removals =
+            [0, 1].map(|_| scope.spawn(|| remove_with(&store_path, &secrets, &account.id)));
+        removals.map(|removal| removal.join().expect("removal"))
+    });
+
+    assert_eq!(removed.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(secrets.inner.0.lock().expect("secrets").len(), 0);
+}
+
+/// Fails only after another refresh of the same account has succeeded.
+struct FailsAfterNewerSuccess<'a> {
+    store: &'a Path,
+    secrets: &'a MemorySecrets,
+    account_id: &'a str,
+    newer: OpenRouterUsage,
+}
+
+impl OpenRouterApi for FailsAfterNewerSuccess<'_> {
+    fn fetch_key(&self, _credential: &str) -> Result<KeySnapshot, String> {
+        refresh_with(
+            self.store,
+            self.secrets,
+            &MockApi::ok(self.newer.clone()),
+            self.account_id,
+        )?;
+        Err("offline".to_owned())
+    }
+
+    fn exchange_code(&self, _code: &str, _verifier: &str) -> Result<String, String> {
+        Err("unused".to_owned())
+    }
+}
+
+#[test]
+fn a_late_failure_keeps_the_newer_snapshot() {
+    let store = tempfile::tempdir().expect("temporary store");
+    let store_path = store.path().to_path_buf();
+    let secrets = MemorySecrets::default();
+    let account = add_with_store(
+        None,
+        "sk-or-v1-abc",
+        OpenRouterCredentialSource::ApiKey,
+        &store_path,
+        &secrets,
+        &MockApi::ok(sample_usage()),
+    )
+    .expect("account added");
+    let newer = OpenRouterUsage {
+        monthly_usd: 9.0,
+        ..sample_usage()
+    };
+    let api = FailsAfterNewerSuccess {
+        store: &store_path,
+        secrets: &secrets,
+        account_id: &account.id,
+        newer: newer.clone(),
+    };
+
+    let refreshed = refresh_with(&store_path, &secrets, &api, &account.id).expect("refresh");
+
+    assert_eq!(refreshed.error.as_deref(), Some("offline"));
+    assert_eq!(refreshed.usage, Some(newer));
+}
