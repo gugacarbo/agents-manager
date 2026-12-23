@@ -43,8 +43,10 @@ mod env;
 mod login;
 mod quota_icon;
 mod refresh;
+mod remove;
 use browser::{open_browser, validate_verification_url};
 use env::MetaEnv;
+use remove::remove_with;
 
 pub(crate) fn add_account(
     name: Option<String>,
@@ -775,20 +777,7 @@ pub(crate) fn refresh_account_forced(
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     let api = HttpMetaApi::new()?;
     let env = MetaEnv::production(&api)?;
-    // Registry first, secret second (inverse of registration): if writing
-    // the registry fails, the secret is still stored and the account intact.
-    let account = env.update(|registry| {
-        let position = registry
-            .accounts
-            .iter()
-            .position(|account| account.id == account_id)
-            .ok_or_else(|| "Meta account was not found.".to_owned())?;
-        Ok(registry.accounts.remove(position))
-    })?;
-    if account.credential_source != MetaCredentialSource::Environment {
-        env.secrets.remove(account_id)?;
-    }
-    let _ = env.secrets.remove(&refresh_secret_key(account_id));
+    remove_with(&env, account_id)?;
     if let Ok(mut cache) = session_cache().lock() {
         cache.remove(account_id);
     }

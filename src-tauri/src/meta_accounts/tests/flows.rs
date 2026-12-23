@@ -52,7 +52,7 @@ impl MetaApi for FakeApi {
 }
 
 #[derive(Default)]
-struct MemorySecrets(Mutex<HashMap<String, String>>, Mutex<bool>);
+struct MemorySecrets(Mutex<HashMap<String, String>>, Mutex<bool>, Mutex<bool>);
 
 impl MetaSecrets for MemorySecrets {
     fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
@@ -66,6 +66,9 @@ impl MetaSecrets for MemorySecrets {
         Ok(())
     }
     fn remove(&self, key: &str) -> Result<(), String> {
+        if *self.2.lock().unwrap() {
+            return Err("System keyring is locked.".into());
+        }
         self.0.lock().unwrap().remove(key);
         Ok(())
     }
@@ -254,4 +257,22 @@ fn renewal_in_flight_does_not_overwrite_a_newer_sign_in() {
             .map(String::as_str),
         Some("fresh-refresh")
     );
+}
+
+#[test]
+fn removal_refused_by_the_keyring_keeps_the_account_for_a_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+
+    *secrets.2.lock().unwrap() = true;
+    assert!(remove_with(&env, &account.id).is_err());
+    assert_eq!(env.list().unwrap().len(), 1);
+
+    *secrets.2.lock().unwrap() = false;
+    remove_with(&env, &account.id).unwrap();
+    assert!(env.list().unwrap().is_empty());
 }
