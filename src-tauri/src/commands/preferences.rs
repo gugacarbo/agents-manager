@@ -1,6 +1,6 @@
 use super::data_dir;
 use agents_manager_core::domain::AppPreferences;
-use agents_manager_core::error::CoreError;
+use agents_manager_core::{error::CoreError, preferences::write_atomic};
 use std::{
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -167,9 +167,7 @@ fn rollback_preferences_file(
     previous_file: &PreviousFileState,
 ) -> Result<(), CoreError> {
     match previous_file {
-        PreviousFileState::Bytes(bytes) => {
-            agents_manager_core::preferences::write_atomic(path, bytes)
-        }
+        PreviousFileState::Bytes(bytes) => write_atomic(path, bytes),
         PreviousFileState::Absent => match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
