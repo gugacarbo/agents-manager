@@ -8,7 +8,7 @@
 | [SPEC-0002](0002-project-scope-and-structured-config-editors.md) | Gerenciar configurações por projeto e editores estruturados de MCPs e Settings | accepted |
 | [SPEC-0003](0003-shared-library-and-agent-sync.md) | Gerenciar biblioteca compartilhada opcional e sincronizar configurações entre agentes | accepted |
 | [SPEC-0004](0004-cadastrar-e-inspecionar-ambientes-ssh.md) | Cadastrar e inspecionar ambientes SSH | accepted |
-| [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) | Editar configurações globais de agentes via SSH | accepted |
+| [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) | Editar configurações globais de agentes via SSH | deprecated |
 | [SPEC-0006](0006-cadastrar-contas-do-claude-code-em-perfis-isolados.md) | Cadastrar contas do Claude Code em perfis isolados | deprecated |
 | [SPEC-0007](0007-monitorar-cotas-por-conta-do-claude-code.md) | Monitorar cotas de várias contas do Claude Desktop | deprecated |
 | [SPEC-0008](0008-trocar-contas-do-claude-desktop-por-perfil-isolado.md) | Trocar contas do Claude Desktop por perfil isolado | deprecated |

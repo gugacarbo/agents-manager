@@ -1,61 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
-fn claude_home_doc(content: &str) -> RemoteConfigDocument {
-    RemoteConfigDocument {
-        entry: entry(RemoteConfigId::ClaudeHome),
-        host: "h".into(),
-        user: "u".into(),
-        port: 22,
-        path: "/home/u/.claude.json".into(),
-        content: content.into(),
-        sha256: hash(content.as_bytes()),
-        secret_spans: vec![],
-        host_key: "k".into(),
-        device: 1,
-        inode: 1,
-        mode: 0o600,
-        uid: 1,
-        gid: 1,
-        metadata_hash: "m".into(),
-    }
-}
-
-#[test]
-fn duplicate_json_keys_are_rejected_for_claude_home_and_nested() {
-    let doc = claude_home_doc("{\"projects\":{}}");
-    assert!(validate_draft(&doc, "{\"theme\":\"dark\",\"projects\":{}}").is_ok());
-    // Duplicated protected key at the top level.
-    assert!(matches!(
-        validate_draft(&doc, "{\"projects\":{},\"projects\":{\"a\":1}}"),
-        Err(CoreError::SyntaxError { .. })
-    ));
-    // Duplicated key nested inside an object value.
-    assert!(validate_draft(&doc, "{\"projects\":{\"a\":1,\"a\":2}}").is_err());
-    // Duplicates inside arrays of objects are caught too.
-    assert!(validate_draft(&doc, "{\"list\":[{\"x\":1,\"x\":2}]}").is_err());
-    // Escaped key that decodes to a duplicate.
-    assert!(validate_draft(&doc, "{\"a\":1,\"\\u0061\":2}").is_err());
-    // Braces inside strings do not confuse the scanner.
-    assert!(validate_draft(&doc, "{\"theme\":\"}{[\",\"projects\":{}}").is_ok());
-    // A surrogate pair in a value decodes to its scalar (😀) and is valid.
-    assert!(validate_draft(&doc, "{\"theme\":\"\\ud83d\\ude00\",\"projects\":{}}").is_ok());
-    // The same pair as an escaped duplicate key is rejected as a duplicate
-    // of the literal emoji key.
-    assert!(
-        validate_draft(
-            &doc,
-            "{\"\u{1f600}\":1,\"\\ud83d\\ude00\":2,\"projects\":{}}"
-        )
-        .is_err()
-    );
-    let nested = RemoteConfigDocument {
-        entry: entry(RemoteConfigId::ClaudeNested),
-        ..claude_home_doc("{\"projects\":{}}")
-    };
-    assert!(validate_draft(&nested, "{\"projects\":{},\"projects\":{}}").is_err());
-}
-
 #[test]
 fn base64_decoder_handles_padding_and_rejects_invalid_input() {
     assert_eq!(decode_base64("").unwrap(), b"");
@@ -453,28 +398,6 @@ h.update(b"SKILL.md"); h.update(b"# Review")
 h.update(b"ref"); h.update(b"doc.txt"); h.update(b"doc")
 assert rsk["fingerprint"] == h.hexdigest()
 
-# 6. Orphan sweep on load/save + save() preserves target mode, leaves no temp
-import stat as _stat, time as _time
-claude_dir = os.path.join(fake_home, ".claude")
-os.makedirs(claude_dir, exist_ok=True)
-target = os.path.join(claude_dir, "settings.json")
-with open(target, "w") as f: f.write('{}')
-os.chmod(target, 0o640)
-orphan_old = os.path.join(claude_dir, ".agents-manager-oldorphan")
-with open(orphan_old, "w") as f: f.write("stale draft")
-old = _time.time() - 7200
-os.utime(orphan_old, (old, old))
-orphan_new = os.path.join(claude_dir, ".agents-manager-freshorphan")
-with open(orphan_new, "w") as f: f.write("in-flight draft")
-loaded = rc.load((".claude", "settings.json"))
-assert not os.path.exists(orphan_old), "stale orphan must be swept on load"
-assert os.path.exists(orphan_new), "fresh orphan must be kept on load"
-saved = rc.save((".claude", "settings.json"), loaded, '{"theme":"dark"}')
-assert saved["sha256"] == hashlib.sha256(b'{"theme":"dark"}').hexdigest(), saved
-assert _stat.S_IMODE(os.stat(target).st_mode) == 0o640
-leftovers = [n for n in os.listdir(claude_dir) if n.startswith(".agents-manager-") and n != ".agents-manager-freshorphan"]
-assert leftovers == [], f"save left temporaries behind: {leftovers}"
-os.unlink(orphan_new)
 "##;
 
     let output = Command::new("/usr/bin/python3")

@@ -51,11 +51,6 @@ export const commands = {
 	removeSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_ssh_environment", { id }, options),
 	testSshConnection: (draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("test_ssh_connection", { draft }, options),
 	inspectSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("inspect_ssh_environment", { id }, options),
-	listRemoteConfigFiles: (environmentId: string, agent: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<RemoteConfigEntry[]>("list_remote_config_files", { environmentId, agent }, options),
-	openRemoteConfig: (environmentId: string, fileId: RemoteConfigId, options?: InvokeOptions) => __TAURI_INVOKE<RemoteOpenResult>("open_remote_config", { environmentId, fileId }, options),
-	reviewRemoteConfig: (handle: string, content: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteReviewResult>("review_remote_config", { handle, content }, options),
-	saveRemoteConfig: (reviewId: string, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RemoteSaveResult>("save_remote_config", { reviewId, confirmed }, options),
-	verifyRemoteConfig: (handle: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteOpenResult>("verify_remote_config", { handle }, options),
 	/**  Reads persisted desktop preferences and refreshes the in-memory tray state. */
 	getAppPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("get_app_preferences", undefined, options),
 	/**  Returns a point-in-time snapshot of local host system telemetry. */
@@ -1047,44 +1042,6 @@ export type QuotaTone = "normal" | "warning" | "critical" | "offline";
 
 /**  Semantic track tone behind the outer ring or inside the inner hexagon. */
 export type QuotaTrackTone = "neutral" | "warning" | "critical" | "bottleneck" | "offline";
-
-export type RemoteConfigEntry = {
-	id: RemoteConfigId,
-	agent: AgentKind,
-	label: string,
-	format: ConfigFormat,
-};
-
-export type RemoteConfigId = "claude-settings" | "claude-home" | "claude-nested" | "codex-config";
-
-export type RemoteOpenResult = {
-	handle: string,
-	entry: RemoteConfigEntry,
-	host: string,
-	user: string,
-	port: number,
-	path: string,
-	content: string,
-	sha256: string,
-	secretSpans: SecretSpan[],
-};
-
-export type RemoteReviewResult = {
-	reviewId: string,
-	host: string,
-	user: string,
-	port: number,
-	path: string,
-	originalContent: string,
-	proposedContent: string,
-	originalSecretSpans: SecretSpan[],
-	proposedSecretSpans: SecretSpan[],
-};
-
-export type RemoteSaveResult = {
-	sha256: string,
-	backupPath: string,
-};
 
 export type SaveConfigRequest = SaveConfigRequest_Serialize | SaveConfigRequest_Deserialize;
 

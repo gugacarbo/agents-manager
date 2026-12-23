@@ -1,5 +1,5 @@
 """Executes the remote script's library and sync-target writers in a temp HOME."""
-import base64, json, os, sys, tempfile, unittest
+import base64, json, os, sys, tempfile, time, unittest
 
 import remote_config as rc
 
@@ -62,10 +62,29 @@ class HomeBehindSymlink(Base):
         os.symlink(real, link)
         rc.home = rc.resolve_home(link)
         self.assertEqual(rc.home, os.path.realpath(real))
-        os.close(rc.parent_for([".claude", "skills", "foo"]))
+        os.close(rc.open_dir_chain([".claude", "skills"]))
         os.symlink(os.path.join(real, ".claude", "skills"), os.path.join(real, ".claude", "linked"))
         with self.assertRaises(OSError):
-            os.close(rc.parent_for(["linked", "foo"]))
+            os.close(rc.open_dir_chain(["linked"]))
+
+
+class LibraryWriteMaintenance(Base):
+    def test_library_write_sweeps_stale_orphans_and_keeps_the_target_mode(self):
+        root = os.path.join(self.tmp.name, "lib-write")
+        target = os.path.join(root, "mcps", "gh.json")
+        put(target, b"{}", mode=0o640)
+        stale = os.path.join(root, "mcps", ".agents-manager-stale")
+        fresh = os.path.join(root, "mcps", ".agents-manager-fresh")
+        put(stale, b"stale draft")
+        put(fresh, b"in-flight draft")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+        rc.library_source_write(root, "mcps/gh.json", '{"a":1}', None, digest(b"{}"))
+        self.assertEqual(read(target), b'{"a":1}')
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o640)
+        self.assertFalse(os.path.exists(stale))
+        self.assertTrue(os.path.exists(fresh))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(target))), [".agents-manager-fresh", "gh.json"])
 
 
 class NonUtf8Names(Base):
