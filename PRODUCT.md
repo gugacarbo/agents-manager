@@ -76,15 +76,15 @@ a hosted service.
   semantic design tokens with light/dark themes, keyboard and role-based tests, and Playwright axe
   checks for WCAG A/AA on the main routes.
 
-### Confirmed direction, not yet implemented
+### Confirmed direction
 
-- **Dedicated MCPs screen:** a new top-level **MCPs** section in the main navigation, for all three
-  supported agents and both Global and project scopes. It will gather MCP servers from the native
-  files, grouped by agent/file, and use a cleaner panel with dynamic forms for the fields the app
-  already knows how to edit: server name, transport (`stdio` or `http`), command and arguments or
-  URL, environment variables, and enabled state. The form fields follow the chosen transport. Only
-  MCPs are in scope for this screen; the other configuration categories stay in the existing agent
-  configuration pages for now.
+- **Dedicated MCPs screen** (implemented in `src/features/mcps`, route `/mcps`): a top-level
+  **MCPs** section in the main navigation, for all three supported agents and both Global and
+  project scopes. It will gather MCP servers from the native files, grouped by agent/file, and use a
+  cleaner panel with dynamic forms for the fields the app already knows how to edit: server name,
+  transport (`stdio` or `http`), command and arguments or URL, environment variables, and enabled
+  state. The form fields follow the chosen transport. Only MCPs are in scope for this screen; the
+  other configuration categories stay in the existing agent configuration pages for now.
 
 ### Constraints
 
