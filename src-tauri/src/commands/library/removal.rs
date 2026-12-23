@@ -3,7 +3,10 @@ use super::*;
 
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
+pub async fn delete_library_item(
+    item_id: String,
+    expected_sha256: Option<String>,
+) -> Result<(), CoreError> {
     run_blocking(move || {
         let source = resolve_active_source()?;
         match source {
@@ -11,6 +14,12 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                 source_dir,
                 state_dir,
             } => {
+                // Refused before the blocks on remote hosts are touched.
+                agents_manager_core::library::ensure_item_unchanged(
+                    &source_dir,
+                    &item_id,
+                    expected_sha256.as_deref(),
+                )?;
                 if item_id.starts_with("rules--") {
                     check_rule_removal(&state_dir, LOCAL_SOURCE_ID, &item_id)?;
                     remove_remote_rule_blocks(&state_dir, LOCAL_SOURCE_ID, &item_id, None)?;
@@ -20,6 +29,7 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                     &source_dir,
                     &state_dir,
                     &item_id,
+                    expected_sha256.as_deref(),
                 )
             }
             ActiveLibrarySource::Ssh {
@@ -35,6 +45,16 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                     .ok_or(CoreError::NotFound {
                         target: item_id.clone(),
                     })?;
+                if let Some(read) = expected_sha256.as_deref() {
+                    let current = normalize_remote_entry_content(
+                        entry.category,
+                        &entry.rel_path,
+                        &entry.content,
+                    )?;
+                    if agents_manager_core::library::content_sha256(current.as_bytes()) != read {
+                        return Err(CoreError::ExternalConflict);
+                    }
+                }
                 let expected = seen_digest(&env.id, &remote_path, &item_id).unwrap_or_else(|| {
                     agents_manager_core::library::content_sha256(entry.content.as_bytes())
                 });

@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { PreviousVersionsDialog } from "./PreviousVersionsDialog";
 
 const meta: Meta<typeof PreviousVersionsDialog> = {
-	title: "Features/Previous versions",
+	title: "Widgets/Previous versions dialog",
 	component: PreviousVersionsDialog,
 	args: {
 		open: true,
