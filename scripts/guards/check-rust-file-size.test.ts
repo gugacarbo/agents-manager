@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import {
+	checkBaselineNotRaised,
 	checkRustFileSize,
 	isRustSizeCheckedFile,
 	MAX_RUST_FILE_LINES,
+	parseRustSizeBaseline,
 } from "./check-rust-file-size";
 
 const baseline = { "crates/core/src/big.rs": 900 };
@@ -30,4 +32,31 @@ test("baseline files may not grow, and must be ratcheted down", () => {
 	expect(checkRustFileSize(big, 901, baseline)).toMatch(/baseline ceiling/);
 	expect(checkRustFileSize(big, 800, baseline)).toMatch(/Lower its/);
 	expect(checkRustFileSize(big, 500, baseline)).toMatch(/Remove it/);
+});
+
+test("parses ceilings from the RUST_SIZE_BASELINE source text", () => {
+	const source = `export const RUST_SIZE_BASELINE = {
+	"crates/core/src/a.rs": 900,
+	"src-tauri/src/b.rs": 1200,
+};`;
+	expect(parseRustSizeBaseline(source)).toEqual({
+		"crates/core/src/a.rs": 900,
+		"src-tauri/src/b.rs": 1200,
+	});
+});
+
+test("rejects new baseline entries and raised ceilings relative to the base", () => {
+	const base = { "crates/core/src/a.rs": 900 };
+	expect(checkBaselineNotRaised({ "crates/core/src/a.rs": 900 }, base)).toEqual(
+		[],
+	);
+	expect(checkBaselineNotRaised({ "crates/core/src/a.rs": 800 }, base)).toEqual(
+		[],
+	);
+	expect(
+		checkBaselineNotRaised({ "crates/core/src/a.rs": 901 }, base)[0],
+	).toMatch(/ceiling raised from 900 to 901/);
+	expect(
+		checkBaselineNotRaised({ "crates/core/src/new.rs": 700 }, base)[0],
+	).toMatch(/new RUST_SIZE_BASELINE entry is not allowed/);
 });
