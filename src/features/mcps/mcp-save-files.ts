@@ -1,8 +1,13 @@
-import { structuredConfigs } from "@/lib/ipc/configs";
+import type { TFunction } from "i18next";
+import {
+	configs,
+	isExternalConflict,
+	structuredConfigs,
+} from "@/lib/ipc/configs";
 import type { Server } from "@/lib/utils/structured";
 import type { McpDestination } from "./mcp-data";
-import { denyKey, nextDenied } from "./mcp-deny";
-import { sameDefinition } from "./mcp-validation";
+import { denyKey, type McpDenyFile, nextDenied } from "./mcp-deny";
+import { destinationLabel, sameDefinition } from "./mcp-validation";
 
 export interface SaveRequest {
 	destination: McpDestination;
@@ -19,34 +24,106 @@ function sameServers(before: Server[], after: Server[]): boolean {
 	);
 }
 
+/** Some files were already written when `cause` happened. */
+export class PartialSaveError extends Error {
+	constructor(
+		readonly written: string[],
+		override readonly cause: unknown,
+		message = "",
+	) {
+		super(message);
+	}
+}
+
+function writeDenied(file: McpDenyFile, denied: unknown[]) {
+	return structuredConfigs.save(
+		{
+			path: file.path,
+			expectedSha256: file.sha256,
+			...(denied.length > 0
+				? { settingsPatch: { [denyKey]: denied } }
+				: { settingsRemove: [denyKey] }),
+		},
+		file.content,
+	);
+}
+
+/**
+ * The deny list first gains the new names and only loses the old ones after the
+ * MCP file is written, so a failure halfway never switches a server back on.
+ */
 export async function saveDestinationFiles({
 	destination,
 	servers,
 }: SaveRequest) {
 	const { denyFile } = destination;
-	if (denyFile) {
-		const denied = nextDenied(denyFile, destination.servers, servers);
-		if (denied) {
-			await structuredConfigs.save(
-				{
-					path: denyFile.path,
-					expectedSha256: denyFile.sha256,
-					...(denied.length > 0
-						? { settingsPatch: { [denyKey]: denied } }
-						: { settingsRemove: [denyKey] }),
-				},
-				denyFile.content,
+	const denied = denyFile
+		? nextDenied(denyFile, destination.servers, servers)
+		: null;
+	// Clearing a deny entry is enough to enable; leave the MCP file alone.
+	if (denyFile && sameServers(destination.servers, servers)) {
+		if (denied) await writeDenied(denyFile, denied);
+		return;
+	}
+	const added =
+		denied?.filter((item) => !denyFile?.denied.includes(item)) ?? [];
+	const interim =
+		denyFile && added.length > 0 ? [...denyFile.denied, ...added] : null;
+	const written: string[] = [];
+	try {
+		if (denyFile && interim) {
+			await writeDenied(denyFile, interim);
+			written.push(denyFile.path);
+		}
+		await structuredConfigs.save(
+			{
+				path: destination.path,
+				expectedSha256: destination.sha256,
+				mcpServers: servers,
+			},
+			destination.content,
+		);
+		written.push(destination.path);
+		if (
+			denyFile &&
+			denied &&
+			denied.length !== (interim ?? denyFile.denied).length
+		) {
+			const current = interim
+				? { ...denyFile, ...(await configs.read(denyFile.path)) }
+				: denyFile;
+			await writeDenied(current, denied);
+		}
+	} catch (err) {
+		if (written.length === 0) throw err;
+		throw new PartialSaveError(written, err);
+	}
+}
+
+/** Writes each destination, naming what was already written on failure. */
+export async function saveFiles(requests: SaveRequest[], t: TFunction) {
+	const saved: string[] = [];
+	for (const request of requests) {
+		const { destination } = request;
+		try {
+			await saveDestinationFiles(request);
+		} catch (err) {
+			const partial = err instanceof PartialSaveError;
+			const cause = partial ? err.cause : err;
+			const written = [...saved, ...(partial ? err.written : [])];
+			if (written.length === 0) throw err;
+			throw new PartialSaveError(
+				written,
+				cause,
+				t("mcps.savedpartial", {
+					saved: written.join(", "),
+					failed: destinationLabel(destination, t),
+					message: isExternalConflict(cause)
+						? t("mcps.conflict")
+						: configs.message(cause),
+				}),
 			);
 		}
-		// Clearing a deny entry is enough to enable; leave the MCP file alone.
-		if (sameServers(destination.servers, servers)) return;
+		saved.push(destinationLabel(destination, t));
 	}
-	await structuredConfigs.save(
-		{
-			path: destination.path,
-			expectedSha256: destination.sha256,
-			mcpServers: servers,
-		},
-		destination.content,
-	);
 }

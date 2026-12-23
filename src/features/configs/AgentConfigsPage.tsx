@@ -5,6 +5,7 @@ import {
 	Puzzle,
 	SlidersHorizontal,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	ErrorState,
@@ -18,6 +19,8 @@ import { ProjectAgentMcps } from "@/features/mcps";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
 import { ConfigEditor } from "./ConfigEditor";
 import { PromoteButton } from "./PromoteButton";
 import { useAgentConfigs } from "./use-agent-configs";
@@ -62,6 +65,11 @@ export function AgentConfigsPage({
 		removeProject,
 		removingProject,
 	} = useAgentConfigs(agentKind, projectId);
+	const guard = useDirtyGuard();
+	// Switching layouts remounts the editor, so keep the current one while a
+	// draft is unsaved.
+	const [splitLayout, setSplitLayout] = useState(isWide);
+	if (splitLayout !== isWide && !guard.isDirty()) setSplitLayout(isWide);
 	const renderListing = (layout: string) => (
 		<div className={layout}>
 			{categories.map((category) => {
@@ -91,7 +99,11 @@ export function AgentConfigsPage({
 										key={entry.path}
 										entry={entry}
 										selected={entry.path === doc?.entry.path}
-										onOpen={() => open(entry)}
+										onOpen={() => {
+											const current = entry.path === doc?.entry.path;
+											if (current && guard.isDirty()) return;
+											guard.requestAction(() => open(entry));
+										}}
 									/>
 								))}
 							</ul>
@@ -106,7 +118,7 @@ export function AgentConfigsPage({
 			key={`${doc.entry.category}:${doc.entry.path}:${doc.sha256}`}
 			className="space-y-3"
 		>
-			<ConfigEditor initial={doc} />
+			<ConfigEditor initial={doc} onDirtyChange={guard.setDirty} />
 			<PromoteButton document={doc} />
 		</div>
 	) : null;
@@ -164,7 +176,7 @@ export function AgentConfigsPage({
 			)}
 			{loading ? (
 				<LoadingState message={t("configs.loadingconfigurationfiles")} />
-			) : loadFailed ? null : isWide && doc ? (
+			) : loadFailed ? null : splitLayout && doc ? (
 				<SplitWorkspace
 					defaultPrimarySize={40}
 					primary={renderListing("grid gap-4 p-4")}
@@ -176,6 +188,7 @@ export function AgentConfigsPage({
 					{editorPanel}
 				</>
 			)}
+			<UnsavedGuard guard={guard} />
 		</PageShell>
 	);
 }

@@ -11,6 +11,9 @@ export function useReportDirty(
 	}, [dirty, onDirtyChange]);
 }
 
+export type DirtyGuard = ReturnType<typeof useDirtyGuard>;
+
+/** Holds back actions that would discard an unsaved draft. */
 export function useDirtyGuard() {
 	const [discardOpen, setDiscardOpen] = useState(false);
 	const dirtyRef = useRef(false);
@@ -19,6 +22,8 @@ export function useDirtyGuard() {
 	const setDirty = useCallback((value: boolean) => {
 		dirtyRef.current = value;
 	}, []);
+
+	const isDirty = useCallback(() => dirtyRef.current, []);
 
 	const requestAction = useCallback((action: () => void) => {
 		if (!dirtyRef.current) {
@@ -45,6 +50,7 @@ export function useDirtyGuard() {
 	return {
 		discardOpen,
 		setDirty,
+		isDirty,
 		requestAction,
 		confirmDiscard,
 		cancelDiscard,

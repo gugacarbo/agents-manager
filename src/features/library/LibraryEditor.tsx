@@ -21,6 +21,7 @@ import type {
 	LibraryItem,
 	LibrarySourceConfig,
 } from "@/lib/ipc/library";
+import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import { useLibraryEditor } from "./use-library-editor";
 
 interface LibraryEditorProps {
@@ -28,17 +29,22 @@ interface LibraryEditorProps {
 	sourceConfig?: LibrarySourceConfig | null;
 	onClose: () => void;
 	onSaved: () => Promise<void>;
+	onDirtyChange?: (dirty: boolean) => void;
 }
+
+function ignoreDirty() {}
 
 export function LibraryEditor({
 	item,
 	sourceConfig,
 	onClose,
 	onSaved,
+	onDirtyChange = ignoreDirty,
 }: LibraryEditorProps) {
 	const { t } = useTranslation();
 	const id = useId();
 	const editor = useLibraryEditor({ item, onSaved });
+	useReportDirty(editor.dirty, onDirtyChange);
 	const missingSettingsAgent = editor.category === "settings" && !editor.agent;
 
 	return (
@@ -65,6 +71,7 @@ export function LibraryEditor({
 					<Input
 						id={`${id}-name`}
 						value={editor.name}
+						disabled={!editor.loaded}
 						onChange={(e) => editor.setName(e.target.value)}
 					/>
 				</div>
@@ -129,6 +136,7 @@ export function LibraryEditor({
 				<CodeEditor
 					ariaLabel={t("library.libraryitemcontent")}
 					value={editor.content}
+					readOnly={!editor.loaded}
 					onChange={(value) => {
 						editor.setDraftContent(value);
 						editor.setConfirmed(false);
@@ -166,6 +174,7 @@ export function LibraryEditor({
 					<Button
 						variant="outline"
 						disabled={
+							!editor.loaded ||
 							editor.saving ||
 							!editor.name.trim() ||
 							!editor.content ||

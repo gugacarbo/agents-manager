@@ -539,6 +539,7 @@
 		}
 	},
 	"patterns": {
+		"unsaveddescription": "Suas alterações ainda não foram salvas.",
 		"reset": "Redefinir",
 		"reset2": "Redefinir:",
 		"confirm": "Confirmar",
@@ -701,6 +702,7 @@
 		"providerremaining": "{{provider}} · restante"
 	},
 	"configs": {
+		"nestedremovalunsupported": "Chaves aninhadas não podem ser removidas aqui. Remova-as no modo Raw: {{items}}",
 		"couldnotopenconfiguration": "Não foi possível abrir a configuração",
 		"nofilesfound": "Nenhum arquivo encontrado.",
 		"notfound": "Não encontrado",
@@ -1012,6 +1014,8 @@
 		"libraryfilters": "Filtros da biblioteca"
 	},
 	"mcps": {
+		"staledraft": "Este servidor mudou no disco. Salvar o substitui pelo seu rascunho.",
+		"loadfromdisk": "Carregar do disco",
 		"title": "MCPs",
 		"addserver": "Adicionar servidor",
 		"scopelabel": "Escopos",

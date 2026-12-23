@@ -2,7 +2,6 @@ import type { Server } from "@/lib/utils/structured";
 import { McpDestinationSection } from "./McpDestinationSection";
 import { McpGlobalSection } from "./McpGlobalSection";
 import type { McpCatalogEntry, McpDestination } from "./mcp-data";
-import { serverSignature } from "./mcp-validation";
 
 interface McpDetailProps {
 	scope: "global" | "agent";
@@ -60,35 +59,13 @@ export function McpDetail({
 				) ??
 				destinations[0])
 			: undefined;
-	const activeServer =
-		activeDestination && selectedName
-			? activeDestination.servers.find((server) => server.name === selectedName)
-			: undefined;
-	const globalKey = [
-		selectedName ?? "new",
-		...(entry?.locations.map(
-			({ destination, server }) =>
-				`${destination.id}:${serverSignature(server)}`,
-		) ?? []),
-		entry?.locations.length === 0 && baseServer
-			? serverSignature(baseServer)
-			: "",
-	].join("|");
-	const destinationKey = activeDestination
-		? `${selectedName ?? "new"}:${activeDestination.id}:${
-				activeServer
-					? serverSignature(activeServer)
-					: baseServer
-						? `base:${serverSignature(baseServer)}`
-						: "empty"
-			}:${activeDestination.error}:${activeDestination.unsupported.join(",")}`
-		: "";
+	const destinationKey = `${selectedName ?? "new"}:${activeDestination?.id}`;
 
 	return (
 		<>
 			{scope === "global" ? (
 				<McpGlobalSection
-					key={globalKey}
+					key={selectedName ?? "new"}
 					server={baseServer}
 					names={names}
 					destinations={destinations}

@@ -46,6 +46,15 @@ export function SettingsForm({
 	const [localReveal, setLocalReveal] = useState(false);
 	const reveal = revealProp ?? localReveal;
 	const setReveal = onRevealChange ?? setLocalReveal;
+	// Decided once: a half-typed object must not turn into another control.
+	const [composite] = useState(
+		() =>
+			new Set(
+				Object.keys(settings).filter((name) =>
+					isComposite(settings[name] ?? ""),
+				),
+			),
+	);
 	return (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between">
@@ -65,7 +74,7 @@ export function SettingsForm({
 			{Object.entries(settings).map(([name, value]) => (
 				<Field key={name} className="gap-1.5">
 					<FieldLabel htmlFor={`${id}-setting-${name}`}>{name}</FieldLabel>
-					{isComposite(value) ? (
+					{composite.has(name) ? (
 						<Textarea
 							id={`${id}-setting-${name}`}
 							className="font-mono"

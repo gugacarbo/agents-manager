@@ -2,16 +2,18 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import type { Server } from "@/lib/utils/structured";
 import { McpEditorFrame } from "./McpEditorFrame";
 import { McpEditorTargets } from "./McpEditorTargets";
 import { McpServerFields } from "./McpServerFields";
+import { McpStaleDraft } from "./McpStaleDraft";
 import type { McpDestination } from "./mcp-data";
 import {
 	changesFile,
-	cloneServer,
 	emptyServer,
 	hasErrors,
+	initialEnabled,
 	isDestinationEditable,
 	type ServerFieldErrors,
 	sameDefinition,
@@ -19,22 +21,8 @@ import {
 	validateServer,
 	writeStatus,
 } from "./mcp-validation";
-import { useReportDirty } from "./use-dirty-guard";
 import { useFocusFirstError } from "./use-focus-first-error";
-
-/** On where the server is active; a new server starts on everywhere. */
-function initialEnabled(
-	destinations: McpDestination[],
-	name: string | undefined,
-): Record<string, boolean> {
-	return Object.fromEntries(
-		destinations.map((destination) => [
-			destination.id,
-			name === undefined ||
-				destination.servers.some((item) => item.name === name && item.enabled),
-		]),
-	);
-}
+import { useRebasedDraft, useRebasedFlags } from "./use-rebased-draft";
 
 interface McpGlobalSectionProps {
 	server?: Server;
@@ -64,11 +52,11 @@ export function McpGlobalSection({
 	onDirtyChange,
 }: McpGlobalSectionProps) {
 	const { t } = useTranslation();
-	const [draft, setDraft] = useState<Server>(() =>
-		server ? cloneServer(server) : emptyServer(),
+	const { draft, setDraft, stale, reset } = useRebasedDraft(
+		server ?? emptyServer(),
 	);
 	const savedEnabled = initialEnabled(destinations, server?.name);
-	const [enabledIn, setEnabledIn] = useState(savedEnabled);
+	const [enabledIn, setEnabledIn] = useRebasedFlags(savedEnabled);
 	const [errors, setErrors] = useState<ServerFieldErrors>({});
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const sectionRef = useFocusFirstError(errors);
@@ -188,6 +176,7 @@ export function McpGlobalSection({
 						}
 					/>
 				)}
+				{stale ? <McpStaleDraft onDiscard={reset} /> : null}
 				{diverges && !unavailable ? (
 					<p className="text-xs text-muted-foreground">
 						{t("mcps.divergentwarning", { agent: sourceAgent })}

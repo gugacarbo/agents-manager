@@ -1,16 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog, ErrorState, PageShell } from "@/components/patterns";
+import { ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { AgentSummary } from "@/lib/ipc/schemas";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
 import { McpCatalog } from "./McpCatalog";
 import { McpDetail } from "./McpDetail";
 import { McpHeaderActions, type McpScopeAgent } from "./McpHeaderActions";
 import { McpWorkspace } from "./McpWorkspace";
 import { buildCatalog, filterCatalog } from "./mcp-data";
-import { useDirtyGuard } from "./use-dirty-guard";
 import { useMcps } from "./use-mcps";
 
 type EditorMode =
@@ -214,17 +215,9 @@ export function McpsPage() {
 						catalog={catalogPane}
 						detail={detailPane}
 					/>
-					<ConfirmDialog
-						open={guard.discardOpen}
-						onOpenChange={(open) => {
-							if (!open) guard.cancelDiscard();
-						}}
-						title={t("mcps.discardtitle")}
+					<UnsavedGuard
+						guard={guard}
 						description={t("mcps.discarddescription")}
-						confirmLabel={t("mcps.discard")}
-						cancelLabel={t("mcps.cancel")}
-						variant="destructive"
-						onConfirm={guard.confirmDiscard}
 					/>
 				</TabsContent>
 			</PageShell>

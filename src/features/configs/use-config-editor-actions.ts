@@ -10,7 +10,7 @@ import {
 	type StructuredRequest,
 	structuredConfigs,
 } from "@/lib/ipc/configs";
-import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { maskContent } from "@/lib/utils/editor-secrets";
 import { invalidateAgentFiles } from "./invalidate-agent-state";
 import type { StructuredPatch } from "./StructuredEditor";
 
@@ -144,7 +144,7 @@ export function useConfigEditorActions(args: {
 				setMode("raw");
 				setDraft(current.content);
 				setEditorSpans(current.secretSpans);
-				setMaskedDraft(maskedConfig(current.content, current.secretSpans));
+				setMaskedDraft(maskContent(current.content, current.secretSpans));
 			}
 			setConflict(false);
 			setNeedsReview(review);
@@ -196,7 +196,7 @@ export function useConfigEditorActions(args: {
 			setBase(current);
 			syncCachedDocument(current);
 			setEditorSpans(current.secretSpans);
-			setMaskedDraft(maskedConfig(current.content, current.secretSpans));
+			setMaskedDraft(maskContent(current.content, current.secretSpans));
 			setConflict(false);
 			setNeedsReview(false);
 			setReviewing(false);
@@ -233,7 +233,7 @@ export function useConfigEditorActions(args: {
 			});
 			setDraft(result.content);
 			setEditorSpans(result.secretSpans);
-			setMaskedDraft(maskedConfig(result.content, result.secretSpans));
+			setMaskedDraft(maskContent(result.content, result.secretSpans));
 			setStructured({ patch, source });
 			setStructuredDirty(false);
 			setTab("diff");

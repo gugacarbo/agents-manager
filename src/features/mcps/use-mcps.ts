@@ -18,10 +18,13 @@ import {
 	rawServer,
 	saveToLibrary,
 } from "./mcp-library";
-import { type SaveRequest, saveDestinationFiles } from "./mcp-save-files";
+import {
+	PartialSaveError,
+	type SaveRequest,
+	saveFiles,
+} from "./mcp-save-files";
 import {
 	changesFile,
-	destinationLabel,
 	isDestinationEditable,
 	removeServer,
 	sameDefinition,
@@ -78,26 +81,6 @@ export function useMcps() {
 		}
 		return null;
 	}
-	async function saveFiles(requests: SaveRequest[]) {
-		const saved: string[] = [];
-		for (const request of requests) {
-			const { destination } = request;
-			try {
-				await saveDestinationFiles(request);
-			} catch (err) {
-				if (saved.length === 0 || isExternalConflict(err)) throw err;
-				throw new Error(
-					t("mcps.savedpartial", {
-						saved: saved.join(", "),
-						failed: destinationLabel(destination, t),
-						message: configs.message(err),
-					}),
-				);
-			}
-			saved.push(destinationLabel(destination, t));
-		}
-	}
-
 	/** Keeps the definition in the app before the last agent file drops it. */
 	async function keepInLibrary(
 		server: Server,
@@ -139,17 +122,21 @@ export function useMcps() {
 		setConflict(false);
 		try {
 			await hooks.before?.();
-			await saveFiles(requests);
+			await saveFiles(requests, t);
 			await hooks.after?.();
 			toast.success(successMessage);
 			await refresh();
 			return true;
 		} catch (err) {
-			const isConflict = isExternalConflict(err);
+			const partial = err instanceof PartialSaveError ? err : null;
+			const isConflict = isExternalConflict(partial ? partial.cause : err);
 			if (isConflict) {
 				setConflict(true);
 			}
-			fail(isConflict ? t("mcps.conflict") : configs.message(err));
+			fail(
+				partial?.message ||
+					(isConflict ? t("mcps.conflict") : configs.message(err)),
+			);
 			void refresh();
 			return false;
 		} finally {
