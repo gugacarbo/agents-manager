@@ -103,21 +103,43 @@ pub(super) fn refresh_with(
                         refresh_token: new_refresh,
                         expires_in,
                     }) => {
-                        let _ = env.secrets.store(account_id, "Meta API key", &access_token);
-                        if let Some(new_refresh) = &new_refresh {
-                            let key = refresh_secret_key(account_id);
-                            let _ = env.secrets.store(&key, "Meta refresh token", new_refresh);
-                        }
-                        let _ = env.update(|registry| {
-                            if let Some(stored) = registry
-                                .accounts
-                                .iter_mut()
-                                .find(|item| item.id == account_id)
-                            {
-                                stored.oauth_expires_at = oauth_expiry(expires_in);
+                        // The server may have rotated the refresh token, so it
+                        // is saved first; the expiry only moves once both are.
+                        let saved = new_refresh
+                            .as_deref()
+                            .map_or(Ok(()), |new_refresh| {
+                                env.secrets.store(
+                                    &refresh_secret_key(account_id),
+                                    "Meta refresh token",
+                                    new_refresh,
+                                )
+                            })
+                            .and_then(|()| {
+                                env.secrets.store(account_id, "Meta API key", &access_token)
+                            })
+                            .and_then(|()| {
+                                env.update(|registry| {
+                                    if let Some(stored) = registry
+                                        .accounts
+                                        .iter_mut()
+                                        .find(|item| item.id == account_id)
+                                    {
+                                        stored.oauth_expires_at = oauth_expiry(expires_in);
+                                    }
+                                    Ok(())
+                                })
+                            });
+                        if let Err(error) = saved {
+                            let message =
+                                format!("The renewed Meta sign-in could not be saved. {error}");
+                            if let Ok(mut inner) = state.inner.lock() {
+                                inner.last_key_success.remove(account_id);
+                                inner
+                                    .last_key_error
+                                    .insert(account_id.to_owned(), message.clone());
                             }
-                            Ok(())
-                        });
+                            return fail(message);
+                        }
                         access_token
                     }
                     _ => credential.clone(),

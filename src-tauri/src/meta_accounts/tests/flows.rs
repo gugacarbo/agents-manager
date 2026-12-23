@@ -47,13 +47,16 @@ impl MetaApi for FakeApi {
 }
 
 #[derive(Default)]
-struct MemorySecrets(Mutex<HashMap<String, String>>);
+struct MemorySecrets(Mutex<HashMap<String, String>>, Mutex<bool>);
 
 impl MetaSecrets for MemorySecrets {
     fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
     }
     fn store(&self, key: &str, _: &str, secret: &str) -> Result<(), String> {
+        if *self.1.lock().unwrap() {
+            return Err("System keyring is locked.".into());
+        }
         self.0.lock().unwrap().insert(key.into(), secret.into());
         Ok(())
     }
@@ -171,4 +174,31 @@ fn signing_in_again_discards_the_cached_rejection() {
 
     assert_eq!(refreshed.status, MetaAccountStatus::Ready);
     assert_eq!(refreshed.error, None);
+}
+
+#[test]
+fn renewed_tokens_that_cannot_be_saved_are_reported_and_keep_the_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+    let expired = "2000-01-01T00:00:00+00:00";
+    env.update(|registry| {
+        registry.accounts[0].oauth_expires_at = Some(expired.into());
+        Ok(())
+    })
+    .unwrap();
+    *secrets.1.lock().unwrap() = true;
+
+    let refreshed = refresh_with(&env, &state, &account.id, true).unwrap();
+
+    assert!(refreshed.error.unwrap().contains("could not be saved"));
+    assert_eq!(refreshed.status, MetaAccountStatus::Ready);
+    let registry = env.read().unwrap();
+    assert_eq!(
+        registry.accounts[0].oauth_expires_at.as_deref(),
+        Some(expired)
+    );
 }
