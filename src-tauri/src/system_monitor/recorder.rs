@@ -7,6 +7,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::clock::{ClockReference, boot_id, uptime as since_boot};
 use super::{SystemMetricsSnapshot, SystemMonitorState, SystemMonitorStorage, storage::now_ms};
 
 const RECORD_INTERVAL: Duration = Duration::from_secs(5);
@@ -22,13 +23,6 @@ pub fn advance_retention_clock(retention_ms: i64, elapsed: Duration, wall_ms: i6
     retention_ms
         .saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         .min(wall_ms)
-}
-
-/// Time since boot including suspend, which `Instant` leaves out on Linux.
-fn since_boot() -> Option<Duration> {
-    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
-    let secs = uptime.split_whitespace().next()?.parse().ok()?;
-    Duration::try_from_secs_f64(secs).ok()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -108,11 +102,26 @@ struct RetentionClock {
 }
 
 impl RetentionClock {
-    fn start(wall_ms: i64) -> Self {
+    fn start(clock_ms: i64) -> Self {
         Self {
-            retention_ms: wall_ms,
+            retention_ms: clock_ms,
             last_boot: since_boot(),
             last_tick: Instant::now(),
+        }
+    }
+
+    /// Saves the clock so the next start can tell whether the wall clock is trustworthy.
+    fn save_reference(&self, storage: &SystemMonitorStorage) {
+        let (Some(uptime), Some(boot_id)) = (self.last_boot, boot_id()) else {
+            return;
+        };
+        let reference = ClockReference {
+            clock_ms: self.retention_ms,
+            uptime_ms: i64::try_from(uptime.as_millis()).unwrap_or(i64::MAX),
+            boot_id,
+        };
+        if let Err(err) = storage.record_clock_reference(&reference) {
+            eprintln!("failed to save system monitor clock reference: {err}");
         }
     }
 
@@ -158,7 +167,7 @@ fn run(
     mut sample: impl FnMut() -> SystemMetricsSnapshot,
     notify: impl Fn(&SystemMetricsSnapshot),
 ) {
-    let mut clock = RetentionClock::start(now_ms());
+    let mut clock = RetentionClock::start(storage.trusted_clock_ms(now_ms()));
     let mut sample_counter: u32 = 0;
     loop {
         if !control.is_enabled() {
@@ -181,6 +190,9 @@ fn run(
                 && let Err(err) = storage.prune_expired(clock.retention_ms)
             {
                 eprintln!("failed to prune expired system monitor samples: {err}");
+            }
+            if sample_counter.is_multiple_of(60) {
+                clock.save_reference(storage);
             }
         }
     }

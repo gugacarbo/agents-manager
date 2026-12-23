@@ -213,3 +213,57 @@ fn clearing_history_shrinks_the_database_file() {
         "expected the file to shrink after clearing: before={before} after={after}"
     );
 }
+
+#[test]
+fn startup_prune_keeps_history_when_the_wall_clock_jumped_forward_while_closed() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = SystemMonitorStorage::open(&temp.path().join("system-monitor.db")).unwrap();
+    let saved_at = super::storage::now_ms();
+    storage
+        .record_clock_reference(&super::clock::ClockReference {
+            clock_ms: saved_at,
+            uptime_ms: 1_000_000,
+            boot_id: "boot-a".into(),
+        })
+        .unwrap();
+    storage
+        .insert_snapshot(saved_at - 60_000, &sample_snapshot(10.0, 20.0, false))
+        .unwrap();
+
+    // The wall clock is 8 days ahead, but only an hour of uptime has passed.
+    let clock = storage.trusted_clock_at(
+        saved_at + 8 * MS_PER_DAY,
+        Some(1_000_000 + 3_600_000),
+        Some("boot-a"),
+    );
+    storage.prune_expired(clock).unwrap();
+
+    assert_eq!(storage.storage_info().unwrap().sample_count, 1);
+}
+
+#[test]
+fn startup_prune_still_expires_history_after_a_normal_two_week_absence() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = SystemMonitorStorage::open(&temp.path().join("system-monitor.db")).unwrap();
+    let saved_at = super::storage::now_ms();
+    storage
+        .record_clock_reference(&super::clock::ClockReference {
+            clock_ms: saved_at,
+            uptime_ms: 1_000_000,
+            boot_id: "boot-a".into(),
+        })
+        .unwrap();
+    storage
+        .insert_snapshot(saved_at - 60_000, &sample_snapshot(10.0, 20.0, false))
+        .unwrap();
+
+    let two_weeks = 14 * MS_PER_DAY;
+    let clock = storage.trusted_clock_at(
+        saved_at + two_weeks,
+        Some(1_000_000 + two_weeks),
+        Some("boot-a"),
+    );
+    storage.prune_expired(clock).unwrap();
+
+    assert_eq!(storage.storage_info().unwrap().sample_count, 0);
+}

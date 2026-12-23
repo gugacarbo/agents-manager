@@ -59,7 +59,11 @@ pub async fn set_system_monitor_retention(
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMonitorStorageInfo, String> {
     let storage = Arc::clone(&storage);
-    blocking(move || storage.set_retention_days(retention_days, now_ms())).await?
+    blocking(move || {
+        let clock_ms = storage.trusted_clock_ms(now_ms());
+        storage.set_retention_days(retention_days, clock_ms)
+    })
+    .await?
 }
 
 /// Clears all recorded system monitor telemetry samples and compacts the SQLite database.

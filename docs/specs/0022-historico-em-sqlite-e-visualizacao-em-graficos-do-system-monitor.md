@@ -61,6 +61,13 @@ e ação para limpar o histórico.
 - Enquanto o interruptor está desligado, o ícone de monitor da bandeja recebe um snapshot vazio e
   mostra "sem leitura" em vez de congelar no último valor. Ele não dispara amostragem própria; as
   leituras ao vivo usadas pelo ícone não reiniciam o gravador.
+- O expurgo não usa o relógio de parede cru. A cada ciclo de expurgo o gravador salva uma referência
+  de relógio (`clock_reference` na tabela `meta`: relógio de retenção, uptime do sistema e `boot_id`
+  do kernel). Na inicialização e ao alterar a retenção, o instante usado é
+  `min(relógio de parede, referência + uptime decorrido)` quando o `boot_id` é o mesmo
+  (`src-tauri/src/system_monitor/clock.rs`). Assim, um relógio adiantado em 8 dias ao abrir o app
+  não apaga o histórico, e uma ausência real de duas semanas ainda expira a retenção normalmente.
+  Após reinicialização do sistema não há referência comparável e o relógio de parede é usado.
 - O relógio de retenção avança também durante o período desligado, sem passar do relógio de parede,
   para que a retenção de 1, 7 ou 30 dias continue correspondendo ao tempo real.
 - Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
@@ -136,6 +143,7 @@ e ação para limpar o histórico.
 | 13  | O monitor é desligado com um ciclo de gravação em andamento                        | Interromper o ciclo no mesmo instante, sem nova amostragem, nova gravação ou consulta a sensores externos.                           |
 | 14  | O monitor fica desligado por um período e depois é religado                        | Retomar a amostragem imediatamente com deltas preparados; a primeira linha surge em até um intervalo; o período aparece como lacuna. |
 | 15  | O aplicativo reinicia com o monitor desligado                                      | Não gravar amostras enquanto estiver desligado, manter o histórico existente e executar o expurgo de retenção na inicialização.      |
+| 17  | O relógio de parede está adiantado na inicialização (ex.: 8 dias)                  | Expurgar pela referência salva mais o uptime decorrido, preservando o histórico recente.                                             |
 | 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
 
 ## Out of scope
@@ -155,7 +163,7 @@ SQLite com retenção padrão de 7 dias e limpeza confirmada definidas com o pro
 ## Definition of Done
 
 ```bash
-cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–16: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
+cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–17: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
 bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12, 14: gráficos, períodos, retenção, ConfirmDialog, estados, lacuna de pausa e i18n
 bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx     # exit 0 — caso 2: navegação para /system-monitor pelo widget expandido e recolhido
 bun run check:guards                                                      # exit 0 — guardrails de arquitetura, UI, tokens, tamanho, stories e i18n

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod clock;
 mod history;
 #[cfg(target_os = "linux")]
 mod linux;
