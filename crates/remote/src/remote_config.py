@@ -17,6 +17,7 @@ MAX_SKILL_AUX_FILES = 64
 MAX_SKILL_AUX_FILE_SIZE = 256 * 1024
 MAX_SKILL_AUX_TOTAL = 1024 * 1024
 MAX_DISCOVER_TOTAL = 4 * 1024 * 1024
+STAGE_PREFIX = '.agents-manager-'
 ALLOWED_AGENTS = ("claude-code", "codex", "antigravity")
 ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
 SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
@@ -211,17 +212,22 @@ def read_text_file(parts, limit=LIMIT):
     finally:
         os.close(parent)
 
-def collect_skill_aux(skill_fd, prefix, aux_list, budget, reject_symlinks=False):
+def collect_skill_aux(skill_fd, prefix, aux_list, budget, skipped, reject_symlinks=False):
+    # Anything that cannot be transferred is recorded in `skipped`, so that no
+    # caller can mistake a partial set for the whole tree.
     for name in sorted(os.listdir(skill_fd)):
         if prefix == () and name == 'SKILL.md':
             continue
+        rel = "/".join(prefix + (name,))
         try:
             lstat = os.lstat(name, dir_fd=skill_fd)
         except OSError:
+            skipped.append(rel)
             continue
         if stat.S_ISLNK(lstat.st_mode):
             if reject_symlinks:
                 raise OSError(errno.ELOOP, 'symlink')
+            skipped.append(rel)
             continue
         if stat.S_ISDIR(lstat.st_mode):
             try:
@@ -229,27 +235,40 @@ def collect_skill_aux(skill_fd, prefix, aux_list, budget, reject_symlinks=False)
             except OSError:
                 if reject_symlinks:
                     raise
+                skipped.append(rel)
                 continue
             try:
-                collect_skill_aux(child_fd, prefix + (name,), aux_list, budget, reject_symlinks)
+                collect_skill_aux(child_fd, prefix + (name,), aux_list, budget, skipped, reject_symlinks)
             finally:
                 os.close(child_fd)
         elif stat.S_ISREG(lstat.st_mode):
-            if len(aux_list) >= MAX_SKILL_AUX_FILES:
-                continue
-            if lstat.st_size > MAX_SKILL_AUX_FILE_SIZE or budget[0] + lstat.st_size > MAX_SKILL_AUX_TOTAL:
+            if (len(aux_list) >= MAX_SKILL_AUX_FILES or lstat.st_size > MAX_SKILL_AUX_FILE_SIZE
+                    or budget[0] + lstat.st_size > MAX_SKILL_AUX_TOTAL):
+                skipped.append(rel)
                 continue
             try:
+                rel.encode('utf-8')
                 raw = read_bytes_at(skill_fd, name, MAX_SKILL_AUX_FILE_SIZE)
             except (OSError, ValueError):
+                skipped.append(rel)
                 continue
             if budget[0] + len(raw) > MAX_SKILL_AUX_TOTAL:
+                skipped.append(rel)
                 continue
             budget[0] += len(raw)
             aux_list.append({
-                "relative_path": "/".join(prefix + (name,)),
+                "relative_path": rel,
                 "content_base64": base64.b64encode(raw).decode('ascii'),
+                "executable": bool(lstat.st_mode & 0o111),
             })
+        else:
+            skipped.append(rel)
+
+def require_complete_tree(skill_fd):
+    skipped = []
+    collect_skill_aux(skill_fd, (), [], [0], skipped)
+    if skipped:
+        raise IncompleteError()
 
 def discover_library():
     items = []
@@ -320,6 +339,8 @@ def discover_library():
             continue
         try:
             for skill_name in sorted(os.listdir(root_fd)):
+                if skill_name.startswith(STAGE_PREFIX):
+                    continue
                 try:
                     skill_fd = os.open(skill_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
                 except OSError:
@@ -334,9 +355,11 @@ def discover_library():
                         continue
                     aux = []
                     aux_budget = [0]
-                    collect_skill_aux(skill_fd, (), aux, aux_budget, reject_symlinks=False)
+                    skipped = []
+                    collect_skill_aux(skill_fd, (), aux, aux_budget, skipped)
                     if total[0] + size + aux_budget[0] > MAX_DISCOVER_TOTAL:
                         aux = []
+                        skipped.append('')
                     else:
                         total[0] += aux_budget[0]
                     total[0] += size
@@ -350,6 +373,7 @@ def discover_library():
                         "relative_path": "/".join(rel_parts),
                         "content": text,
                         "aux_files": aux,
+                        "incomplete": bool(skipped),
                     })
                 finally:
                     os.close(skill_fd)
@@ -372,7 +396,10 @@ def read_library_skill(relative_path):
     try:
         text = read_bytes_at(skill_fd, 'SKILL.md', LIMIT).decode('utf-8')
         aux = []
-        collect_skill_aux(skill_fd, (), aux, [0], reject_symlinks=True)
+        skipped = []
+        collect_skill_aux(skill_fd, (), aux, [0], skipped, reject_symlinks=True)
+        if skipped:
+            raise IncompleteError()
         return {
             "path": os.path.join(home, *parts),
             "content": text,
@@ -383,6 +410,10 @@ def read_library_skill(relative_path):
 
 
 class UnconfirmedError(Exception):
+    pass
+
+
+class IncompleteError(Exception):
     pass
 
 
@@ -585,20 +616,98 @@ def validate_aux_files(aux_files):
         total_bytes += len(raw)
         if total_bytes > MAX_SKILL_AUX_TOTAL:
             raise ValueError('unsupported')
-        validated.append((parts_tuple, raw))
+        validated.append((parts_tuple, raw, entry.get('executable') is True))
     return validated
 
 
-def write_skill_aux_at(skill_fd, validated_aux):
-    for aux_parts, raw in validated_aux:
-        if len(aux_parts) > 1:
-            sub_fd = open_dir_chain_at(skill_fd, aux_parts[:-1], create=True)
-        else:
-            sub_fd = os.dup(skill_fd)
+def apply_executable(mode, executable):
+    if not executable:
+        return mode & ~0o111
+    return mode | 0o100 | ((mode & 0o444) >> 2)
+
+
+def existing_mode(dir_fd, parts):
+    try:
+        parent_fd = open_dir_chain_at(dir_fd, parts[:-1])
+    except OSError:
+        return 0o600
+    try:
+        st = os.lstat(parts[-1], dir_fd=parent_fd)
+        return stat.S_IMODE(st.st_mode) if stat.S_ISREG(st.st_mode) else 0o600
+    except OSError:
+        return 0o600
+    finally:
+        os.close(parent_fd)
+
+
+def write_new_file_at(dir_fd, name, data, mode):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        remaining = data
+        while remaining:
+            remaining = remaining[os.write(fd, remaining):]
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def replace_skill_tree(skills_fd, name, content, validated_aux):
+    """Builds the new tree beside the old one and swaps them by rename, so a
+    failure at any point leaves the previous tree in place."""
+    old_fd = None
+    try:
+        old_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
+    except FileNotFoundError:
+        pass
+    token = os.urandom(16).hex()
+    staged, trash = STAGE_PREFIX + 'stage-' + token, STAGE_PREFIX + 'old-' + token
+    try:
+        if old_fd is not None:
+            require_complete_tree(old_fd)
+        os.mkdir(staged, 0o755, dir_fd=skills_fd)
+        stage_fd = None
         try:
-            atomic_write_at(sub_fd, aux_parts[-1], raw, MAX_SKILL_AUX_FILE_SIZE)
+            stage_fd = os.open(staged, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
+            files = [(parts, raw, executable) for parts, raw, executable in validated_aux]
+            files.append((('SKILL.md',), content, False))
+            for parts, raw, executable in files:
+                mode = 0o600 if old_fd is None else existing_mode(old_fd, parts)
+                if parts != ('SKILL.md',):
+                    mode = apply_executable(mode, executable)
+                parent_fd = open_dir_chain_at(stage_fd, parts[:-1], create=True)
+                try:
+                    write_new_file_at(parent_fd, parts[-1], raw, mode)
+                    os.fsync(parent_fd)
+                finally:
+                    os.close(parent_fd)
+            os.fsync(stage_fd)
+            if old_fd is not None:
+                os.rename(name, trash, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+            try:
+                os.rename(staged, name, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+            except OSError:
+                if old_fd is not None:
+                    os.rename(trash, name, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+                raise
+        except BaseException:
+            try:
+                remove_dir_tree_at(skills_fd, staged)
+            except OSError:
+                pass
+            raise
         finally:
-            os.close(sub_fd)
+            if stage_fd is not None:
+                os.close(stage_fd)
+    finally:
+        if old_fd is not None:
+            os.close(old_fd)
+    try:
+        if old_fd is not None:
+            remove_dir_tree_at(skills_fd, trash)
+        os.fsync(skills_fd)
+    except OSError:
+        raise UnconfirmedError()
 
 
 def validate_library_rel_path(rel_path):
@@ -801,9 +910,11 @@ def library_source_list(root_path):
                             continue
                         aux = []
                         aux_budget = [0]
-                        collect_skill_aux(skill_fd, (), aux, aux_budget, reject_symlinks=False)
+                        skipped = []
+                        collect_skill_aux(skill_fd, (), aux, aux_budget, skipped)
                         if total[0] + size + aux_budget[0] > MAX_DISCOVER_TOTAL:
                             aux = []
+                            skipped.append('')
                         else:
                             total[0] += aux_budget[0]
                         total[0] += size
@@ -820,6 +931,7 @@ def library_source_list(root_path):
                             "path": os.path.join(resolved_root, *rel_parts),
                             "content": text,
                             "aux_files": aux,
+                            "incomplete": bool(skipped),
                         })
                     finally:
                         os.close(skill_fd)
@@ -846,27 +958,18 @@ def library_source_write(root_path, rel_path, content, aux_files=None):
         validated_aux = []
     else:
         validated_aux = validate_aux_files(aux_files)
-    if category == 'skills':
-        # Full replace of the skill directory so auxiliaries removed from
-        # the source do not survive remotely (callers always send the
-        # complete auxiliary set for skills).
-        try:
-            skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2], create=False)
-        except FileNotFoundError:
-            skills_fd = None
-        if skills_fd is not None:
-            try:
-                try:
-                    remove_dir_tree_at(skills_fd, rel_parts[-2])
-                except FileNotFoundError:
-                    pass
-            finally:
-                os.close(skills_fd)
     parent_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-1], create=True)
     try:
-        if validated_aux:
-            write_skill_aux_at(parent_fd, validated_aux)
-        sha = atomic_write_at(parent_fd, rel_parts[-1], data)
+        if category == 'skills' and aux_files is not None:
+            skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2])
+            try:
+                replace_skill_tree(skills_fd, rel_parts[-2], data, validated_aux)
+            finally:
+                os.close(skills_fd)
+            sha = hashlib.sha256(data).hexdigest()
+        else:
+            # Without an auxiliary set only SKILL.md changes; the rest stays.
+            sha = atomic_write_at(parent_fd, rel_parts[-1], data)
         return {"path": os.path.join(resolved_root, *rel_parts), "sha256": sha}
     finally:
         os.close(parent_fd)
@@ -912,6 +1015,11 @@ def library_source_delete(root_path, rel_path):
                 return {"deleted": False}
             try:
                 try:
+                    skill_fd = os.open(slug, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
+                    try:
+                        require_complete_tree(skill_fd)
+                    finally:
+                        os.close(skill_fd)
                     remove_dir_tree_at(skills_fd, slug)
                     return {"deleted": True}
                 except FileNotFoundError:
@@ -1020,6 +1128,9 @@ def read_sync_target(agent, category, slug=None):
         try:
             st = os.lstat(parts[-1], dir_fd=parent_fd)
         except FileNotFoundError:
+            # A skill directory holding other files is not an absent skill.
+            if category == 'skills' and os.listdir(parent_fd):
+                return {"error": "conflict"}
             return {
                 "exists": False,
                 "path": abs_path,
@@ -1037,7 +1148,10 @@ def read_sync_target(agent, category, slug=None):
         sha = hashlib.sha256(raw).hexdigest()
         if category == 'skills':
             aux = []
-            collect_skill_aux(parent_fd, (), aux, [0], reject_symlinks=True)
+            skipped = []
+            collect_skill_aux(parent_fd, (), aux, [0], skipped, reject_symlinks=True)
+            if skipped:
+                raise IncompleteError()
             digest = hashlib.sha256()
             fingerprint_dir(parent_fd, digest)
             fp = digest.hexdigest()
@@ -1060,6 +1174,8 @@ def check_sync_target_conflict(parent_fd, filename, category, expected_sha256):
     try:
         st = os.lstat(filename, dir_fd=parent_fd)
     except FileNotFoundError:
+        if category == 'skills' and os.listdir(parent_fd):
+            return True
         return expected_sha256 is not None
     if stat.S_ISLNK(st.st_mode):
         raise OSError(errno.ELOOP, 'symlink')
@@ -1112,32 +1228,21 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
         if check_sync_target_conflict(parent_fd, parts[-1], category, expected_sha256):
             return {"error": "conflict"}
         if category == 'skills':
-            # Remove the previous skill tree so auxiliaries absent from the
-            # previewed snapshot do not survive at the target. The conflict
-            # check above already validated the expected fingerprint.
+            skills_fd = open_dir_chain_abs(home, parts[:-2])
+            try:
+                replace_skill_tree(skills_fd, parts[-2], data, validated_aux)
+            finally:
+                os.close(skills_fd)
+            # The directory was swapped: reopen it before fingerprinting.
             os.close(parent_fd)
             parent_fd = None
-            try:
-                skills_fd = open_dir_chain_abs(home, parts[:-2], create=False)
-            except FileNotFoundError:
-                skills_fd = None
-            if skills_fd is not None:
-                try:
-                    try:
-                        remove_dir_tree_at(skills_fd, parts[-2])
-                    except FileNotFoundError:
-                        pass
-                finally:
-                    os.close(skills_fd)
-            parent_fd = open_dir_chain_abs(home, parts[:-1], create=True)
-        if validated_aux:
-            write_skill_aux_at(parent_fd, validated_aux)
-        new_sha = atomic_write_at(parent_fd, parts[-1], data)
-        if category == 'skills':
+            parent_fd = open_dir_chain_abs(home, parts[:-1])
+            new_sha = hashlib.sha256(data).hexdigest()
             digest = hashlib.sha256()
             fingerprint_dir(parent_fd, digest)
             new_fp = digest.hexdigest()
         else:
+            new_sha = atomic_write_at(parent_fd, parts[-1], data)
             new_fp = new_sha
         return {"path": abs_path, "sha256": new_sha, "fingerprint": new_fp}
     finally:
@@ -1165,6 +1270,7 @@ if __name__ == '__main__':
                 elif op=='save': reply(save(parts,request['expected'],request['content']))
                 else: raise ValueError('unsupported')
         except UnconfirmedError: reply({"error":"unconfirmed"})
+        except IncompleteError: reply({"error":"incomplete"})
         except FileNotFoundError: reply({"error":"missing"})
         except PermissionError: reply({"error":"permission"})
         except UnicodeError: reply({"error":"encoding"})
