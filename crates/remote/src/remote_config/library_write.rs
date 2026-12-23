@@ -10,8 +10,8 @@ use agents_manager_core::{
 use serde::Deserialize;
 
 use super::{
-    MAX_REMOTE_PAYLOAD_BYTES, Session, agent_str, category_str, encode_aux_payload, hash,
-    resolve_expected_root, validate_library_rel_path, validate_remote_root_path,
+    MAX_REMOTE_PAYLOAD_BYTES, Session, encode_aux_payload, hash, resolve_expected_root,
+    validate_library_rel_path, validate_remote_root_path,
 };
 use crate::ssh::SshTransport;
 
@@ -70,8 +70,8 @@ pub fn write_remote_library_item(
     let index_entry = write.index_name.as_ref().map(|entry| {
         serde_json::json!({
             "id": entry.id,
-            "category": category_str(entry.category),
-            "agent": entry.agent.map(agent_str),
+            "category": entry.category,
+            "agent": entry.agent,
             "name": entry.name,
         })
     });

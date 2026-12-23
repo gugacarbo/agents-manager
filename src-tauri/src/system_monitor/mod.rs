@@ -2,14 +2,23 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod clock;
 mod history;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 mod linux_sensors;
+mod reader;
 pub mod recorder;
 mod recovery;
 pub mod storage;
+mod storage_meta;
+mod summary;
+pub mod switch;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod summary_tests;
 
 #[cfg(test)]
 #[path = "published_tests.rs"]
@@ -23,6 +32,8 @@ mod storage_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 
+#[allow(unused_imports)]
+pub use history::SystemMetricsHistoryPeaks;
 #[allow(unused_imports)]
 pub use storage::{
     SystemMetricsHistoryPoint, SystemMetricsHistoryResponse, SystemMonitorStorage,

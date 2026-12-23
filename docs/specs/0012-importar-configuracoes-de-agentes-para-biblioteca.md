@@ -96,18 +96,19 @@ específico ou todos.
 
 ## Edge cases
 
-| #   | WHEN ⟨trigger⟩                                                                                     | THE SYSTEM SHALL ⟨response⟩                                                                                                       |
-| --- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Um arquivo MCP (JSON ou TOML do Codex) define múltiplos servidores em `mcpServers` / `mcp_servers` | Gerar um `LibraryImportCandidate` individual por servidor, normalizado como `{"mcpServers": {"<nome>": { ... }}}`                 |
-| 2   | Um candidato tem o mesmo `category` e `slug` de um item já presente em `library/index.json`        | Marcar `conflictStatus: "existing"`, pré-selecionar ação segura `Skip` e permitir ao usuário escolher `Overwrite` ou `Rename`     |
-| 3   | Dois candidatos selecionados no mesmo lote resolvem para o mesmo `targetItemId` (ex.: 2 agentes)   | Sinalizar duplicata na UI e exigir renomear ou desmarcar um deles antes de concluir (ou reportar erro no duplicado no backend)    |
-| 4   | Um candidato selecionado contém segredos literais detectados (`hasLiteralSecrets === true`)        | Exibir badge `Contains secrets`, exigir confirmação explícita no resumo e retornar `SecretConfirmationRequired` se não confirmado |
-| 5   | O usuário importa uma Skill local ou via SSH que possui arquivos auxiliares na pasta               | Copiar `SKILL.md` e os arquivos auxiliares para `library/skills/<slug>/` sem seguir symlinks e sem alterar o diretório de origem  |
-| 6   | Nenhum ambiente SSH está conectado durante `discover_library_import_candidates`                    | Descobrir normalmente todas as origens locais (`Global` + `Project`) sem falhar nem tentar abrir novas conexões SSH               |
-| 7   | Um item é importado com `conflictAction: "overwrite"`                                              | Substituir o conteúdo do item existente em `library/` mantendo `index.json` consistente e sem criar/remover vínculos de sync      |
-| 8   | Um item é importado com `conflictAction: "rename"` usando um novo nome válido                      | Criar um novo item em `library/` sob o novo slug sem alterar o item existente                                                     |
-| 9   | O usuário clica em `Promote to library` em um arquivo MCP com múltiplos servidores                 | Permitir escolher um servidor específico (`mcpServerName`) ou promover todos os servidores do arquivo                             |
-| 10  | Não há candidatos descobertos ou nenhum candidato corresponde aos filtros ativos na UI             | Renderizar estado vazio informativo no assistente mantendo o botão de importação desabilitado                                     |
+| #   | WHEN ⟨trigger⟩                                                                                     | THE SYSTEM SHALL ⟨response⟩                                                                                                        |
+| --- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Um arquivo MCP (JSON ou TOML do Codex) define múltiplos servidores em `mcpServers` / `mcp_servers` | Gerar um `LibraryImportCandidate` individual por servidor, normalizado como `{"mcpServers": {"<nome>": { ... }}}`                  |
+| 2   | Um candidato tem o mesmo `category` e `slug` de um item já presente em `library/index.json`        | Marcar `conflictStatus: "existing"`, pré-selecionar ação segura `Skip` e permitir ao usuário escolher `Overwrite` ou `Rename`      |
+| 3   | Dois candidatos selecionados no mesmo lote resolvem para o mesmo `targetItemId` (ex.: 2 agentes)   | Sinalizar duplicata na UI e exigir renomear ou desmarcar um deles antes de concluir (ou reportar erro no duplicado no backend)     |
+| 4   | Um candidato selecionado contém segredos literais detectados (`hasLiteralSecrets === true`)        | Exibir badge `Contains secrets`, exigir confirmação explícita no resumo e retornar `SecretConfirmationRequired` se não confirmado  |
+| 5   | O usuário importa uma Skill local ou via SSH que possui arquivos auxiliares na pasta               | Copiar `SKILL.md` e os arquivos auxiliares para `library/skills/<slug>/` sem seguir symlinks e sem alterar o diretório de origem   |
+| 6   | Nenhum ambiente SSH está conectado durante `discover_library_import_candidates`                    | Descobrir normalmente todas as origens locais (`Global` + `Project`) sem falhar nem tentar abrir novas conexões SSH                |
+| 7   | Um item é importado com `conflictAction: "overwrite"`                                              | Substituir o conteúdo do item existente em `library/` mantendo `index.json` consistente e sem criar/remover vínculos de sync       |
+| 8   | Um item é importado com `conflictAction: "rename"` usando um novo nome válido                      | Criar um novo item em `library/` sob o novo slug sem alterar o item existente                                                      |
+| 9   | O usuário clica em `Promote to library` em um arquivo MCP com múltiplos servidores                 | Permitir escolher um servidor específico (`mcpServerName`) ou promover todos os servidores do arquivo                              |
+| 10  | Não há candidatos descobertos ou nenhum candidato corresponde aos filtros ativos na UI             | Renderizar estado vazio informativo no assistente mantendo o botão de importação desabilitado                                      |
+| 11  | Um arquivo de Regras contém blocos gerenciados (SPEC-0003), em importação ou `Promote to library`  | Importar só o texto fora dos blocos, sem os marcadores; ignorar o arquivo se nada restar e avisar se os marcadores forem inválidos |
 
 ## Open questions
 
@@ -116,7 +117,7 @@ Nenhum item em aberto (decisões fechadas via `/grill-me`).
 ## Definition of Done
 
 ```bash
-cargo test -p agents-manager-core   # exit 0 — extração 1-a-1 de MCPs JSON/TOML, conflitos Skip/Overwrite/Rename, segredos, skills com auxiliares e promote individual (cases 1, 2, 3, 4, 5, 7, 8, 9)
+cargo test -p agents-manager-core   # exit 0 — extração 1-a-1 de MCPs JSON/TOML, conflitos Skip/Overwrite/Rename, segredos, skills com auxiliares e promote individual; blocos gerenciados fora da importação (cases 1, 2, 3, 4, 5, 7, 8, 9, 11)
 cargo test -p agents-manager-remote # exit 0 — descoberta SSH somente-leitura de MCPs, Settings, Rules e Skills incluindo Antigravity e recusa de symlinks (cases 5, 6)
 cargo test --workspace              # exit 0 — comandos IPC Tauri, bindings tauri-specta atualizados e smoke tests (cases 1–9)
 bun run check                       # exit 0 — Biome + tsc --noEmit + cargo fmt --check + cargo clippy --workspace

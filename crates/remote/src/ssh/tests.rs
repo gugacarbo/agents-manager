@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 //! Unit tests for the SSH registry and transport helpers.
 use super::*;
+use std::{fs, path::Path};
 
 fn joined(args: &[String]) -> String {
     args.join(" ")

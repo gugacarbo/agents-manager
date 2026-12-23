@@ -1,6 +1,9 @@
 use super::super::*;
 use crate::tray_accounts::MultiProviderTrayStore;
+use agents_manager_claude_accounts::switcher::SwitcherStateView;
 use agents_manager_claude_accounts::switcher::{AccountUsage, SwitcherAccount};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 fn store_for(state: &SwitcherStateView) -> MultiProviderTrayStore {
     MultiProviderTrayStore {
@@ -72,6 +75,8 @@ fn make_state(
         last_switch_at: None,
         desktop_running: false,
         persist_failed: false,
+        relaunch_failed: false,
+        sync_issues: vec![],
     }
 }
 
@@ -254,15 +259,15 @@ fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names()
         vec![
             make_account(
                 "acct-1",
-                "Gustavo",
-                "guga_carbo@hotmail.com",
+                "Sam",
+                "personal@example.com",
                 true,
                 Some(make_usage(Some(83.0), Some(51.0))),
             ),
             make_account(
                 "acct-2",
-                "Gustavo",
-                "guga.legnaghi@gmail.com",
+                "Sam",
+                "second@example.com",
                 false,
                 Some(make_usage(Some(59.0), Some(48.0))),
             ),
@@ -274,10 +279,10 @@ fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names()
     let extras = build_extra_account_icons(&state);
     assert_eq!(extras.len(), 2);
     assert_eq!(extras[0].0, "acct-2");
-    assert_eq!(extras[0].1, "Gustavo (guga.legnaghi@gmail.com)");
+    assert_eq!(extras[0].1, "Sam (second@example.com)");
     assert_eq!(
         extras[0].3,
-        "Agents Manager — Gustavo (guga.legnaghi@gmail.com) (5h: 59% · 7d: 48%)"
+        "Agents Manager — Sam (second@example.com) (5h: 59% · 7d: 48%)"
     );
 
     assert_eq!(extras[1].0, "acct-3");
@@ -330,6 +335,8 @@ fn begin_loading_skips_animation_when_primary_usage_data_exists() {
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
+    use std::sync::Mutex;
+
     #[derive(Default)]
     struct FakeSink {
         updates: Mutex<Vec<(Vec<u8>, String)>>,
@@ -342,6 +349,8 @@ fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
                 .unwrap()
                 .push((rgba, tooltip.to_owned()));
         }
+
+        fn set_tooltip(&self, _tooltip: &str) {}
 
         fn is_closed(&self) -> bool {
             false
@@ -364,9 +373,11 @@ fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
         Some("acct-1"),
     );
     controller.sync_state(active_state);
+    controller.redraw();
 
     let offline_state = make_state(vec![], None);
     controller.sync_state(offline_state);
+    controller.redraw();
 
     let updates = sink.updates.lock().unwrap();
     assert_eq!(updates.len(), 2);

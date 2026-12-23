@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    fs::{self, OpenOptions},
+    fs::{self},
     io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -21,18 +21,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+use crate::account_store::{AccountStore, StoreLocks};
+use crate::provider_failure::{FailureKind, ProviderFailure};
+
 pub(crate) const PRIVATE_STORE_NAME: &str = "codex-accounts";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 
 mod quota_icon;
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexIdentity {
-    pub email: Option<String>,
-    pub plan: Option<String>,
-    pub workspace_id: Option<String>,
-}
 
 mod identity;
 mod login;
@@ -42,93 +37,19 @@ mod refresh;
 mod removal;
 mod rpc;
 mod stdout;
+mod storage;
+mod types;
 use identity::{IdentityMatch, compare_identity};
 use removal::retire_profile;
 use rpc::RpcClient;
 use stdout::forward_json_lines;
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexQuotaWindow {
-    pub used_percent: i32,
-    #[specta(type = Option<f64>)]
-    pub window_duration_mins: Option<u64>,
-    #[specta(type = Option<f64>)]
-    pub resets_at: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexQuotaGroup {
-    pub id: String,
-    pub name: Option<String>,
-    pub primary: Option<CodexQuotaWindow>,
-    pub secondary: Option<CodexQuotaWindow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexQuotaSnapshot {
-    pub fetched_at: String,
-    pub groups: Vec<CodexQuotaGroup>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum CodexAccountStatus {
-    Ready,
-    LoginRequired,
-    Unavailable,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexAccount {
-    pub id: String,
-    pub email: Option<String>,
-    pub plan: Option<String>,
-    pub status: CodexAccountStatus,
-    pub quota: Option<CodexQuotaSnapshot>,
-    #[serde(default)]
-    pub quota_icon: QuotaIconPlan,
-    pub stale: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexLoginAttempt {
-    pub attempt_id: String,
-    pub auth_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase", tag = "status")]
-pub enum CodexLoginCompletion {
-    Pending,
-    Completed { account: CodexAccount },
-    ConfirmationRequired { candidate: CodexIdentity },
-    Failed { message: String },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StoredAccount {
-    id: String,
-    #[serde(default)]
-    profile_id: String,
-    identity: CodexIdentity,
-    status: CodexAccountStatus,
-    quota: Option<CodexQuotaSnapshot>,
-    stale: bool,
-    error: Option<String>,
-    #[serde(default)]
-    retry_after: Option<i64>,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct Registry {
-    accounts: Vec<StoredAccount>,
-}
+pub(crate) use storage::store_root;
+use storage::*;
+pub use types::{
+    CodexAccount, CodexAccountStatus, CodexIdentity, CodexLoginAttempt, CodexLoginCompletion,
+    CodexQuotaGroup, CodexQuotaSnapshot, CodexQuotaWindow,
+};
+use types::{Registry, StoredAccount};
 
 struct LoginState {
     client: RpcClient,
@@ -163,7 +84,7 @@ struct StateInner {
 pub struct CodexAccountsState {
     inner: Arc<Mutex<StateInner>>,
     refresh_done: Condvar,
-    registry_lock: Mutex<()>,
+    registry_locks: StoreLocks,
     swept: std::sync::Once,
     data_root: Option<PathBuf>,
     executable: OsString,
@@ -175,7 +96,7 @@ impl Default for CodexAccountsState {
         Self {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
-            registry_lock: Mutex::new(()),
+            registry_locks: StoreLocks::new(),
             swept: std::sync::Once::new(),
             data_root: store_root().ok(),
             executable: OsString::from("codex"),
@@ -198,7 +119,7 @@ impl CodexAccountsState {
         Self {
             inner: Arc::new(Mutex::new(StateInner::default())),
             refresh_done: Condvar::new(),
-            registry_lock: Mutex::new(()),
+            registry_locks: StoreLocks::new(),
             swept: std::sync::Once::new(),
             data_root: Some(root),
             executable,
@@ -209,7 +130,13 @@ impl CodexAccountsState {
     /// Runs before the first list or sign-in of this instance; `Once` keeps a
     /// concurrent sign-in from creating a profile while it runs.
     fn sweep_orphans_once(&self, root: &Path) {
-        self.swept.call_once(|| orphans::sweep(root, LOGIN_TIMEOUT));
+        self.swept.call_once(|| {
+            orphans::sweep(root, self.registry(root).read(), LOGIN_TIMEOUT);
+        });
+    }
+
+    fn registry(&self, root: &Path) -> AccountStore<'_, Registry> {
+        AccountStore::new(root.to_path_buf(), &self.registry_locks)
     }
 
     fn update_registry<R>(
@@ -217,12 +144,7 @@ impl CodexAccountsState {
         root: &Path,
         change: impl FnOnce(&mut Registry) -> Result<R, String>,
     ) -> Result<R, String> {
-        crate::account_store::AccountStore {
-            lock: &self.registry_lock,
-            load: &|| load_registry(root),
-            save: &|registry| save_registry(root, registry),
-        }
-        .update(change)
+        self.registry(root).update(change)
     }
 
     fn root(&self) -> Result<PathBuf, String> {
@@ -272,115 +194,16 @@ fn is_auth_required_error(detail: &str, code: Option<i64>) -> bool {
         || detail.contains("login required")
 }
 
-fn cooldown_until(message: &str) -> Option<i64> {
-    message
-        .contains("rate limiting")
-        .then(|| chrono::Utc::now().timestamp() + 60)
+fn cooldown_until(kind: FailureKind) -> Option<i64> {
+    (kind == FailureKind::RateLimited).then(|| chrono::Utc::now().timestamp() + 60)
 }
 
-fn store_root() -> Result<PathBuf, String> {
-    directories::ProjectDirs::from("", "", "agents-manager")
-        .map(|dirs| dirs.data_dir().join(PRIVATE_STORE_NAME))
-        .ok_or_else(|| "Application data directory is unavailable.".to_owned())
-}
-
-fn safe_account_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 96
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-#[cfg(target_os = "macos")]
-fn is_macos_system_root_symlink(path: &Path) -> bool {
-    matches!(path.to_str(), Some("/var" | "/tmp" | "/etc"))
-}
-
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    let mut current = PathBuf::new();
-    for component in path.components() {
-        current.push(component.as_os_str());
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                #[cfg(target_os = "macos")]
-                if is_macos_system_root_symlink(&current) {
-                    continue;
-                }
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "private profile path contains a symbolic link",
-                ));
-            }
-            Ok(metadata) if !metadata.is_dir() => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::NotADirectory,
-                    "private profile path is not a directory",
-                ));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir(&current)?;
-            }
-            Err(error) => return Err(error),
-        }
+fn failed_status(kind: FailureKind) -> CodexAccountStatus {
+    if kind == FailureKind::AuthRejected {
+        CodexAccountStatus::LoginRequired
+    } else {
+        CodexAccountStatus::Unavailable
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    create_private_dir(parent)?;
-    let temporary = path.with_extension(format!("tmp-{}", make_id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let result = (|| {
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
-}
-
-fn load_registry(root: &Path) -> Result<Registry, String> {
-    let path = root.join("accounts.json");
-    if fs::symlink_metadata(root).is_ok_and(|metadata| metadata.file_type().is_symlink())
-        || fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
-    {
-        return Err("Codex account data could not be read.".to_owned());
-    }
-    let mut registry: Registry =
-        crate::account_store::read_registry_file(&path, "Codex account data could not be read.")?;
-    for account in &mut registry.accounts {
-        if account.profile_id.is_empty() {
-            account.profile_id.clone_from(&account.id);
-        }
-        if !safe_account_id(&account.id) || !safe_account_id(&account.profile_id) {
-            return Err("Codex account data could not be read.".to_owned());
-        }
-    }
-    Ok(registry)
-}
-
-fn save_registry(root: &Path, registry: &Registry) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(registry)
-        .map_err(|_| "Codex account data could not be saved.".to_owned())?;
-    write_private(&root.join("accounts.json"), &bytes)
-        .map_err(|_| "Codex account data could not be saved.".to_owned())
 }
 
 /// Reads the persisted tray-icons config to resolve the Codex weekly-bottleneck
@@ -444,11 +267,11 @@ fn identity_from(account: &Value, quota: &Value) -> CodexIdentity {
     }
 }
 
-fn read_chatgpt_account(client: &mut RpcClient) -> Result<Value, String> {
+fn read_chatgpt_account(client: &mut RpcClient) -> Result<Value, ProviderFailure> {
     let response = client.request("account/read", json!({"refreshToken":false}))?;
     // requiresOpenaiAuth describes the provider, including for signed-in accounts.
     if response.pointer("/account/type").and_then(Value::as_str) != Some("chatgpt") {
-        return Err("This account needs a new login. Reconnect to continue.".to_owned());
+        return Err(rpc::needs_new_login());
     }
     Ok(response)
 }
@@ -461,7 +284,9 @@ fn read_identity(client: &mut RpcClient) -> Result<CodexIdentity, String> {
     Ok(identity_from(&response, &quota))
 }
 
-fn quota_snapshot(client: &mut RpcClient) -> Result<(CodexQuotaSnapshot, CodexIdentity), String> {
+fn quota_snapshot(
+    client: &mut RpcClient,
+) -> Result<(CodexQuotaSnapshot, CodexIdentity), ProviderFailure> {
     let account = read_chatgpt_account(client)?;
     let response = client.request(
         "account/rateLimits/read",
@@ -517,7 +342,9 @@ impl CodexAccountsState {
         create_private_dir(&root)
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
         self.sweep_orphans_once(&root);
-        Ok(load_registry(&root)?
+        Ok(self
+            .registry(&root)
+            .read()?
             .accounts
             .iter()
             .map(account_view)
@@ -533,7 +360,7 @@ impl CodexAccountsState {
             .map_err(|_| "Codex account storage is unavailable.".to_owned())?;
         self.sweep_orphans_once(&root);
         if let Some(id) = &reconnect_id {
-            let registry = load_registry(&root)?;
+            let registry = self.registry(&root).read()?;
             if !registry.accounts.iter().any(|account| &account.id == id) {
                 return Err("The selected Codex account no longer exists.".to_owned());
             }
@@ -565,7 +392,7 @@ impl CodexAccountsState {
             } else {
                 validate_auth_url(&auth_url)?;
             }
-            Ok((client, auth_url, login_id))
+            Ok::<_, String>((client, auth_url, login_id))
         })();
         let (client, auth_url, login_id) = match started {
             Ok(values) => values,
@@ -612,21 +439,14 @@ impl CodexAccountsState {
     }
 
     pub fn refresh_one(&self, account_id: &str) -> Result<CodexAccount, String> {
-        self.refresh_one_inner(account_id, false)
+        self.refresh_one_shared(account_id, false)
     }
 
     /// Refreshes one account; `force` bypasses the automatic freshness window.
     /// The `refreshing` set already coalesces concurrent refreshes; this only
     /// reuses a snapshot fetched within the TTL by an automatic caller.
     pub fn refresh_one_forced(&self, account_id: &str) -> Result<CodexAccount, String> {
-        self.refresh_one_inner(account_id, true)
-    }
-
-    fn refresh_one_inner(&self, account_id: &str, force: bool) -> Result<CodexAccount, String> {
-        if !force {
-            return self.refresh_one_inner_fresh(account_id);
-        }
-        self.refresh_one_fetch(account_id)
+        self.refresh_one_shared(account_id, true)
     }
 
     fn refresh_one_fetch(&self, account_id: &str) -> Result<CodexAccount, String> {
@@ -643,7 +463,7 @@ impl CodexAccountsState {
                 .wait(inner)
                 .map_err(|_| "Codex account service is unavailable.".to_owned())?;
         }
-        let registry = load_registry(&root)?;
+        let registry = self.registry(&root).read()?;
         let Some(account) = registry
             .accounts
             .iter()
@@ -664,14 +484,16 @@ impl CodexAccountsState {
         if !safe_account_id(&profile_id) {
             return Err("Codex account data could not be read.".to_owned());
         }
-        inner.refreshing.insert(account_id.to_owned());
+        let _claim = refresh::AccountClaim::new(self, &mut inner, account_id);
         drop(inner);
         let profile = root.join("profiles").join(&profile_id);
-        let result = RpcClient::spawn_with(&profile, &self.executable).and_then(|mut client| {
-            client.initialize()?;
-            quota_snapshot(&mut client)
-        });
-        let updated = self.update_registry(&root, |registry| {
+        let result = RpcClient::spawn_with(&profile, &self.executable)
+            .map_err(ProviderFailure::from)
+            .and_then(|mut client| {
+                client.initialize()?;
+                quota_snapshot(&mut client)
+            });
+        self.update_registry(&root, |registry| {
             let Some(account) = registry
                 .accounts
                 .iter_mut()
@@ -696,24 +518,15 @@ impl CodexAccountsState {
                     account.error = None;
                     account.retry_after = None;
                 }
-                Err(message) => {
+                Err(failure) => {
                     account.stale = account.quota.is_some();
-                    account.status = if message.contains("needs a new login") {
-                        CodexAccountStatus::LoginRequired
-                    } else {
-                        CodexAccountStatus::Unavailable
-                    };
-                    account.retry_after = cooldown_until(&message);
-                    account.error = Some(message);
+                    account.status = failed_status(failure.kind);
+                    account.retry_after = cooldown_until(failure.kind);
+                    account.error = Some(failure.message);
                 }
             }
             Ok(account_view(account))
-        });
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.refreshing.remove(account_id);
-            self.refresh_done.notify_all();
-        }
-        updated
+        })
     }
 
     pub fn refresh_all(&self) -> Result<Vec<CodexAccount>, String> {

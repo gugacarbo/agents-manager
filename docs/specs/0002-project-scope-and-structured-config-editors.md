@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-11-26
 builds-on: [ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005]
-implemented-by: []
+# prettier-ignore
+implemented-by: [crates/core/src/projects.rs, crates/core/src/structured.rs, crates/core/src/backups.rs, src-tauri/src/commands/projects.rs, src-tauri/src/commands/configs.rs, src/features/configs, src/components/widgets/PreviousVersions.tsx]
 design-ref: docs/UI-PLAN.md
 ---
 
@@ -34,6 +35,11 @@ diff, backup rotacionado em XDG e detecção de conflitos da `SPEC-0001`.
    atual em disco.
 6. Confirmar `Save` executa `save_structured_config(request)` passando pelo mesmo pipeline atômico,
    rotação de até 20 backups em XDG e checagem de `expectedSha256` e conflitos externos (`notify`).
+   Se o arquivo mudou desde a leitura apenas fora das chaves editadas (ex.: o agente regravando
+   `~/.claude.json`), a edição é reaplicada sobre o conteúdo atual, mantendo a mudança externa.
+7. A ação **Versões anteriores** do editor lista os backups do arquivo (data), mostra o diff contra
+   o disco com segredos mascarados e, após confirmação, restaura a versão escolhida pelo mesmo
+   pipeline de gravação (a versão atual vira backup).
 
 ## Contract
 
@@ -81,14 +87,25 @@ diff, backup rotacionado em XDG e detecção de conflitos da `SPEC-0001`.
 - `list_project_configs(project_id: String, kind: AgentKind) -> Result<Vec<ConfigFileEntry>, CoreError>`
 - `preview_structured_save(request: StructuredSaveRequest) -> Result<StructuredPreviewResult, CoreError>`
 - `save_structured_config(request: StructuredSaveRequest) -> Result<SaveConfigResult, CoreError>`
+- `list_config_backups(path: String) -> Result<Vec<ConfigBackup>, CoreError>` (`ConfigBackup`:
+  `{ id, createdAt }`, mais recente primeiro)
+- `read_config_backup(path: String, id: String) -> Result<ConfigBackupPreview, CoreError>`
+  (`{ content, secretSpans }`)
+- `restore_config_backup(path: String, id: String, expectedSha256: String) -> Result<SaveConfigResult, CoreError>`
+
+Os três comandos de backup aceitam apenas caminhos da allowlist e `id`s presentes no `manifest.json`
+(gravado junto aos backups de salvamento e de sincronização) para aquele caminho.
 
 ### Garantias de escrita cirúrgica e allowlist
 
 - **TOML cirúrgico:** Edições em `.codex/config.toml` ou `~/.codex/config.toml` usam `toml_edit`
   para atualizar apenas os campos editados (ex.: tabela `[mcp_servers.<name>]`), preservando
   comentários, ordenação e chaves desconhecidas.
-- **JSON cirúrgico:** Edições em `.mcp.json`, `mcp_config.json` e `settings.json` executam merge
-  estrutural preservando chaves desconhecidas no objeto raiz e nos objetos de servidor.
+- **JSON cirúrgico:** Edições em `.mcp.json`, `mcp_config.json` e `settings.json` alteram no lugar
+  apenas os valores modificados (árvore sintática concreta), preservando formatação, ordem das
+  chaves, texto dos números não editados, chaves desconhecidas e comentários já existentes.
+  Comentários só são aceitos em arquivo que já os contém; os demais erros de sintaxe (inclusive
+  vírgula sobrando) continuam recusados.
 - **Allowlist estendida:** Leitura, escrita e watching aceitam apenas caminhos descobertos pelos
   adapters no escopo global ou dentro de projetos atualmente registrados em `projects.json`.
 
@@ -106,6 +123,12 @@ diff, backup rotacionado em XDG e detecção de conflitos da `SPEC-0001`.
 | 8   | A literal secret value is entered into an MCP `env` field in `Structured` mode                            | Mask the value by default with a `Reveal` toggle and show a non-blocking hint recommending `${VAR}`                                                    |
 | 9   | Disk content diverges from `expectedSha256` or `notify` fires during structured editing                   | Return `CoreError::ExternalConflict` on save and surface explicit `Reload from disk` / `Overwrite (review diff)` choices                               |
 | 10  | A registered project contains no agent configuration files yet                                            | Render a clear empty state per agent/category and never create `.bak` files or metadata inside the project repository                                  |
+| 11  | A structured edit targets a JSON file with compact arrays, large numbers or comments                      | Rewrite only the changed values; every other byte stays as it was                                                                                      |
+| 12  | The file changed on disk only outside the keys a structured edit writes                                   | Apply the edit to the current content, keeping the external change                                                                                     |
+| 13  | The file changed on disk inside an edited key, or the draft is not the content that was read              | Return `CoreError::ExternalConflict` without writing                                                                                                   |
+| 14  | The user restores a previous version                                                                      | Require confirmation, back up the current version first and reject a stale `expectedSha256`                                                            |
+| 15  | A backup command receives an unauthorized path or an `id` not in the manifest for that path               | Reject without reading or writing                                                                                                                      |
+| 16  | The user removes a nested key in the settings form (JSON or TOML)                                         | Remove only that key, keeping sibling keys and comments                                                                                                |
 
 ## Out of scope
 
@@ -122,11 +145,11 @@ Nenhum item em aberto (decisões fechadas no brainstorm).
 ## Definition of Done
 
 ```bash
-cargo test -p agents-manager-core     # exit 0 — registro de projetos em XDG, canonicalização, toml_edit preservando comentários, merge cirúrgico JSON e conflito estruturado (cases 1, 2, 4, 5, 6, 9)
+cargo test -p agents-manager-core     # exit 0 — registro de projetos em XDG, canonicalização, toml_edit preservando comentários, edição JSON no lugar, conflito estruturado e restauração (cases 1, 2, 4, 5, 6, 9, 11–15)
 cargo test -p agents-manager-adapters # exit 0 — descoberta de paths por projeto para Claude Code, Codex e Antigravity + allowlist estendida (cases 3, 10)
 bun run check                         # exit 0 — Biome + tsc --noEmit + cargo fmt --check + cargo clippy --workspace
 bun run check:guards                  # exit 0 — boundaries, tamanho de componente, style drift, stories, TanStack e design system
-bun run test:ts                       # exit 0 — alternância Structured/Raw, mascaramento em env com dica ${VAR}, estados Unavailable/Empty e conflito (cases 3, 7, 8, 9, 10)
+bun run test:ts                       # exit 0 — alternância Structured/Raw, mascaramento em env com dica ${VAR}, estados Unavailable/Empty, conflito, versões anteriores (cases 3, 7, 8, 9, 10, 14)
 bun run test:storybook                # exit 0 — stories renderizadas em Chromium
 bun run test:e2e                      # exit 0 — fluxo de registro de projeto, editor estruturado com diff e navegação por teclado
 python3 scripts/docs-check            # exit 0 — integridade CASA

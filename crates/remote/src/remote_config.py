@@ -31,21 +31,22 @@ def utf8_names(fd):
     return names
 
 STAGE_PREFIX = '.agents-manager-'
-ALLOWED_AGENTS = ("claude-code", "codex", "antigravity")
 ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
 SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
-ALLOWED_SKILL_ROOTS = (
-    (".claude", "skills"),
-    (".codex", "skills"),
-    (".gemini", "config", "skills"),
-    (".gemini", "skills"),
-)
-FILES = {
-    "claude-settings": (".claude", "settings.json"),
-    "claude-home": (".claude.json",),
-    "claude-nested": (".claude", ".claude.json"),
-    "codex-config": (".codex", "config.toml"),
-}
+# Agents and global config locations, from the Rust manifest. Rust binds MANIFEST_JSON ahead of
+# this script; without it every path lookup finds nothing.
+MANIFEST = ()
+ALLOWED_AGENTS = ()
+ALLOWED_SKILL_ROOTS = ()
+
+def configure(manifest):
+    global MANIFEST, ALLOWED_AGENTS, ALLOWED_SKILL_ROOTS
+    MANIFEST = tuple(dict(row, parts=tuple(row['path'].split('/'))) for row in manifest['rows'])
+    ALLOWED_AGENTS = tuple(manifest['agents'])
+    ALLOWED_SKILL_ROOTS = tuple(row['parts'] for row in MANIFEST if row['kind'] == 'skill-dir')
+
+if 'MANIFEST_JSON' in globals():
+    configure(json.loads(MANIFEST_JSON))
 def resolve_home(pw_dir):
     # The account home may itself be a symlink (e.g. /home/u -> /data/u): it
     # is resolved once here. Links below it are still refused by O_NOFOLLOW.
@@ -56,31 +57,6 @@ home = resolve_home(account.pw_dir)
 
 def reply(value):
     print(json.dumps(value, ensure_ascii=True, separators=(",", ":")), flush=True)
-
-def identity(st):
-    return [st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid]
-
-def xattrs(fd):
-    return {name: os.getxattr(fd, name) for name in os.listxattr(fd)}
-
-def metadata(st, attrs):
-    h = hashlib.sha256(repr(identity(st)[2:]).encode())
-    for key in sorted(attrs):
-        val = attrs[key]
-        h.update(len(key.encode()).to_bytes(8, 'big')); h.update(key.encode())
-        h.update(len(val).to_bytes(8, 'big')); h.update(val)
-    return h.hexdigest()
-
-def parent_for(parts):
-    fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        for component in parts[:-1]:
-            child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd); fd = child
-        return fd
-    except BaseException:
-        os.close(fd)
-        raise
 
 ORPHAN_MAX_AGE_SECONDS = 3600
 
@@ -100,98 +76,6 @@ def sweep_orphans(dir_fd):
                 os.unlink(name, dir_fd=dir_fd)
         except OSError:
             pass
-
-def _stat_fingerprint(st):
-    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-
-def load(parts):
-    parent = parent_for(parts)
-    try:
-        sweep_orphans(parent)
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
-        try:
-            # Non-atomic snapshot guard: capture metadata before reading and
-            # confirm it is unchanged afterwards, so an in-place writer
-            # cannot bind an old content hash to new xattrs (or vice versa).
-            # Retry a few times; a perpetually changing file is unsupported.
-            for _attempt in range(3):
-                st_before = os.fstat(fd)
-                if not stat.S_ISREG(st_before.st_mode) or st_before.st_size > LIMIT: raise ValueError('unsupported')
-                attrs_before = xattrs(fd)
-                os.lseek(fd, 0, os.SEEK_SET)
-                data = bytearray()
-                while len(data) <= LIMIT:
-                    block = os.read(fd, min(65536, LIMIT + 1 - len(data)))
-                    if not block: break
-                    data.extend(block)
-                if len(data) > LIMIT: raise ValueError('unsupported')
-                st_after = os.fstat(fd)
-                attrs_after = xattrs(fd)
-                if _stat_fingerprint(st_before) == _stat_fingerprint(st_after) and attrs_before == attrs_after:
-                    text = data.decode('utf-8')
-                    return {"path": os.path.join(home,*parts), "content": text,
-                            "sha256": hashlib.sha256(data).hexdigest(), "device": st_before.st_dev,
-                            "inode": st_before.st_ino, "mode": st_before.st_mode, "uid": st_before.st_uid, "gid": st_before.st_gid,
-                            "metadata_hash": metadata(st_before, attrs_before)}
-            raise ValueError('unsupported')
-        finally: os.close(fd)
-    finally: os.close(parent)
-
-def save(parts, expected, content):
-    data = content.encode('utf-8')
-    if len(data) > LIMIT: raise ValueError('unsupported')
-    parent = parent_for(parts)
-    tmpname = None
-    try:
-        sweep_orphans(parent)
-        source = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
-        try:
-            st = os.fstat(source)
-            if not stat.S_ISREG(st.st_mode): raise ValueError('unsupported')
-            current = load(parts)
-            if any(current[k] != expected[k] for k in ('path','sha256','device','inode','mode','uid','gid','metadata_hash')): return {"error":"conflict"}
-            if identity(st) != [current['device'], current['inode'], current['mode'], current['uid'], current['gid']]: return {"error":"conflict"}
-            attrs = xattrs(source)
-            # Random name in same directory; O_EXCL and O_NOFOLLOW prevent following links.
-            for _ in range(32):
-                name = '.agents-manager-' + os.urandom(16).hex()
-                try: new = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent); tmpname = name; break
-                except FileExistsError: continue
-            else: raise OSError('temporary file unavailable')
-            try:
-                os.fchown(new, st.st_uid, st.st_gid)
-                # The draft (possibly containing new secrets) is written while
-                # the temporary is still 0o600; the target mode and xattrs are
-                # applied only after the content is fsynced, right before the
-                # rename revalidation, so an orphaned temp never carries the
-                # target's (potentially wider) mode.
-                remaining = data
-                while remaining: remaining = remaining[os.write(new, remaining):]
-                os.fsync(new)
-                os.fchmod(new, stat.S_IMODE(st.st_mode))
-                for name, value in attrs.items(): os.setxattr(new, name, value)
-                os.fsync(new)
-                fresh = os.fstat(new)
-                if (stat.S_IMODE(fresh.st_mode),fresh.st_uid,fresh.st_gid)!=(stat.S_IMODE(st.st_mode),st.st_uid,st.st_gid) or xattrs(new)!=attrs: raise OSError('metadata cannot be preserved')
-            finally: os.close(new)
-            # Reopen ancestors and target immediately before rename. Noncooperating writers can
-            # still race after this check; rename is atomic but is not compare-and-swap.
-            checkparent = parent_for(parts)
-            try:
-                if identity(os.fstat(checkparent))[:2] != identity(os.fstat(parent))[:2]: return {"error":"conflict"}
-                check = load(parts)
-                if any(check[k] != expected[k] for k in ('path','sha256','device','inode','mode','uid','gid','metadata_hash')): return {"error":"conflict"}
-            finally: os.close(checkparent)
-            os.rename(tmpname,parts[-1],src_dir_fd=parent,dst_dir_fd=parent); tmpname=None
-            try: os.fsync(parent)
-            except OSError: return {"error":"unconfirmed"}
-            return {"sha256":hashlib.sha256(data).hexdigest()}
-        finally: os.close(source)
-    finally:
-        if tmpname is not None:
-            try: os.unlink(tmpname,dir_fd=parent)
-            except FileNotFoundError: pass
-        os.close(parent)
 
 def open_dir_chain(parts):
     fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -313,27 +197,16 @@ def discover_library():
         })
         return True
 
-    # Claude Code global files
-    add_file("claude-code", "settings", "json", (".claude", "settings.json"))
-    add_file("claude-code", "mcps", "json", (".claude.json",))
-    add_file("claude-code", "mcps", "json", (".claude", ".claude.json"))
-    add_file("claude-code", "rules", "markdown", (".claude", "CLAUDE.md"))
+    listed = [row for row in MANIFEST if row['remote_listed']]
 
-    # Codex global files
-    add_file("codex", "settings", "toml", (".codex", "config.toml"))
-    add_file("codex", "rules", "markdown", (".codex", "AGENTS.md"))
-
-    # Antigravity global files
-    if not add_file("antigravity", "settings", "json", (".gemini", "config", "config.json")):
-        add_file("antigravity", "settings", "json", (".gemini", "settings.json"))
-    add_file("antigravity", "mcps", "json", (".gemini", "config", "mcp_config.json"))
-    add_file("antigravity", "rules", "markdown", (".gemini", "GEMINI.md"))
+    # Single files; a fallback is read only when the file before it could not be.
+    loaded = False
+    for row in listed:
+        if row['kind'] == 'file' or (row['kind'] == 'fallback-file' and not loaded):
+            loaded = add_file(row['agent'], row['category'], row['format'], row['parts'])
 
     # Global rules directories (<dir>/rules/*.md), same as the local adapters
-    for agent, rules_parts in (
-        ("claude-code", (".claude", "rules")),
-        ("antigravity", (".gemini", "config", "rules")),
-    ):
+    for agent, rules_parts in ((r['agent'], r['parts']) for r in listed if r['kind'] == 'rule-dir'):
         try:
             rules_fd = open_dir_chain(rules_parts)
         except OSError:
@@ -346,14 +219,8 @@ def discover_library():
             finally:
                 os.close(rules_fd)
 
-    # Skills directories for all 3 agents
-    skill_roots = (
-        ("claude-code", (".claude", "skills")),
-        ("codex", (".codex", "skills")),
-        ("antigravity", (".gemini", "config", "skills")),
-        ("antigravity", (".gemini", "skills")),
-    )
-    for agent, root_parts in skill_roots:
+    # Skills directories of every agent
+    for agent, root_parts in ((r['agent'], r['parts']) for r in listed if r['kind'] == 'skill-dir'):
         try:
             root_fd = open_dir_chain(root_parts)
         except OSError:
@@ -1208,34 +1075,20 @@ def resolve_sync_target_parts(agent, category, slug=None):
     elif slug is not None and slug != '':
         if not isinstance(slug, str) or '\0' in slug or '\\' in slug or '/' in slug or slug in ('.', '..'):
             raise ValueError('unsupported')
-    if agent == 'claude-code':
-        if category == 'mcps':
-            return ('.claude.json',)
-        if category == 'settings':
-            return ('.claude', 'settings.json')
-        if category == 'rules':
-            return ('.claude', 'CLAUDE.md')
-        return ('.claude', 'skills', slug, 'SKILL.md')
-    if agent == 'codex':
-        if category in ('mcps', 'settings'):
-            return ('.codex', 'config.toml')
-        if category == 'rules':
-            return ('.codex', 'AGENTS.md')
-        return ('.codex', 'skills', slug, 'SKILL.md')
-    # antigravity
-    if category == 'mcps':
-        return ('.gemini', 'config', 'mcp_config.json')
-    if category == 'settings':
-        primary = ('.gemini', 'config', 'config.json')
-        if safe_stat_under_home(primary):
-            return primary
-        fallback = ('.gemini', 'settings.json')
-        if safe_stat_under_home(fallback):
-            return fallback
-        return primary
-    if category == 'rules':
-        return ('.gemini', 'GEMINI.md')
-    return ('.gemini', 'config', 'skills', slug, 'SKILL.md')
+    candidates = [row['parts'] for row in MANIFEST
+                  if row['agent'] == agent and row['category'] == category
+                  and (row['sync'] or row['kind'] == 'fallback-file')]
+    if not candidates:
+        raise ValueError('unsupported')
+    primary = candidates[0]
+    if category == 'skills':
+        return primary + (slug, 'SKILL.md')
+    # A fallback location is used only when it exists and the primary one does not.
+    if len(candidates) > 1:
+        for parts in candidates:
+            if safe_stat_under_home(parts):
+                return parts
+    return primary
 
 
 def read_sync_target(agent, category, slug=None):
@@ -1394,11 +1247,7 @@ if __name__ == '__main__':
             elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path'],request.get('expected_sha256')))
             elif op=='read_sync_target': reply(read_sync_target(request['agent'],request['category'],request.get('slug')))
             elif op=='write_sync_target': reply(write_sync_target(request['agent'],request['category'],request.get('slug'),request.get('expected_sha256'),request['content'],request.get('aux_files')))
-            else:
-                parts=FILES[request['id']]
-                if op=='read': reply(load(parts))
-                elif op=='save': reply(save(parts,request['expected'],request['content']))
-                else: raise ValueError('unsupported')
+            else: raise ValueError('unsupported')
         except UnconfirmedError: reply({"error":"unconfirmed"})
         except IncompleteError: reply({"error":"incomplete"})
         except FileNotFoundError: reply({"error":"missing"})

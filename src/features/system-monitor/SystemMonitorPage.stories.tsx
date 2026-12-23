@@ -46,6 +46,7 @@ const STORAGE_INFO: SystemMonitorStorageInfo = {
 	dbSizeBytes: 4_300_000,
 	retentionDays: 30,
 	oldestTimestampMs: START_TS,
+	persistent: true,
 };
 
 function StoryProviders({ children }: { children: ReactNode }) {

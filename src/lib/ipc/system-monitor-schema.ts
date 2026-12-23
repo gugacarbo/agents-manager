@@ -55,6 +55,20 @@ export const systemMetricsSnapshotSchema = z.object({
 	power: powerMetricsSchema.nullable(),
 });
 
+const systemMetricsHistoryPeaksSchema = z.object({
+	cpuPercent: z.number().nullable(),
+	ramPercent: z.number().nullable(),
+	swapPercent: z.number().nullable(),
+	gpuPercent: z.number().nullable(),
+	gpuTempCelsius: z.number().nullable(),
+	netRxBytesPerSec: z.number().nullable(),
+	netTxBytesPerSec: z.number().nullable(),
+	storagePercent: z.number().nullable(),
+	storageReadBytesPerSec: z.number().nullable(),
+	storageWriteBytesPerSec: z.number().nullable(),
+	powerWatts: z.number().nullable(),
+});
+
 const systemMetricsHistoryPointSchema = z.object({
 	timestampMs: z.number(),
 	cpuPercent: z.number().nullable(),
@@ -76,6 +90,8 @@ const systemMetricsHistoryPointSchema = z.object({
 	storageReadBytesPerSec: z.number().nullable(),
 	storageWriteBytesPerSec: z.number().nullable(),
 	powerWatts: z.number().nullable(),
+	/** Present when the point stands for more than one sample. */
+	peaks: systemMetricsHistoryPeaksSchema.nullable().optional(),
 });
 
 export const systemMetricsHistoryResponseSchema = z.object({
@@ -88,12 +104,18 @@ export const systemMonitorStorageInfoSchema = z.object({
 	dbSizeBytes: z.number(),
 	retentionDays: z.number().int(),
 	oldestTimestampMs: z.number().nullable(),
+	persistent: z.boolean(),
 });
+
+export const systemMonitorEnabledSchema = z.boolean();
 
 export type MemoryMetrics = z.infer<typeof memoryMetricsSchema>;
 export type SystemMetricsSnapshot = z.infer<typeof systemMetricsSnapshotSchema>;
 export type SystemMetricsHistoryPoint = z.infer<
 	typeof systemMetricsHistoryPointSchema
+>;
+export type SystemMetricsHistoryPeaks = z.infer<
+	typeof systemMetricsHistoryPeaksSchema
 >;
 export type SystemMetricsHistoryResponse = z.infer<
 	typeof systemMetricsHistoryResponseSchema

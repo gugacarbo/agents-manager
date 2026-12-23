@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { i18n } from "@/lib/i18n";
 import { MetaAccountDialog } from "./MetaAccountDialog";
 
 function renderDialog(
@@ -39,6 +40,15 @@ describe("MetaAccountDialog", () => {
 			screen.getByRole("button", { name: "Sign in with Meta" }),
 		).toBeVisible();
 		expect(screen.queryByLabelText("Environment variable")).toBeNull();
+	});
+
+	it("warns that subscription quotas are unofficial only for that sign-in", () => {
+		renderDialog();
+		expect(screen.getByText(/endpoint Meta does not document/)).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("radio", { name: "Use an environment variable" }),
+		);
+		expect(screen.queryByText(/endpoint Meta does not document/)).toBeNull();
 	});
 
 	it("shows the user code and manual check while an attempt is active", () => {
@@ -116,5 +126,23 @@ describe("MetaAccountDialog", () => {
 			credential: "secret-meta-value",
 		});
 		expect(localStorage.length).toBe(0);
+	});
+
+	it("shows the add dialog in pt-BR", async () => {
+		await i18n.changeLanguage("pt-BR");
+		try {
+			renderDialog();
+			const dialog = screen.getByRole("dialog", {
+				name: "Adicionar conta da Meta",
+			});
+			expect(dialog).toHaveTextContent("Entrar com a Meta (assinatura)");
+			expect(dialog).toHaveTextContent("Usar variável de ambiente");
+			expect(dialog).toHaveTextContent("Colar uma chave de API");
+			expect(
+				screen.getByRole("button", { name: "Cancelar" }),
+			).toBeInTheDocument();
+		} finally {
+			await i18n.changeLanguage("en");
+		}
 	});
 });

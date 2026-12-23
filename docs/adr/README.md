@@ -15,9 +15,9 @@
 | [ADR-0009](0009-consultar-a-cota-da-conta-ativa-do-claude-desktop.md) | Consultar cotas de contas do Claude Desktop por perfil isolado | superseded |
 | [ADR-0010](0010-sincronizar-configuracoes-do-claude-desktop-por-projecao-explicita.md) | Sincronizar configurações do Claude Desktop por projeção explícita | deprecated |
 | [ADR-0011](0011-importar-sessoes-do-claude-code-entre-perfis-do-desktop.md) | Importar sessões do Claude Code entre perfis do Desktop | superseded |
-| [ADR-0012](0012-separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados.md) | Separar infraestrutura SSH e contas Claude em crates dedicados | proposed |
-| [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md) | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | proposed |
-| [ADR-0014](0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md) | Posicionar popover da bandeja no GNOME Wayland via extensão | proposed |
+| [ADR-0012](0012-separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados.md) | Separar infraestrutura SSH e contas Claude em crates dedicados | accepted |
+| [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md) | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | accepted |
+| [ADR-0014](0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md) | Posicionar popover da bandeja no GNOME Wayland via extensão | accepted |
 | [ADR-0015](0015-integrar-contas-do-codex-pelo-app-server-com-perfis-isolados.md) | Integrar contas do Codex pelo App Server com perfis isolados | accepted |
 | [ADR-0016](0016-centralizar-estado-e-apresentacao-de-cotas.md) | Centralizar estado e apresentação de cotas | accepted |
 | [ADR-0017](0017-descobrir-aliases-openssh.md) | Descobrir aliases OpenSSH | accepted |
@@ -25,3 +25,6 @@
 | [ADR-0019](0019-armazenar-coding-plans-em-cofre-ssh-criptografado-sem-clone-local.md) | Armazenar coding plans em cofre SSH criptografado sem clone local | proposed |
 | [ADR-0020](0020-adotar-i18next-com-catalogos-empacotados-para-a-interface-react.md) | Adotar i18next com catálogos empacotados para a interface React | accepted |
 | [ADR-0021](0021-persistir-historico-de-telemetria-do-sistema-em-sqlite-embarcado.md) | Persistir histórico de telemetria do sistema em SQLite embarcado | accepted |
+| [ADR-0022](0022-ler-cotas-meta-por-endpoint-sem-contrato-publico.md) | Ler cotas Meta por endpoint sem contrato público | proposed |
+| [ADR-0023](0023-sincronizar-regras-como-blocos-marcados-no-arquivo-do-agente.md) | Sincronizar regras como blocos marcados no arquivo do agente | accepted |
+| [ADR-0024](0024-copiar-skills-por-padrao-ao-sincronizar.md) | Copiar Skills por padrão ao sincronizar | proposed |

@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-10
 builds-on: [SPEC-0015, SPEC-0016, SPEC-0017]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src-tauri/src/meta_accounts.rs, src-tauri/src/meta_accounts/refresh.rs, src-tauri/src/commands/meta_accounts.rs, src/features/meta-accounts/MetaAccountDialog.tsx, src/features/meta-accounts/MetaAccountsSection.tsx]
 ---
 
 # Cadastrar e monitorar contas Meta em Coding plans
@@ -43,15 +44,16 @@ Claude, Codex e Platon.
 
 ## Edge cases
 
-| #   | WHEN                                                | THE SYSTEM SHALL                                                                |
-| --- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1   | O usuário escolhe Meta na visão geral ou no filtro  | Abrir o cadastro da Meta e incluir a conta na visão apropriada                  |
-| 2   | A variável falta, a chave falha ou o cofre falha    | Exibir um erro acionável sem salvar uma conta inválida                          |
-| 3   | O login device-code expira, é negado ou é cancelado | Encerrar a tentativa e permitir iniciar um novo login                           |
-| 4   | A conta não tem assinatura Muse Code ativa          | Recusar o login OAuth e informar que a assinatura está inativa                  |
-| 5   | A resposta de quota omite uma janela                | Exibir apenas a janela retornada; sem janela alguma, informar indisponibilidade |
-| 6   | Uma atualização falha depois de uma leitura válida  | Manter a leitura da sessão, sinalizar desatualização e permitir tentar de novo  |
-| 7   | O usuário remove uma conta cadastrada               | Remover a entrada local e, se aplicável, a credencial do cofre                  |
+| #   | WHEN                                                                        | THE SYSTEM SHALL                                                                |
+| --- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1   | O usuário escolhe Meta na visão geral ou no filtro                          | Abrir o cadastro da Meta e incluir a conta na visão apropriada                  |
+| 2   | A variável falta, a chave falha ou o cofre falha                            | Exibir um erro acionável sem salvar uma conta inválida                          |
+| 3   | O login device-code expira, é negado ou é cancelado                         | Encerrar a tentativa e permitir iniciar um novo login                           |
+| 4   | A conta não tem assinatura Muse Code ativa                                  | Recusar o login OAuth e informar que a assinatura está inativa                  |
+| 5   | A resposta de quota omite uma janela                                        | Exibir apenas a janela retornada; sem janela alguma, informar indisponibilidade |
+| 6   | Uma atualização falha depois de uma leitura válida                          | Manter a leitura da sessão, sinalizar desatualização e permitir tentar de novo  |
+| 7   | O usuário remove uma conta cadastrada                                       | Remover a entrada local e, se aplicável, a credencial do cofre                  |
+| 8   | Há uma conta Meta por assinatura cadastrada, ou o usuário vai entrar em uma | Avisar que a cota vem de um endpoint não documentado e pode parar de funcionar  |
 
 ## Open questions
 

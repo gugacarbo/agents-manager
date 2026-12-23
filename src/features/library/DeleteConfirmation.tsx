@@ -33,11 +33,15 @@ export function DeleteConfirmation({
 			onOpenChange={onOpenChange}
 			title={t("library.confirmdeletion")}
 			description={
-				targetsSummary
-					? t("library.deleteconfirmationdescriptionwithtargets", {
-							targets: targetsSummary,
-						})
-					: t("library.deleteconfirmationdescription")
+				!targetsSummary
+					? t("library.deleteconfirmationdescription")
+					: item.category === "rules"
+						? t("library.deleteconfirmationdescriptionrule", {
+								targets: targetsSummary,
+							})
+						: t("library.deleteconfirmationdescriptionwithtargets", {
+								targets: targetsSummary,
+							})
 			}
 			confirmLabel={t("library.confirmdelete")}
 			cancelLabel={t("accounts.common.cancel")}

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
 	ArrowUpRight,
 	FileText,
@@ -59,6 +60,7 @@ export function AgentConfigsPage({
 		doc,
 		error,
 		loadFailed,
+		projectMissing,
 		retry,
 		loading,
 		open,
@@ -148,7 +150,11 @@ export function AgentConfigsPage({
 					title={t("configs.couldnotopenconfiguration")}
 					message={error}
 					action={
-						loadFailed ? (
+						projectMissing ? (
+							<Button variant="outline" asChild>
+								<Link to="/projects">{t("configs.backtoprojects")}</Link>
+							</Button>
+						) : loadFailed ? (
 							<Button variant="outline" onClick={retry}>
 								{t("configs.retry")}
 							</Button>

@@ -91,6 +91,8 @@ fn assert_list_agents_response(home: &Path) {
     let InvokeResponseBody::Json(json) = response else {
         panic!("expected a JSON IPC response, got {response:?}");
     };
+    assert_tray_menu_is_limited(&app);
+    assert_main_may_use_plugin_apis(&webview);
     let invalid_draft = tauri::utils::config::parse::parse_json_value(
         r#"{"draft":{"name":"test","connection":{"mode":"alias","alias":"-bad"}}}"#,
         Path::new("test_ssh_connection IPC"),
@@ -386,5 +388,57 @@ fn assert_list_agents_response(home: &Path) {
             Some(0),
             "expected empty account list for {cmd}, got {payload:?}"
         );
+    }
+}
+
+/// The real capabilities apply here: the tray popover may call only what it is granted.
+fn assert_tray_menu_is_limited(app: &tauri::App<test::MockRuntime>) {
+    let tray = WebviewWindowBuilder::new(app, "tray-menu", Default::default())
+        .build()
+        .expect("build tray popover window");
+    let invoke = |cmd: &str| {
+        test::get_ipc_response(
+            &tray,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: tray.url().expect("webview URL"),
+                body: Default::default(),
+                headers: Default::default(),
+                invoke_key: test::INVOKE_KEY.into(),
+            },
+        )
+    };
+    invoke("hide_tray_menu").expect("a granted command runs from the popover");
+    let denied = invoke("save_config_file").expect_err("saving configs is not granted");
+    assert!(
+        denied.to_string().contains("not allowed"),
+        "unexpected error: {denied}"
+    );
+}
+
+/// Calls the interface makes without naming a command: a double click on the title bar, and
+/// releasing the updater's handle after a check.
+fn assert_main_may_use_plugin_apis(main: &tauri::WebviewWindow<test::MockRuntime>) {
+    for cmd in [
+        "plugin:window|internal_toggle_maximize",
+        "plugin:resources|close",
+    ] {
+        let outcome = test::get_ipc_response(
+            main,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: main.url().expect("webview URL"),
+                body: InvokeBody::Json(serde_json::json!({ "rid": 1 })),
+                headers: Default::default(),
+                invoke_key: test::INVOKE_KEY.into(),
+            },
+        );
+        if let Err(error) = outcome {
+            assert!(!error.to_string().contains("not allowed"), "{cmd}: {error}");
+        }
     }
 }

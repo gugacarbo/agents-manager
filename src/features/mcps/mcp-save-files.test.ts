@@ -73,9 +73,9 @@ describe("renaming a disabled server", () => {
 	});
 });
 
-describe("settings.local.json", () => {
-	const local = {
-		path: "/settings.local.json",
+describe("shared project settings.json", () => {
+	const shared = {
+		path: "/shared/settings.json",
 		content: "{}",
 		sha256: "l",
 		denied: [{ serverName: "old" }],
@@ -83,7 +83,7 @@ describe("settings.local.json", () => {
 	const destination = {
 		...request.destination,
 		denyFile: { ...request.destination.denyFile, denied: [] },
-		localDenyFile: local,
+		sharedDenyFile: shared,
 	};
 
 	it("releases a server it denies when the server is turned on", async () => {
@@ -93,12 +93,12 @@ describe("settings.local.json", () => {
 		});
 		expect(save).toHaveBeenCalledTimes(1);
 		expect(save.mock.calls[0]?.[0]).toMatchObject({
-			path: "/settings.local.json",
+			path: "/shared/settings.json",
 			settingsRemove: ["deniedMcpServers"],
 		});
 	});
 
-	it("is not copied into the shared settings file", async () => {
+	it("is not repeated in the local settings file", async () => {
 		await saveDestinationFiles({
 			destination,
 			servers: [{ ...server("old"), command: "other" }],

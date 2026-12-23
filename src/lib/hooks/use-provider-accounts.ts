@@ -21,26 +21,32 @@ export function toErrorMessage(error: unknown, fallback: string) {
 
 export interface ProviderAccountsDescriptor<
 	TAccount extends { id: string; error: string | null },
-	TCredential,
+	TCredential = never,
 > {
-	provider: "platon" | "meta";
+	provider: "platon" | "meta" | "openrouter";
 	queryKey: readonly string[];
 	queryOptions: (
 		refetchInterval: number | false,
 	) => UseQueryOptions<TAccount[], Error, TAccount[], readonly string[]>;
 	refreshAll: (force: boolean) => Promise<TAccount[]>;
 	refreshOne: (id: string, force: boolean) => Promise<TAccount>;
-	add: (credential: TCredential) => Promise<TAccount>;
+	/** Omitted when accounts are added outside this hook. */
+	add?: {
+		run: (credential: TCredential) => Promise<TAccount>;
+		added: () => string;
+		failed: () => string;
+	};
 	remove: (id: string) => Promise<void>;
 	merge: (previous: TAccount, next: TAccount) => TAccount;
 	refreshError: (account: TAccount, error: unknown) => TAccount;
+	/** Replaces the default `actionError` for a failed removal. */
+	onRemoveError?: (message: string) => void;
 	// Functions so each message is translated in the current language.
 	messages: {
-		refreshed: () => string;
-		added: () => string;
+		/** Omitted when a successful refresh is not announced. */
+		refreshed?: () => string;
 		removed: () => string;
 		loadFailed: () => string;
-		addFailed: () => string;
 		removeFailed: () => string;
 	};
 }
@@ -109,7 +115,8 @@ export function useProviderAccounts<
 		onSuccess: (next, id) => {
 			updateAccount(id, (previous) => descriptor.merge(previous, next));
 			// Quota failures stay with their account, without a success toast.
-			if (!next.error) toast.success(messages.refreshed());
+			if (!next.error && messages.refreshed)
+				toast.success(messages.refreshed());
 		},
 		onError: (error, id) => {
 			updateAccount(id, (account) => descriptor.refreshError(account, error));
@@ -138,7 +145,10 @@ export function useProviderAccounts<
 	// The credential is in the mutation variables: drop them as soon as it ends.
 	const { mutateAsync: addAccountAsync, reset: resetAdd } = useMutation({
 		gcTime: 0,
-		mutationFn: (credential: TCredential) => descriptor.add(credential),
+		mutationFn: async (credential: TCredential) => {
+			if (!descriptor.add) throw new Error(`${provider} has no add action`);
+			return descriptor.add.run(credential);
+		},
 		onMutate: async () => {
 			addBusyId("add");
 			setActionError(null);
@@ -146,10 +156,10 @@ export function useProviderAccounts<
 		},
 		onSuccess: (account) => {
 			upsertAccount(account);
-			toast.success(messages.added());
+			if (descriptor.add) toast.success(descriptor.add.added());
 		},
 		onError: (error) => {
-			setActionError(toErrorMessage(error, messages.addFailed()));
+			setActionError(toErrorMessage(error, descriptor.add?.failed() ?? ""));
 		},
 		onSettled: () => removeBusyId("add"),
 	});
@@ -189,7 +199,8 @@ export function useProviderAccounts<
 			if (context?.previous !== undefined) {
 				queryClient.setQueryData(queryKey, context.previous);
 			}
-			setActionError(toErrorMessage(error, messages.removeFailed()));
+			const message = toErrorMessage(error, messages.removeFailed());
+			(descriptor.onRemoveError ?? setActionError)(message);
 		},
 		onSettled: (_data, _error, id) => {
 			removeBusyId(id);
@@ -209,6 +220,7 @@ export function useProviderAccounts<
 	);
 
 	return {
+		query: accountsQuery,
 		accounts: accountsQuery.data ?? [],
 		isLoading: accountsQuery.isPending,
 		isError: accountsQuery.isError,

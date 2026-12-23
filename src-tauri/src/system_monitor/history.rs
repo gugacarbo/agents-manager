@@ -1,150 +1,280 @@
-//! History rows → chart points: row mapping, time-bucket downsampling and gap markers.
+//! History queries: rows from both tiers (full rate and one-minute summaries) become chart points,
+//! downsampled into uniform time buckets with the average and the peak of each metric.
 
-use super::storage::SystemMetricsHistoryPoint;
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
 
-pub(super) fn row_to_history_point(
-    row: &rusqlite::Row<'_>,
-) -> rusqlite::Result<SystemMetricsHistoryPoint> {
-    let timestamp_ms: i64 = row.get(0)?;
-    Ok(SystemMetricsHistoryPoint {
-        timestamp_ms: timestamp_ms as f64,
-        cpu_percent: row.get(1)?,
-        ram_percent: row.get(2)?,
-        ram_used_bytes: row.get(3)?,
-        ram_total_bytes: row.get(4)?,
-        swap_percent: row.get(5)?,
-        swap_used_bytes: row.get(6)?,
-        swap_total_bytes: row.get(7)?,
-        gpu_percent: row.get(8)?,
-        gpu_vram_used_bytes: row.get(9)?,
-        gpu_vram_total_bytes: row.get(10)?,
-        gpu_temp_celsius: row.get(11)?,
-        net_rx_bytes_per_sec: row.get(12)?,
-        net_tx_bytes_per_sec: row.get(13)?,
-        storage_percent: row.get(14)?,
-        storage_used_bytes: row.get(15)?,
-        storage_total_bytes: row.get(16)?,
-        storage_read_bytes_per_sec: row.get(17)?,
-        storage_write_bytes_per_sec: row.get(18)?,
-        power_watts: row.get(19)?,
-    })
+use super::storage::{
+    SystemMetricsHistoryPoint, SystemMetricsHistoryResponse, SystemMonitorStorage,
+};
+use super::summary::{BUCKET_MS, METRICS};
+
+const MAX_POINTS_LIMIT: u32 = 2000;
+const METRIC_COUNT: usize = METRICS.len();
+
+/// Highest reading inside a point that stands for more than one sample.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMetricsHistoryPeaks {
+    pub cpu_percent: Option<f64>,
+    pub ram_percent: Option<f64>,
+    pub swap_percent: Option<f64>,
+    pub gpu_percent: Option<f64>,
+    pub gpu_temp_celsius: Option<f64>,
+    pub net_rx_bytes_per_sec: Option<f64>,
+    pub net_tx_bytes_per_sec: Option<f64>,
+    pub storage_percent: Option<f64>,
+    pub storage_read_bytes_per_sec: Option<f64>,
+    pub storage_write_bytes_per_sec: Option<f64>,
+    pub power_watts: Option<f64>,
 }
 
+/// One or more samples: per metric the sum, the number of readings and the highest one, so that
+/// merging keeps averages weighted and a missing reading never counts as zero.
 #[derive(Debug, Clone, Copy, Default)]
-struct MetricAcc {
-    sum: f64,
-    count: u32,
-}
-
-impl MetricAcc {
-    fn push(&mut self, value: Option<f64>) {
-        if let Some(v) = value {
-            self.sum += v;
-            self.count += 1;
-        }
-    }
-
-    fn avg(self) -> Option<f64> {
-        (self.count > 0).then(|| self.sum / f64::from(self.count))
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct BucketAcc {
+struct Aggregate {
     ts_sum: f64,
-    ts_count: u32,
-    metrics: [MetricAcc; 19],
+    samples: f64,
+    sum: [f64; METRIC_COUNT],
+    n: [f64; METRIC_COUNT],
+    max: [f64; METRIC_COUNT],
 }
 
-impl BucketAcc {
-    fn push(&mut self, point: &SystemMetricsHistoryPoint) {
-        self.ts_sum += point.timestamp_ms;
-        self.ts_count += 1;
-        let values = [
-            point.cpu_percent,
-            point.ram_percent,
-            point.ram_used_bytes,
-            point.ram_total_bytes,
-            point.swap_percent,
-            point.swap_used_bytes,
-            point.swap_total_bytes,
-            point.gpu_percent,
-            point.gpu_vram_used_bytes,
-            point.gpu_vram_total_bytes,
-            point.gpu_temp_celsius,
-            point.net_rx_bytes_per_sec,
-            point.net_tx_bytes_per_sec,
-            point.storage_percent,
-            point.storage_used_bytes,
-            point.storage_total_bytes,
-            point.storage_read_bytes_per_sec,
-            point.storage_write_bytes_per_sec,
-            point.power_watts,
-        ];
-        for (acc, value) in self.metrics.iter_mut().zip(values) {
-            acc.push(value);
+impl Aggregate {
+    /// A row of `timestamp_ms` followed by the metric columns.
+    fn from_sample(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let timestamp_ms: i64 = row.get(0)?;
+        let mut out = Self {
+            ts_sum: timestamp_ms as f64,
+            samples: 1.0,
+            ..Self::default()
+        };
+        for i in 0..METRIC_COUNT {
+            if let Some(value) = row.get::<_, Option<f64>>(i + 1)? {
+                out.sum[i] = value;
+                out.n[i] = 1.0;
+                out.max[i] = value;
+            }
+        }
+        Ok(out)
+    }
+
+    /// A row of `bucket_ms`, `sample_count` and `sum, n, max` per metric.
+    fn from_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let bucket_ms: i64 = row.get(0)?;
+        let samples: f64 = row.get(1)?;
+        let mut out = Self {
+            ts_sum: (bucket_ms + BUCKET_MS / 2) as f64 * samples,
+            samples,
+            ..Self::default()
+        };
+        for i in 0..METRIC_COUNT {
+            out.sum[i] = row.get(2 + i * 3)?;
+            out.n[i] = row.get(3 + i * 3)?;
+            out.max[i] = row.get::<_, Option<f64>>(4 + i * 3)?.unwrap_or_default();
+        }
+        Ok(out)
+    }
+
+    fn timestamp_ms(&self) -> f64 {
+        self.ts_sum / self.samples
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.ts_sum += other.ts_sum;
+        self.samples += other.samples;
+        for i in 0..METRIC_COUNT {
+            if other.n[i] > 0.0 {
+                self.max[i] = if self.n[i] > 0.0 {
+                    self.max[i].max(other.max[i])
+                } else {
+                    other.max[i]
+                };
+                self.sum[i] += other.sum[i];
+                self.n[i] += other.n[i];
+            }
         }
     }
 
-    fn finish(self) -> Option<SystemMetricsHistoryPoint> {
-        if self.ts_count == 0 {
-            return None;
+    /// Metric indexes follow `summary::METRICS`.
+    fn point(&self) -> SystemMetricsHistoryPoint {
+        let avg = |i: usize| (self.n[i] > 0.0).then(|| self.sum[i] / self.n[i]);
+        let max = |i: usize| (self.n[i] > 0.0).then(|| self.max[i]);
+        SystemMetricsHistoryPoint {
+            timestamp_ms: self.timestamp_ms(),
+            cpu_percent: avg(0),
+            ram_percent: avg(1),
+            ram_used_bytes: avg(2),
+            ram_total_bytes: avg(3),
+            swap_percent: avg(4),
+            swap_used_bytes: avg(5),
+            swap_total_bytes: avg(6),
+            gpu_percent: avg(7),
+            gpu_vram_used_bytes: avg(8),
+            gpu_vram_total_bytes: avg(9),
+            gpu_temp_celsius: avg(10),
+            net_rx_bytes_per_sec: avg(11),
+            net_tx_bytes_per_sec: avg(12),
+            storage_percent: avg(13),
+            storage_used_bytes: avg(14),
+            storage_total_bytes: avg(15),
+            storage_read_bytes_per_sec: avg(16),
+            storage_write_bytes_per_sec: avg(17),
+            power_watts: avg(18),
+            peaks: (self.samples > 1.0).then(|| SystemMetricsHistoryPeaks {
+                cpu_percent: max(0),
+                ram_percent: max(1),
+                swap_percent: max(4),
+                gpu_percent: max(7),
+                gpu_temp_celsius: max(10),
+                net_rx_bytes_per_sec: max(11),
+                net_tx_bytes_per_sec: max(12),
+                storage_percent: max(13),
+                storage_read_bytes_per_sec: max(16),
+                storage_write_bytes_per_sec: max(17),
+                power_watts: max(18),
+            }),
         }
-        let avg = self.metrics.map(MetricAcc::avg);
-        Some(SystemMetricsHistoryPoint {
-            timestamp_ms: self.ts_sum / f64::from(self.ts_count),
-            cpu_percent: avg[0],
-            ram_percent: avg[1],
-            ram_used_bytes: avg[2],
-            ram_total_bytes: avg[3],
-            swap_percent: avg[4],
-            swap_used_bytes: avg[5],
-            swap_total_bytes: avg[6],
-            gpu_percent: avg[7],
-            gpu_vram_used_bytes: avg[8],
-            gpu_vram_total_bytes: avg[9],
-            gpu_temp_celsius: avg[10],
-            net_rx_bytes_per_sec: avg[11],
-            net_tx_bytes_per_sec: avg[12],
-            storage_percent: avg[13],
-            storage_used_bytes: avg[14],
-            storage_total_bytes: avg[15],
-            storage_read_bytes_per_sec: avg[16],
-            storage_write_bytes_per_sec: avg[17],
-            power_watts: avg[18],
-        })
     }
 }
 
-/// Turns history rows into chart points, downsampling into uniform time buckets when rows
-/// exceed `max_points`.
-pub(super) fn to_chart_points(
-    rows: Vec<SystemMetricsHistoryPoint>,
-    max_points: usize,
-) -> Vec<SystemMetricsHistoryPoint> {
-    if rows.len() <= max_points {
-        return rows;
-    }
-    let Some(first) = rows.first() else {
-        return rows;
-    };
-    let Some(last) = rows.last() else {
-        return rows;
-    };
-    let first_ts = first.timestamp_ms;
-    let span = last.timestamp_ms - first_ts;
-    let bucket_count = max_points.max(1);
-    let mut buckets = vec![BucketAcc::default(); bucket_count];
+/// What a range holds, known before reading it so that rows can be merged as they arrive.
+struct Extent {
+    rows: usize,
+    first_ms: f64,
+    last_ms: f64,
+    summarized: bool,
+}
 
-    for row in &rows {
-        let idx = if bucket_count == 1 || span <= 0.0 {
+/// Downsamples into uniform time buckets when rows exceed `max_points`. With summaries in the
+/// range, buckets are never much narrower than a summary, so both tiers end up evenly spaced
+/// and the chart does not read the one-minute spacing as a gap.
+struct Buckets {
+    buckets: Vec<Aggregate>,
+    first_ms: f64,
+    span_ms: f64,
+}
+
+impl Buckets {
+    fn new(extent: &Extent, max_points: usize) -> Self {
+        let span_ms = (extent.last_ms - extent.first_ms).max(0.0);
+        let mut count = max_points.max(1);
+        if extent.summarized {
+            count = count.min((span_ms / BUCKET_MS as f64) as usize + 1);
+        }
+        Self {
+            buckets: vec![Aggregate::default(); count],
+            first_ms: extent.first_ms,
+            span_ms,
+        }
+    }
+
+    fn add(&mut self, row: &Aggregate) {
+        let count = self.buckets.len();
+        let idx = if self.span_ms <= 0.0 {
             0
         } else {
-            let ratio = ((row.timestamp_ms - first_ts) / span).clamp(0.0, 1.0);
-            ((ratio * (bucket_count as f64)).floor() as usize).min(bucket_count - 1)
+            let ratio = ((row.timestamp_ms() - self.first_ms) / self.span_ms).clamp(0.0, 1.0);
+            ((ratio * count as f64).floor() as usize).min(count - 1)
         };
-        buckets[idx].push(row);
+        self.buckets[idx].merge(row);
     }
 
-    buckets.into_iter().filter_map(BucketAcc::finish).collect()
+    fn points(&self) -> Vec<SystemMetricsHistoryPoint> {
+        self.buckets
+            .iter()
+            .filter(|bucket| bucket.samples > 0.0)
+            .map(Aggregate::point)
+            .collect()
+    }
+}
+
+fn read_extent(conn: &Connection, start_ms: i64, end_ms: i64) -> rusqlite::Result<Extent> {
+    let half = BUCKET_MS / 2;
+    conn.query_row(
+        "SELECT SUM(n), MIN(a), MAX(b), SUM(s) FROM (
+             SELECT COUNT(*) AS n, MIN(timestamp_ms) AS a, MAX(timestamp_ms) AS b, 0 AS s
+             FROM samples WHERE timestamp_ms >= ?1 AND timestamp_ms <= ?2
+             UNION ALL
+             SELECT COUNT(*), MIN(bucket_ms) + ?3, MAX(bucket_ms) + ?3, COUNT(*)
+             FROM summaries WHERE bucket_ms >= ?1 - ?3 AND bucket_ms <= ?2 - ?3)",
+        params![start_ms, end_ms, half],
+        |row| {
+            Ok(Extent {
+                rows: usize::try_from(row.get::<_, i64>(0)?).unwrap_or_default(),
+                first_ms: row.get::<_, Option<f64>>(1)?.unwrap_or_default(),
+                last_ms: row.get::<_, Option<f64>>(2)?.unwrap_or_default(),
+                summarized: row.get::<_, i64>(3)? > 0,
+            })
+        },
+    )
+}
+
+/// Reads both tiers in one read transaction, so a batch summarized meanwhile is seen either
+/// entirely as samples or entirely as a summary.
+fn read_points(
+    conn: &Connection,
+    start_ms: i64,
+    end_ms: i64,
+    max_points: usize,
+) -> Result<Vec<SystemMetricsHistoryPoint>, String> {
+    let fail = |err: rusqlite::Error| format!("failed to query history: {err}");
+    let tx = conn.unchecked_transaction().map_err(fail)?;
+    let extent = read_extent(&tx, start_ms, end_ms).map_err(fail)?;
+    let sample_sql = format!(
+        "SELECT timestamp_ms, {} FROM samples
+         WHERE timestamp_ms >= ?1 AND timestamp_ms <= ?2 ORDER BY timestamp_ms",
+        METRICS.join(", ")
+    );
+    let mut stmt = tx.prepare(&sample_sql).map_err(fail)?;
+    let samples = stmt
+        .query_map(params![start_ms, end_ms], Aggregate::from_sample)
+        .map_err(fail)?;
+    if !extent.summarized && extent.rows <= max_points {
+        return samples
+            .map(|row| row.map(|row| row.point()).map_err(fail))
+            .collect();
+    }
+    let mut buckets = Buckets::new(&extent, max_points);
+    for row in samples {
+        buckets.add(&row.map_err(fail)?);
+    }
+    if extent.summarized {
+        let columns = METRICS
+            .map(|m| format!("{m}_sum, {m}_n, {m}_max"))
+            .join(", ");
+        let mut stmt = tx
+            .prepare(&format!(
+                "SELECT bucket_ms, sample_count, {columns} FROM summaries
+                 WHERE bucket_ms >= ?1 AND bucket_ms <= ?2"
+            ))
+            .map_err(fail)?;
+        let half = BUCKET_MS / 2;
+        let rows = stmt
+            .query_map(
+                params![start_ms.saturating_sub(half), end_ms.saturating_sub(half)],
+                Aggregate::from_summary,
+            )
+            .map_err(fail)?;
+        for row in rows {
+            buckets.add(&row.map_err(fail)?);
+        }
+    }
+    Ok(buckets.points())
+}
+
+impl SystemMonitorStorage {
+    /// Queries telemetry history within `[now_ms - range_secs * 1000, now_ms]` on the read-only
+    /// connection, returning at most `max_points` points.
+    pub fn query_history(
+        &self,
+        now_ms: i64,
+        range_secs: u32,
+        max_points: u32,
+    ) -> Result<SystemMetricsHistoryResponse, String> {
+        let clamped_max = max_points.clamp(1, MAX_POINTS_LIMIT) as usize;
+        let start_ms = now_ms.saturating_sub(i64::from(range_secs).saturating_mul(1000));
+        let points = self.with_reader(|conn| read_points(conn, start_ms, now_ms, clamped_max))?;
+        Ok(SystemMetricsHistoryResponse { points, range_secs })
+    }
 }

@@ -14,6 +14,9 @@ export const commands = {
 	listAgentConfigs: (kind: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<ConfigFileEntry[]>("list_agent_configs", { kind }, options),
 	readConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigDocument>("read_config_file", { path }, options),
 	saveConfigFile: (request: SaveConfigRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("save_config_file", { request }, options),
+	listConfigBackups: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackup[]>("list_config_backups", { path }, options),
+	readConfigBackup: (path: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackupPreview>("read_config_backup", { path, id }, options),
+	restoreConfigBackup: (path: string, id: string, expectedSha256: string, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("restore_config_backup", { path, id, expectedSha256 }, options),
 	/**
 	 *  Watches a file (see `WatchState`): each path gets its own watcher,
 	 *  so opening a second file keeps change events flowing for the first.
@@ -37,7 +40,10 @@ export const commands = {
 	readLibraryItem: (itemId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItemContent>("read_library_item", { itemId }, options),
 	promoteToLibrary: (request: PromoteLibraryRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("promote_to_library", { request }, options),
 	saveLibraryItem: (request: SaveLibraryItemRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("save_library_item", { request }, options),
-	deleteLibraryItem: (itemId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_library_item", { itemId }, options),
+	deleteLibraryItem: (itemId: string, expectedSha256: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_library_item", { itemId, expectedSha256 }, options),
+	listLibraryItemVersions: (itemId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackup[]>("list_library_item_versions", { itemId }, options),
+	readLibraryItemVersion: (itemId: string, versionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackupPreview>("read_library_item_version", { itemId, versionId }, options),
+	restoreLibraryItemVersion: (itemId: string, versionId: string, expectedSha256: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("restore_library_item_version", { itemId, versionId, expectedSha256 }, options),
 	unlinkSync: (itemId: string, targetPath: string, sshEnvId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("unlink_sync", { itemId, targetPath, sshEnvId }, options),
 	previewSync: (request: SyncPreviewRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncPreviewItem_Serialize[]>("preview_sync", { request }, options),
 	applySync: (request: SyncApplyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SyncApplyResult_Serialize[]>("apply_sync", { request }, options),
@@ -51,11 +57,6 @@ export const commands = {
 	removeSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_ssh_environment", { id }, options),
 	testSshConnection: (draft: SshEnvironmentDraft, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("test_ssh_connection", { draft }, options),
 	inspectSshEnvironment: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<SshInventory>("inspect_ssh_environment", { id }, options),
-	listRemoteConfigFiles: (environmentId: string, agent: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<RemoteConfigEntry[]>("list_remote_config_files", { environmentId, agent }, options),
-	openRemoteConfig: (environmentId: string, fileId: RemoteConfigId, options?: InvokeOptions) => __TAURI_INVOKE<RemoteOpenResult>("open_remote_config", { environmentId, fileId }, options),
-	reviewRemoteConfig: (handle: string, content: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteReviewResult>("review_remote_config", { handle, content }, options),
-	saveRemoteConfig: (reviewId: string, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RemoteSaveResult>("save_remote_config", { reviewId, confirmed }, options),
-	verifyRemoteConfig: (handle: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteOpenResult>("verify_remote_config", { handle }, options),
 	/**  Reads persisted desktop preferences and refreshes the in-memory tray state. */
 	getAppPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("get_app_preferences", undefined, options),
 	/**  Returns a point-in-time snapshot of local host system telemetry. */
@@ -68,6 +69,18 @@ export const commands = {
 	setSystemMonitorRetention: (retentionDays: number, options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("set_system_monitor_retention", { retentionDays }, options),
 	/**  Clears all recorded system monitor telemetry samples and compacts the SQLite database. */
 	clearSystemMonitorHistory: (options?: InvokeOptions) => __TAURI_INVOKE<SystemMonitorStorageInfo_Serialize>("clear_system_monitor_history", undefined, options),
+	/**  Returns whether background system monitor collection is switched on. */
+	getSystemMonitorEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_system_monitor_enabled", undefined, options),
+	/**
+	 *  Switches background collection on or off and saves the choice in the preferences file. If the
+	 *  save fails, nothing changes and the error is returned.
+	 */
+	setSystemMonitorEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_system_monitor_enabled", { enabled }, options),
+	/**
+	 *  Applies the localStorage value kept by earlier versions, once. A value already saved wins.
+	 *  Returns the value in effect.
+	 */
+	migrateSystemMonitorEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("migrate_system_monitor_enabled", { enabled }, options),
 	/**  Persists desktop preferences and updates the in-memory tray state immediately. */
 	setAppPreferences: (preferences: AppPreferences_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppPreferences_Serialize>("set_app_preferences", { preferences }, options),
 	/**  Hides the tray popover and restores focus to the main application window. */
@@ -109,6 +122,11 @@ export const commands = {
 	syncTrayMonitorMetrics: (metrics: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("sync_tray_monitor_metrics", { metrics }, options),
 	/**  Toggles native tray icons for the enabled system-monitor sensors. */
 	toggleMonitorTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_monitor_tray_icons", undefined, options),
+	/**
+	 *  Sets the language of the native texts (tray tooltips, tray menu, shortcut name) to the one
+	 *  the interface renders, and saves it for the next startup.
+	 */
+	setNativeLanguage: (language: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_native_language", { language }, options),
 	/**  Exits the desktop application. */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */
@@ -125,6 +143,9 @@ export const commands = {
 	setClaudeSshImport: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("set_claude_ssh_import", { enabled }, options),
 	/**  Removes a saved non-active Claude Desktop account snapshot and state entry. */
 	removeClaudeDesktopAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<SwitcherStateView_Serialize>("remove_claude_desktop_account", { accountId }, options),
+	/**  Damaged account registries that were set aside and not yet dismissed. */
+	getAccountRegistryNotices: (options?: InvokeOptions) => __TAURI_INVOKE<AccountRegistryNotice[]>("get_account_registry_notices", undefined, options),
+	dismissAccountRegistryNotice: (provider: AccountProvider, fileName: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_account_registry_notice", { provider, fileName }, options),
 	getCodexAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("get_codex_accounts", undefined, options),
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
@@ -158,6 +179,14 @@ export type AccountProblem =
 "signedOut" |
 /**  The saved access token expired. Switching still works and Claude Desktop can renew it. */
 "quotaTokenExpired";
+
+export type AccountProvider = "codex" | "platon" | "meta" | "openrouter";
+
+export type AccountRegistryNotice = {
+	provider: AccountProvider,
+	fileName: string,
+	path: string,
+};
 
 export type AccountUsage = AccountUsage_Serialize | AccountUsage_Deserialize;
 
@@ -329,6 +358,17 @@ export type CodexQuotaWindow_Serialize = {
 	resetsAt: number | null,
 };
 
+/**  A version of a config file replaced by an earlier save. */
+export type ConfigBackup = {
+	id: string,
+	createdAt: string,
+};
+
+export type ConfigBackupPreview = {
+	content: string,
+	secretSpans: SecretSpan[],
+};
+
 export type ConfigCategory = "mcps" | "skills" | "rules" | "settings";
 
 export type ConfigDocument = {
@@ -353,35 +393,40 @@ export type ConfigFormat = "json" | "toml" | "markdown";
 export type ConfigScope = "global" | "project";
 
 /**  Domain-level errors produced by `agents-manager-core`. */
-export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "ProtectedField" | ({ SshError: {
+export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | ({ SshError: {
 	kind: SshErrorKind,
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SyntaxError?: never } | "SecretConfirmationRequired" | ({ DuplicateProject: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SyntaxError?: never } | "SecretConfirmationRequired" | ({ DuplicateProject: {
 	id: string,
 	root_path: string,
-} }) & { InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PermissionDenied: {
+} }) & { InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PermissionDenied: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PathNotAllowed: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PathNotAllowed: {
 	path: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ SyntaxError: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ SyntaxError: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never } | "ExternalConflict" |
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never } | "ExternalConflict" |
+/**  A rules file whose managed block markers cannot be paired. */
+({ MalformedRuleMarkers: {
+	path: string,
+	line: number,
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | "RuleContentHasMarker" |
 /**  Filesystem or I/O operation failure. */
 ({ IoError: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; InvalidPath?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
 /**  Serialization or deserialization failure. */
 ({ Serialization: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; SshError?: never; SyntaxError?: never } |
 /**  Invalid or inaccessible filesystem path. */
 ({ InvalidPath: {
 	path: string,
-} }) & { DuplicateProject?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
 /**  Expected resource was not found. */
 ({ NotFound: {
 	target: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
 
 export type CpuMetrics = CpuMetrics_Serialize | CpuMetrics_Deserialize;
 
@@ -1048,44 +1093,6 @@ export type QuotaTone = "normal" | "warning" | "critical" | "offline";
 /**  Semantic track tone behind the outer ring or inside the inner hexagon. */
 export type QuotaTrackTone = "neutral" | "warning" | "critical" | "bottleneck" | "offline";
 
-export type RemoteConfigEntry = {
-	id: RemoteConfigId,
-	agent: AgentKind,
-	label: string,
-	format: ConfigFormat,
-};
-
-export type RemoteConfigId = "claude-settings" | "claude-home" | "claude-nested" | "codex-config";
-
-export type RemoteOpenResult = {
-	handle: string,
-	entry: RemoteConfigEntry,
-	host: string,
-	user: string,
-	port: number,
-	path: string,
-	content: string,
-	sha256: string,
-	secretSpans: SecretSpan[],
-};
-
-export type RemoteReviewResult = {
-	reviewId: string,
-	host: string,
-	user: string,
-	port: number,
-	path: string,
-	originalContent: string,
-	proposedContent: string,
-	originalSecretSpans: SecretSpan[],
-	proposedSecretSpans: SecretSpan[],
-};
-
-export type RemoteSaveResult = {
-	sha256: string,
-	backupPath: string,
-};
-
 export type SaveConfigRequest = SaveConfigRequest_Serialize | SaveConfigRequest_Deserialize;
 
 export type SaveConfigRequest_Deserialize = {
@@ -1204,6 +1211,11 @@ export type StructuredSaveRequest_Deserialize = {
 	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
 	 */
 	settingsRemove?: string[],
+	/**
+	 *  Keys to remove inside a settings object, one path per key: a patch
+	 *  merges into objects and cannot express these.
+	 */
+	settingsRemovePaths?: string[][],
 	forceOverwrite?: boolean | null,
 };
 
@@ -1217,6 +1229,11 @@ export type StructuredSaveRequest_Serialize = {
 	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
 	 */
 	settingsRemove: string[],
+	/**
+	 *  Keys to remove inside a settings object, one path per key: a patch
+	 *  merges into objects and cannot express these.
+	 */
+	settingsRemovePaths: string[][],
 	forceOverwrite: boolean | null,
 };
 
@@ -1256,7 +1273,12 @@ export type SwitcherStateView_Deserialize = {
 	sshImport: boolean,
 	lastSwitchAt?: string | null,
 	desktopRunning: boolean,
+	/**  The action took effect but the app could not save its own state. */
 	persistFailed: boolean,
+	/**  The action took effect but Claude Desktop could not be reopened. */
+	relaunchFailed: boolean,
+	/**  Chats or projects the last switch or import could not synchronise. */
+	syncIssues: SyncIssue[],
 };
 
 export type SwitcherStateView_Serialize = {
@@ -1265,7 +1287,12 @@ export type SwitcherStateView_Serialize = {
 	sshImport: boolean,
 	lastSwitchAt: string | null,
 	desktopRunning: boolean,
+	/**  The action took effect but the app could not save its own state. */
 	persistFailed: boolean,
+	/**  The action took effect but Claude Desktop could not be reopened. */
+	relaunchFailed: boolean,
+	/**  Chats or projects the last switch or import could not synchronise. */
+	syncIssues: SyncIssue[],
 };
 
 export type SyncApplyRequest = SyncApplyRequest_Serialize | SyncApplyRequest_Deserialize;
@@ -1309,6 +1336,17 @@ export type SyncApplyTarget_Serialize = {
 	selection: SyncSelection_Serialize,
 	expectedSha256: string | null,
 };
+
+export type SyncIssue = {
+	code: SyncIssueCode,
+	path: string,
+};
+
+export type SyncIssueCode = "chats" | "projects" | "archivedIndex" | "sshChats" |
+/**  An SSH host that could not be queried; `path` holds the host. */
+"sshHost" | "chatCleanup" |
+/**  Desktop was reopened and could not be closed again: nothing was synchronised. */
+"desktopOpen";
 
 export type SyncPreviewAuxFile = SyncPreviewAuxFile_Serialize | SyncPreviewAuxFile_Deserialize;
 
@@ -1420,6 +1458,39 @@ export type SyncTarget_Serialize = {
 	strategy: SyncStrategy | null,
 };
 
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks = SystemMetricsHistoryPeaks_Serialize | SystemMetricsHistoryPeaks_Deserialize;
+
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks_Deserialize = {
+	cpuPercent?: number | null,
+	ramPercent?: number | null,
+	swapPercent?: number | null,
+	gpuPercent?: number | null,
+	gpuTempCelsius?: number | null,
+	netRxBytesPerSec?: number | null,
+	netTxBytesPerSec?: number | null,
+	storagePercent?: number | null,
+	storageReadBytesPerSec?: number | null,
+	storageWriteBytesPerSec?: number | null,
+	powerWatts?: number | null,
+};
+
+/**  Highest reading inside a point that stands for more than one sample. */
+export type SystemMetricsHistoryPeaks_Serialize = {
+	cpuPercent: number | null,
+	ramPercent: number | null,
+	swapPercent: number | null,
+	gpuPercent: number | null,
+	gpuTempCelsius: number | null,
+	netRxBytesPerSec: number | null,
+	netTxBytesPerSec: number | null,
+	storagePercent: number | null,
+	storageReadBytesPerSec: number | null,
+	storageWriteBytesPerSec: number | null,
+	powerWatts: number | null,
+};
+
 export type SystemMetricsHistoryPoint = SystemMetricsHistoryPoint_Serialize | SystemMetricsHistoryPoint_Deserialize;
 
 export type SystemMetricsHistoryPoint_Deserialize = {
@@ -1443,6 +1514,8 @@ export type SystemMetricsHistoryPoint_Deserialize = {
 	storageReadBytesPerSec?: number | null,
 	storageWriteBytesPerSec?: number | null,
 	powerWatts?: number | null,
+	/**  Present when the point stands for more than one sample; the values above are averages. */
+	peaks?: SystemMetricsHistoryPeaks_Deserialize | null,
 };
 
 export type SystemMetricsHistoryPoint_Serialize = {
@@ -1466,6 +1539,8 @@ export type SystemMetricsHistoryPoint_Serialize = {
 	storageReadBytesPerSec: number | null,
 	storageWriteBytesPerSec: number | null,
 	powerWatts: number | null,
+	/**  Present when the point stands for more than one sample; the values above are averages. */
+	peaks: SystemMetricsHistoryPeaks_Serialize | null,
 };
 
 export type SystemMetricsHistoryResponse = SystemMetricsHistoryResponse_Serialize | SystemMetricsHistoryResponse_Deserialize;
@@ -1509,6 +1584,8 @@ export type SystemMonitorStorageInfo_Deserialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs?: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 export type SystemMonitorStorageInfo_Serialize = {
@@ -1516,6 +1593,8 @@ export type SystemMonitorStorageInfo_Serialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */

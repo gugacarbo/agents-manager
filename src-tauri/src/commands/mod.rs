@@ -2,6 +2,8 @@ mod agents;
 mod ai_models;
 pub use ai_models::*;
 #[cfg(unix)]
+pub mod account_notices;
+#[cfg(unix)]
 pub mod claude_switcher;
 #[cfg(unix)]
 pub mod codex_accounts;
@@ -15,7 +17,6 @@ pub mod openrouter_accounts;
 pub mod platon_accounts;
 mod preferences;
 mod projects;
-pub mod remote;
 mod ssh;
 pub mod system_monitor;
 mod tray;
@@ -39,6 +40,7 @@ pub use ssh::*;
 pub use system_monitor::*;
 pub use tray::*;
 
+use agents_manager_adapters::ConfigDirs;
 use agents_manager_core::domain::{
     AgentKind, ConfigCategory, ConfigFileEntry, LibrarySourceConfig, LibrarySourceKind,
 };
@@ -210,6 +212,13 @@ pub(crate) fn reject_account_path(path: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The two edge-resolved config directories, each bound to its own agent.
+pub(crate) fn config_dirs<'a>(claude: Option<&'a Path>, codex: Option<&'a Path>) -> ConfigDirs<'a> {
+    ConfigDirs::default()
+        .with(AgentKind::ClaudeCode, claude)
+        .with(AgentKind::Codex, codex)
+}
+
 pub(crate) fn public_configs(
     entries: Vec<ConfigFileEntry>,
 ) -> Result<Vec<ConfigFileEntry>, CoreError> {
@@ -249,12 +258,9 @@ pub(crate) fn authorized_in_with_config_dirs(
     codex_home: Option<&Path>,
 ) -> Result<ConfigFileEntry, CoreError> {
     reject_account_path(path)?;
-    if let Some(entry) = agents_manager_adapters::allowed_config_with_config_dirs(
-        home,
-        path,
-        claude_config_dir,
-        codex_home,
-    ) {
+    let dirs = config_dirs(claude_config_dir, codex_home);
+    if let Some(entry) = agents_manager_adapters::allowed_config_with_config_dirs(home, path, &dirs)
+    {
         return Ok(entry);
     }
     let roots = agents_manager_core::projects::list_projects(registry, home)?
@@ -287,20 +293,11 @@ pub(crate) fn authorized_in_with_config_dirs(
             if root != home && !root.canonicalize().is_ok_and(|canonical| canonical == root) {
                 continue;
             }
-            for agent in [
-                AgentKind::ClaudeCode,
-                AgentKind::Codex,
-                AgentKind::Antigravity,
-            ] {
+            for adapter in agents_manager_adapters::all_adapters() {
                 let entries = if root == home {
-                    agents_manager_adapters::list_agent_configs_with_config_dirs(
-                        agent,
-                        &root,
-                        claude_config_dir,
-                        codex_home,
-                    )
+                    adapter.list_global_configs(dirs.roots(adapter.kind(), &root))
                 } else {
-                    agents_manager_adapters::list_project_configs(agent, &root)
+                    adapter.list_project_configs(&root)
                 };
                 if let Some(entry) = entries.into_iter().find(|entry| {
                     Path::new(&entry.path) == path

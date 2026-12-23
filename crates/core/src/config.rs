@@ -1,15 +1,12 @@
 pub use crate::secrets::detect_secrets;
 use crate::{
+    backups,
     domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult},
     error::CoreError,
+    jsonc,
 };
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io::Write, path::Path};
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -38,15 +35,21 @@ pub fn read_config(entry: ConfigFileEntry) -> Result<ConfigDocument, CoreError> 
     })
 }
 
-fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
+/// Comments are only accepted in a JSON file that already carries them.
+fn validate(path: &Path, content: &str, allow_comments: bool) -> Result<(), CoreError> {
     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
     match extension.to_ascii_lowercase().as_str() {
         "json" => {
-            serde_json::from_str::<serde_json::Value>(content).map_err(|e| {
-                CoreError::SyntaxError {
-                    message: e.to_string(),
+            let strict = serde_json::from_str::<serde_json::Value>(content);
+            if let Err(error) = strict {
+                let commented = allow_comments
+                    || fs::read_to_string(path).is_ok_and(|disk| jsonc::has_comments(&disk));
+                if !commented || jsonc::parse(content).is_err() {
+                    return Err(CoreError::SyntaxError {
+                        message: error.to_string(),
+                    });
                 }
-            })?;
+            }
         }
         "toml" => {
             content
@@ -103,20 +106,6 @@ fn log_sync_dir_failure(dir: &Path, error: &std::io::Error) {
     );
 }
 
-fn rotate_backups(backups_dir: &Path, prefix: &str) -> Result<(), CoreError> {
-    let mut snapshots = fs::read_dir(backups_dir)?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    snapshots.sort();
-    let excess = snapshots.len().saturating_sub(20);
-    for old in snapshots.into_iter().take(excess) {
-        fs::remove_file(old)?;
-    }
-    Ok(())
-}
-
 /// Replaces `path` atomically with `content` only if the on-disk hash still
 /// matches `expected_sha256`. Preserves the current permissions and performs
 /// NO full-file backup (callers own their persistence strategy, e.g. the
@@ -129,7 +118,7 @@ pub(crate) fn replace_file_atomic(
     content: &str,
     expected_sha256: &str,
 ) -> Result<String, CoreError> {
-    validate(path, content)?;
+    validate(path, content, false)?;
     let original = fs::read(path)?;
     if hash(&original) != expected_sha256 {
         return Err(CoreError::ExternalConflict);
@@ -157,8 +146,17 @@ pub fn save_config(
     request: &SaveConfigRequest,
     backups_dir: &Path,
 ) -> Result<SaveConfigResult, CoreError> {
+    save(request, backups_dir, false)
+}
+
+/// `allow_comments` is for content that was already on disk (a restore).
+pub(crate) fn save(
+    request: &SaveConfigRequest,
+    backups_dir: &Path,
+    allow_comments: bool,
+) -> Result<SaveConfigResult, CoreError> {
     let path = Path::new(&request.path);
-    validate(path, &request.content)?;
+    validate(path, &request.content, allow_comments)?;
     // Reject a dangling symlink (the file itself or any ancestor) with a
     // clear error instead of creating directories/files through it or
     // replacing the link with a regular file: the target may point
@@ -229,19 +227,7 @@ pub fn save_config(
     let prefix = hash(request.path.as_bytes());
     let mut backup_path = String::new();
     if let Some(bytes) = &original {
-        fs::create_dir_all(backups_dir)?;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| CoreError::IoError {
-                message: e.to_string(),
-            })?
-            .as_nanos();
-        let mut backup = tempfile::Builder::new()
-            .prefix(&format!("{prefix}-{nanos:039}-"))
-            .tempfile_in(backups_dir)?;
-        backup.write_all(bytes)?;
-        backup.as_file().sync_all()?;
-        let (_, kept) = backup.keep().map_err(|e| CoreError::from(e.error))?;
+        let kept = backups::snapshot(backups_dir, &prefix, bytes)?;
         if let Err(error) = sync_dir(backups_dir) {
             log_sync_dir_failure(backups_dir, &error);
         }
@@ -279,13 +265,14 @@ pub fn save_config(
     }
     if let Err(e) = persisted {
         // Best-effort rotation also on failure so orphan backups do not pile up.
-        let _ = rotate_backups(backups_dir, &format!("{prefix}-"));
+        backups::rotate(backups_dir, &prefix);
         return Err(e);
     }
     // Rotation is best-effort after a successful persist: the save already
     // landed, so a rotation failure must not be reported as a failed save.
     if !backup_path.is_empty() {
-        let _ = rotate_backups(backups_dir, &format!("{prefix}-"));
+        backups::rotate(backups_dir, &prefix);
+        backups::record(backups_dir, Path::new(&backup_path), path);
     }
     Ok(SaveConfigResult {
         sha256: hash(request.content.as_bytes()),

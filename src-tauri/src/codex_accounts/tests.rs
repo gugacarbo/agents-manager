@@ -37,17 +37,14 @@ fn auth_required_is_classified_before_rate_limit_substrings() {
     ));
     assert!(!is_auth_required_error("too many requests", None));
     // And it must not arm the rate-limit cooldown.
-    assert_eq!(
-        cooldown_until("This account needs a new login. Reconnect to continue."),
-        None
-    );
+    assert_eq!(cooldown_until(FailureKind::AuthRejected), None);
 }
 
 #[test]
 fn private_store_files_have_restricted_permissions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("private/accounts.json");
-    write_private(&path, b"{} ").unwrap();
+    save_registry(path.parent().unwrap(), &Registry::default()).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -168,7 +165,7 @@ for line in sys.stdin:
     let error = client
         .request_with_timeout("slow", json!({}), Duration::from_millis(400))
         .expect_err("total deadline expires despite notifications");
-    assert!(error.contains("did not respond"));
+    assert!(error.message.contains("did not respond"));
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 

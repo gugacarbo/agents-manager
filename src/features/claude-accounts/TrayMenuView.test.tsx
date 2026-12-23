@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	focusManager,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import {
 	act,
 	cleanup,
@@ -9,6 +13,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerFocusRefetch } from "@/lib/hooks/account-sync";
 import type {
 	SwitcherAccount_Serialize,
 	SwitcherStateView_Serialize,
@@ -149,6 +154,8 @@ function makeState(
 		lastSwitchAt: null,
 		desktopRunning: true,
 		persistFailed: false,
+		relaunchFailed: false,
+		syncIssues: [],
 	};
 }
 
@@ -203,6 +210,32 @@ describe("TrayMenuView", () => {
 		expect(
 			screen.queryByRole("button", { name: "Personal (Active)" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("shows current quotas when the tray is opened again", async () => {
+		registerFocusRefetch();
+		const openedAt = Date.parse("2026-12-01T13:00:00Z");
+		const clock = vi.spyOn(Date, "now").mockReturnValue(openedAt);
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([makeAccount()]),
+		);
+		renderTrayMenu();
+		expect(await screen.findByText("42%")).toBeInTheDocument();
+
+		const later = makeAccount();
+		if (later.usage) later.usage.session = 77;
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([later]),
+		);
+		clock.mockReturnValue(openedAt + 10 * 60_000);
+		// The hidden tray window is only focused again, never remounted.
+		act(() => {
+			window.dispatchEvent(new Event("blur"));
+			focusManager.setFocused(undefined);
+			window.dispatchEvent(new Event("focus"));
+		});
+
+		expect(await screen.findByText("77%")).toBeInTheDocument();
 	});
 
 	it("renders progress bars and compact reset times with hover details", async () => {

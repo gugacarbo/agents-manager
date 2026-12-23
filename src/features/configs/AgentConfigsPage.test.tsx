@@ -1,6 +1,12 @@
 import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
+import {
 	act,
 	cleanup,
 	fireEvent,
@@ -231,9 +237,19 @@ describe("global configuration", () => {
 describe("unknown project", () => {
 	it("reports the missing project instead of empty categories", async () => {
 		projectMocks.list.mockResolvedValue([]);
-		renderPage(<AgentConfigsPage agentKind="codex" projectId="ghost" />);
+		const root = createRootRoute({
+			component: () => <AgentConfigsPage agentKind="codex" projectId="ghost" />,
+		});
+		const router = createRouter({
+			routeTree: root,
+			history: createMemoryHistory({ initialEntries: ["/"] }),
+		});
+		renderPage(<RouterProvider router={router} />);
 
 		expect(await screen.findByText("Project not found")).toBeInTheDocument();
 		expect(screen.queryByText("No files found.")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "Back to projects" }),
+		).toHaveAttribute("href", "/projects");
 	});
 });

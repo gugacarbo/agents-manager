@@ -8,13 +8,13 @@
 | [SPEC-0002](0002-project-scope-and-structured-config-editors.md) | Gerenciar configurações por projeto e editores estruturados de MCPs e Settings | accepted |
 | [SPEC-0003](0003-shared-library-and-agent-sync.md) | Gerenciar biblioteca compartilhada opcional e sincronizar configurações entre agentes | accepted |
 | [SPEC-0004](0004-cadastrar-e-inspecionar-ambientes-ssh.md) | Cadastrar e inspecionar ambientes SSH | accepted |
-| [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) | Editar configurações globais de agentes via SSH | accepted |
+| [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) | Editar configurações globais de agentes via SSH | deprecated |
 | [SPEC-0006](0006-cadastrar-contas-do-claude-code-em-perfis-isolados.md) | Cadastrar contas do Claude Code em perfis isolados | deprecated |
 | [SPEC-0007](0007-monitorar-cotas-por-conta-do-claude-code.md) | Monitorar cotas de várias contas do Claude Desktop | deprecated |
 | [SPEC-0008](0008-trocar-contas-do-claude-desktop-por-perfil-isolado.md) | Trocar contas do Claude Desktop por perfil isolado | deprecated |
 | [SPEC-0009](0009-importar-conversas-locais-e-ssh-ao-trocar-contas-do-claude-desktop.md) | Importar conversas locais e SSH ao trocar contas do Claude Desktop | deprecated |
 | [SPEC-0010](0010-aplicar-preferencias-de-interface-e-mcps-entre-perfis-do-claude-desktop.md) | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | deprecated |
-| [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md) | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | draft |
+| [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md) | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | accepted |
 | [SPEC-0012](0012-importar-configuracoes-de-agentes-para-biblioteca.md) | Importar configurações de agentes locais e SSH para a biblioteca compartilhada | accepted |
 | [SPEC-0013](0013-cadastrar-e-monitorar-cotas-de-contas-do-codex.md) | Cadastrar e monitorar cotas de contas do Codex | accepted |
 | [SPEC-0014](0014-dialogo-de-configuracoes-do-app.md) | Diálogo de configurações do app | accepted |
@@ -26,3 +26,6 @@
 | [SPEC-0020](0020-internacionalizar-a-interface-react-com-ingles-e-portugues-brasileiro.md) | Internacionalizar a interface React com inglês e português brasileiro | accepted |
 | [SPEC-0021](0021-monitor-de-sistema-configuravel-no-footer-da-sidebar.md) | Monitor de sistema configurável no footer da sidebar | accepted |
 | [SPEC-0022](0022-historico-em-sqlite-e-visualizacao-em-graficos-do-system-monitor.md) | Histórico em SQLite e visualização em gráficos do System Monitor | accepted |
+| [SPEC-0023](0023-gerenciar-mcps-globais-e-por-projeto.md) | Gerenciar MCPs globais e por projeto | draft |
+| [SPEC-0024](0024-catalogo-de-modelos-de-ia.md) | Catálogo de modelos de IA | draft |
+| [SPEC-0025](0025-contas-openrouter.md) | Contas OpenRouter | draft |

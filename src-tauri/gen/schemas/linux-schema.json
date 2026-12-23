@@ -177,6 +177,1194 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the add_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-claude-desktop-account",
+          "markdownDescription": "Enables the add_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-meta-account",
+          "markdownDescription": "Enables the add_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-openrouter-account",
+          "markdownDescription": "Enables the add_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-platon-account",
+          "markdownDescription": "Enables the add_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ai_key_configured command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ai-key-configured",
+          "markdownDescription": "Enables the ai_key_configured command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the apply_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-apply-sync",
+          "markdownDescription": "Enables the apply_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-codex-login",
+          "markdownDescription": "Enables the cancel_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-meta-login",
+          "markdownDescription": "Enables the cancel_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_openrouter_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-openrouter-connection",
+          "markdownDescription": "Enables the cancel_openrouter_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_system_monitor_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clear-system-monitor-history",
+          "markdownDescription": "Enables the clear_system_monitor_history command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the complete_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-complete-codex-login",
+          "markdownDescription": "Enables the complete_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the complete_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-complete-meta-login",
+          "markdownDescription": "Enables the complete_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the connect_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-connect-openrouter-account",
+          "markdownDescription": "Enables the connect_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-library-item",
+          "markdownDescription": "Enables the delete_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the discover_library_import_candidates command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-discover-library-import-candidates",
+          "markdownDescription": "Enables the discover_library_import_candidates command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dismiss_account_registry_notice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dismiss-account-registry-notice",
+          "markdownDescription": "Enables the dismiss_account_registry_notice command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the fetch_ai_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-fetch-ai-models",
+          "markdownDescription": "Enables the fetch_ai_models command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_account_registry_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-account-registry-notices",
+          "markdownDescription": "Enables the get_account_registry_notices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_app_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-app-preferences",
+          "markdownDescription": "Enables the get_app_preferences command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_claude_switcher_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-claude-switcher-state",
+          "markdownDescription": "Enables the get_claude_switcher_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_codex_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-codex-accounts",
+          "markdownDescription": "Enables the get_codex_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_library_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-library-source",
+          "markdownDescription": "Enables the get_library_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_meta_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-meta-accounts",
+          "markdownDescription": "Enables the get_meta_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_openrouter_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-openrouter-accounts",
+          "markdownDescription": "Enables the get_openrouter_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_platon_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-platon-accounts",
+          "markdownDescription": "Enables the get_platon_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_system_metrics command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-system-metrics",
+          "markdownDescription": "Enables the get_system_metrics command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_system_metrics_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-system-metrics-history",
+          "markdownDescription": "Enables the get_system_metrics_history command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-system-monitor-enabled",
+          "markdownDescription": "Enables the get_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_system_monitor_storage_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-system-monitor-storage-info",
+          "markdownDescription": "Enables the get_system_monitor_storage_info command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_tray_icon_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-tray-icon-state",
+          "markdownDescription": "Enables the get_tray_icon_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the hide_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hide-tray-menu",
+          "markdownDescription": "Enables the hide_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_claude_desktop_chats command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-claude-desktop-chats",
+          "markdownDescription": "Enables the import_claude_desktop_chats command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_to_library command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-to-library",
+          "markdownDescription": "Enables the import_to_library command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the inspect_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-inspect-ssh-environment",
+          "markdownDescription": "Enables the inspect_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_agent_configs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-agent-configs",
+          "markdownDescription": "Enables the list_agent_configs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_agents command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-agents",
+          "markdownDescription": "Enables the list_agents command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_config_backups command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-config-backups",
+          "markdownDescription": "Enables the list_config_backups command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_library_item_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-library-item-versions",
+          "markdownDescription": "Enables the list_library_item_versions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_library_items command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-library-items",
+          "markdownDescription": "Enables the list_library_items command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_project_configs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-project-configs",
+          "markdownDescription": "Enables the list_project_configs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-projects",
+          "markdownDescription": "Enables the list_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_ssh_aliases command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-ssh-aliases",
+          "markdownDescription": "Enables the list_ssh_aliases command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_ssh_environments command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-ssh-environments",
+          "markdownDescription": "Enables the list_ssh_environments command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the migrate_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-migrate-system-monitor-enabled",
+          "markdownDescription": "Enables the migrate_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_main_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-main-window",
+          "markdownDescription": "Enables the open_main_window command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the preview_structured_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-preview-structured-save",
+          "markdownDescription": "Enables the preview_structured_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the preview_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-preview-sync",
+          "markdownDescription": "Enables the preview_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the promote_to_library command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-promote-to-library",
+          "markdownDescription": "Enables the promote_to_library command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the quit_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-quit-app",
+          "markdownDescription": "Enables the quit_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_config_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-config-backup",
+          "markdownDescription": "Enables the read_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-config-file",
+          "markdownDescription": "Enables the read_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-library-item",
+          "markdownDescription": "Enables the read_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-library-item-version",
+          "markdownDescription": "Enables the read_library_item_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_all_codex_account_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-all-codex-account-quotas",
+          "markdownDescription": "Enables the refresh_all_codex_account_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_claude_desktop_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-claude-desktop-quotas",
+          "markdownDescription": "Enables the refresh_claude_desktop_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_codex_account_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-codex-account-quotas",
+          "markdownDescription": "Enables the refresh_codex_account_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-meta-account",
+          "markdownDescription": "Enables the refresh_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-openrouter-account",
+          "markdownDescription": "Enables the refresh_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-platon-account",
+          "markdownDescription": "Enables the refresh_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the register_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-register-project",
+          "markdownDescription": "Enables the register_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-claude-desktop-account",
+          "markdownDescription": "Enables the remove_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_codex_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-codex-account",
+          "markdownDescription": "Enables the remove_codex_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-meta-account",
+          "markdownDescription": "Enables the remove_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-openrouter-account",
+          "markdownDescription": "Enables the remove_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-platon-account",
+          "markdownDescription": "Enables the remove_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-project",
+          "markdownDescription": "Enables the remove_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-ssh-environment",
+          "markdownDescription": "Enables the remove_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the report_smoke_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-report-smoke-ready",
+          "markdownDescription": "Enables the report_smoke_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the resize_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-resize-tray-menu",
+          "markdownDescription": "Enables the resize_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_config_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-config-backup",
+          "markdownDescription": "Enables the restore_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-library-item-version",
+          "markdownDescription": "Enables the restore_library_item_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_ai_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-ai-key",
+          "markdownDescription": "Enables the save_ai_key command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-config-file",
+          "markdownDescription": "Enables the save_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-library-item",
+          "markdownDescription": "Enables the save_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-ssh-environment",
+          "markdownDescription": "Enables the save_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_structured_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-structured-config",
+          "markdownDescription": "Enables the save_structured_config command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_app_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-app-preferences",
+          "markdownDescription": "Enables the set_app_preferences command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_claude_ssh_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-claude-ssh-import",
+          "markdownDescription": "Enables the set_claude_ssh_import command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_library_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-library-source",
+          "markdownDescription": "Enables the set_library_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_native_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-native-language",
+          "markdownDescription": "Enables the set_native_language command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_primary_tray_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-primary-tray-account",
+          "markdownDescription": "Enables the set_primary_tray_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-system-monitor-enabled",
+          "markdownDescription": "Enables the set_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_system_monitor_retention command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-system-monitor-retention",
+          "markdownDescription": "Enables the set_system_monitor_retention command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-codex-login",
+          "markdownDescription": "Enables the start_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-meta-login",
+          "markdownDescription": "Enables the start_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the switch_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-switch-claude-desktop-account",
+          "markdownDescription": "Enables the switch_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_tray_favorites command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-tray-favorites",
+          "markdownDescription": "Enables the sync_tray_favorites command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_tray_gauge_palettes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-tray-gauge-palettes",
+          "markdownDescription": "Enables the sync_tray_gauge_palettes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_tray_gauge_thresholds command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-tray-gauge-thresholds",
+          "markdownDescription": "Enables the sync_tray_gauge_thresholds command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_tray_monitor_metrics command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-tray-monitor-metrics",
+          "markdownDescription": "Enables the sync_tray_monitor_metrics command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_tray_weekly_bottleneck_providers command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-tray-weekly-bottleneck-providers",
+          "markdownDescription": "Enables the sync_tray_weekly_bottleneck_providers command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the test_platon_rate_limits command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-test-platon-rate-limits",
+          "markdownDescription": "Enables the test_platon_rate_limits command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the test_ssh_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-test-ssh-connection",
+          "markdownDescription": "Enables the test_ssh_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the toggle_extra_tray_icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-toggle-extra-tray-icons",
+          "markdownDescription": "Enables the toggle_extra_tray_icons command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the toggle_monitor_tray_icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-toggle-monitor-tray-icons",
+          "markdownDescription": "Enables the toggle_monitor_tray_icons command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the toggle_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-toggle-tray-menu",
+          "markdownDescription": "Enables the toggle_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the unlink_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-unlink-sync",
+          "markdownDescription": "Enables the unlink_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the unwatch_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-unwatch-config-file",
+          "markdownDescription": "Enables the unwatch_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the watch_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-watch-config-file",
+          "markdownDescription": "Enables the watch_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-claude-desktop-account",
+          "markdownDescription": "Denies the add_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-meta-account",
+          "markdownDescription": "Denies the add_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-openrouter-account",
+          "markdownDescription": "Denies the add_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-platon-account",
+          "markdownDescription": "Denies the add_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ai_key_configured command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ai-key-configured",
+          "markdownDescription": "Denies the ai_key_configured command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the apply_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-apply-sync",
+          "markdownDescription": "Denies the apply_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-codex-login",
+          "markdownDescription": "Denies the cancel_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-meta-login",
+          "markdownDescription": "Denies the cancel_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_openrouter_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-openrouter-connection",
+          "markdownDescription": "Denies the cancel_openrouter_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_system_monitor_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clear-system-monitor-history",
+          "markdownDescription": "Denies the clear_system_monitor_history command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the complete_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-complete-codex-login",
+          "markdownDescription": "Denies the complete_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the complete_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-complete-meta-login",
+          "markdownDescription": "Denies the complete_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the connect_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-connect-openrouter-account",
+          "markdownDescription": "Denies the connect_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-library-item",
+          "markdownDescription": "Denies the delete_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the discover_library_import_candidates command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-discover-library-import-candidates",
+          "markdownDescription": "Denies the discover_library_import_candidates command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dismiss_account_registry_notice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dismiss-account-registry-notice",
+          "markdownDescription": "Denies the dismiss_account_registry_notice command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the fetch_ai_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-fetch-ai-models",
+          "markdownDescription": "Denies the fetch_ai_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_account_registry_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-account-registry-notices",
+          "markdownDescription": "Denies the get_account_registry_notices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_app_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-app-preferences",
+          "markdownDescription": "Denies the get_app_preferences command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_claude_switcher_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-claude-switcher-state",
+          "markdownDescription": "Denies the get_claude_switcher_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_codex_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-codex-accounts",
+          "markdownDescription": "Denies the get_codex_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_library_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-library-source",
+          "markdownDescription": "Denies the get_library_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_meta_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-meta-accounts",
+          "markdownDescription": "Denies the get_meta_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_openrouter_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-openrouter-accounts",
+          "markdownDescription": "Denies the get_openrouter_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_platon_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-platon-accounts",
+          "markdownDescription": "Denies the get_platon_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_system_metrics command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-system-metrics",
+          "markdownDescription": "Denies the get_system_metrics command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_system_metrics_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-system-metrics-history",
+          "markdownDescription": "Denies the get_system_metrics_history command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-system-monitor-enabled",
+          "markdownDescription": "Denies the get_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_system_monitor_storage_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-system-monitor-storage-info",
+          "markdownDescription": "Denies the get_system_monitor_storage_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_tray_icon_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-tray-icon-state",
+          "markdownDescription": "Denies the get_tray_icon_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the hide_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hide-tray-menu",
+          "markdownDescription": "Denies the hide_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_claude_desktop_chats command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-claude-desktop-chats",
+          "markdownDescription": "Denies the import_claude_desktop_chats command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_to_library command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-to-library",
+          "markdownDescription": "Denies the import_to_library command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the inspect_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-inspect-ssh-environment",
+          "markdownDescription": "Denies the inspect_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_agent_configs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-agent-configs",
+          "markdownDescription": "Denies the list_agent_configs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_agents command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-agents",
+          "markdownDescription": "Denies the list_agents command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_config_backups command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-config-backups",
+          "markdownDescription": "Denies the list_config_backups command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_library_item_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-library-item-versions",
+          "markdownDescription": "Denies the list_library_item_versions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_library_items command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-library-items",
+          "markdownDescription": "Denies the list_library_items command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_project_configs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-project-configs",
+          "markdownDescription": "Denies the list_project_configs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-projects",
+          "markdownDescription": "Denies the list_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_ssh_aliases command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-ssh-aliases",
+          "markdownDescription": "Denies the list_ssh_aliases command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_ssh_environments command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-ssh-environments",
+          "markdownDescription": "Denies the list_ssh_environments command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the migrate_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-migrate-system-monitor-enabled",
+          "markdownDescription": "Denies the migrate_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_main_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-main-window",
+          "markdownDescription": "Denies the open_main_window command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the preview_structured_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-preview-structured-save",
+          "markdownDescription": "Denies the preview_structured_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the preview_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-preview-sync",
+          "markdownDescription": "Denies the preview_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the promote_to_library command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-promote-to-library",
+          "markdownDescription": "Denies the promote_to_library command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the quit_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-quit-app",
+          "markdownDescription": "Denies the quit_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_config_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-config-backup",
+          "markdownDescription": "Denies the read_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-config-file",
+          "markdownDescription": "Denies the read_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-library-item",
+          "markdownDescription": "Denies the read_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-library-item-version",
+          "markdownDescription": "Denies the read_library_item_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_all_codex_account_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-all-codex-account-quotas",
+          "markdownDescription": "Denies the refresh_all_codex_account_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_claude_desktop_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-claude-desktop-quotas",
+          "markdownDescription": "Denies the refresh_claude_desktop_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_codex_account_quotas command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-codex-account-quotas",
+          "markdownDescription": "Denies the refresh_codex_account_quotas command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-meta-account",
+          "markdownDescription": "Denies the refresh_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-openrouter-account",
+          "markdownDescription": "Denies the refresh_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-platon-account",
+          "markdownDescription": "Denies the refresh_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the register_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-register-project",
+          "markdownDescription": "Denies the register_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-claude-desktop-account",
+          "markdownDescription": "Denies the remove_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_codex_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-codex-account",
+          "markdownDescription": "Denies the remove_codex_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_meta_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-meta-account",
+          "markdownDescription": "Denies the remove_meta_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_openrouter_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-openrouter-account",
+          "markdownDescription": "Denies the remove_openrouter_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_platon_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-platon-account",
+          "markdownDescription": "Denies the remove_platon_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-project",
+          "markdownDescription": "Denies the remove_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-ssh-environment",
+          "markdownDescription": "Denies the remove_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the report_smoke_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-report-smoke-ready",
+          "markdownDescription": "Denies the report_smoke_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the resize_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-resize-tray-menu",
+          "markdownDescription": "Denies the resize_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_config_backup command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-config-backup",
+          "markdownDescription": "Denies the restore_config_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_library_item_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-library-item-version",
+          "markdownDescription": "Denies the restore_library_item_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_ai_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-ai-key",
+          "markdownDescription": "Denies the save_ai_key command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-config-file",
+          "markdownDescription": "Denies the save_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_library_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-library-item",
+          "markdownDescription": "Denies the save_library_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_ssh_environment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-ssh-environment",
+          "markdownDescription": "Denies the save_ssh_environment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_structured_config command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-structured-config",
+          "markdownDescription": "Denies the save_structured_config command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_app_preferences command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-app-preferences",
+          "markdownDescription": "Denies the set_app_preferences command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_claude_ssh_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-claude-ssh-import",
+          "markdownDescription": "Denies the set_claude_ssh_import command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_library_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-library-source",
+          "markdownDescription": "Denies the set_library_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_native_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-native-language",
+          "markdownDescription": "Denies the set_native_language command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_primary_tray_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-primary-tray-account",
+          "markdownDescription": "Denies the set_primary_tray_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_system_monitor_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-system-monitor-enabled",
+          "markdownDescription": "Denies the set_system_monitor_enabled command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_system_monitor_retention command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-system-monitor-retention",
+          "markdownDescription": "Denies the set_system_monitor_retention command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_codex_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-codex-login",
+          "markdownDescription": "Denies the start_codex_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_meta_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-meta-login",
+          "markdownDescription": "Denies the start_meta_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the switch_claude_desktop_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-switch-claude-desktop-account",
+          "markdownDescription": "Denies the switch_claude_desktop_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_tray_favorites command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-tray-favorites",
+          "markdownDescription": "Denies the sync_tray_favorites command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_tray_gauge_palettes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-tray-gauge-palettes",
+          "markdownDescription": "Denies the sync_tray_gauge_palettes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_tray_gauge_thresholds command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-tray-gauge-thresholds",
+          "markdownDescription": "Denies the sync_tray_gauge_thresholds command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_tray_monitor_metrics command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-tray-monitor-metrics",
+          "markdownDescription": "Denies the sync_tray_monitor_metrics command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_tray_weekly_bottleneck_providers command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-tray-weekly-bottleneck-providers",
+          "markdownDescription": "Denies the sync_tray_weekly_bottleneck_providers command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the test_platon_rate_limits command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-test-platon-rate-limits",
+          "markdownDescription": "Denies the test_platon_rate_limits command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the test_ssh_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-test-ssh-connection",
+          "markdownDescription": "Denies the test_ssh_connection command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the toggle_extra_tray_icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-toggle-extra-tray-icons",
+          "markdownDescription": "Denies the toggle_extra_tray_icons command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the toggle_monitor_tray_icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-toggle-monitor-tray-icons",
+          "markdownDescription": "Denies the toggle_monitor_tray_icons command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the toggle_tray_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-toggle-tray-menu",
+          "markdownDescription": "Denies the toggle_tray_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unlink_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-unlink-sync",
+          "markdownDescription": "Denies the unlink_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unwatch_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-unwatch-config-file",
+          "markdownDescription": "Denies the unwatch_config_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the watch_config_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-watch-config-file",
+          "markdownDescription": "Denies the watch_config_file command without any pre-configured scope."
+        },
+        {
           "description": "This permission set configures if your\napplication can enable or disable auto\nstarting the application on boot.\n\n#### Granted Permissions\n\nIt allows all to check, enable and\ndisable the automatic start on boot.\n\n\n#### This default permission set includes:\n\n- `allow-enable`\n- `allow-disable`\n- `allow-is-enabled`",
           "type": "string",
           "const": "autostart:default",

@@ -4,33 +4,12 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::account_store::AccountStore;
-
-pub(super) trait MetaSecrets: Send + Sync {
-    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String>;
-    fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), String>;
-    fn remove(&self, key: &str) -> Result<(), String>;
-}
-
-struct KeyringSecrets;
-
-impl MetaSecrets for KeyringSecrets {
-    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
-        crate::secret_store::lookup_optional(SECRET_APPLICATION, key)
-    }
-
-    fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), String> {
-        crate::secret_store::store(SECRET_APPLICATION, key, label, secret)
-    }
-
-    fn remove(&self, key: &str) -> Result<(), String> {
-        crate::secret_store::remove(SECRET_APPLICATION, key)
-    }
-}
+use crate::secret_store::{Keyring, SecretIo};
 
 pub(super) struct MetaEnv<'a> {
     pub dir: PathBuf,
     pub api: &'a dyn MetaApi,
-    pub secrets: &'a dyn MetaSecrets,
+    pub secrets: &'a dyn SecretIo,
 }
 
 impl<'a> MetaEnv<'a> {
@@ -38,27 +17,32 @@ impl<'a> MetaEnv<'a> {
         Ok(Self {
             dir: private_store()?,
             api,
-            secrets: &KeyringSecrets,
+            secrets: &Keyring(SECRET_APPLICATION),
         })
     }
 
-    fn with_store<R>(&self, run: impl FnOnce(AccountStore<'_, Registry>) -> R) -> R {
-        run(AccountStore {
-            lock: &REGISTRY_LOCK,
-            load: &|| read_registry_at(&self.dir),
-            save: &|registry| write_registry_at(&self.dir, registry),
-        })
+    fn store(&self) -> AccountStore<'static, Registry> {
+        AccountStore::new(self.dir.clone(), &REGISTRY_LOCKS)
     }
 
     pub(super) fn read(&self) -> Result<Registry, String> {
-        self.with_store(|store| store.read())
+        self.store().read()
     }
 
     pub(super) fn update<R>(
         &self,
         change: impl FnOnce(&mut Registry) -> Result<R, String>,
     ) -> Result<R, String> {
-        self.with_store(|store| store.update(change))
+        self.store().update(change)
+    }
+
+    /// Reads once no registry change is in progress and keeps changes out
+    /// while `act` runs.
+    pub(super) fn with_current<R>(
+        &self,
+        act: impl FnOnce(&Registry) -> Result<R, String>,
+    ) -> Result<R, String> {
+        self.store().with_current(act)
     }
 
     pub(super) fn list(&self) -> Result<Vec<MetaAccount>, String> {
@@ -80,12 +64,6 @@ impl<'a> MetaEnv<'a> {
             .ok_or_else(|| "Meta account was not found.".to_owned())
     }
 
-    pub(super) fn lookup_secret(&self, key: &str) -> Result<String, String> {
-        self.secrets.lookup_optional(key)?.ok_or_else(|| {
-            "System keyring does not contain this key. Add the account again.".to_owned()
-        })
-    }
-
     pub(super) fn credential_for(&self, account: &StoredAccount) -> Result<String, String> {
         match account.credential_source {
             MetaCredentialSource::Environment => {
@@ -101,7 +79,7 @@ impl<'a> MetaEnv<'a> {
                 })
             }
             MetaCredentialSource::SecretService | MetaCredentialSource::OAuth => {
-                self.lookup_secret(&account.id)
+                self.secrets.lookup(&account.id)
             }
         }
     }

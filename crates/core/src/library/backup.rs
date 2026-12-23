@@ -1,47 +1,7 @@
 //! Snapshots taken before the library overwrites or removes anything.
-use super::{atomic::atomic, hash, io};
-use crate::error::CoreError;
-use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::Path};
-
-/// Index beside the backups: maps each backup file back to the path it saved.
-const MANIFEST_NAME: &str = "manifest.json";
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ManifestEntry {
-    file: String,
-    original_path: String,
-    created_at: String,
-}
-
-/// Records a backup in the manifest and drops entries whose file was rotated
-/// away. Best-effort: the backup itself is already on disk.
-fn record_backup(dir: &Path, backup: &Path, original: &Path) {
-    let manifest_path = dir.join(MANIFEST_NAME);
-    let mut entries: Vec<ManifestEntry> = fs::read(&manifest_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    let Some(file) = backup.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-        return;
-    };
-    entries.push(ManifestEntry {
-        file,
-        original_path: original.to_string_lossy().into_owned(),
-        created_at: chrono::Utc::now().to_rfc3339(),
-    });
-    entries.retain(|entry| dir.join(&entry.file).exists());
-    let result = serde_json::to_vec_pretty(&entries)
-        .map_err(CoreError::from)
-        .and_then(|bytes| atomic(&manifest_path, &bytes));
-    if let Err(err) = result {
-        eprintln!(
-            "failed to update backup manifest in {}: {err}",
-            dir.display()
-        );
-    }
-}
+use super::hash;
+use crate::{backups, error::CoreError};
+use std::{fs, path::Path};
 
 pub(super) fn backup_file(dir: &Path, target: &Path) -> Result<Option<String>, CoreError> {
     let bytes = match fs::read(target) {
@@ -49,33 +9,10 @@ pub(super) fn backup_file(dir: &Path, target: &Path) -> Result<Option<String>, C
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    fs::create_dir_all(dir)?;
     let prefix = hash(target.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let mut f = tempfile::Builder::new()
-        .prefix(&format!("{prefix}-{nanos:039}-"))
-        .tempfile_in(dir)?;
-    f.write_all(&bytes)?;
-    f.as_file().sync_all()?;
-    let (_, path) = f.keep().map_err(|e| CoreError::from(e.error))?;
-    record_backup(dir, &path, target);
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .starts_with(&format!("{prefix}-"))
-        })
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        fs::remove_file(old)?;
-    }
+    let path = backups::snapshot(dir, &prefix, &bytes)?;
+    backups::rotate(dir, &prefix);
+    backups::record(dir, &path, target);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 pub(super) fn backup_skill_tree(dir: &Path, skill_dir: &Path) -> Result<Option<String>, CoreError> {
@@ -83,25 +20,11 @@ pub(super) fn backup_skill_tree(dir: &Path, skill_dir: &Path) -> Result<Option<S
         return Ok(None);
     }
     fs::create_dir_all(dir)?;
-    let prefix = hash(skill_dir.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let bucket = dir.join(format!("skill-{prefix}-{nanos:039}"));
+    let prefix = format!("skill-{}", hash(skill_dir.to_string_lossy().as_bytes()));
+    let bucket = dir.join(backups::snapshot_name(&prefix)?);
     copy_preserving_links(skill_dir, &bucket, true)?;
-    record_backup(dir, &bucket, skill_dir);
-    let bucket_prefix = format!("skill-{prefix}-");
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&bucket_prefix))
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        let _ = fs::remove_dir_all(&old);
-    }
+    backups::rotate(dir, &prefix);
+    backups::record(dir, &bucket, skill_dir);
     Ok(Some(bucket.to_string_lossy().into_owned()))
 }
 /// Copies a tree for a backup: symlinks other than the root `SKILL.md` are

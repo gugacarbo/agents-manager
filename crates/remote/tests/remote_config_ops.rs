@@ -9,6 +9,10 @@ fn remote_script_destructive_operations() {
         .arg(root.join("tests/remote_config_ops.py"))
         .env("PYTHONPATH", root.join("src"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env(
+            "AGENTS_MANAGER_MANIFEST",
+            agents_manager_adapters::manifest::global_manifest_json(),
+        )
         .output()
         .unwrap();
     assert!(

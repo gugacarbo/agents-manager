@@ -18,8 +18,14 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   preferências (`preferences.rs`), mantendo o núcleo agnóstico a sistema operacional.
 - `crates/adapters` (`agents-manager-adapters`): implementa a trait `AgentAdapter` (`Send + Sync`)
   para **Claude Code**, **Codex** e **Antigravity** (`claude_code.rs`, `codex.rs`,
-  `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem diretórios base por parâmetro
-  (`&Path`) e nunca leem `$HOME` diretamente.
+  `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem os diretórios por parâmetro
+  (`AgentRoots`: home e diretório de configuração opcional; `ConfigDirs` associa cada override ao
+  seu agente) e nunca leem `$HOME` diretamente.
+- `crates/adapters/src/manifest.rs` é a tabela única (agente, escopo, categoria, path relativo,
+  tipo) da descoberta local, dos alvos de sincronização e do script remoto. Path novo entra só ali.
+  A lista de agentes vem de `all_adapters()`; o que é particular de um agente (detecção, diretório
+  substituído pelo override, preferência entre arquivo e fallback) é método do adapter, sem `match`
+  por agente no código compartilhado.
 - Na tela MCPs, desligar um servidor o remove do arquivo do agente. Antes de sair do último agente,
   a definição vai para a biblioteca (`src/features/mcps/mcp-library.ts`), e a lista une arquivos e
   biblioteca. Só "Remover" no escopo Global apaga também a cópia. O estado "desativado" que já
@@ -30,19 +36,22 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   Quando esse estado está indisponível, a interface pede a escolha entre remover e remover com cópia
   na biblioteca. Remoções e substituições exibem os arquivos afetados antes da gravação.
 - `crates/remote` (`agents-manager-remote`): encapsula o registro de ambientes e o transporte
-  OpenSSH sem shell (`ssh.rs`), bem como a edição remota atômica restrita a alvos fechados
-  (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e `CoreError` de `crates/core`.
+  OpenSSH sem shell (`ssh.rs`), bem como as escritas atômicas restritas a alvos fechados da
+  biblioteca e da sincronização (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e
+  `CoreError` de `crates/core` e a tabela de paths de `crates/adapters`.
 - `crates/claude-accounts` (`agents-manager-claude-accounts`): implementa o switcher unificado de
   contas, cotas e importação de sessões do Claude Desktop no diretório padrão (`desktop.rs`,
   `snapshots.rs`, `sessions.rs`, `spaces.rs`, `ssh_import.rs`, `source.rs`, `switcher.rs` e
   `process.rs` no Linux), isolando controle de processos, descriptografia local, HTTP e descoberta
   SSH do núcleo.
 - `src-tauri`: mantém o shell desktop **Tauri v2**, handlers IPC em `src-tauri/src/commands/`,
-  estado em runtime (`watcher.rs`, `sync_preview.rs`, `remote_state.rs`, `preferences_state.rs`),
-  bandeja do sistema (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e
-  extensão opcional GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e
-  capabilities restritas em `src-tauri/capabilities/main.json` e
-  `src-tauri/capabilities/tray-menu.json`.
+  estado em runtime (`watcher.rs`, `sync_preview.rs`, `preferences_state.rs`), bandeja do sistema
+  (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e extensão opcional
+  GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e capabilities
+  restritas em `src-tauri/capabilities/main.json` e `src-tauri/capabilities/tray-menu.json`. Os
+  comandos do app são declarados no `AppManifest` (`src-tauri/build.rs` lê os `allow-*` de
+  `main.json`): comando novo entra em `main.json` e, só se o popover o chamar, em `tray-menu.json`;
+  `check:guards` confere os dois.
 
 ## Fronteira IPC Tauri v2 e `tauri-specta`
 
@@ -84,11 +93,15 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   estritas (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
   `ClearAllForwardings=yes`, `PermitLocalCommand=no`).
 - `crates/remote/src/remote_config.rs` restringe operações a um conjunto fechado de alvos e executa
-  `remote_config.py` com entrada JSON, validando identidade do arquivo e substituição atômica sem
-  seguir links simbólicos.
-- `src-tauri/src/remote_state.rs` (`RemoteState`, `ReviewVault`) e
-  `src-tauri/src/commands/remote.rs` mantêm sessões abertas e tokens de revisão no backend,
-  vinculando cada escrita à revisão confirmada e sem repetição automática em perda de confirmação.
+  `remote_config.py` com entrada JSON. O script não mantém paths próprios: o Rust prefixa nele as
+  linhas globais do manifesto (`MANIFEST_JSON`), e sem elas nenhum alvo é resolvido. Escritas da
+  biblioteca e dos alvos de sincronização só ocorrem sobre o digest visto, substituem o arquivo
+  atomicamente sem seguir links simbólicos e não são repetidas automaticamente em perda de
+  confirmação.
+- O editor remoto de arquivo único da
+  [SPEC-0005](../specs/0005-editar-configuracoes-globais-de-agentes-via-ssh.md) foi removido
+  (depreciado em 2026-12-23, nunca exposto na interface): não há sessões remotas abertas nem tokens
+  de revisão no backend.
 
 ## Switcher de Contas e Cotas do Claude Desktop (Linux)
 
@@ -117,6 +130,16 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   device-code próprio contra `auth.meta.com`, cujas janelas de 5 horas/semanal vêm de
   `POST /muse-code/key` (endpoint sem contrato público, com cache de 5 minutos por conta).
 
+## Saída HTTP e proxy
+
+- Chamadas com credencial de conta (login, renovação de token e cota de Claude, Meta, OpenRouter e
+  Platon) usam conexão **direta**: `.no_proxy()`, sem redirects e sem retry, em
+  `src-tauri/src/provider_http.rs` e `crates/claude-accounts/src/source.rs`. Um proxy vindo do
+  ambiente nunca entra no caminho do token. Provider novo usa `ProviderHttp`.
+- Exceção: o catálogo de modelos (`src-tauri/src/commands/ai_models.rs`, chave da Artificial
+  Analysis) segue o proxy do sistema. Não é credencial de conta, há quem só alcance a rede por proxy
+  corporativo, e sobre HTTPS o proxy apenas encaminha os bytes cifrados.
+
 ## Guardrails de Qualidade e Arquitetura
 
 - `scripts/docs-check`: valida `AGENTS.md` (metadados CASA, DoD global, ponteiros em `Context map` e
@@ -124,24 +147,25 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   (`docs/index.json`, `docs/adr/README.md`, `docs/specs/README.md`).
 - `scripts/ci/validate.ts`: executa `guards`, `fast` e `local`. Os quatorze guardrails em
   `scripts/guards/` cobrem: `check-feature-boundaries.ts` (sem imports profundos/cruzados entre
-  `src/features/*` e sem imports não-tipo de `src/bindings/` nem `@tauri-apps/api/core` fora de
-  `src/lib/ipc/`), `check-naming-conventions.ts` (`PascalCase.tsx` para componentes, `kebab-case.ts`
-  para módulos e kebab-case para diretórios em `src/components/` exceto `ui/`, `src/features/` e
-  `src/lib/`), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de `src/components/` e
-  `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem `style={{...}}`,
-  classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`, `src/components/patterns/`,
-  componentes em `src/components/shell/` e `src/components/widgets/` e `src/router.tsx`),
-  `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de
-  allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades
-  customizadas inline fora do design system), `check-css-files.ts` (garante `src/index.css` como
-  stylesheet única e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy
-  Budget de até 110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em
-  `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
-  `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes compartilhados),
-  `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige `tableFeatures(...)`
-  no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens obrigatórios, paridade
-  `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
-  `src/index.css`).
+  `src/features/*`, sem imports de `src/features/` em `src/components/`, `src/hooks/` e `src/lib/`
+  (o app compõe o conteúdo), sem imports não-tipo de `src/bindings/` nem `@tauri-apps/api/core` fora
+  de `src/lib/ipc/`), `check-naming-conventions.ts` (`PascalCase.tsx` para componentes,
+  `kebab-case.ts` para módulos e kebab-case para diretórios em `src/components/` exceto `ui/`,
+  `src/features/` e `src/lib/`), `check-component-size.ts` (máximo de 250 linhas em `.tsx` de
+  `src/components/` e `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem
+  `style={{...}}`, classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`,
+  `src/components/patterns/`, componentes em `src/components/shell/` e `src/components/widgets/` e
+  `src/router.tsx`), `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções
+  de cor CSS fora de allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)`
+  e propriedades customizadas inline fora do design system), `check-css-files.ts` (garante
+  `src/index.css` como stylesheet única e proíbe `<style>` fora de `src/components/ui/`),
+  `check-ui-conventions.ts` (Copy Budget de até 110 caracteres em `description` de `<PageShell>` e
+  bloqueio de `max-w-*` em `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas
+  baseadas em `PageShell`), `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes
+  compartilhados), `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige
+  `tableFeatures(...)` no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens
+  obrigatórios, paridade `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora
+  dos blocos de tema em `src/index.css`).
 - `check-rust-file-size.ts` limita arquivos `.rs` de `crates/` e `src-tauri/src/` (exceto `tests/`)
   a 600 linhas; arquivos legados ficam em `RUST_SIZE_BASELINE` como teto que só pode diminuir (nunca
   adicione entradas). Os guards compartilham `scripts/guards/lib.ts` (`ROOT`, `walkFiles`,

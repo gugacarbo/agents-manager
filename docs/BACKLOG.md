@@ -28,6 +28,9 @@ never ignored in silence.
 | 0019 | Armazenar coding plans em cofre SSH criptografado sem clone local | 2026-12-10 | in use |
 | 0020 | Adotar i18next com catálogos empacotados para a interface React | 2026-12-10 | in use |
 | 0021 | Persistir historico de telemetria do sistema em SQLite embarcado | 2026-12-15 | in use |
+| 0022 | Ler cotas Meta por endpoint sem contrato público | 2026-12-23 | in use |
+| 0023 | Sincronizar regras como blocos marcados no arquivo do agente | 2026-12-23 | in use |
+| 0024 | Copiar Skills por padrão ao sincronizar | 2026-12-23 | in use |
 
 ## Spec Reservations
 
@@ -54,3 +57,6 @@ never ignored in silence.
 | 0020 | Internacionalizar a interface React com inglês e português brasileiro | 2026-12-10 | in use |
 | 0021 | Monitor de sistema configuravel no footer da sidebar | 2026-12-15 | in use |
 | 0022 | Historico em SQLite e visualizacao em graficos do System Monitor | 2026-12-15 | in use |
+| 0023 | Gerenciar MCPs globais e por projeto | 2026-12-23 | in use |
+| 0024 | Catálogo de modelos de IA | 2026-12-23 | in use |
+| 0025 | Contas OpenRouter | 2026-12-23 | in use |

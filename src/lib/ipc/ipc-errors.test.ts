@@ -13,9 +13,6 @@ describe("formatCoreErrorMessage", () => {
 		expect(formatCoreErrorMessage("SecretConfirmationRequired")).toBe(
 			"Literal secret confirmation required.",
 		);
-		expect(formatCoreErrorMessage("ProtectedField")).toBe(
-			"Project settings in this shared file cannot be changed remotely.",
-		);
 		expect(formatCoreErrorMessage("RemoteDestinationChanged")).toBe(
 			"The authenticated destination changed. Open the file again.",
 		);

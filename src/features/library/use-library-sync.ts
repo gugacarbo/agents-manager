@@ -122,6 +122,29 @@ export function useLibrarySync({
 		staleTime: 30_000,
 	});
 
+	// What the user is looking at: deleting or restoring over a newer content
+	// is refused.
+	const contentQuery = useQuery({
+		queryKey: libraryItemContentQueryKey(item.id),
+		queryFn: () => library.read(item.id),
+		enabled: !item.sourceMissing,
+		refetchOnMount: "always",
+		refetchOnWindowFocus: false,
+	});
+	const current = contentQuery.isError ? undefined : contentQuery.data;
+
+	/** Undefined when the item cannot be read, so it can still be deleted. */
+	async function shownContent(itemId: string) {
+		// Content cached from before the file vanished would refuse every delete.
+		if (item.sourceMissing) return undefined;
+		if (current) return current.content;
+		try {
+			return (await library.read(itemId)).content;
+		} catch {
+			return undefined;
+		}
+	}
+
 	const projectList = projectsQuery.data ?? [];
 	const resolvedSshEnvs = sshEnvs ?? envsQuery.data ?? [];
 
@@ -255,7 +278,8 @@ export function useLibrarySync({
 	});
 
 	const deleteMutation = useMutation({
-		mutationFn: (itemId: string) => library.delete(itemId),
+		mutationFn: async (itemId: string) =>
+			library.delete(itemId, await shownContent(itemId)),
 		onMutate: async (itemId) => {
 			await queryClient.cancelQueries({ queryKey: libraryItemsQueryKey });
 			const previous =
@@ -281,10 +305,13 @@ export function useLibrarySync({
 			await onRefresh();
 			onClose();
 		},
-		onSettled: (_data, _error, itemId) => {
-			queryClient.removeQueries({
-				queryKey: libraryItemContentQueryKey(itemId),
-			});
+		onSettled: (_data, error, itemId) => {
+			const queryKey = libraryItemContentQueryKey(itemId);
+			if (error) {
+				void queryClient.invalidateQueries({ queryKey });
+			} else {
+				queryClient.removeQueries({ queryKey });
+			}
 			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
 			void queryClient.invalidateQueries({
 				queryKey: libraryImportCandidatesQueryKey,
@@ -349,5 +376,6 @@ export function useLibrarySync({
 		apply,
 		unlink,
 		remove,
+		current,
 	};
 }

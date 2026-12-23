@@ -110,26 +110,66 @@ fn save_pending_tokens(
     Ok(())
 }
 
+/// The refresh token to renew an expired session with, if one is stored.
+/// Read while no sign-in can be committing: the token of a newer sign-in
+/// would be spent and the result discarded. `None` when superseded.
+fn renewal_token(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+    generation: u64,
+) -> Result<Option<Option<String>>, String> {
+    env.with_current(|registry| {
+        if state.sign_in_generation(account_id) != generation {
+            return Ok(None);
+        }
+        let expired = registry
+            .accounts
+            .iter()
+            .any(|item| item.id == account_id && oauth_token_expired(item));
+        Ok(Some(
+            expired
+                .then(|| {
+                    env.secrets
+                        .lookup_optional(&refresh_secret_key(account_id))
+                        .ok()
+                        .flatten()
+                })
+                .flatten(),
+        ))
+    })
+}
+
 pub(super) fn refresh_with(
     env: &MetaEnv<'_>,
     state: &MetaAccountsState,
     account_id: &str,
     force: bool,
 ) -> Result<MetaAccount, String> {
-    let freshness_key = format!("meta:{account_id}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        return env.find(account_id);
-    }
+    crate::quota_freshness::refresh(
+        &format!("meta:{account_id}"),
+        force,
+        || env.find(account_id),
+        || fetch_quota(env, state, account_id),
+        |account| account.error.is_none(),
+    )
+}
+
+fn fetch_quota(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+) -> Result<MetaAccount, String> {
     // Read before the credential: a sign-in committed after this point makes
     // every write below of this refresh stale, so it is discarded.
     let generation = state.sign_in_generation(account_id);
     let pending_saved = save_pending_tokens(env, state, account_id, generation);
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
-    let fail = |message: String| -> Result<MetaAccount, String> {
-        crate::quota_freshness::settle(&freshness_key, false);
+    let fail = |failure: ProviderFailure| -> Result<MetaAccount, String> {
         let stale = previous.usage.is_some();
-        let login_required = is_login_required_error(&message);
+        let login_required = failure.kind == FailureKind::AuthRejected;
+        let message = failure.message;
         let current = write_if_current(env, state, account_id, generation, |registry| {
             let _ = save_session(
                 account_id,
@@ -171,11 +211,11 @@ pub(super) fn refresh_with(
     };
 
     if let Err(message) = pending_saved {
-        return fail(message);
+        return fail(message.into());
     }
     let credential = match env.credential_for(&account) {
         Ok(credential) => credential,
-        Err(message) => return fail(message),
+        Err(message) => return fail(message.into()),
     };
     match account.credential_source {
         MetaCredentialSource::OAuth => {
@@ -200,8 +240,7 @@ pub(super) fn refresh_with(
                         return env.find(account_id);
                     }
                     return fail(
-                        last_error
-                            .unwrap_or_else(|| "Meta usage was refreshed recently.".to_owned()),
+                        last_error.unwrap_or_else(|| "Meta usage was refreshed recently.".into()),
                     );
                 }
                 inner
@@ -211,13 +250,16 @@ pub(super) fn refresh_with(
             // Expired access token with a stored refresh token: renew it
             // first; on any failure fall back to the stored access token
             // so the mint surfaces the real error (e.g. loginRequired).
-            let credential = if oauth_token_expired(&account)
-                && let Some(refresh_token) = env
-                    .secrets
-                    .lookup_optional(&refresh_secret_key(account_id))
-                    .ok()
-                    .flatten()
-            {
+            let refresh_token = if oauth_token_expired(&account) {
+                match renewal_token(env, state, account_id, generation) {
+                    Ok(Some(token)) => token,
+                    Ok(None) => return env.find(account_id),
+                    Err(message) => return fail(message.into()),
+                }
+            } else {
+                None
+            };
+            let credential = if let Some(refresh_token) = refresh_token {
                 match env.api.refresh_access_token(&refresh_token) {
                     Ok(DevicePoll::Approved {
                         access_token,
@@ -237,9 +279,9 @@ pub(super) fn refresh_with(
                                     inner.last_key_success.remove(account_id);
                                     inner
                                         .last_key_error
-                                        .insert(account_id.to_owned(), message.clone());
+                                        .insert(account_id.to_owned(), message.clone().into());
                                 }
-                                return fail(message);
+                                return fail(message.into());
                             }
                         }
                     }
@@ -280,7 +322,6 @@ pub(super) fn refresh_with(
                     if !current {
                         return env.find(account_id);
                     }
-                    crate::quota_freshness::record_success(&freshness_key);
                     env.find(account_id)
                 }
                 Err(message) => {
@@ -338,7 +379,6 @@ pub(super) fn refresh_with(
                     if !current {
                         return env.find(account_id);
                     }
-                    crate::quota_freshness::record_success(&freshness_key);
                     env.find(account_id)
                 }
                 Err(message) => fail(message),

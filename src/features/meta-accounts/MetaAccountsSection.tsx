@@ -95,6 +95,14 @@ export function MetaAccountsSection({
 				/>
 			) : (
 				<div className="grid gap-2">
+					{!overview &&
+						visibleAccounts.some(
+							(account) => account.credentialSource === "oAuth",
+						) && (
+							<p className="text-xs text-muted-foreground">
+								{t("accounts.meta.unofficialquota")}
+							</p>
+						)}
 					{visibleAccounts.map((account) =>
 						overview ? (
 							<MetaAccountSummary

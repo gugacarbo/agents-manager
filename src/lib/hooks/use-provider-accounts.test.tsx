@@ -30,7 +30,11 @@ function descriptor(
 		}),
 		refreshAll: () => Promise.resolve([account]),
 		refreshOne: () => Promise.resolve(account),
-		add: () => Promise.resolve(account),
+		add: {
+			run: () => Promise.resolve(account),
+			added: () => "added",
+			failed: () => "add failed",
+		},
 		remove: () => Promise.resolve(),
 		merge: (_previous, next) => next,
 		refreshError: (current, error) => ({
@@ -39,10 +43,8 @@ function descriptor(
 		}),
 		messages: {
 			refreshed: () => "refreshed",
-			added: () => "added",
 			removed: () => "removed",
 			loadFailed: () => "load failed",
-			addFailed: () => "add failed",
 			removeFailed: () => "remove failed",
 		},
 		...overrides,

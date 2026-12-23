@@ -7,6 +7,7 @@ import {
 	type SystemMonitorStorageInfo,
 	systemMetricsHistoryResponseSchema,
 	systemMetricsSnapshotSchema,
+	systemMonitorEnabledSchema,
 	systemMonitorStorageInfoSchema,
 } from "./system-monitor-schema";
 
@@ -25,6 +26,7 @@ const EMPTY_STORAGE_INFO: SystemMonitorStorageInfo = {
 	dbSizeBytes: 0,
 	retentionDays: 7,
 	oldestTimestampMs: null,
+	persistent: true,
 };
 
 export async function getSystemMetrics(): Promise<SystemMetricsSnapshot> {
@@ -92,6 +94,55 @@ export async function clearSystemMonitorHistory(): Promise<SystemMonitorStorageI
 	try {
 		const raw = await commands.clearSystemMonitorHistory();
 		return systemMonitorStorageInfoSchema.parse(raw);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+/** Returns whether background system monitor collection is switched on. */
+export async function getSystemMonitorEnabled(): Promise<boolean> {
+	if (!isTauriRuntime()) {
+		return true;
+	}
+
+	try {
+		return systemMonitorEnabledSchema.parse(
+			await commands.getSystemMonitorEnabled(),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+/** Saves the on/off switch. Rejects, and leaves the backend unchanged, when the save fails. */
+export async function saveSystemMonitorEnabled(
+	enabled: boolean,
+): Promise<boolean> {
+	if (!isTauriRuntime()) {
+		return enabled;
+	}
+
+	try {
+		return systemMonitorEnabledSchema.parse(
+			await commands.setSystemMonitorEnabled(enabled),
+		);
+	} catch (err) {
+		throw formatCoreError(err);
+	}
+}
+
+/** Hands the switch kept by earlier versions to the backend. Returns the value in effect. */
+export async function migrateSystemMonitorEnabled(
+	enabled: boolean,
+): Promise<boolean> {
+	if (!isTauriRuntime()) {
+		return enabled;
+	}
+
+	try {
+		return systemMonitorEnabledSchema.parse(
+			await commands.migrateSystemMonitorEnabled(enabled),
+		);
 	} catch (err) {
 		throw formatCoreError(err);
 	}

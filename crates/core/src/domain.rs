@@ -131,6 +131,21 @@ pub struct SaveConfigResult {
     pub backup_path: String,
 }
 
+/// A version of a config file replaced by an earlier save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigBackup {
+    pub id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigBackupPreview {
+    pub content: String,
+    pub secret_spans: Vec<SecretSpan>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectEntry {
@@ -185,6 +200,10 @@ pub struct StructuredSaveRequest {
     /// `settings_patch` is a value (JSON) / an error (TOML), never deletion.
     #[serde(default)]
     pub settings_remove: Vec<String>,
+    /// Keys to remove inside a settings object, one path per key: a patch
+    /// merges into objects and cannot express these.
+    #[serde(default)]
+    pub settings_remove_paths: Vec<Vec<String>>,
     pub force_overwrite: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -410,47 +429,6 @@ pub enum SshErrorKind {
     Timeout,
     Connection,
     Protocol,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "kebab-case")]
-pub enum RemoteConfigId {
-    ClaudeSettings,
-    ClaudeHome,
-    ClaudeNested,
-    CodexConfig,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteConfigEntry {
-    pub id: RemoteConfigId,
-    pub agent: AgentKind,
-    pub label: String,
-    pub format: ConfigFormat,
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteConfigDocument {
-    pub entry: RemoteConfigEntry,
-    pub host: String,
-    pub user: String,
-    pub port: u16,
-    pub path: String,
-    pub content: String,
-    pub sha256: String,
-    pub secret_spans: Vec<SecretSpan>,
-    pub host_key: String,
-    pub device: u64,
-    pub inode: u64,
-    pub mode: u32,
-    pub uid: u32,
-    pub gid: u32,
-    pub metadata_hash: String,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteSaveResult {
-    pub sha256: String,
-    pub backup_path: String,
 }
 
 fn default_minimize_to_tray() -> bool {

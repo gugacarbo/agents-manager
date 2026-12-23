@@ -18,6 +18,7 @@ import {
 	OpenRouterAddDialog,
 } from "@/features/openrouter-accounts";
 import { PlatonAccountsSection } from "@/features/platon-accounts";
+import { AccountRegistryNotices } from "./AccountRegistryNotices";
 import { DesktopCloseDialog } from "./DesktopCloseDialog";
 import { QuotaMeaningCaption } from "./QuotaMeaningCaption";
 import {
@@ -106,6 +107,7 @@ export function CodingPlansPage({
 				/>
 			}
 		>
+			<AccountRegistryNotices />
 			{provider === "favorites" && favorites.length === 0 && (
 				<EmptyState
 					title={t("accounts.claude.tray.noFavorites")}

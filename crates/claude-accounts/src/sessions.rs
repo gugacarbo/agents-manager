@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-const ARCHIVED_INDEX_NAME: &str = "archived-sessions.idx";
+pub(crate) const ARCHIVED_INDEX_NAME: &str = "archived-sessions.idx";
 
 #[derive(Clone, Debug)]
 pub struct SessionIndex {
@@ -107,7 +107,13 @@ pub fn account_org_dirs(root: &Path) -> Vec<PathBuf> {
 
 /// Copies Claude Code chat entries from every other `<account>/<org>` folder into `target`.
 /// Adds missing chats and refreshes older copies while preserving target local IDs and mtimes.
-pub fn sync_sessions(root: &Path, account: &str, org: &str) -> io::Result<usize> {
+/// Files that cannot be read or copied are left as they are and listed in `failed`.
+pub fn sync_sessions(
+    root: &Path,
+    account: &str,
+    org: &str,
+    failed: &mut Vec<PathBuf>,
+) -> io::Result<usize> {
     let target = root.join(account).join(org);
     let dirs = account_org_dirs(root);
 
@@ -123,6 +129,7 @@ pub fn sync_sessions(root: &Path, account: &str, org: &str) -> io::Result<usize>
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(_) => {
+                failed.push(dir.clone());
                 if is_target {
                     return Ok(0);
                 }
@@ -145,6 +152,7 @@ pub fn sync_sessions(root: &Path, account: &str, org: &str) -> io::Result<usize>
             } else if name.starts_with("local_") && name.ends_with(".json") {
                 let path = entry.path();
                 let Ok(idx) = read_session_index(&path) else {
+                    failed.push(path);
                     if is_target {
                         protected_targets.insert(name);
                     }
@@ -201,7 +209,10 @@ pub fn sync_sessions(root: &Path, account: &str, org: &str) -> io::Result<usize>
             continue;
         }
         let dst = target.join(&source.name);
-        copy_file(&source.path, &dst)?;
+        if copy_file(&source.path, &dst).is_err() {
+            failed.push(dst);
+            continue;
+        }
         written += 1;
 
         if let Some(old) = existing
@@ -230,34 +241,34 @@ pub fn sync_archived_index(dir: &Path) -> io::Result<()> {
     if idx.get("v").and_then(|v| v.as_i64()) != Some(1) {
         return Ok(());
     }
-    let old: Vec<String> = idx
-        .get("archived")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let old: Vec<String> = match idx.get("archived") {
+        Some(list) => serde_json::from_value(list.clone())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+        None => Vec::new(),
+    };
 
     let mut archived = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
-                continue;
-            };
-            if !(name.starts_with("local_") && name.ends_with(".json")) {
-                continue;
-            }
-            let stem = name.strip_suffix(".json").unwrap_or(&name).to_owned();
-            let parsed = fs::read(entry.path())
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-            match parsed {
-                Some(val) => {
-                    if val.get("isArchived").and_then(|v| v.as_bool()) == Some(true) {
-                        archived.push(stem);
-                    }
+    // An unlisted folder must not empty the index.
+    for entry in fs::read_dir(dir)?.flatten() {
+        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
+            continue;
+        };
+        if !(name.starts_with("local_") && name.ends_with(".json")) {
+            continue;
+        }
+        let stem = name.strip_suffix(".json").unwrap_or(&name).to_owned();
+        let parsed = fs::read(entry.path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        match parsed {
+            Some(val) => {
+                if val.get("isArchived").and_then(|v| v.as_bool()) == Some(true) {
+                    archived.push(stem);
                 }
-                None => {
-                    if old.contains(&stem) {
-                        archived.push(stem);
-                    }
+            }
+            None => {
+                if old.contains(&stem) {
+                    archived.push(stem);
                 }
             }
         }

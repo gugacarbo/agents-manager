@@ -40,12 +40,19 @@ describe("StructuredEditor draft", () => {
 		expect(screen.getByLabelText("env")).toBe(control);
 	});
 
-	it("refuses a nested removal instead of ignoring it", async () => {
+	it("sends a nested removal as a path, leaving the sibling keys", async () => {
 		const { onPreview, type, click } = setup();
 		type('{"A":"1"}');
 		click("Preview changes");
-		expect(await screen.findByText(/env\.B/)).toBeInTheDocument();
-		expect(onPreview).not.toHaveBeenCalled();
+		await waitFor(() =>
+			expect(onPreview).toHaveBeenCalledWith(
+				{
+					settingsPatch: { env: { A: "1" } },
+					settingsRemovePaths: [["env", "B"]],
+				},
+				false,
+			),
+		);
 	});
 
 	it("carries form edits over to Raw", async () => {

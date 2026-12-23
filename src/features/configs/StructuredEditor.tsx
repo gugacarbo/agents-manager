@@ -16,6 +16,7 @@ export type StructuredPatch = {
 	mcpServers?: Server[];
 	settingsPatch?: Record<string, unknown>;
 	settingsRemove?: string[];
+	settingsRemovePaths?: string[][];
 };
 export function StructuredEditor({
 	content,
@@ -119,18 +120,12 @@ export function StructuredEditor({
 				// Removed settings go explicitly in `settingsRemove`; a literal
 				// `null` typed by the user is a JSON value, not a deletion.
 				const removed = Object.keys(initial.settings).filter(
-					(key) => !(key in settings),
+					(key) => !Object.hasOwn(settings, key),
 				);
 				const nested = entries.flatMap(([key, value]) =>
-					removedNestedKeys(initial.settings[key], value, key),
+					removedNestedKeys(initial.settings[key], value, [key]),
 				);
-				if (nested.length > 0) {
-					throw new Error(
-						t("configs.nestedremovalunsupported", {
-							items: nested.join(", "),
-						}),
-					);
-				}
+				if (nested.length > 0) patch.settingsRemovePaths = nested;
 				patch.settingsPatch = Object.fromEntries(entries);
 				if (removed.length > 0) patch.settingsRemove = removed;
 			}

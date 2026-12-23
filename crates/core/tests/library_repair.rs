@@ -157,7 +157,7 @@ fn copy_sync_keeps_the_mode_of_an_existing_target() {
     fs::set_permissions(&dest, fs::Permissions::from_mode(0o644)).unwrap();
     let target = copy_target(&dest);
     let preview = library::preview_sync(&lib, &item.id, std::slice::from_ref(&target)).unwrap();
-    assert_eq!(preview[0].strategy, SyncStrategy::Copy);
+    assert_eq!(preview[0].strategy, SyncStrategy::Merge);
 
     let results = library::apply_sync(
         &lib,
@@ -169,7 +169,11 @@ fn copy_sync_keeps_the_mode_of_an_existing_target() {
     .unwrap();
 
     assert!(results[0].applied, "{:?}", results[0].error);
-    assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+    assert!(
+        fs::read_to_string(&dest)
+            .unwrap()
+            .starts_with("old\n<!-- agents-manager:rule")
+    );
     let mode = fs::metadata(&dest).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o644, "sync must not tighten the target's mode");
 }

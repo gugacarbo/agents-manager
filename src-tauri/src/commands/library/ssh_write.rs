@@ -260,13 +260,24 @@ pub(super) fn remote_backup_bucket_hash(env_id: &str, target_path: &str) -> Stri
     format!("{hash:016x}")
 }
 
+/// Backups hold remote configs and skill files, secrets included.
+fn create_backups_dir(dir: &Path) -> Result<(), CoreError> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 pub(super) fn backup_remote_content(
     backups_dir: &Path,
     env_id: &str,
     target_path: &str,
     content: &str,
 ) -> Result<String, CoreError> {
-    std::fs::create_dir_all(backups_dir)?;
+    create_backups_dir(backups_dir)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|err| io_err(err.to_string()))?
@@ -327,7 +338,7 @@ pub(super) fn backup_remote_skill_tree(
     skill_md: Option<&str>,
     aux_files: &[ImportSkillFile],
 ) -> Result<String, CoreError> {
-    std::fs::create_dir_all(backups_dir)?;
+    create_backups_dir(backups_dir)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|err| io_err(err.to_string()))?
@@ -360,4 +371,26 @@ pub(super) fn backup_remote_skill_tree(
     // Only a complete backup may evict an older one.
     prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     Ok(bucket.to_string_lossy().into_owned())
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn remote_backups_directory_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let fresh = dir.path().join("content");
+        backup_remote_content(&fresh, "env", "/t", "x").unwrap();
+        assert_eq!(mode(&fresh), 0o700);
+        // A directory created earlier with the default mode is tightened too.
+        let old = dir.path().join("skill");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+        backup_remote_skill_tree(&old, "env", "/t", Some("x"), &[]).unwrap();
+        assert_eq!(mode(&old), 0o700);
+    }
 }

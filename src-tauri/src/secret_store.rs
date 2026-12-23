@@ -13,6 +13,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod io;
+mod patience;
+pub(crate) use io::{Keyring, SecretIo};
+pub(crate) use patience::for_user;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use agents_manager_core::host_command::HostCommandExt;
 
@@ -43,13 +48,6 @@ pub(crate) fn lookup_optional(
         let _ = (application, account_id);
         Err("System keyring is unavailable on this operating system.".to_owned())
     }
-}
-
-/// Looks up a secret for `(application, account_id)`, failing when it is missing.
-pub(crate) fn lookup(application: &str, account_id: &str) -> Result<String, String> {
-    lookup_optional(application, account_id)?.ok_or_else(|| {
-        "System keyring does not contain this key. Add the account again.".to_owned()
-    })
 }
 
 /// Stores or replaces a secret for `(application, account_id)` with human-readable `label`.
@@ -343,7 +341,7 @@ fn format_macos_security_add_command(
 fn run_secret_tool(args: &[&str]) -> Result<CommandOutput, String> {
     let mut command = Command::new("/usr/bin/secret-tool");
     command.host_env().args(args);
-    run_command_with_timeout(&mut command, None, true, COMMAND_TIMEOUT)
+    run_command_with_timeout(&mut command, None, true, patience::timeout())
         .map_err(|_| keyring_unavailable_error())
 }
 
@@ -447,7 +445,7 @@ fn lookup_optional_macos(application: &str, account_id: &str) -> Result<Option<S
         account_id,
         "-w",
     ]);
-    let output = run_command_with_timeout(&mut command, None, true, COMMAND_TIMEOUT)
+    let output = run_command_with_timeout(&mut command, None, true, patience::timeout())
         .map_err(|_| keyring_unavailable_error())?;
     parse_macos_lookup_output(output.status.code(), &output.stdout)
 }
@@ -492,7 +490,7 @@ fn remove_macos(application: &str, account_id: &str) -> Result<(), String> {
         "-a",
         account_id,
     ]);
-    let output = run_command_with_timeout(&mut command, None, true, COMMAND_TIMEOUT)
+    let output = run_command_with_timeout(&mut command, None, true, patience::timeout())
         .map_err(|_| keyring_unavailable_error())?;
     parse_macos_remove_status(output.status.code())
 }

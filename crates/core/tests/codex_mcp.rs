@@ -35,6 +35,7 @@ fn render(path: &Path, content: &str, servers: Vec<McpServerConfig>) -> String {
         mcp_servers: Some(servers),
         settings_patch: None,
         settings_remove: vec![],
+        settings_remove_paths: Vec::new(),
         force_overwrite: None,
     };
     preview_structured(entry, &request, None).unwrap().content

@@ -1,3 +1,5 @@
+#![allow(dead_code)] // each test binary uses part of this.
+
 use aes::Aes128;
 use agents_manager_claude_accounts::desktop::{
     ClaudeDesktopDir, DesktopLaunch, DesktopProcessController, ProcessError,
@@ -15,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub const TOKEN_A: &str = "tok-acc-a";
 
@@ -44,6 +46,7 @@ pub struct FakeProcess {
     pub running: AtomicBool,
     quit_calls: AtomicUsize,
     pub start_calls: AtomicUsize,
+    pub fail_start: AtomicBool,
 }
 
 impl FakeProcess {
@@ -66,6 +69,9 @@ impl DesktopProcessController for FakeProcess {
     }
     fn start(&self, _exe: Option<&Path>, _args: &[String]) -> Result<(), ProcessError> {
         self.start_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_start.load(Ordering::SeqCst) {
+            return Err(ProcessError::LaunchFailed);
+        }
         self.running.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -158,6 +164,21 @@ impl Env {
             api,
             switcher,
         }
+    }
+
+    /// A second switcher over the same folders, reading `clock` instead of the system time.
+    pub fn switcher_with_clock(
+        &self,
+        clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    ) -> ClaudeDesktopSwitcher {
+        ClaudeDesktopSwitcher::new(
+            self.store.clone(),
+            self.desktop.clone(),
+            self.process.clone(),
+            self.api.clone(),
+            Arc::new(NoSsh),
+        )
+        .with_clock(clock)
     }
 
     pub fn active(&self) -> Option<String> {

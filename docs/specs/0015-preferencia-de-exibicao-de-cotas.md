@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-03
 builds-on: [ADR-0001]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src/features/app-settings/QuotaDisplaySetting.tsx, src/lib/hooks/quota-display.ts, src/lib/hooks/quota-gauge-colors.ts, src-tauri/src/commands/preferences.rs]
 ---
 
 # Preferência de exibição de cotas

@@ -65,19 +65,30 @@ fn mint_response_tolerates_missing_subscription_usage() {
 }
 
 #[test]
-fn login_required_classification_ignores_rate_limit_sign_in_messages() {
-    assert!(is_login_required_error(
-        "Meta rejected this key. Check the key and try again."
-    ));
-    assert!(is_login_required_error(
-        "Meta rejected this sign-in. Start sign-in again."
-    ));
-    assert!(!is_login_required_error(
-        "Meta is rate limiting sign-in checks. Try again later."
-    ));
-    assert!(!is_login_required_error(
-        "Meta is rate limiting this key. Try again later."
-    ));
+fn only_auth_statuses_require_a_new_login() {
+    let kind = |failure: Option<ProviderFailure>| failure.map(|failure| failure.kind);
+    for status in [
+        reqwest::StatusCode::UNAUTHORIZED,
+        reqwest::StatusCode::FORBIDDEN,
+    ] {
+        assert_eq!(kind(mint_failure(status)), Some(FailureKind::AuthRejected));
+        assert_eq!(
+            kind(key_check_failure(status)),
+            Some(FailureKind::AuthRejected)
+        );
+    }
+    let throttled = reqwest::StatusCode::TOO_MANY_REQUESTS;
+    assert_eq!(
+        kind(mint_failure(throttled)),
+        Some(FailureKind::RateLimited)
+    );
+    assert_eq!(
+        kind(key_check_failure(throttled)),
+        Some(FailureKind::RateLimited)
+    );
+    let billing = reqwest::StatusCode::PAYMENT_REQUIRED;
+    assert_eq!(kind(key_check_failure(billing)), Some(FailureKind::Other));
+    assert_eq!(kind(mint_failure(reqwest::StatusCode::OK)), None);
 }
 
 #[test]

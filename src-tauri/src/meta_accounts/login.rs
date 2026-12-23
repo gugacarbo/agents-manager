@@ -21,9 +21,11 @@ impl MetaAccountsState {
         // is created anyway; cancel only reliably blocks pre-claim.
         let (_minted_key, usage) = match env.api.mint_key(&access_token) {
             Ok(pair) => pair,
-            Err(message) => {
+            Err(failure) => {
                 self.drop_attempt(attempt_id);
-                return Ok(MetaLoginCompletion::Failed { message });
+                return Ok(MetaLoginCompletion::Failed {
+                    message: failure.message,
+                });
             }
         };
         let email = usage.email.clone();

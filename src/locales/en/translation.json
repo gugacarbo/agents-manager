@@ -348,6 +348,22 @@
 			"problems": {
 				"signedOut": "Signed out. Add this account again.",
 				"quotaTokenExpired": "The saved token expired, so the quota could not be read. Open Claude Desktop with this account to renew it."
+			},
+			"notice": {
+				"addTitle": "Sign-in prepared, with warnings",
+				"switchTitle": "Account switched, with warnings",
+				"importTitle": "Chat import was incomplete",
+				"relaunchFailed": "Claude Desktop could not be reopened. Open it manually.",
+				"persistFailed": "The app could not save its own state, so what it shows may be out of date.",
+				"issue": {
+					"chats": "Chat not synced: {{path}}",
+					"projects": "Projects not synced: {{path}}",
+					"archivedIndex": "Archived chat list not updated: {{path}}",
+					"sshChats": "SSH chats not imported: {{path}}",
+					"sshHost": "SSH host did not respond; chats already known were kept: {{path}}",
+					"chatCleanup": "Replaced chat not moved: {{path}}",
+					"desktopOpen": "Nothing was synced because Claude Desktop was reopened: {{path}}"
+				}
 			}
 		},
 		"codex": {
@@ -443,6 +459,7 @@
 			"approvesignin": "Approve the sign-in in your browser, then this dialog completes on its own. Code:",
 			"iapprovedchecksignin": "I approved — check sign-in",
 			"signinwithmeta": "Sign in with Meta",
+			"unofficialquota": "Subscription quotas come from an endpoint Meta does not document. The app identifies itself as the official client, and the reading may stop working at any time. Check Meta's terms before using it.",
 			"metaaccount": "Meta account",
 			"accountneedsattention": "Meta account needs attention",
 			"payasyougo": "Pay as you go",
@@ -712,10 +729,20 @@
 		"favoriteaccountsummarystale": "{{name}}: {{summary}} · Out of date",
 		"favorites": "Favorites",
 		"allProviders": "All providers",
-		"providerremaining": "{{provider}} · remaining"
+		"providerremaining": "{{provider}} · remaining",
+		"registrydamaged": "{{provider}} account list was damaged",
+		"registrydamageddescription": "The damaged file was kept at {{path}}. Add the accounts again.",
+		"dismissnotice": "Dismiss",
+		"dismissnoticefailed": "Could not dismiss the notice."
 	},
 	"configs": {
-		"nestedremovalunsupported": "Nested keys cannot be removed here. Remove them in Raw: {{items}}",
+		"previousversions": "Previous versions",
+		"previousversionsdescription": "Versions replaced by earlier saves. Restoring one keeps the current version in this list.",
+		"nopreviousversions": "No previous versions yet.",
+		"restoreversion": "Restore this version",
+		"confirmrestore": "Confirm restore",
+		"confirmrestorehint": "The current file will be replaced by the selected version.",
+		"versionrestored": "Version restored",
 		"couldnotopenconfiguration": "Could not open configuration",
 		"nofilesfound": "No files found.",
 		"notfound": "Not found",
@@ -749,28 +776,12 @@
 		"allservers": "All servers",
 		"libraryitemname": "Library item name",
 		"confirmpromotion": "Confirm promotion",
-		"openclaudecodeconfigurations": "Open Claude Code configurations",
-		"opencodexconfigurations": "Open Codex configurations",
-		"projectsettingsinthisshared": "Project settings in this shared file cannot be changed remotely.",
-		"reviewremotediff": "Review remote diff",
-		"remoteglobalconfigurations": "Remote global configurations",
-		"loadingremotefiles": "Loading remote files…",
-		"nosupportedfilesfound": "No supported files found.",
-		"theremotefilechangedreload": "The remote file changed. Reload the current version; your draft will be preserved.",
-		"reloadfromremote": "Reload from remote",
-		"savefailedreloadthecurrent": "Save failed. Reload the current remote version before reviewing again; your draft will be preserved.",
-		"thesaveresultisunconfirmed": "The save result is unconfirmed. Verify the current remote content before taking further action; no retry has been made.",
-		"verifyremotecontent": "Verify remote content",
-		"theremotedestinationchangedopen": "The remote destination changed. Open the file again before editing.",
-		"remotesavereview": "Remote save review",
-		"confirmremotesave": "Confirm remote save",
 		"valuesusejsonsyntaxexisting": "Values use JSON syntax. Existing keys and nested objects are preserved.",
 		"newsettingkey": "New setting key",
 		"addsetting": "Add setting",
 		"considerenvvarreference": "Consider an environment variable reference such as {{example}} instead of a literal value.",
 		"literalsecretsconfirmpromote": "This file contains literal secrets. Consider using {{example}} I confirm storing them in the library.",
 		"invalidformat": "Invalid {{format}}: {{message}}",
-		"remoteconfigurationeditor": "Remote configuration editor",
 		"save": "Save",
 		"saved": "Saved",
 		"confirmoverwrite": "Confirm overwrite",
@@ -798,6 +809,7 @@
 		"projectconfiguration": "{{path}} · Project configuration",
 		"inspectnativeconfiguration": "Inspect and edit native configuration files.",
 		"projectunavailable": "Project unavailable",
+		"backtoprojects": "Back to projects",
 		"projectnotfound": "Project not found",
 		"retry": "Try again",
 		"projectunavailabledescription": "This project is unavailable — its folder may have been moved or deleted.",
@@ -813,11 +825,7 @@
 		"structuredjsonnote": "Note: structured JSON saves preserve unknown keys, key order and detected indentation.",
 		"previewchanges": "Preview changes",
 		"switchtoraw": "Switch to Raw",
-		"jsonrootnotobject": "JSON root must be an object.",
-		"remotesaveconfirmed": "Remote save confirmed. Reopen the file to edit again.",
-		"remotematchesdraft": "The current remote content matches the draft. The previous save result was not confirmed.",
-		"remotedifferssdraft": "The current remote content differs from the draft. Review again before saving.",
-		"remoteloadedpreserved": "Loaded the current remote version; your draft is preserved."
+		"jsonrootnotobject": "JSON root must be an object."
 	},
 	"diff": {
 		"changesfromoriginal": "Changes from original",
@@ -1017,6 +1025,7 @@
 		"targetstatusunlinked": "Unlinked",
 		"deleteconfirmationdescription": "Deleting this item affects these linked targets. Native copies are preserved.",
 		"deleteconfirmationdescriptionwithtargets": "Deleting this item affects these linked targets. Native copies are preserved. Linked targets: {{targets}}.",
+		"deleteconfirmationdescriptionrule": "This item will be removed from the library, and its block will be removed from: {{targets}}. The rest of each file is kept.",
 		"targetsummaryentry": "{{path}} · {{status}}",
 		"syncresultapplied": "{{path}}: Applied ({{strategy}})",
 		"syncresultfailed": "{{path}}: Failed: {{error}}",
@@ -1192,9 +1201,9 @@
 		"core": {
 			"ExternalConflict": "File changed externally.",
 			"SecretConfirmationRequired": "Literal secret confirmation required.",
-			"ProtectedField": "Project settings in this shared file cannot be changed remotely.",
 			"RemoteDestinationChanged": "The authenticated destination changed. Open the file again.",
-			"RemoteUnconfirmed": "The remote save could not be confirmed."
+			"RemoteUnconfirmed": "The remote save could not be confirmed.",
+			"RuleContentHasMarker": "The rule contains an agents-manager block marker. Remove that line."
 		},
 		"switcher": {
 			"storageUnavailable": "Local account storage is unavailable. Check access to the app data directory.",
@@ -1218,6 +1227,7 @@
 			"io": "I/O error: {{detail}}",
 			"serialization": "Serialization error: {{detail}}",
 			"invalidpath": "Invalid path: {{detail}}",
+			"rulemarkers": "Broken rule block markers in {{path}}, line {{line}}. Fix or delete the marker lines; the file was not changed.",
 			"notfound": "Not found: {{detail}}",
 			"permissiondenied": "Permission denied: {{detail}}",
 			"pathnotallowed": "Path not allowed: {{detail}}",
@@ -1230,6 +1240,16 @@
 		}
 	},
 	"systemMonitor": {
+		"unsaved": {
+			"title": "History is not being saved",
+			"description": "The telemetry database could not be opened or was damaged. This history lasts only until the app closes."
+		},
+		"saveError": "Could not save the system monitor setting. It was switched back.",
+		"off": {
+			"title": "The system monitor is off",
+			"description": "Nothing is recorded while it is off. Saved history is kept.",
+			"turnOn": "Turn on monitor"
+		},
 		"title": "System monitor",
 		"configure": "Configure system monitor",
 		"enabled": "Show in sidebar",
@@ -1279,7 +1299,8 @@
 				"1h": "1h",
 				"6h": "6h",
 				"24h": "24h",
-				"7d": "7d"
+				"7d": "7d",
+				"30d": "30d"
 			},
 			"loading": "Loading telemetry history…",
 			"errorTitle": "Could not load telemetry history",
@@ -1296,6 +1317,8 @@
 			"powerTitle": "Power consumption",
 			"download": "Download",
 			"currentValue": "{{label}}: {{value}}",
+			"peakOf": "{{label}} peak",
+			"peakHint": "Dotted lines: highest reading in each interval",
 			"maxInRange": "Max: {{value}}",
 			"upload": "Upload",
 			"read": "Read",

@@ -103,6 +103,7 @@ fn antigravity_server_url_stays_http_when_saved() {
         }]),
         settings_patch: None,
         settings_remove: vec![],
+        settings_remove_paths: Vec::new(),
         force_overwrite: None,
     };
     let out = agents_manager_core::structured::preview_structured(entry, &request, None).unwrap();
@@ -110,4 +111,32 @@ fn antigravity_server_url_stays_http_when_saved() {
         serde_json::from_str::<Value>(&out.content).unwrap(),
         serde_json::from_str::<Value>(content).unwrap()
     );
+}
+
+#[test]
+fn a_commented_json_target_is_edited_in_place() {
+    let current = "{\n  // mine\n  \"theme\": \"dark\", /* kept */\n  \"mcpServers\": {\n    \
+                   // other\n    \"o\": { \"command\": \"x\" }\n  }\n}\n";
+    let out = render(
+        json!({ "command": "run" }),
+        ConfigFormat::Json,
+        "/h/.claude.json",
+        current,
+    );
+    for kept in [
+        "// mine",
+        "\"theme\": \"dark\", /* kept */",
+        "// other\n    \"o\": { \"command\": \"x\" }",
+        "\"command\": \"run\"",
+    ] {
+        assert!(out.contains(kept), "{kept} missing in {out}");
+    }
+    // Syncing again changes nothing.
+    let again = render(
+        json!({ "command": "run" }),
+        ConfigFormat::Json,
+        "/h/.claude.json",
+        &out,
+    );
+    assert_eq!(again, out);
 }

@@ -8,8 +8,10 @@ import { type ConfigDocument, configs } from "@/lib/ipc/configs";
 import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import { validateConfig } from "@/lib/utils/config-validation";
 import { maskContent } from "@/lib/utils/editor-secrets";
+import { hasJsonComments } from "@/lib/utils/jsonc";
 import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
+import { PreviousVersions } from "./PreviousVersions";
 import type { StructuredPatch } from "./StructuredEditor";
 import { useConfigEditorActions } from "./use-config-editor-actions";
 
@@ -56,11 +58,13 @@ export function ConfigEditor({
 	useEffect(() => onBaseChange?.(base), [base, onBaseChange]);
 	// Only unsaved work counts: opening the form or a preview that changed
 	// nothing must not prompt on the way out.
-	useReportDirty(
-		draft !== base.content || (structuredDirty && formTouched),
-		onDirtyChange,
+	const unsaved = draft !== base.content || (structuredDirty && formTouched);
+	useReportDirty(unsaved, onDirtyChange);
+	const syntax = validateConfig(
+		draft,
+		base.entry.format,
+		hasJsonComments(base.content),
 	);
-	const syntax = validateConfig(draft, base.entry.format);
 	useEffect(() => editorHeading.current?.focus(), []);
 	useEffect(() => {
 		let active = true;
@@ -158,6 +162,12 @@ export function ConfigEditor({
 					>
 						{reveal ? t("configs.hidesecrets") : t("configs.revealsecrets")}
 					</Toggle>
+					<PreviousVersions
+						base={base}
+						reveal={reveal}
+						disabled={busy || conflict || unsaved}
+						onRestored={() => reload(false)}
+					/>
 					<Button disabled={!canSave} onClick={() => void save()}>
 						{reviewing ? t("configs.confirmoverwrite") : t("configs.save")}
 					</Button>

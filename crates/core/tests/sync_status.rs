@@ -126,23 +126,16 @@ fn servers_sharing_a_file_are_tracked_separately() {
 #[test]
 fn switching_a_symlink_to_a_copy_replaces_the_link() {
     let env = Env::new();
-    for (category, target) in [
-        (ConfigCategory::Rules, env.root.join("CLAUDE.md")),
-        (ConfigCategory::Skills, env.root.join("skills/s/SKILL.md")),
-    ] {
-        let id = env.save(None, category, "s", "v1");
-        assert!(env.sync(&id, category, &target, false).applied);
-        let result = env.sync(&id, category, &target, true);
-        assert!(result.applied, "{:?}", result.error);
-        let actual = if category == ConfigCategory::Skills {
-            target.parent().unwrap()
-        } else {
-            &target
-        };
-        assert!(!std::fs::symlink_metadata(actual).unwrap().is_symlink());
-        env.save(Some(&id), category, "s", "v2");
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), "v1");
-    }
+    let target = env.root.join("skills/s/SKILL.md");
+    let category = ConfigCategory::Skills;
+    let id = env.save(None, category, "s", "v1");
+    assert!(env.sync(&id, category, &target, false).applied);
+    let result = env.sync(&id, category, &target, true);
+    assert!(result.applied, "{:?}", result.error);
+    let actual = target.parent().unwrap();
+    assert!(!std::fs::symlink_metadata(actual).unwrap().is_symlink());
+    env.save(Some(&id), category, "s", "v2");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "v1");
 }
 
 #[test]
@@ -175,4 +168,22 @@ fn saving_and_deleting_an_item_check_the_hash_and_keep_backups() {
         .collect();
     saved.sort();
     assert_eq!(saved, ["edited elsewhere", "mine"]);
+}
+
+#[test]
+fn an_edit_elsewhere_in_a_commented_json_target_stays_in_sync() {
+    let env = Env::new();
+    let id = env.save(
+        None,
+        ConfigCategory::Mcps,
+        "server",
+        r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+    );
+    let target = env.root.join(".claude.json");
+    std::fs::write(&target, "{\n  // mine\n  \"theme\": \"dark\"\n}\n").unwrap();
+    assert!(env.sync(&id, ConfigCategory::Mcps, &target, true).applied);
+    let synced = std::fs::read_to_string(&target).unwrap();
+    assert!(synced.contains("// mine"), "{synced}");
+    std::fs::write(&target, synced.replace("dark", "light")).unwrap();
+    assert_eq!(env.status(&id), SyncTargetStatus::InSync);
 }

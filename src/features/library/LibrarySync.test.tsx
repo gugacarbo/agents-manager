@@ -427,9 +427,41 @@ describe("sync review", () => {
 			await screen.findByRole("button", { name: "Confirm delete" }),
 		);
 		await waitFor(() =>
-			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost"),
+			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost", undefined),
 		);
 		await waitFor(() => expect(onClose).toHaveBeenCalled());
+	});
+
+	it("deletes an item whose source vanished after its content was read", async () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(["library-item", "rules--ghost"], {
+			content: "gone",
+			secretSpans: [],
+		});
+		renderWithQuery(
+			<LibrarySync
+				item={{
+					id: "rules--ghost",
+					name: "ghost",
+					category: "rules",
+					sourcePath: "/lib/rules/ghost.md",
+					hasLiteralSecrets: false,
+					targets: [],
+					sourceMissing: true,
+				}}
+				onEdit={() => {}}
+				onRefresh={async () => {}}
+				onClose={() => {}}
+			/>,
+			queryClient,
+		);
+		fireEvent.click(screen.getByRole("button", { name: /Delete item/i }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Confirm delete" }),
+		);
+		await waitFor(() =>
+			expect(state.deleteItem).toHaveBeenCalledWith("rules--ghost", undefined),
+		);
 	});
 
 	it("repairs a drifted symlink target preserving the symlink strategy", async () => {

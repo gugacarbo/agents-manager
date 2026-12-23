@@ -47,6 +47,7 @@ pub fn compute_proposed_content(
         mcp_servers: None,
         settings_patch: Some(patch),
         settings_remove: Vec::new(),
+        settings_remove_paths: Vec::new(),
         force_overwrite: None,
     };
     let annotate_syntax = |err: CoreError| match err {
@@ -87,7 +88,7 @@ fn json_servers(
     if servers.is_empty() {
         return Ok(base.to_owned());
     }
-    let mut doc: Value = serde_json::from_str(base)?;
+    let mut doc = crate::jsonc::parse(base)?;
     let all = doc
         .as_object_mut()
         .ok_or_else(|| io("JSON root must be an object"))?

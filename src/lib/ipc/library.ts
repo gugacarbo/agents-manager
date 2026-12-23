@@ -165,9 +165,9 @@ export const coreErrorSchema = z.union([
 	z.enum([
 		"RemoteDestinationChanged",
 		"RemoteUnconfirmed",
-		"ProtectedField",
 		"SecretConfirmationRequired",
 		"ExternalConflict",
+		"RuleContentHasMarker",
 	]),
 	z.object({
 		SshError: z.object({ kind: sshErrorKind, message: z.string() }),
@@ -185,6 +185,9 @@ export const coreErrorSchema = z.union([
 	z.object({ Serialization: z.object({ message: z.string() }) }),
 	z.object({ InvalidPath: z.object({ path: z.string() }) }),
 	z.object({ NotFound: z.object({ target: z.string() }) }),
+	z.object({
+		MalformedRuleMarkers: z.object({ path: z.string(), line: z.number() }),
+	}),
 ]) satisfies z.ZodType<CoreError>;
 
 // Compile-time exhaustiveness: every `CoreError` variant must be covered by
@@ -290,7 +293,27 @@ export const library = {
 			};
 			return item.parse(await commands.saveLibraryItem(payload));
 		}),
-	delete: (id: string) => ipcCall(() => commands.deleteLibraryItem(id)),
+	/** `baseContent`: what was shown when the user chose to delete. */
+	delete: (id: string, baseContent?: string) =>
+		ipcCall(async () =>
+			commands.deleteLibraryItem(
+				id,
+				baseContent === undefined ? null : await sha256Hex(baseContent),
+			),
+		),
+	versions: (id: string) => ipcCall(() => commands.listLibraryItemVersions(id)),
+	readVersion: (id: string, versionId: string) =>
+		ipcCall(() => commands.readLibraryItemVersion(id, versionId)),
+	restoreVersion: (id: string, versionId: string, baseContent: string) =>
+		ipcCall(async () =>
+			item.parse(
+				await commands.restoreLibraryItemVersion(
+					id,
+					versionId,
+					await sha256Hex(baseContent),
+				),
+			),
+		),
 	unlink: (id: string, path: string, sshEnvId?: string | null) =>
 		ipcCall(() => commands.unlinkSync(id, path, sshEnvId ?? null)),
 	preview: async (itemId: string, targets: SyncSelection[]) =>

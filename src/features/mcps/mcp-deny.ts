@@ -1,8 +1,11 @@
+import { stripJsonComments } from "@/lib/utils/jsonc";
 import type { Server } from "@/lib/utils/structured";
 
 /**
  * Claude Code ignores `enabled`/`disabled` in its MCP files; a server only
- * stops loading when `deniedMcpServers` in settings.json names it.
+ * stops loading when `deniedMcpServers` in a settings file names it. In a
+ * project the app writes to `settings.local.json`: turning a server off is a
+ * personal choice, and `settings.json` is usually shared through Git.
  */
 export const denyKey = "deniedMcpServers";
 
@@ -25,7 +28,8 @@ export function parseDenyFile(
 	content: string,
 	sha256: string,
 ): McpDenyFile | undefined {
-	const root: unknown = content.trim() === "" ? {} : JSON.parse(content);
+	const root: unknown =
+		content.trim() === "" ? {} : JSON.parse(stripJsonComments(content));
 	if (typeof root !== "object" || root === null || Array.isArray(root)) {
 		return undefined;
 	}
@@ -47,8 +51,8 @@ export function applyDenied(
 }
 
 /**
- * `settings.local.json` is only ever released from: names the save turns on
- * leave it, and nothing is added. Null when it stays the same.
+ * A project's `settings.json` is only ever released from: names the save turns
+ * on leave it, and nothing is added. Null when it stays the same.
  */
 export function releasedDenied(
 	file: McpDenyFile,
@@ -66,7 +70,7 @@ export function nextDenied(
 	file: McpDenyFile,
 	before: Server[],
 	after: Server[],
-	local?: McpDenyFile,
+	shared?: McpDenyFile,
 ): unknown[] | null {
 	const off = new Set(
 		after.filter((server) => !server.enabled).map((server) => server.name),
@@ -77,8 +81,8 @@ export function nextDenied(
 		const name = deniedName(item);
 		return name === undefined || !managed.has(name) || off.has(name);
 	});
-	// What the local file already denies is not copied into the shared one.
-	const listed = new Set([...kept, ...(local?.denied ?? [])].map(deniedName));
+	// What the shared file already denies is not repeated in the local one.
+	const listed = new Set([...kept, ...(shared?.denied ?? [])].map(deniedName));
 	const added = [...off].filter((name) => !listed.has(name));
 	if (added.length === 0 && kept.length === file.denied.length) return null;
 	return [...kept, ...added.map((serverName) => ({ serverName }))];

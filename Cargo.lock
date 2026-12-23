@@ -95,6 +95,7 @@ name = "agents-manager-core"
 version = "0.18.0"
 dependencies = [
  "chrono",
+ "jsonc-parser",
  "regex",
  "serde",
  "serde_json",
@@ -120,7 +121,6 @@ dependencies = [
  "sha2 0.10.9",
  "shlex",
  "tempfile",
- "toml 0.8.23",
 ]
 
 [[package]]
@@ -2378,6 +2378,12 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
 
 [[package]]
 name = "jsonptr"

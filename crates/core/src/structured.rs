@@ -5,8 +5,10 @@ use crate::{
         SaveConfigRequest, SaveConfigResult, StructuredPreviewResult, StructuredSaveRequest,
     },
     error::CoreError,
-    server_entry,
+    jsonc, server_entry,
 };
+mod rebase;
+
 use serde_json::{Map, Value};
 use std::{collections::HashSet, path::Path};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike};
@@ -30,6 +32,29 @@ fn merge_json(target: &mut Value, patch: &Value) {
             }
             target.insert(key.clone(), value.clone());
         }
+    }
+}
+fn remove_json_path(value: &mut Value, path: &[String]) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if rest.is_empty() {
+        object.remove(key);
+    } else if let Some(child) = object.get_mut(key) {
+        remove_json_path(child, rest);
+    }
+}
+fn remove_toml_path(table: &mut dyn TableLike, path: &[String]) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        table.remove(key);
+    } else if let Some(child) = table.get_mut(key).and_then(Item::as_table_like_mut) {
+        remove_toml_path(child, rest);
     }
 }
 fn validate_servers(servers: &[McpServerConfig]) -> Result<(), CoreError> {
@@ -91,32 +116,9 @@ fn validate_servers(servers: &[McpServerConfig]) -> Result<(), CoreError> {
     }
     Ok(())
 }
-/// Detects the indentation of the first indented line so structured JSON
-/// saves keep the file's local style. Key order is preserved via the
-/// `preserve_order` feature (IndexMap-backed `Map`); fully surgical JSON
-/// editing by spans (comments/formatting inside values) remains limited.
-fn detect_indent(content: &str) -> String {
-    for line in content.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.len() < line.len() && !trimmed.is_empty() {
-            return line[..line.len() - trimmed.len()].to_owned();
-        }
-    }
-    "  ".to_owned()
-}
+/// Writes `doc` into `content`, changing only the values that differ.
 pub(crate) fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
-    let indent = detect_indent(content);
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
-    let mut out = Vec::new();
-    let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-    serde::Serialize::serialize(doc, &mut serializer).map_err(|e| CoreError::Serialization {
-        message: e.to_string(),
-    })?;
-    let mut text = String::from_utf8(out).map_err(|e| CoreError::Serialization {
-        message: e.to_string(),
-    })?;
-    text.push('\n');
-    Ok(text)
+    jsonc::rewrite(content, doc)
 }
 /// Claude Code skips `url` servers without a `type`, and `command` servers
 /// that still carry a remote one. A remote type already there is kept.
@@ -151,7 +153,7 @@ pub(crate) fn json_content(
     request: &StructuredSaveRequest,
     agent: Option<AgentKind>,
 ) -> Result<String, CoreError> {
-    let mut doc: Value = serde_json::from_str(content).map_err(|e| invalid(e.to_string()))?;
+    let mut doc: Value = jsonc::parse(content)?;
     if !doc.is_object() {
         return Err(invalid("JSON root must be an object"));
     }
@@ -164,6 +166,9 @@ pub(crate) fn json_content(
         for key in &request.settings_remove {
             object.remove(key);
         }
+    }
+    for path in &request.settings_remove_paths {
+        remove_json_path(&mut doc, path);
     }
     if let Some(servers) = &request.mcp_servers {
         let servers = server_entry::adopt_server_urls(servers, doc.get("mcpServers"));
@@ -313,6 +318,9 @@ pub(crate) fn toml_content(
             table.remove(key);
         }
     }
+    for path in &request.settings_remove_paths {
+        remove_toml_path(doc.as_table_mut(), path);
+    }
     if let Some(servers) = &request.mcp_servers {
         validate_servers(servers)?;
         let original: toml::Value = toml::from_str(content).map_err(|e| invalid(e.to_string()))?;
@@ -378,6 +386,20 @@ pub fn preview_structured(
     request: &StructuredSaveRequest,
     draft_content: Option<&str>,
 ) -> Result<StructuredPreviewResult, CoreError> {
+    let (content, _) = prepare(entry, request, draft_content)?;
+    let secret_spans = detect_secrets(&content);
+    Ok(StructuredPreviewResult {
+        content,
+        secret_spans,
+    })
+}
+
+/// The content to write and the hash the file on disk must still have.
+fn prepare(
+    entry: ConfigFileEntry,
+    request: &StructuredSaveRequest,
+    draft_content: Option<&str>,
+) -> Result<(String, String), CoreError> {
     if entry.path != request.path {
         return Err(CoreError::PathNotAllowed {
             path: request.path.clone(),
@@ -393,6 +415,9 @@ pub fn preview_structured(
     // against the current disk content (unless forcing), and allow creating
     // a not-yet-existing file when the hash indicates absence.
     let path = Path::new(&entry.path);
+    let mut expected = request.expected_sha256.clone();
+    // Content read after a change elsewhere in the file, replacing the draft.
+    let mut current = None;
     // `read_config` reports a missing file as empty content + absence hash.
     let disk_content: String = match read_config(entry.clone()) {
         Ok(doc) => {
@@ -403,7 +428,10 @@ pub fn preview_structured(
                 disk_sha256(path)? == request.expected_sha256
             };
             if request.force_overwrite != Some(true) && !matches {
-                return Err(CoreError::ExternalConflict);
+                let (content, sha256) = rebase::rebase(path, entry.format, request, draft_content)?
+                    .ok_or(CoreError::ExternalConflict)?;
+                expected = sha256;
+                current = Some(content);
             }
             doc.content
         }
@@ -416,7 +444,10 @@ pub fn preview_structured(
         }
         Err(e) => return Err(e),
     };
-    let base = draft_content.unwrap_or(&disk_content);
+    let base = current
+        .as_deref()
+        .or(draft_content)
+        .unwrap_or(&disk_content);
     let content = match entry.format {
         ConfigFormat::Json => json_content(
             if base.trim().is_empty() { "{}" } else { base },
@@ -426,24 +457,21 @@ pub fn preview_structured(
         ConfigFormat::Toml => toml_content(base, request)?,
         ConfigFormat::Markdown => return Err(invalid("unsupported configuration format")),
     };
-    let secret_spans = detect_secrets(&content);
-    Ok(StructuredPreviewResult {
-        content,
-        secret_spans,
-    })
+    Ok((content, expected))
 }
+
 pub fn save_structured(
     entry: ConfigFileEntry,
     request: &StructuredSaveRequest,
     backups_dir: &Path,
     draft_content: Option<&str>,
 ) -> Result<SaveConfigResult, CoreError> {
-    let preview = preview_structured(entry, request, draft_content)?;
+    let (content, expected_sha256) = prepare(entry, request, draft_content)?;
     save_config(
         &SaveConfigRequest {
             path: request.path.clone(),
-            content: preview.content,
-            expected_sha256: request.expected_sha256.clone(),
+            content,
+            expected_sha256,
             force_overwrite: request.force_overwrite,
         },
         backups_dir,

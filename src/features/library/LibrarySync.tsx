@@ -6,6 +6,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import type { SshEnvironment } from "@/lib/ipc/environments";
 import type { LibraryItem } from "@/lib/ipc/library";
 import { DeleteConfirmation } from "./DeleteConfirmation";
+import { LibraryVersions } from "./LibraryVersions";
 import { LinkedTargets } from "./LinkedTargets";
 import { formatAgentLabel, getCategoryLabelKey } from "./library-import-utils";
 import { SyncDestinations } from "./SyncDestinations";
@@ -67,6 +68,9 @@ export function LibrarySync({
 						<Button variant="outline" size="sm" onClick={onEdit}>
 							{t("library.edititem")}
 						</Button>
+					)}
+					{sourceIsSsh || !sync.current ? null : (
+						<LibraryVersions item={item} current={sync.current} />
 					)}
 					<Button
 						variant="outline"

@@ -47,7 +47,7 @@ impl OpenRouterApi for MockApi {
 struct MemorySecrets(Mutex<std::collections::HashMap<String, String>>);
 
 impl SecretIo for MemorySecrets {
-    fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
+    fn store(&self, account_id: &str, _: &str, secret: &str) -> Result<(), String> {
         self.0
             .lock()
             .map_err(|_| "lock poisoned".to_owned())?
@@ -207,8 +207,7 @@ fn add_with_store(
 }
 
 fn list_with_store(store: &Path) -> Result<Vec<OpenRouterAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry_at(store)?;
+    let registry = store_at(store).read()?;
     let cache = session_cache()
         .lock()
         .map_err(|_| "OpenRouter account data is unavailable.".to_owned())?;

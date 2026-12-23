@@ -1,16 +1,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::SystemMetricsSnapshot;
-use super::history::{row_to_history_point, to_chart_points};
+use super::history::SystemMetricsHistoryPeaks;
 
 const DEFAULT_RETENTION_DAYS: u32 = 7;
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: &str = "2";
 const MS_PER_DAY: i64 = 86_400_000;
-const MAX_POINTS_LIMIT: u32 = 2000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +35,8 @@ pub struct SystemMetricsHistoryPoint {
     pub storage_read_bytes_per_sec: Option<f64>,
     pub storage_write_bytes_per_sec: Option<f64>,
     pub power_watts: Option<f64>,
+    /// Present when the point stands for more than one sample; the values above are averages.
+    pub peaks: Option<SystemMetricsHistoryPeaks>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
@@ -51,12 +53,19 @@ pub struct SystemMonitorStorageInfo {
     pub db_size_bytes: f64,
     pub retention_days: u32,
     pub oldest_timestamp_ms: Option<f64>,
+    /// False when history is kept in memory only, so it is lost when the app closes.
+    pub persistent: bool,
 }
 
 #[derive(Debug)]
 pub struct SystemMonitorStorage {
     db_path: Option<PathBuf>,
     conn: Mutex<Option<Connection>>,
+    /// Read-only connection for history queries, so that in WAL mode they do not wait for writes.
+    /// Absent for in-memory databases.
+    pub(super) reader: Mutex<Option<Connection>>,
+    /// Cleared when the database is replaced by an in-memory one after damage.
+    persistent: AtomicBool,
 }
 
 impl SystemMonitorStorage {
@@ -72,8 +81,12 @@ impl SystemMonitorStorage {
         let storage = Self {
             db_path: Some(path.to_path_buf()),
             conn: Mutex::new(Some(conn)),
+            reader: Mutex::new(super::reader::open(path)),
+            persistent: AtomicBool::new(true),
         };
-        storage.prune_expired(now_ms())?;
+        let clock_ms = storage.trusted_clock_ms(now_ms());
+        storage.prune_expired(clock_ms)?;
+        storage.record_current_clock_reference(clock_ms)?;
         Ok(storage)
     }
 
@@ -85,6 +98,8 @@ impl SystemMonitorStorage {
         Ok(Self {
             db_path: None,
             conn: Mutex::new(Some(conn)),
+            reader: Mutex::new(None),
+            persistent: AtomicBool::new(false),
         })
     }
 
@@ -101,11 +116,62 @@ impl SystemMonitorStorage {
         }
         Self::open_in_memory().unwrap_or_else(|err| {
             eprintln!("system monitor in-memory fallback failed ({err})");
-            Self {
-                db_path: None,
-                conn: Mutex::new(None),
-            }
+            Self::unavailable()
         })
+    }
+
+    /// Storage without a database: every read and write fails. Used when no database can be opened.
+    pub(crate) fn unavailable() -> Self {
+        Self {
+            db_path: None,
+            conn: Mutex::new(None),
+            reader: Mutex::new(None),
+            persistent: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether history is written to disk.
+    pub fn is_persistent(&self) -> bool {
+        self.persistent.load(Ordering::SeqCst)
+    }
+
+    /// Replaces a damaged database file with a new one, keeping the damaged file aside. If the new
+    /// file cannot be created, history continues in memory and `persistent` becomes false.
+    pub(crate) fn reset_damaged_database(&self) -> Result<(), String> {
+        let mut guard = self
+            .conn
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+        let mut reader = self
+            .reader
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *reader = None;
+        let fresh = match self.db_path.as_deref() {
+            Some(path) => super::recovery::move_aside(path).and_then(|aside| {
+                eprintln!("system monitor database was damaged during use; moved it to {aside}");
+                Connection::open(path)
+                    .map_err(|err| format!("failed to create system monitor db: {err}"))
+                    .and_then(|conn| init_connection(&conn).map(|()| conn))
+            }),
+            None => Err("no database file to reset".to_string()),
+        };
+        match fresh {
+            Ok(conn) => {
+                *guard = Some(conn);
+                *reader = self.db_path.as_deref().and_then(super::reader::open);
+                Ok(())
+            }
+            Err(err) => {
+                let memory = Connection::open_in_memory()
+                    .map_err(|mem| format!("{err}; in-memory fallback failed: {mem}"))?;
+                init_connection(&memory)?;
+                *guard = Some(memory);
+                self.persistent.store(false, Ordering::SeqCst);
+                Err(err)
+            }
+        }
     }
 
     /// Inserts a telemetry snapshot sample keyed by epoch milliseconds.
@@ -178,62 +244,9 @@ impl SystemMonitorStorage {
         })
     }
 
-    /// Queries telemetry history within `[now_ms - range_secs * 1000, now_ms]`,
-    /// downsampling into uniform time buckets when raw rows exceed `max_points`.
-    pub fn query_history(
-        &self,
-        now_ms: i64,
-        range_secs: u32,
-        max_points: u32,
-    ) -> Result<SystemMetricsHistoryResponse, String> {
-        let clamped_max = max_points.clamp(1, MAX_POINTS_LIMIT) as usize;
-        let start_ms = now_ms.saturating_sub(i64::from(range_secs).saturating_mul(1000));
-        let rows = self.with_conn(|conn| {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT
-                        timestamp_ms,
-                        cpu_percent,
-                        ram_percent,
-                        ram_used_bytes,
-                        ram_total_bytes,
-                        swap_percent,
-                        swap_used_bytes,
-                        swap_total_bytes,
-                        gpu_percent,
-                        gpu_vram_used_bytes,
-                        gpu_vram_total_bytes,
-                        gpu_temp_celsius,
-                        net_rx_bytes_per_sec,
-                        net_tx_bytes_per_sec,
-                        storage_percent,
-                        storage_used_bytes,
-                        storage_total_bytes,
-                        storage_read_bytes_per_sec,
-                        storage_write_bytes_per_sec,
-                        power_watts
-                    FROM samples
-                    WHERE timestamp_ms >= ?1 AND timestamp_ms <= ?2
-                    ORDER BY timestamp_ms ASC",
-                )
-                .map_err(|err| format!("failed to prepare history query: {err}"))?;
-            let mapped = stmt
-                .query_map(params![start_ms, now_ms], row_to_history_point)
-                .map_err(|err| format!("failed to query history: {err}"))?;
-            let mut points = Vec::new();
-            for item in mapped {
-                points.push(item.map_err(|err| format!("failed to read history row: {err}"))?);
-            }
-            Ok(points)
-        })?;
-
-        let points = to_chart_points(rows, clamped_max);
-        Ok(SystemMetricsHistoryResponse { points, range_secs })
-    }
-
     /// Returns storage summary metrics for the telemetry SQLite database.
     pub fn storage_info(&self) -> Result<SystemMonitorStorageInfo, String> {
-        self.with_conn(|conn| storage_info_with_conn(conn, self.db_path.as_deref()))
+        self.with_conn(|conn| storage_info_with_conn(conn, self.size_path(), self.is_persistent()))
     }
 
     /// Updates retention days (1, 7, or 30), prunes expired samples, and returns info.
@@ -256,8 +269,17 @@ impl SystemMonitorStorage {
             if prune_with_conn(conn, now_ms)? > 0 {
                 compact_with_conn(conn)?;
             }
-            storage_info_with_conn(conn, self.db_path.as_deref())
+            storage_info_with_conn(conn, self.size_path(), self.is_persistent())
         })
+    }
+
+    /// The file whose size is reported: the database file while history is persistent.
+    fn size_path(&self) -> Option<&Path> {
+        if self.is_persistent() {
+            self.db_path.as_deref()
+        } else {
+            None
+        }
     }
 
     /// Deletes samples older than the configured retention period.
@@ -268,22 +290,46 @@ impl SystemMonitorStorage {
     /// Clears all telemetry samples, compacts the database, and returns updated info.
     pub fn clear_history(&self) -> Result<SystemMonitorStorageInfo, String> {
         self.with_conn(|conn| {
-            conn.execute("DELETE FROM samples", [])
-                .map_err(|err| format!("failed to clear system monitor samples: {err}"))?;
+            let fail = |err| format!("failed to clear system monitor samples: {err}");
+            // Dropping the transaction rolls it back, so a failure never leaves it open.
+            let tx = conn.unchecked_transaction().map_err(fail)?;
+            tx.execute_batch("DELETE FROM samples; DELETE FROM summaries;")
+                .map_err(fail)?;
+            tx.commit().map_err(fail)?;
             compact_with_conn(conn)?;
-            storage_info_with_conn(conn, self.db_path.as_deref())
+            storage_info_with_conn(conn, self.size_path(), self.is_persistent())
         })
     }
 
-    fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    pub(super) fn with_conn<T>(
+        &self,
+        mut f: impl FnMut(&Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let damaged = {
+            let guard = self
+                .conn
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(conn) = guard.as_ref() else {
+                return Err("system monitor database is unavailable".to_string());
+            };
+            match f(conn) {
+                Ok(value) => return Ok(value),
+                Err(err) if !super::recovery::connection_is_damaged(conn) => return Err(err),
+                Err(err) => err,
+            }
+        };
+        // Only a damaged file is replaced. Busy, locked or full errors return above.
+        self.reset_damaged_database()
+            .map_err(|err| format!("{damaged}; {err}"))?;
         let guard = self
             .conn
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(conn) = guard.as_ref() else {
-            return Err("system monitor database is unavailable".to_string());
-        };
-        f(conn)
+        match guard.as_ref() {
+            Some(conn) => f(conn),
+            None => Err("system monitor database is unavailable".to_string()),
+        }
     }
 
     #[cfg(test)]
@@ -308,7 +354,7 @@ fn default_db_path() -> Option<PathBuf> {
         .map(|dirs| dirs.data_dir().join("system-monitor.db"))
 }
 
-fn init_connection(conn: &Connection) -> Result<(), String> {
+pub(super) fn init_connection(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
@@ -341,9 +387,10 @@ fn init_connection(conn: &Connection) -> Result<(), String> {
          );",
     )
     .map_err(|err| format!("failed to initialize system monitor schema: {err}"))?;
+    super::summary::create_table(conn)?;
 
     conn.execute(
-        "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?1)",
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",
         params![SCHEMA_VERSION],
     )
     .map_err(|err| format!("failed to initialize schema_version: {err}"))?;
@@ -374,7 +421,7 @@ fn read_retention_days(conn: &Connection) -> Result<u32, String> {
 
 /// Rebuilds the database file and then checkpoints the WAL into it. The order matters: a
 /// checkpoint first would leave the freed pages in the WAL, and the file would not shrink.
-fn compact_with_conn(conn: &Connection) -> Result<(), String> {
+pub(super) fn compact_with_conn(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
         .map_err(|err| format!("failed to compact system monitor db: {err}"))
 }
@@ -382,26 +429,31 @@ fn compact_with_conn(conn: &Connection) -> Result<(), String> {
 fn prune_with_conn(conn: &Connection, now_ms: i64) -> Result<usize, String> {
     let retention_days = read_retention_days(conn)?;
     let cutoff_ms = now_ms.saturating_sub(i64::from(retention_days).saturating_mul(MS_PER_DAY));
-    conn.execute(
-        "DELETE FROM samples WHERE timestamp_ms < ?1",
-        params![cutoff_ms],
-    )
-    .map_err(|err| format!("failed to prune expired system monitor samples: {err}"))
+    let prune = |sql: &str| {
+        conn.execute(sql, params![cutoff_ms])
+            .map_err(|err| format!("failed to prune expired system monitor samples: {err}"))
+    };
+    Ok(prune("DELETE FROM samples WHERE timestamp_ms < ?1")?
+        + prune("DELETE FROM summaries WHERE bucket_ms < ?1")?)
 }
 
 fn storage_info_with_conn(
     conn: &Connection,
     db_path: Option<&Path>,
+    persistent: bool,
 ) -> Result<SystemMonitorStorageInfo, String> {
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM samples", [], |row| row.get(0))
+    // One statement, so that a batch being summarized is counted exactly once.
+    let (count, oldest_timestamp_ms): (i64, Option<i64>) = conn
+        .query_row(
+            "SELECT IFNULL(SUM(n), 0), MIN(t) FROM (
+                 SELECT COUNT(*) AS n, MIN(timestamp_ms) AS t FROM samples
+                 UNION ALL
+                 SELECT IFNULL(SUM(sample_count), 0), MIN(bucket_ms) FROM summaries)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .map_err(|err| format!("failed to count system monitor samples: {err}"))?;
     let sample_count = u32::try_from(count.max(0)).unwrap_or(u32::MAX);
-    let oldest_timestamp_ms: Option<i64> = conn
-        .query_row("SELECT MIN(timestamp_ms) FROM samples", [], |row| {
-            row.get(0)
-        })
-        .map_err(|err| format!("failed to query oldest timestamp: {err}"))?;
     let retention_days = read_retention_days(conn)?;
     let db_size_bytes = resolve_db_size_bytes(conn, db_path)?;
     Ok(SystemMonitorStorageInfo {
@@ -409,6 +461,7 @@ fn storage_info_with_conn(
         db_size_bytes,
         retention_days,
         oldest_timestamp_ms: oldest_timestamp_ms.map(|ts| ts as f64),
+        persistent,
     })
 }
 
