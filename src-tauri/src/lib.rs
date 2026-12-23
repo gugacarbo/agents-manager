@@ -378,6 +378,15 @@ mod backend_tests {
 }
 
 fn desktop_builder<R: tauri::Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
+    // Must be the first plugin: a second launch hands over to the running process and exits
+    // before anything else starts. Dev runs are skipped so they never just focus the installed app.
+    let app = if tauri::is_dev() {
+        app
+    } else {
+        app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::restore_main_window(app);
+        }))
+    };
     let app = app
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init());
