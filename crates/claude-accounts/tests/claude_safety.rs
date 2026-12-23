@@ -260,7 +260,7 @@ fn failing_recovery_never_rotates_out_the_backup_it_needs() {
     assert!(previous.join("config.json").is_file());
     assert!(env.store.join("pending-switch.json").exists());
     assert!(
-        root.join("20000205").exists(),
+        root.join("20000200").exists(),
         "retries evicted good backups"
     );
 }

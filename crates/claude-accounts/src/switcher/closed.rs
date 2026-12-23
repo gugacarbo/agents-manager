@@ -2,7 +2,11 @@
 
 use super::{ClaudeDesktopSwitcher, SwitcherError};
 use crate::process::DesktopLaunch;
-use std::path::Path;
+use crate::snapshots::{backup_unpruned, prune_backups};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const BACKUP_ATTEMPTS: usize = 3;
 
 impl ClaudeDesktopSwitcher {
     fn unrecognized_owner(&self) -> bool {
@@ -51,6 +55,29 @@ impl ClaudeDesktopSwitcher {
     ) -> Result<(), SwitcherError> {
         let closed = self.ensure_desktop_quit();
         self.relaunch_on_err(launch, fallback_exe, closed)
+    }
+
+    /// Backs up the sign-in with Desktop closed throughout. A copy taken while it
+    /// was reopened may be torn or stale, so it is taken again.
+    pub(super) fn backup_while_closed(
+        &self,
+        launch: &DesktopLaunch,
+        fallback_exe: Option<&Path>,
+    ) -> Result<PathBuf, SwitcherError> {
+        for _ in 0..BACKUP_ATTEMPTS {
+            self.requit_desktop(launch, fallback_exe)?;
+            let copy = backup_unpruned(&self.desktop, &self.backups_dir())
+                .map_err(|_| SwitcherError::StorageUnavailable);
+            let copy = self.relaunch_on_err(launch, fallback_exe, copy)?;
+            if !self.desktop_running() {
+                // Only now: a discarded copy must not evict a good backup.
+                prune_backups(&self.backups_dir(), &[Some(&copy)]);
+                return Ok(copy);
+            }
+            let _ = fs::remove_dir_all(copy);
+        }
+        // Desktop is open: there is nothing to relaunch.
+        Err(SwitcherError::DesktopQuitFailed)
     }
 
     /// Relaunches Desktop when a step after a successful quit fails, so an
