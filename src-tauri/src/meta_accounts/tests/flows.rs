@@ -470,3 +470,68 @@ fn listing_does_not_wait_for_a_keyring_write_in_progress() {
     });
     assert_eq!(env.list().unwrap().len(), 1);
 }
+
+/// Runs a whole new sign-in at the first credential read, after the refresh
+/// has already read the registry.
+struct SignInDuringLookup<'a> {
+    secrets: &'a MemorySecrets,
+    api: &'a FakeApi,
+    dir: &'a Path,
+    state: &'a MetaAccountsState,
+    armed: Mutex<bool>,
+}
+
+impl SecretIo for SignInDuringLookup<'_> {
+    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
+        if std::mem::take(&mut *self.armed.lock().unwrap()) {
+            let env = env(self.dir, self.api, self.secrets);
+            sign_in_with(&env, self.state, "fresh-access", "fresh-refresh");
+        }
+        self.secrets.lookup_optional(key)
+    }
+    fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), String> {
+        self.secrets.store(key, label, secret)
+    }
+    fn remove(&self, key: &str) -> Result<(), String> {
+        self.secrets.remove(key)
+    }
+}
+
+#[test]
+fn a_superseded_refresh_does_not_spend_the_new_refresh_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let setup = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&setup, &state);
+    setup
+        .update(|registry| {
+            registry.accounts[0].oauth_expires_at = Some("2000-01-01T00:00:00+00:00".into());
+            Ok(())
+        })
+        .unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    release_tx.send(()).unwrap();
+    *api.renew_gate.lock().unwrap() = Some((entered_tx, release_rx));
+    let interrupted = SignInDuringLookup {
+        secrets: &secrets,
+        api: &api,
+        dir: dir.path(),
+        state: &state,
+        armed: Mutex::new(true),
+    };
+    let env = MetaEnv {
+        dir: dir.path().to_path_buf(),
+        api: &api,
+        secrets: &interrupted,
+    };
+
+    refresh_with(&env, &state, &account.id, true).unwrap();
+
+    assert!(
+        entered_rx.try_recv().is_err(),
+        "the new session was renewed"
+    );
+}
