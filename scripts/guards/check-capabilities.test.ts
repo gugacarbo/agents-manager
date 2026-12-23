@@ -3,7 +3,9 @@ import {
 	checkCapabilityPermissions,
 	checkCapabilityTrayMenu,
 	checkCapabilityWindowSplit,
+	checkCommandPermissions,
 } from "./check-capabilities";
+import { parseRegisteredCommands } from "./tray-commands";
 
 describe("checkCapabilityPermissions", () => {
 	it("accepts the granular allowlisted permissions", () => {
@@ -122,5 +124,31 @@ describe("wildcard windows", () => {
 			},
 		]);
 		expect(violations.join("\n")).toMatch(/window pattern "\*" is forbidden/);
+	});
+});
+
+describe("checkCommandPermissions", () => {
+	it("reports registered commands that are missing and grants nobody calls", () => {
+		expect(
+			checkCommandPermissions(
+				"tray-menu",
+				["core:event:allow-listen", "allow-quit-app", "allow-save-config-file"],
+				["quit_app", "hide_tray_menu"],
+			),
+		).toEqual([
+			'src-tauri/capabilities/tray-menu.json: missing "allow-hide-tray-menu".',
+			'src-tauri/capabilities/tray-menu.json: "allow-save-config-file" is not a command this window calls; remove it.',
+		]);
+	});
+
+	it("reads command names from the generated bindings", () => {
+		const bindings = `export const commands = {
+	listAgents: (options?: InvokeOptions) => typedError<Agent[], CoreError>(__TAURI_INVOKE("list_agents", options)),
+	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit_app", options),
+};`;
+		expect([...parseRegisteredCommands(bindings)]).toEqual([
+			["listAgents", "list_agents"],
+			["quitApp", "quit_app"],
+		]);
 	});
 });

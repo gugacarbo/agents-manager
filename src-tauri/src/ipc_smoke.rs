@@ -91,6 +91,7 @@ fn assert_list_agents_response(home: &Path) {
     let InvokeResponseBody::Json(json) = response else {
         panic!("expected a JSON IPC response, got {response:?}");
     };
+    assert_tray_menu_is_limited(&app);
     let invalid_draft = tauri::utils::config::parse::parse_json_value(
         r#"{"draft":{"name":"test","connection":{"mode":"alias","alias":"-bad"}}}"#,
         Path::new("test_ssh_connection IPC"),
@@ -387,4 +388,31 @@ fn assert_list_agents_response(home: &Path) {
             "expected empty account list for {cmd}, got {payload:?}"
         );
     }
+}
+
+/// The real capabilities apply here: the tray popover may call only what it is granted.
+fn assert_tray_menu_is_limited(app: &tauri::App<test::MockRuntime>) {
+    let tray = WebviewWindowBuilder::new(app, "tray-menu", Default::default())
+        .build()
+        .expect("build tray popover window");
+    let invoke = |cmd: &str| {
+        test::get_ipc_response(
+            &tray,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: tray.url().expect("webview URL"),
+                body: Default::default(),
+                headers: Default::default(),
+                invoke_key: test::INVOKE_KEY.into(),
+            },
+        )
+    };
+    invoke("hide_tray_menu").expect("a granted command runs from the popover");
+    let denied = invoke("save_config_file").expect_err("saving configs is not granted");
+    assert!(
+        denied.to_string().contains("not allowed"),
+        "unexpected error: {denied}"
+    );
 }

@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { failIfNoFilesChecked, ROOT, toPosix } from "./lib";
+import {
+	collectTrayBindings,
+	parseRegisteredCommands,
+	TRAY_UNREACHABLE,
+} from "./tray-commands";
 
 /**
  * Allowlist guard for Tauri capabilities: only the granular permissions the
@@ -65,6 +70,40 @@ export function checkCapabilityTrayMenu(
 	return violations;
 }
 
+/** App commands are granted one by one as `allow-<command-name>`, without a plugin prefix. */
+function commandPermission(command: string): string {
+	return `allow-${command.replaceAll("_", "-")}`;
+}
+
+function isCommandPermission(permission: string): boolean {
+	return permission.startsWith("allow-") && !permission.includes(":");
+}
+
+/**
+ * The main window must be granted every registered command (Tauri denies the rest), and the tray
+ * popover exactly the ones its code calls.
+ */
+export function checkCommandPermissions(
+	window: "main" | "tray-menu",
+	granted: readonly string[],
+	needed: readonly string[],
+): string[] {
+	const grantedCommands = new Set(granted.filter(isCommandPermission));
+	const neededPermissions = new Set(needed.map(commandPermission));
+	const file = `src-tauri/capabilities/${window}.json`;
+	return [
+		...[...neededPermissions]
+			.filter((permission) => !grantedCommands.has(permission))
+			.map((permission) => `${file}: missing "${permission}".`),
+		...[...grantedCommands]
+			.filter((permission) => !neededPermissions.has(permission))
+			.map(
+				(permission) =>
+					`${file}: "${permission}" is not a command this window calls; remove it.`,
+			),
+	];
+}
+
 export function checkCapabilityPermissions(
 	relPath: string,
 	capability: CapabilityFile,
@@ -88,7 +127,10 @@ export function checkCapabilityPermissions(
 			);
 			continue;
 		}
-		if (!CAPABILITY_ALLOWLIST.has(permission)) {
+		if (
+			!CAPABILITY_ALLOWLIST.has(permission) &&
+			!isCommandPermission(permission)
+		) {
 			violations.push(
 				`${relPath}: permission "${permission}" is not in the capabilities allowlist; add it only with a reviewed use in src/lib/ipc/.`,
 			);
@@ -147,7 +189,28 @@ function collectCapabilityFiles(): {
 		});
 }
 
-function main(): void {
+async function commandViolations(
+	files: { capability: CapabilityFile }[],
+): Promise<string[]> {
+	const granted = (identifier: string) =>
+		files.find((file) => file.capability.identifier === identifier)?.capability
+			.permissions ?? [];
+	const registered = parseRegisteredCommands(
+		fs.readFileSync(path.join(ROOT, "src", "bindings", "tauri.ts"), "utf8"),
+	);
+	const tray = (await collectTrayBindings()).flatMap((binding) => {
+		const command = registered.get(binding);
+		return command && !TRAY_UNREACHABLE.has(command) ? [command] : [];
+	});
+	return [
+		...checkCommandPermissions("main", granted("main"), [
+			...registered.values(),
+		]),
+		...checkCommandPermissions("tray-menu", granted("tray-menu"), tray),
+	];
+}
+
+async function main(): Promise<void> {
 	const files = collectCapabilityFiles();
 	failIfNoFilesChecked("check-capabilities", files.length);
 	const violations = [
@@ -156,6 +219,7 @@ function main(): void {
 		),
 		...checkCapabilityWindowSplit(files),
 		...checkCapabilityTrayMenu(files),
+		...(await commandViolations(files)),
 	];
 	if (violations.length > 0) {
 		for (const violation of violations) {
@@ -167,5 +231,5 @@ function main(): void {
 }
 
 if (import.meta.main) {
-	main();
+	await main();
 }
