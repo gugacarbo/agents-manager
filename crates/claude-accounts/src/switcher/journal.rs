@@ -116,6 +116,8 @@ impl ClaudeDesktopSwitcher {
             .ok_or(JournalError::Unusable)?;
         let dir = self.backups_dir().join(name);
         check_backup(&self.desktop, &dir)?;
+        // Without a saved `config.json`, recovery would sign Desktop out.
+        fs::metadata(dir.join("config.json"))?;
         Ok((journal, dir))
     }
 

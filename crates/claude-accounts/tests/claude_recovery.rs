@@ -207,6 +207,22 @@ fn a_backup_that_cannot_be_restored_whole_changes_nothing() {
 }
 
 #[test]
+fn a_failed_first_sign_in_leaves_desktop_signed_out() {
+    let env = Env::new(&["acc-b"]);
+    break_snapshot_of_b(&env);
+    // Desktop was never signed in: there is no config to back up.
+    fs::remove_file(env.desktop.config_path()).unwrap();
+    fs::remove_file(&env.desktop.cookie_files()[0]).unwrap();
+
+    assert_eq!(
+        env.switcher.switch_account("acc-b").unwrap_err(),
+        SwitcherError::StorageUnavailable
+    );
+    assert!(!env.desktop.config_path().exists());
+    assert!(!env.store.join("pending-switch.json").exists());
+}
+
+#[test]
 fn a_journal_with_a_broken_backup_is_set_aside() {
     let env = Env::new(&["acc-a", "acc-b"]);
     let previous = interrupted_switch(&env);

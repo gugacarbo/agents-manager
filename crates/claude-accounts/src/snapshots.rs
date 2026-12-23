@@ -216,10 +216,11 @@ pub(crate) fn check_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result
             Err(err) => return Err(err),
         }
     }
-    // A missing `config.json` would sign Desktop out.
-    let config = dir.join("config.json");
-    fs::metadata(&config)?;
-    JsonObject::read_from(&config).map(drop)
+    // Desktop may have had no `config.json` yet when the backup was taken.
+    match JsonObject::read_from(&dir.join("config.json")) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
 }
 
 fn same_contents(a: &Path, b: &Path) -> bool {
