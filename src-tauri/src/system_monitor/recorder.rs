@@ -181,6 +181,11 @@ fn run(
             let now = now_ms();
             clock.advance(now);
             let snapshot = sample();
+            // The switch may have been turned off while the sensors were read. Nothing is
+            // shown or written after that, and the outer loop waits for the switch.
+            if !control.is_enabled() {
+                break;
+            }
             notify(&snapshot);
             if let Err(err) = storage.insert_snapshot(now, &snapshot) {
                 eprintln!("failed to record system monitor sample: {err}");
@@ -291,6 +296,37 @@ mod tests {
         std::thread::sleep(Duration::from_millis(80));
         assert_eq!(samples.load(Ordering::SeqCst), stopped_samples);
         assert_eq!(storage.storage_info().unwrap().sample_count, stopped_rows);
+    }
+
+    #[test]
+    fn a_switch_turned_off_during_a_sample_writes_nothing() {
+        let storage = Arc::new(SystemMonitorStorage::open_in_memory().unwrap());
+        let control = Arc::new(RecorderControl::new(true));
+        let samples = Arc::new(AtomicUsize::new(0));
+        let sensor_control = Arc::clone(&control);
+        let sensor_samples = Arc::clone(&samples);
+        let run_storage = Arc::clone(&storage);
+        let run_control = Arc::clone(&control);
+        std::thread::spawn(move || {
+            run(
+                &run_storage,
+                &run_control,
+                Duration::from_millis(5),
+                || {
+                    // Stands in for a slow sensor read that overlaps with the switch going off.
+                    if sensor_samples.fetch_add(1, Ordering::SeqCst) == 0 {
+                        sensor_control.set_enabled(false);
+                    }
+                    SystemMetricsSnapshot::default()
+                },
+                |_| {},
+            );
+        });
+
+        wait_for(|| samples.load(Ordering::SeqCst) >= 1);
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(samples.load(Ordering::SeqCst), 1);
+        assert_eq!(storage.storage_info().unwrap().sample_count, 0);
     }
 
     #[test]
