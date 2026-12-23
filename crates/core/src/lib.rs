@@ -5,6 +5,7 @@ pub mod host_command;
 pub mod library;
 pub mod preferences;
 pub mod projects;
+mod server_entry;
 pub mod structured;
 
 use std::path::Path;
