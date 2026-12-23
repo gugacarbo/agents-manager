@@ -39,7 +39,7 @@ You can also download installers manually from
 ## Scope
 
 - **Agent configuration:** inspect, edit in place, and synchronize MCPs, Skills, Rules, and Settings
-  for Claude Code, Codex, and Antigravity, at global and project scope (SPEC-0001, SPEC-0004,
+  for Claude Code, Codex, and Antigravity, at global and project scope (SPEC-0001, SPEC-0002,
   SPEC-0023).
 - **Shared library:** an optional library, local or on an SSH host, with explicit, previewed
   synchronization to agents and scopes (SPEC-0003).

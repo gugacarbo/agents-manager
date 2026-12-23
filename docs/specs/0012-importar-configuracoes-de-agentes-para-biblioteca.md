@@ -15,7 +15,7 @@ design-ref: docs/UI-PLAN.md
 
 Permitir que o usuário descubra e importe em lote configurações já existentes dos agentes suportados
 (**Claude Code**, **Codex** e **Antigravity**) — nos escopos **Global**, **Projetos registrados** e
-**Ambientes SSH conectados** — diretamente para a biblioteca compartilhada (`library/`), extraindo
+**Ambientes SSH cadastrados** — diretamente para a biblioteca compartilhada (`library/`), extraindo
 **servidores MCP um a um**, cobrindo todas as categorias (`MCPs`, `Skills`, `Rules`, `Settings`),
 com resolução de conflitos por item (`Pular`, `Sobrescrever`, `Renomear`), confirmação explícita de
 segredos literais e cópia isolada sem vincular os arquivos de origem ao sync. Além disso, estender o
@@ -28,8 +28,9 @@ específico ou todos.
 2. O backend chama `discover_library_import_candidates()`, varrendo:
    - Configurações **Globais** locais de Claude Code, Codex e Antigravity;
    - Configurações de todos os **Projetos registrados** disponíveis localmente;
-   - Configurações globais (MCPs, Settings, Rules e Skills) de todos os **Ambientes SSH atualmente
-     conectados** em `RemoteState`, em modo estritamente somente-leitura e sem seguir symlinks.
+   - Configurações globais (MCPs, Settings, Rules e Skills) de todos os **Ambientes SSH
+     cadastrados** (`ssh_registry`), em modo estritamente somente-leitura e sem seguir symlinks. Um
+     ambiente inacessível gera um aviso e não interrompe a descoberta dos demais.
 3. Para arquivos da categoria `mcps` (e `config.toml` do Codex que contenha `[mcp_servers]`), cada
    servidor MCP individual vira um candidato próprio normalizado como
    `{"mcpServers": {"<nome>": { ... }}}`.
@@ -96,19 +97,19 @@ específico ou todos.
 
 ## Edge cases
 
-| #   | WHEN ⟨trigger⟩                                                                                     | THE SYSTEM SHALL ⟨response⟩                                                                                                        |
-| --- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Um arquivo MCP (JSON ou TOML do Codex) define múltiplos servidores em `mcpServers` / `mcp_servers` | Gerar um `LibraryImportCandidate` individual por servidor, normalizado como `{"mcpServers": {"<nome>": { ... }}}`                  |
-| 2   | Um candidato tem o mesmo `category` e `slug` de um item já presente em `library/index.json`        | Marcar `conflictStatus: "existing"`, pré-selecionar ação segura `Skip` e permitir ao usuário escolher `Overwrite` ou `Rename`      |
-| 3   | Dois candidatos selecionados no mesmo lote resolvem para o mesmo `targetItemId` (ex.: 2 agentes)   | Sinalizar duplicata na UI e exigir renomear ou desmarcar um deles antes de concluir (ou reportar erro no duplicado no backend)     |
-| 4   | Um candidato selecionado contém segredos literais detectados (`hasLiteralSecrets === true`)        | Exibir badge `Contains secrets`, exigir confirmação explícita no resumo e retornar `SecretConfirmationRequired` se não confirmado  |
-| 5   | O usuário importa uma Skill local ou via SSH que possui arquivos auxiliares na pasta               | Copiar `SKILL.md` e os arquivos auxiliares para `library/skills/<slug>/` sem seguir symlinks e sem alterar o diretório de origem   |
-| 6   | Nenhum ambiente SSH está conectado durante `discover_library_import_candidates`                    | Descobrir normalmente todas as origens locais (`Global` + `Project`) sem falhar nem tentar abrir novas conexões SSH                |
-| 7   | Um item é importado com `conflictAction: "overwrite"`                                              | Substituir o conteúdo do item existente em `library/` mantendo `index.json` consistente e sem criar/remover vínculos de sync       |
-| 8   | Um item é importado com `conflictAction: "rename"` usando um novo nome válido                      | Criar um novo item em `library/` sob o novo slug sem alterar o item existente                                                      |
-| 9   | O usuário clica em `Promote to library` em um arquivo MCP com múltiplos servidores                 | Permitir escolher um servidor específico (`mcpServerName`) ou promover todos os servidores do arquivo                              |
-| 10  | Não há candidatos descobertos ou nenhum candidato corresponde aos filtros ativos na UI             | Renderizar estado vazio informativo no assistente mantendo o botão de importação desabilitado                                      |
-| 11  | Um arquivo de Regras contém blocos gerenciados (SPEC-0003), em importação ou `Promote to library`  | Importar só o texto fora dos blocos, sem os marcadores; ignorar o arquivo se nada restar e avisar se os marcadores forem inválidos |
+| #   | WHEN ⟨trigger⟩                                                                                     | THE SYSTEM SHALL ⟨response⟩                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Um arquivo MCP (JSON ou TOML do Codex) define múltiplos servidores em `mcpServers` / `mcp_servers` | Gerar um `LibraryImportCandidate` individual por servidor, normalizado como `{"mcpServers": {"<nome>": { ... }}}`                                     |
+| 2   | Um candidato tem o mesmo `category` e `slug` de um item já presente em `library/index.json`        | Marcar `conflictStatus: "existing"`, pré-selecionar ação segura `Skip` e permitir ao usuário escolher `Overwrite` ou `Rename`                         |
+| 3   | Dois candidatos selecionados no mesmo lote resolvem para o mesmo `targetItemId` (ex.: 2 agentes)   | Sinalizar duplicata na UI e exigir renomear ou desmarcar um deles antes de concluir (ou reportar erro no duplicado no backend)                        |
+| 4   | Um candidato selecionado contém segredos literais detectados (`hasLiteralSecrets === true`)        | Exibir badge `Contains secrets`, exigir confirmação explícita no resumo e retornar `SecretConfirmationRequired` se não confirmado                     |
+| 5   | O usuário importa uma Skill local ou via SSH que possui arquivos auxiliares na pasta               | Copiar `SKILL.md` e os arquivos auxiliares para `library/skills/<slug>/` sem seguir symlinks e sem alterar o diretório de origem                      |
+| 6   | Um ambiente SSH cadastrado está inacessível durante `discover_library_import_candidates`           | Descobrir normalmente as origens locais (`Global` + `Project`) e os demais ambientes, registrando um aviso para o inacessível sem falhar a descoberta |
+| 7   | Um item é importado com `conflictAction: "overwrite"`                                              | Substituir o conteúdo do item existente em `library/` mantendo `index.json` consistente e sem criar/remover vínculos de sync                          |
+| 8   | Um item é importado com `conflictAction: "rename"` usando um novo nome válido                      | Criar um novo item em `library/` sob o novo slug sem alterar o item existente                                                                         |
+| 9   | O usuário clica em `Promote to library` em um arquivo MCP com múltiplos servidores                 | Permitir escolher um servidor específico (`mcpServerName`) ou promover todos os servidores do arquivo                                                 |
+| 10  | Não há candidatos descobertos ou nenhum candidato corresponde aos filtros ativos na UI             | Renderizar estado vazio informativo no assistente mantendo o botão de importação desabilitado                                                         |
+| 11  | Um arquivo de Regras contém blocos gerenciados (SPEC-0003), em importação ou `Promote to library`  | Importar só o texto fora dos blocos, sem os marcadores; ignorar o arquivo se nada restar e avisar se os marcadores forem inválidos                    |
 
 ## Open questions
 
@@ -131,7 +132,7 @@ python3 scripts/docs-check          # exit 0 — integridade CASA
 ## Human review
 
 - Abrir a tela `Library` no app desktop (`bun run dev`), clicar em `Import from agents`, filtrar por
-  categoria/agente/origem, importar MCPs individuais e uma Skill (incluindo via SSH conectado se
+  categoria/agente/origem, importar MCPs individuais e uma Skill (incluindo via SSH cadastrado se
   disponível) e validar que os arquivos de origem permanecem intocados e que o sync posterior faz
   deep-merge corretamente.
 

@@ -73,11 +73,12 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   (validação estruturada, segredos no editor, tema). Imports não-tipo de `src/bindings/` e `invoke`
   direto de `@tauri-apps/api/core` só são permitidos dentro de `src/lib/ipc/`.
 - `src/features/*` organiza cada domínio de tela (`agents`, `ai-models`, `app-settings`,
-  `claude-accounts`, `codex-accounts`, `coding-plans`, `configs`, `diff`, `environments`, `library`,
-  `mcps`, `meta-accounts`, `openrouter-accounts`, `platon-accounts`, `projects`, `system-monitor`)
-  atrás de barrel exports em `index.ts`. Importar arquivos internos de outra feature é proibido.
-  (`library` suporta uma única fonte configurável Local ou SSH em `library-source.json`, mantendo
-  `sync-state.json` e backups locais da máquina isolados no `data_dir()` XDG.)
+  `claude-accounts`, `codex-accounts`, `coding-plans`, `configs`, `diff`, `environments`,
+  `favorite-accounts`, `library`, `mcps`, `meta-accounts`, `openrouter-accounts`, `platon-accounts`,
+  `projects`, `system-monitor`) atrás de barrel exports em `index.ts`. Importar arquivos internos de
+  outra feature é proibido. (`library` suporta uma única fonte configurável Local ou SSH em
+  `library-source.json`, mantendo `sync-state.json` e backups locais da máquina isolados no
+  `data_dir()` XDG.)
 - `src/components/` reúne componentes compartilhados em quatro pastas: `ui/` (primitivas shadcn,
   geradas pelo CLI), `patterns/` (composições como `PageShell`, `ActionToolbar` e `SectionCard`),
   `shell/` (barra de título, tema, bandeja, atualização, preferências e marca) e `widgets/`
@@ -155,17 +156,20 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   `src/components/` e `src/features/`, exceto `ui/`, testes e stories), `check-style-drift.ts` (sem
   `style={{...}}`, classes arbitrárias Tailwind ou `<button>` nativo em `src/features/`,
   `src/components/patterns/`, componentes em `src/components/shell/` e `src/components/widgets/` e
-  `src/router.tsx`), `check-raw-colors.ts` (bloqueia paleta crua do Tailwind, hexadecimais e funções
-  de cor CSS fora de allowlists), `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)`
-  e propriedades customizadas inline fora do design system), `check-css-files.ts` (garante
-  `src/index.css` como stylesheet única e proíbe `<style>` fora de `src/components/ui/`),
-  `check-ui-conventions.ts` (Copy Budget de até 110 caracteres em `description` de `<PageShell>` e
-  bloqueio de `max-w-*` em `<PageShell>` ou overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas
-  baseadas em `PageShell`), `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes
-  compartilhados), `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige
-  `tableFeatures(...)` no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens
-  obrigatórios, paridade `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora
-  dos blocos de tema em `src/index.css`).
+  `src/router.tsx`), `check-capabilities.ts` (allowlist das permissões Tauri concedidas e uma janela
+  por arquivo de capability), `check-i18n-conventions.ts` (copy visível fora dos catálogos, chaves
+  `t(...)` ausentes em `en` e divergência entre `en` e `pt-BR`, SPEC-0020), `check-raw-colors.ts`
+  (bloqueia paleta crua do Tailwind, hexadecimais e funções de cor CSS fora de allowlists),
+  `check-css-var-usage.ts` (bloqueia `var(--...)`, sintaxe `-(...)` e propriedades customizadas
+  inline fora do design system), `check-css-files.ts` (garante `src/index.css` como stylesheet única
+  e proíbe `<style>` fora de `src/components/ui/`), `check-ui-conventions.ts` (Copy Budget de até
+  110 caracteres em `description` de `<PageShell>` e bloqueio de `max-w-*` em `<PageShell>` ou
+  overrides `h-10`/`h-11`/`h-12` em `<Button>` nas telas baseadas em `PageShell`),
+  `check-story-coverage.ts` (exige `.stories.tsx` irmã em componentes compartilhados),
+  `check-tanstack-conventions.ts` (bloqueia APIs depreciadas de Query e exige `tableFeatures(...)`
+  no topo do módulo) e `check-design-system.ts` (máximo de 180 linhas, tokens obrigatórios, paridade
+  `:root`/`.dark`, integridade de `@theme inline` e zero cores literais fora dos blocos de tema em
+  `src/index.css`).
 - `check-rust-file-size.ts` limita arquivos `.rs` de `crates/` e `src-tauri/src/` (exceto `tests/`)
   a 600 linhas; arquivos legados ficam em `RUST_SIZE_BASELINE` como teto que só pode diminuir (nunca
   adicione entradas). Os guards compartilham `scripts/guards/lib.ts` (`ROOT`, `walkFiles`,
@@ -174,10 +178,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   ignorados com aviso se a ferramenta não estiver instalada) e o `tsconfig.json` usa
   `noUncheckedIndexedAccess`.
 - `scripts/` se divide em `guards/` (guardrails), `ci/` (`validate.ts` e os hooks `pre-commit` e
-  `pre-push` invocados pelo Husky), `release/` (`compute-release.ts`) e `tools/`
-  (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA (`docs-check`, `docs-reserve`,
-  `casa-update-check`), `install-smoke.sh` e `claude-hooks/`. Saídas geradas (build do Vite,
-  Storybook, coverage e Playwright) vão para `.artifacts/`, ignorada pelo git, e
-  `src-tauri/tauri.conf.json` aponta `frontendDist` para `.artifacts/dist`.
+  `pre-push` invocados pelo Husky), `release/` (`compute-release.ts` para SemVer,
+  `updater-pubkey.ts` para a chave pública do updater, `resolve-release.sh` e `tauri-bundle-only.sh`
+  no workflow de release) e `tools/` (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA
+  (`docs-check`, `docs-reserve`, `casa-update-check`), `install-smoke.sh` e `claude-hooks/`. Saídas
+  geradas (build do Vite, Storybook, coverage e Playwright) vão para `.artifacts/`, ignorada pelo
+  git, e `src-tauri/tauri.conf.json` aponta `frontendDist` para `.artifacts/dist`.
 - `bun run check` complementa os guardrails com Biome (`biome.json`: máximo de 400 linhas fora de
   testes e `noConsole`), `tsc --noEmit`, `cargo fmt --all -- --check` e `cargo clippy`.

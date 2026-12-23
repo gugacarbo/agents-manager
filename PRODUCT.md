@@ -63,12 +63,13 @@ a hosted service.
   saved with a preview, and removed from one agent without deleting its library copy. See SPEC-0023.
 - **Shared library and synchronization:** promotes or imports configuration items into a local
   library, previews destination diffs, and synchronizes items to agents and scopes. MCPs and
-  Settings merge structurally (JSON and TOML); Skills and Rules copy by default and support explicit
-  symlink opt-in. Sync state, drift, broken links, and per-destination results are surfaced in the
-  UI.
-- **SSH environments:** registers remote environments and exposes read-only discovery plus reviewed
-  editing of supported remote configuration files. The library source can also point to a remote
-  environment.
+  Settings merge structurally (JSON and TOML); Skills copy by default and support explicit symlink
+  opt-in. Rules are written as marked blocks inside the agent's file (`CLAUDE.md` or `AGENTS.md`),
+  so text the user keeps outside those blocks is preserved (ADR-0023). Sync state, drift, broken
+  links, and per-destination results are surfaced in the UI.
+- **SSH environments:** registers remote environments and exposes read-only discovery of their
+  configuration files. The shared library can use a remote environment as its source, with reviewed
+  writes. The in-place remote editor was removed (SPEC-0005 is deprecated).
 - **Accounts and quotas:** manages isolated accounts and quota windows for Claude Desktop and Codex,
   plus coding-plan providers (Platon, Meta, and OpenRouter). Claude Desktop includes profile/session
   switching and chat import; provider credentials are stored outside the rendered configuration.
