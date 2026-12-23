@@ -42,6 +42,17 @@ impl ClaudeDesktopSwitcher {
         Ok(())
     }
 
+    /// [`Self::ensure_desktop_quit`] ahead of a mutation: nothing has been
+    /// written yet, so a failure aborts without restoring anything.
+    pub(super) fn requit_desktop(
+        &self,
+        launch: &DesktopLaunch,
+        fallback_exe: Option<&Path>,
+    ) -> Result<(), SwitcherError> {
+        let closed = self.ensure_desktop_quit();
+        self.relaunch_on_err(launch, fallback_exe, closed)
+    }
+
     /// Relaunches Desktop when a step after a successful quit fails, so an
     /// aborted switch does not leave Desktop closed.
     pub(super) fn relaunch_on_err<T>(

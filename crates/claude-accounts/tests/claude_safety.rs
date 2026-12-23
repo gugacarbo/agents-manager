@@ -4,11 +4,15 @@
 
 mod support;
 
+use agents_manager_claude_accounts::desktop::{
+    DesktopLaunch, DesktopProcessController, ProcessError,
+};
 use agents_manager_claude_accounts::snapshots::{save_profile_for, snapshot_account};
 use agents_manager_claude_accounts::source::SourceError;
-use agents_manager_claude_accounts::switcher::SwitcherError;
+use agents_manager_claude_accounts::switcher::{ClaudeDesktopSwitcher, SwitcherError};
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use support::{Env, TOKEN_A, config_of, write_file};
@@ -164,4 +168,51 @@ fn a_slow_quota_refresh_does_not_block_a_switch_or_undo_a_removal() {
     assert_eq!(*outcome.lock().unwrap(), Some((Ok(()), Ok(()))));
     assert_eq!(view.active_account_id.as_deref(), Some("acc-b"));
     assert!(view.accounts.iter().all(|a| a.uuid != "acc-c"));
+}
+
+/// Desktop is reopened after the first quit, writes, and cannot be quit again.
+#[derive(Default)]
+struct Reopened {
+    quits: std::sync::atomic::AtomicUsize,
+    cookies: std::path::PathBuf,
+}
+
+impl DesktopProcessController for Reopened {
+    fn is_running(&self) -> bool {
+        true
+    }
+    fn restart_launch(&self) -> DesktopLaunch {
+        DesktopLaunch::default()
+    }
+    fn quit(&self) -> Result<(), ProcessError> {
+        if self.quits.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(());
+        }
+        fs::write(&self.cookies, b"written-by-running-desktop").unwrap();
+        Err(ProcessError::QuitTimeout)
+    }
+    fn start(&self, _: Option<&Path>, _: &[String]) -> Result<(), ProcessError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn nothing_is_restored_over_a_desktop_that_was_reopened() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    let switcher = ClaudeDesktopSwitcher::new(
+        env.store.clone(),
+        env.desktop.clone(),
+        Arc::new(Reopened {
+            cookies: env.desktop.cookie_files()[0].clone(),
+            ..Reopened::default()
+        }),
+        env.api.clone(),
+        Arc::new(support::NoSsh),
+    );
+
+    assert_eq!(
+        switcher.switch_account("acc-b").unwrap_err(),
+        SwitcherError::DesktopQuitFailed
+    );
+    assert_eq!(env.cookies(), "written-by-running-desktop");
 }
