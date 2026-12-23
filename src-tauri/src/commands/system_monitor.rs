@@ -24,9 +24,11 @@ async fn blocking<T: Send + 'static>(
 #[specta::specta]
 pub async fn get_system_metrics(
     state: State<'_, Arc<SystemMonitorState>>,
+    control: State<'_, Arc<RecorderControl>>,
 ) -> Result<SystemMetricsSnapshot, String> {
     let state = Arc::clone(&state);
-    blocking(move || state.read()).await
+    let control = Arc::clone(&control);
+    blocking(move || switch::live_snapshot(&control, || state.read())).await
 }
 
 /// Returns historical system telemetry samples within `range_secs`, downsampled to `max_points`.
