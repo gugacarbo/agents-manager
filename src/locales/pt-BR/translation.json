@@ -1298,7 +1298,8 @@
 				"1h": "1h",
 				"6h": "6h",
 				"24h": "24h",
-				"7d": "7d"
+				"7d": "7d",
+				"30d": "30d"
 			},
 			"loading": "Carregando histórico de telemetria…",
 			"errorTitle": "Não foi possível carregar o histórico",
@@ -1315,6 +1316,8 @@
 			"powerTitle": "Consumo de energia",
 			"download": "Download",
 			"currentValue": "{{label}}: {{value}}",
+			"peakOf": "Pico de {{label}}",
+			"peakHint": "Linhas pontilhadas: maior leitura de cada intervalo",
 			"maxInRange": "Máx.: {{value}}",
 			"upload": "Upload",
 			"read": "Leitura",

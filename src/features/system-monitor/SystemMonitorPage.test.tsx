@@ -268,6 +268,52 @@ describe("SystemMonitorPage", () => {
 		});
 	});
 
+	it("offers 30 days only when the retention covers it", async () => {
+		renderPage();
+		await screen.findByRole("button", { name: "7d" });
+		expect(screen.queryByRole("button", { name: "30d" })).toBeNull();
+		cleanup();
+
+		const { fetchHistory } = renderPage({
+			fetchStorageInfo: vi
+				.fn()
+				.mockResolvedValue({ ...DEFAULT_STORAGE, retentionDays: 30 }),
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "30d" }));
+		await waitFor(() =>
+			expect(fetchHistory).toHaveBeenCalledWith(2_592_000, 180),
+		);
+	});
+
+	it("shows peaks where the history is summarized", async () => {
+		const point = {
+			...BASE_POINT,
+			peaks: {
+				cpuPercent: 97,
+				ramPercent: null,
+				swapPercent: null,
+				gpuPercent: null,
+				gpuTempCelsius: null,
+				netRxBytesPerSec: null,
+				netTxBytesPerSec: null,
+				storagePercent: null,
+				storageReadBytesPerSec: null,
+				storageWriteBytesPerSec: null,
+				powerWatts: null,
+			},
+		};
+		renderPage({
+			fetchHistory: vi
+				.fn()
+				.mockResolvedValue({ points: [point], rangeSecs: 900 }),
+		});
+
+		expect(await screen.findByText(/97/)).toBeInTheDocument();
+		expect(
+			screen.getByText("Dotted lines: highest reading in each interval"),
+		).toBeInTheDocument();
+	});
+
 	it("updates retention when selecting a different retention period", async () => {
 		const updateRetention = vi.fn(async (retentionDays: number) => ({
 			...DEFAULT_STORAGE,

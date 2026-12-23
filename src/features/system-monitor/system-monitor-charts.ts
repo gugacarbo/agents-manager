@@ -1,5 +1,8 @@
 import type { TFunction } from "i18next";
-import type { SystemMetricsHistoryPoint } from "@/lib/ipc/system-monitor-schema";
+import type {
+	SystemMetricsHistoryPeaks,
+	SystemMetricsHistoryPoint,
+} from "@/lib/ipc/system-monitor-schema";
 import {
 	formatPercent,
 	formatRate,
@@ -14,11 +17,32 @@ export const TIME_RANGES = [
 	{ key: "6h", secs: 21_600, labelKey: "systemMonitor.page.ranges.6h" },
 	{ key: "24h", secs: 86_400, labelKey: "systemMonitor.page.ranges.24h" },
 	{ key: "7d", secs: 604_800, labelKey: "systemMonitor.page.ranges.7d" },
+	{ key: "30d", secs: 2_592_000, labelKey: "systemMonitor.page.ranges.30d" },
 ] as const;
 
 export const DEFAULT_RANGE_SECS = 900;
 export const MAX_CHART_POINTS = 180;
 export const RETENTION_OPTIONS = [1, 7, 30] as const;
+
+export const WEEK_RANGE_SECS = 604_800;
+
+/** Ranges longer than a week are offered only when the retention covers them. */
+export function isRangeAvailable(
+	rangeSecs: number,
+	retentionDays: number | undefined,
+): boolean {
+	return (
+		rangeSecs <= WEEK_RANGE_SECS || rangeSecs <= (retentionDays ?? 0) * 86_400
+	);
+}
+
+/** Highest reading behind a point, or `null` when the point is a single sample. */
+export function peakOf(
+	point: SystemMetricsHistoryPoint,
+	key: keyof SystemMetricsHistoryPoint,
+): number | null {
+	return point.peaks?.[key as keyof SystemMetricsHistoryPeaks] ?? null;
+}
 
 export interface SystemMonitorChartDefinition {
 	id: string;
@@ -48,7 +72,7 @@ export function maxNumeric(
 ): number | null {
 	let max: number | null = null;
 	for (const point of points) {
-		const value = point[key];
+		const value = peakOf(point, key) ?? point[key];
 		if (
 			typeof value === "number" &&
 			Number.isFinite(value) &&

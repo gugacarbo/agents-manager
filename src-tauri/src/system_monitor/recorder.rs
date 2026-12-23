@@ -95,14 +95,14 @@ impl RecorderControl {
 }
 
 /// Retention clock plus the boot-time baseline used to advance it.
-struct RetentionClock {
-    retention_ms: i64,
+pub(super) struct RetentionClock {
+    pub(super) retention_ms: i64,
     last_boot: Option<Duration>,
     last_tick: Instant,
 }
 
 impl RetentionClock {
-    fn start(clock_ms: i64) -> Self {
+    pub(super) fn start(clock_ms: i64) -> Self {
         Self {
             retention_ms: clock_ms,
             last_boot: since_boot(),
@@ -126,7 +126,7 @@ impl RetentionClock {
     }
 
     /// Time spent with the switch off counts too, so retention keeps following real time.
-    fn advance(&mut self, wall_ms: i64) {
+    pub(super) fn advance(&mut self, wall_ms: i64) {
         let boot = since_boot();
         let elapsed = match (boot, self.last_boot) {
             (Some(boot), Some(last)) => boot.saturating_sub(last),
@@ -140,6 +140,7 @@ impl RetentionClock {
 
 /// Starts the recorder thread. It runs for the life of the process and follows `control`.
 pub fn spawn(storage: Arc<SystemMonitorStorage>, control: Arc<RecorderControl>) {
+    super::summary::spawn(Arc::clone(&storage));
     let _ = std::thread::Builder::new()
         .name("system-monitor-recorder".into())
         .spawn(move || {
