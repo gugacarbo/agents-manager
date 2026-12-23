@@ -24,6 +24,8 @@ use agents_manager_claude_accounts::switcher::SwitcherStateView;
 use crate::preferences_state::PreferencesState;
 
 mod sync;
+mod window_events;
+pub use window_events::handle_window_event;
 
 #[cfg(all(unix, not(target_os = "linux")))]
 use crate::tray_icon::{
@@ -688,6 +690,7 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             Arc::clone(&toggle_cb),
             Arc::clone(&open_main_cb),
         );
+        window_events::track_primary_tray(handle.clone());
         if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
             *guard = Some(TrayController::new(
                 PrimaryTrayTarget(handle.clone()),
@@ -1809,53 +1812,6 @@ fn write_dev_desktop_entry_in(
         std::fs::write(&desktop_path, desktop_content)?;
     }
     Ok(())
-}
-
-/// Intercepts `main` close requests to hide to tray and auto-hides `tray-menu` on blur.
-pub fn handle_window_event<R: tauri::Runtime>(
-    window: &tauri::Window<R>,
-    event: &tauri::WindowEvent,
-) {
-    if window.label() == "main"
-        && let tauri::WindowEvent::CloseRequested { api, .. } = event
-    {
-        if window.state::<PreferencesState>().minimize_to_tray() {
-            api.prevent_close();
-            let _ = window.hide();
-        } else {
-            // Without minimize-to-tray, closing the main window must exit:
-            // destroy the (always prevent-close) tray popover so no window
-            // keeps the process alive with only a tray icon.
-            use tauri::Manager as _;
-            if let Some(tray_window) = window.app_handle().get_webview_window(TRAY_MENU_LABEL) {
-                let _ = tray_window.destroy();
-            }
-        }
-        return;
-    }
-
-    if window.label() == TRAY_MENU_LABEL {
-        match event {
-            tauri::WindowEvent::Moved(pos) => {
-                if !recently_programmatically_moved() && window.is_visible().unwrap_or(false) {
-                    save_pinned_tray_pos((pos.x, pos.y));
-                }
-            }
-            tauri::WindowEvent::Focused(false) => {
-                use tauri::Emitter;
-
-                record_tray_blur_hide();
-                let _ = window.emit("tray-menu-pointer-leave", ());
-                let _ = window.hide();
-            }
-            tauri::WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                record_tray_blur_hide();
-                let _ = window.hide();
-            }
-            _ => {}
-        }
-    }
 }
 
 #[cfg(test)]
