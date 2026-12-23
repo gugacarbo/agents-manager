@@ -906,6 +906,9 @@ pub(super) struct TrayController {
     extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
     extra_weekly_bottlenecks: HashMap<String, bool>,
+    /// Fingerprint of the inputs last rendered for each extra icon; unchanged icons are not redrawn.
+    #[cfg(target_os = "linux")]
+    extra_fingerprints: HashMap<String, u64>,
     #[cfg(target_os = "linux")]
     monitor_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
@@ -948,6 +951,7 @@ impl TrayController {
             gauge_thresholds: load_tray_icons_config().gauge_thresholds,
             extra_handles: Vec::new(),
             extra_weekly_bottlenecks: HashMap::new(),
+            extra_fingerprints: HashMap::new(),
             monitor_handles: Vec::new(),
             monitor_snapshot: crate::system_monitor::SystemMetricsSnapshot::default(),
             toggle_cb,
@@ -1168,6 +1172,7 @@ impl TrayController {
                 handle.shutdown();
             }
             self.extra_weekly_bottlenecks.clear();
+            self.extra_fingerprints.clear();
             return;
         }
 
@@ -1191,30 +1196,49 @@ impl TrayController {
             next_bottlenecks.insert(entry.key.clone(), bottleneck);
             let palette =
                 crate::tray_accounts::palette_for_key(&self.gauge_palettes, &entry.key).cloned();
-            let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
+            let fingerprint = fingerprint_of(&(
                 &entry.snapshot,
                 bottleneck,
                 palette.as_ref(),
-                self.quota_thresholds(),
+                self.gauge_thresholds.as_ref(),
+                &entry.tooltip,
             ));
+            let unchanged = self.extra_fingerprints.get(&entry.key) == Some(&fingerprint);
             if let Some(handle) = existing.remove(&entry.key) {
-                handle.update(icons, entry.tooltip);
-                self.extra_handles.push((entry.key, handle));
+                if !unchanged {
+                    let icons = render_extra_icons(
+                        &entry.snapshot,
+                        bottleneck,
+                        palette.as_ref(),
+                        self.quota_thresholds(),
+                    );
+                    handle.update(icons, entry.tooltip.clone());
+                }
+                self.extra_handles.push((entry.key.clone(), handle));
             } else {
+                let icons = render_extra_icons(
+                    &entry.snapshot,
+                    bottleneck,
+                    palette.as_ref(),
+                    self.quota_thresholds(),
+                );
                 let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
                 let handle = crate::sni_tray::SniTrayHandle::spawn_named(
                     crate::tray_accounts::sni_id_for_account_key(&entry.key),
                     format!("Agents Manager — {}", entry.label),
                     seq.to_string(),
                     icons,
-                    entry.tooltip,
+                    entry.tooltip.clone(),
                     Arc::clone(&self.toggle_cb),
                     Arc::clone(&self.open_main_cb),
                 );
-                self.extra_handles.push((entry.key, handle));
+                self.extra_handles.push((entry.key.clone(), handle));
             }
+            self.extra_fingerprints.insert(entry.key, fingerprint);
         }
         self.extra_weekly_bottlenecks = next_bottlenecks;
+        self.extra_fingerprints
+            .retain(|key, _| self.extra_weekly_bottlenecks.contains_key(key));
 
         for (_, stale) in existing {
             stale.shutdown();
@@ -1258,6 +1282,26 @@ impl TrayController {
             stale.shutdown();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn render_extra_icons(
+    snapshot: &TrayUsageSnapshot,
+    bottleneck: bool,
+    palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+    thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
+) -> Vec<crate::sni_tray::ArgbIcon> {
+    crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
+        snapshot, bottleneck, palette, thresholds,
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn fingerprint_of<T: std::fmt::Debug>(value: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{value:?}").hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(unix)]
