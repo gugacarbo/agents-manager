@@ -36,6 +36,24 @@ Downloads are checked against the release signature when
 You can also download installers manually from
 [GitHub Releases](https://github.com/gugacarbo/agents-manager/releases).
 
+## Scope
+
+- **Agent configuration:** inspect, edit in place, and synchronize MCPs, Skills, Rules, and Settings
+  for Claude Code, Codex, and Antigravity, at global and project scope, locally and over SSH
+  (SPEC-0001, SPEC-0004, SPEC-0023).
+- **Shared library:** an optional local library with explicit, previewed synchronization to agents
+  and scopes (SPEC-0003).
+- **Accounts and quotas:** isolated Claude Code and Claude Desktop accounts, Codex accounts, and
+  coding-plan providers (Platon, Meta, and OpenRouter), with quota windows in the app, the sidebar,
+  and the tray (SPEC-0013, SPEC-0016 to SPEC-0018, SPEC-0025).
+- **AI models catalogue:** browse and compare Artificial Analysis models with a key you provide
+  (SPEC-0024).
+- **System monitor:** CPU, RAM, swap, GPU, network, storage, and power in the sidebar, with local
+  SQLite history (SPEC-0021, SPEC-0022).
+
+Account switching for Claude Desktop, and the proposed Meta quota reads (ADR-0022), are still under
+specification; see `docs/specs/` and `docs/adr/`.
+
 ## Scope & Architecture
 
 - **Desktop & IPC (`src-tauri/`)**: Tauri v2 host, window capabilities, and end-to-end TypeScript

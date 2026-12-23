@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-10
 builds-on: [ADR-0020]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src/lib/i18n/i18n.ts, src/lib/i18n/index.ts, src/@types/i18next.d.ts, src/locales/en/translation.json, src/locales/pt-BR/translation.json, src/features/app-settings/LanguageSetting.tsx]
 ---
 
 # Internacionalizar a interface React com inglês e português brasileiro

@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-04
 builds-on: [ADR-0018, SPEC-0015, SPEC-0016]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src-tauri/src/platon_accounts.rs, src-tauri/src/platon_accounts/usage_parse.rs, src-tauri/src/commands/platon_accounts.rs, src/features/platon-accounts/PlatonAccountsSection.tsx, src/features/platon-accounts/PlatonUsageBudgets.tsx]
 ---
 
 # Monitorar consumo e limites da Platon em Coding plans

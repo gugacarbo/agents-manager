@@ -281,6 +281,16 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0022",
+    "path": "docs/adr/0022-ler-cotas-meta-por-endpoint-sem-contrato-publico.md",
+    "layer": "adr",
+    "title": "Ler cotas Meta por endpoint sem contrato público",
+    "status": "proposed",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
@@ -294,7 +304,16 @@
       "ADR-0005"
     ],
     "superseded-by": null,
-    "implemented-by": [],
+    "implemented-by": [
+      "src-tauri/src/commands/configs.rs",
+      "crates/core/src/config.rs",
+      "crates/core/src/structured.rs",
+      "crates/adapters/src/claude_code.rs",
+      "crates/adapters/src/codex.rs",
+      "crates/adapters/src/antigravity.rs",
+      "src/features/configs/AgentConfigsPage.tsx",
+      "src/features/configs/StructuredEditor.tsx"
+    ],
     "design-ref": "docs/UI-PLAN.md"
   },
   {
@@ -342,7 +361,14 @@
       "ADR-0017"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "crates/remote/src/ssh.rs",
+      "crates/remote/src/ssh_aliases.rs",
+      "src-tauri/src/commands/ssh.rs",
+      "src/features/environments/ConnectionForm.tsx",
+      "src/features/environments/RemoteInventoryPanel.tsx",
+      "src/features/environments/index.ts"
+    ]
   },
   {
     "id": "SPEC-0005",
@@ -466,7 +492,14 @@
       "ADR-0015"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src-tauri/src/codex_accounts.rs",
+      "src-tauri/src/codex_accounts/quota.rs",
+      "src-tauri/src/codex_accounts/refresh.rs",
+      "src-tauri/src/commands/codex_accounts.rs",
+      "src/features/codex-accounts/CodexAccountsSection.tsx",
+      "src/features/codex-accounts/use-codex-accounts.ts"
+    ]
   },
   {
     "id": "SPEC-0014",
@@ -476,7 +509,11 @@
     "status": "accepted",
     "builds-on": [],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src/components/shell/AppPreferencesMenu.tsx",
+      "src/features/app-settings/SettingsNavigation.tsx",
+      "src/features/app-settings/index.ts"
+    ]
   },
   {
     "id": "SPEC-0015",
@@ -488,7 +525,12 @@
       "ADR-0001"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src/features/app-settings/QuotaDisplaySetting.tsx",
+      "src/lib/hooks/quota-display.ts",
+      "src/lib/hooks/quota-gauge-colors.ts",
+      "src-tauri/src/commands/preferences.rs"
+    ]
   },
   {
     "id": "SPEC-0016",
@@ -501,7 +543,12 @@
       "ADR-0015"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src/features/coding-plans/CodingPlansPage.tsx",
+      "src/features/coding-plans/use-coding-plans-page.ts",
+      "src/lib/hooks/provider-account-queries.ts",
+      "src/features/coding-plans/index.ts"
+    ]
   },
   {
     "id": "SPEC-0017",
@@ -515,7 +562,13 @@
       "SPEC-0016"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src-tauri/src/platon_accounts.rs",
+      "src-tauri/src/platon_accounts/usage_parse.rs",
+      "src-tauri/src/commands/platon_accounts.rs",
+      "src/features/platon-accounts/PlatonAccountsSection.tsx",
+      "src/features/platon-accounts/PlatonUsageBudgets.tsx"
+    ]
   },
   {
     "id": "SPEC-0018",
@@ -529,7 +582,13 @@
       "SPEC-0017"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src-tauri/src/meta_accounts.rs",
+      "src-tauri/src/meta_accounts/refresh.rs",
+      "src-tauri/src/commands/meta_accounts.rs",
+      "src/features/meta-accounts/MetaAccountDialog.tsx",
+      "src/features/meta-accounts/MetaAccountsSection.tsx"
+    ]
   },
   {
     "id": "SPEC-0019",
@@ -554,7 +613,14 @@
       "ADR-0020"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src/lib/i18n/i18n.ts",
+      "src/lib/i18n/index.ts",
+      "src/@types/i18next.d.ts",
+      "src/locales/en/translation.json",
+      "src/locales/pt-BR/translation.json",
+      "src/features/app-settings/LanguageSetting.tsx"
+    ]
   },
   {
     "id": "SPEC-0021",
@@ -587,6 +653,71 @@
     "implemented-by": [
       "src-tauri/src/system_monitor",
       "src/features/system-monitor"
+    ]
+  },
+  {
+    "id": "SPEC-0023",
+    "path": "docs/specs/0023-gerenciar-mcps-globais-e-por-projeto.md",
+    "layer": "specs",
+    "title": "Gerenciar MCPs globais e por projeto",
+    "status": "draft",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": [
+      "crates/core/src/library/mcp_translate.rs",
+      "crates/core/src/structured.rs",
+      "crates/core/src/server_entry.rs",
+      "crates/core/src/projects.rs",
+      "crates/adapters/src/claude_code.rs",
+      "crates/adapters/src/codex.rs",
+      "crates/adapters/src/antigravity.rs",
+      "src-tauri/src/commands/library.rs",
+      "src/features/mcps/McpsPage.tsx",
+      "src/features/mcps/ProjectMcps.tsx",
+      "src/features/mcps/mcp-deny.ts",
+      "src/features/mcps/project-mcp-plan.ts",
+      "src/features/mcps/mcp-save-files.ts"
+    ]
+  },
+  {
+    "id": "SPEC-0024",
+    "path": "docs/specs/0024-catalogo-de-modelos-de-ia.md",
+    "layer": "specs",
+    "title": "Catálogo de modelos de IA",
+    "status": "draft",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": [
+      "src-tauri/src/commands/ai_models.rs",
+      "src-tauri/src/secret_store.rs",
+      "src/features/ai-models/AiModelsPage.tsx",
+      "src/features/ai-models/model-families.ts",
+      "src/features/ai-models/model-metrics.ts",
+      "src/features/ai-models/model-providers.ts",
+      "src/features/ai-models/ModelComparison.tsx",
+      "src/features/app-settings/AiModelsSetting.tsx",
+      "src/lib/ipc/ai-models.ts",
+      "src/router.tsx"
+    ]
+  },
+  {
+    "id": "SPEC-0025",
+    "path": "docs/specs/0025-contas-openrouter.md",
+    "layer": "specs",
+    "title": "Contas OpenRouter",
+    "status": "draft",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": [
+      "src-tauri/src/openrouter_accounts.rs",
+      "src-tauri/src/openrouter_accounts/parse.rs",
+      "src-tauri/src/openrouter_accounts/quota_icon.rs",
+      "src-tauri/src/commands/openrouter_accounts.rs",
+      "src-tauri/src/quota_freshness.rs",
+      "src/features/openrouter-accounts/OpenRouterAccountsSection.tsx",
+      "src/features/openrouter-accounts/OpenRouterAddDialog.tsx",
+      "src/features/openrouter-accounts/use-openrouter-accounts.ts",
+      "src/lib/ipc/openrouter-accounts-api.ts"
     ]
   }
 ]

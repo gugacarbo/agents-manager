@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-10
 builds-on: [SPEC-0015, SPEC-0016, SPEC-0017]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src-tauri/src/meta_accounts.rs, src-tauri/src/meta_accounts/refresh.rs, src-tauri/src/commands/meta_accounts.rs, src/features/meta-accounts/MetaAccountDialog.tsx, src/features/meta-accounts/MetaAccountsSection.tsx]
 ---
 
 # Cadastrar e monitorar contas Meta em Coding plans

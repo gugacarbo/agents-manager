@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-03
 builds-on: []
-implemented-by: []
+# prettier-ignore
+implemented-by: [src/components/shell/AppPreferencesMenu.tsx, src/features/app-settings/SettingsNavigation.tsx, src/features/app-settings/index.ts]
 ---
 
 # Diálogo de configurações do app
