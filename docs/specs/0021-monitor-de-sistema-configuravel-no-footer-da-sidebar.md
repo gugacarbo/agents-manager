@@ -2,7 +2,13 @@
 status: accepted
 date: 2026-12-15
 builds-on: [ADR-0001, ADR-0020]
-implemented-by: []
+implemented-by:
+  [
+    src-tauri/src/commands/system_monitor.rs,
+    src/components/shell/SidebarUsagePanel.tsx,
+    src/lib/hooks/system-monitor-preferences.ts,
+    src/lib/ipc/system-monitor.ts,
+  ]
 ---
 
 # Monitor de sistema configurável no footer da sidebar
