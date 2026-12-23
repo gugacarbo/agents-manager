@@ -732,8 +732,13 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
 
+    // Off the main thread: gsettings can be slow on GNOME and would delay the first paint.
     let initial_shortcut = app.state::<PreferencesState>().tray_shortcut();
-    let _ = crate::tray_shortcut::sync_tray_shortcut(initial_shortcut.as_deref());
+    let _ = std::thread::Builder::new()
+        .name("tray-shortcut-sync".to_owned())
+        .spawn(move || {
+            let _ = crate::tray_shortcut::sync_tray_shortcut(initial_shortcut.as_deref());
+        });
 
     #[cfg(not(target_os = "linux"))]
     {

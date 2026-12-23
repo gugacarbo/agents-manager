@@ -73,15 +73,49 @@ fn format_gsettings_strv(items: &[String]) -> String {
 }
 
 #[cfg(target_os = "linux")]
+const GSETTINGS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Runs `gsettings` and returns its stdout. A hung settings daemon cannot block the caller:
+/// the process is killed once `GSETTINGS_TIMEOUT` passes.
+#[cfg(target_os = "linux")]
 fn run_gsettings(args: &[&str]) -> Result<String, CoreError> {
-    let output = std::process::Command::new("gsettings")
+    use std::process::Stdio;
+
+    let mut command = std::process::Command::new("gsettings");
+    command
         .host_env()
         .args(args)
-        .output()
-        .map_err(|err| CoreError::IoError {
-            message: format!("failed to run gsettings: {err}"),
-        })?;
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|err| CoreError::IoError {
+        message: format!("failed to run gsettings: {err}"),
+    })?;
 
+    let deadline = std::time::Instant::now() + GSETTINGS_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(CoreError::IoError {
+                    message: "gsettings did not answer in time".to_owned(),
+                });
+            }
+            Err(err) => {
+                return Err(CoreError::IoError {
+                    message: format!("failed to wait for gsettings: {err}"),
+                });
+            }
+        }
+    }
+
+    let output = child.wait_with_output().map_err(|err| CoreError::IoError {
+        message: format!("failed to read gsettings output: {err}"),
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(CoreError::IoError {
