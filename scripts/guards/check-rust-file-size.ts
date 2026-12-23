@@ -11,10 +11,10 @@ export const MAX_RUST_FILE_LINES = 600;
  * ceiling; when it drops to the limit or below, delete the entry. Never add new entries.
  */
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
-	"crates/core/src/library.rs": 2761,
+	"crates/core/src/library.rs": 2618,
 	"src-tauri/src/tray.rs": 1863,
 	"crates/remote/src/remote_config.rs": 1220,
-	"src-tauri/src/commands/library.rs": 1927,
+	"src-tauri/src/commands/library.rs": 1904,
 	"src-tauri/src/codex_accounts.rs": 1625,
 	"src-tauri/src/openrouter_accounts.rs": 1639,
 	"src-tauri/src/tray_icon.rs": 1333,
