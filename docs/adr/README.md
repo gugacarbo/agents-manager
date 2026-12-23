@@ -27,3 +27,4 @@
 | [ADR-0021](0021-persistir-historico-de-telemetria-do-sistema-em-sqlite-embarcado.md) | Persistir histórico de telemetria do sistema em SQLite embarcado | accepted |
 | [ADR-0022](0022-ler-cotas-meta-por-endpoint-sem-contrato-publico.md) | Ler cotas Meta por endpoint sem contrato público | proposed |
 | [ADR-0023](0023-sincronizar-regras-como-blocos-marcados-no-arquivo-do-agente.md) | Sincronizar regras como blocos marcados no arquivo do agente | accepted |
+| [ADR-0024](0024-copiar-skills-por-padrao-ao-sincronizar.md) | Copiar Skills por padrão ao sincronizar | proposed |

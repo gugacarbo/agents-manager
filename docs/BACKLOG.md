@@ -30,6 +30,7 @@ never ignored in silence.
 | 0021 | Persistir historico de telemetria do sistema em SQLite embarcado | 2026-12-15 | in use |
 | 0022 | Ler cotas Meta por endpoint sem contrato público | 2026-12-23 | in use |
 | 0023 | Sincronizar regras como blocos marcados no arquivo do agente | 2026-12-23 | in use |
+| 0024 | Copiar Skills por padrão ao sincronizar | 2026-12-23 | in use |
 
 ## Spec Reservations
 

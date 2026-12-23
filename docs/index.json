@@ -303,6 +303,18 @@
     "implemented-by": []
   },
   {
+    "id": "ADR-0024",
+    "path": "docs/adr/0024-copiar-skills-por-padrao-ao-sincronizar.md",
+    "layer": "adr",
+    "title": "Copiar Skills por padrão ao sincronizar",
+    "status": "proposed",
+    "builds-on": [
+      "ADR-0002"
+    ],
+    "superseded-by": null,
+    "implemented-by": []
+  },
+  {
     "id": "SPEC-0001",
     "path": "docs/specs/0001-global-agent-config-inspection-and-safe-editing.md",
     "layer": "specs",
