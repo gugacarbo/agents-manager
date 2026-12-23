@@ -16,6 +16,8 @@ mod platon_accounts;
 mod preferences_state;
 #[cfg(unix)]
 mod quota_freshness;
+#[cfg(unix)]
+mod quota_sync;
 mod remote_state;
 #[cfg(unix)]
 mod secret_store;

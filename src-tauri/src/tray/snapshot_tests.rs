@@ -1,6 +1,9 @@
 use super::super::*;
 use crate::tray_accounts::MultiProviderTrayStore;
+use agents_manager_claude_accounts::switcher::SwitcherStateView;
 use agents_manager_claude_accounts::switcher::{AccountUsage, SwitcherAccount};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 fn store_for(state: &SwitcherStateView) -> MultiProviderTrayStore {
     MultiProviderTrayStore {
@@ -330,6 +333,8 @@ fn begin_loading_skips_animation_when_primary_usage_data_exists() {
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
+    use std::sync::Mutex;
+
     #[derive(Default)]
     struct FakeSink {
         updates: Mutex<Vec<(Vec<u8>, String)>>,
