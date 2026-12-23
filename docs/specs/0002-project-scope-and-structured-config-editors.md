@@ -128,6 +128,7 @@ Os três comandos de backup aceitam apenas caminhos da allowlist e `id`s present
 | 13  | The file changed on disk inside an edited key, or the draft is not the content that was read              | Return `CoreError::ExternalConflict` without writing                                                                                                   |
 | 14  | The user restores a previous version                                                                      | Require confirmation, back up the current version first and reject a stale `expectedSha256`                                                            |
 | 15  | A backup command receives an unauthorized path or an `id` not in the manifest for that path               | Reject without reading or writing                                                                                                                      |
+| 16  | The user removes a nested key in the settings form (JSON or TOML)                                         | Remove only that key, keeping sibling keys and comments                                                                                                |
 
 ## Out of scope
 
