@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
-import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { McpCatalog } from "./McpCatalog";
 import { McpDetail } from "./McpDetail";
 import { McpHeaderActions, type McpScopeAgent } from "./McpHeaderActions";
@@ -22,9 +22,10 @@ type ScopeTab = "global" | AgentSummary["kind"];
 
 export function McpsPage() {
 	const { t } = useTranslation();
-	const isWide = useIsWideLayout();
+	const wideViewport = useIsWideLayout();
 	const mcps = useMcps();
 	const guard = useDirtyGuard();
+	const isWide = useGuardedLayout(wideViewport, guard);
 	const detailRef = useRef<HTMLDivElement>(null);
 	const [search, setSearch] = useState("");
 	const [mode, setMode] = useState<EditorMode>(null);
@@ -81,6 +82,14 @@ export function McpsPage() {
 	const showWorkspace =
 		Boolean(mcps.snapshot) &&
 		(entries.length > 0 || catalog.length > 0 || mode?.kind === "new");
+
+	// Pin the default selection: a refresh that adds a server sorting first
+	// must not swap the editor, and its draft, for another one.
+	useEffect(() => {
+		if (mode === null && selectedName !== null) {
+			setMode({ kind: "server", name: selectedName });
+		}
+	}, [mode, selectedName]);
 
 	function startNew() {
 		guard.requestAction(() => {

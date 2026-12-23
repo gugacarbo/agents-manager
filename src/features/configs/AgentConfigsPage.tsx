@@ -5,7 +5,7 @@ import {
 	Puzzle,
 	SlidersHorizontal,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	ErrorState,
@@ -17,10 +17,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProjectAgentMcps } from "@/features/mcps";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
-import type { ConfigEntry } from "@/lib/ipc/configs";
+import type { ConfigDocument, ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
-import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { ConfigEditor } from "./ConfigEditor";
 import { PromoteButton } from "./PromoteButton";
 import { useAgentConfigs } from "./use-agent-configs";
@@ -66,10 +66,10 @@ export function AgentConfigsPage({
 		removingProject,
 	} = useAgentConfigs(agentKind, projectId);
 	const guard = useDirtyGuard();
-	// Switching layouts remounts the editor, so keep the current one while a
-	// draft is unsaved.
-	const [splitLayout, setSplitLayout] = useState(isWide);
-	if (splitLayout !== isWide && !guard.isDirty()) setSplitLayout(isWide);
+	const splitLayout = useGuardedLayout(isWide, guard);
+	// A remounted editor must start from what was last saved, not from the
+	// document as it was first opened.
+	const saved = useRef<{ opened: ConfigDocument; base: ConfigDocument }>(null);
 	const renderListing = (layout: string) => (
 		<div className={layout}>
 			{categories.map((category) => {
@@ -118,7 +118,13 @@ export function AgentConfigsPage({
 			key={`${doc.entry.category}:${doc.entry.path}:${doc.sha256}`}
 			className="space-y-3"
 		>
-			<ConfigEditor initial={doc} onDirtyChange={guard.setDirty} />
+			<ConfigEditor
+				initial={saved.current?.opened === doc ? saved.current.base : doc}
+				onDirtyChange={guard.setDirty}
+				onBaseChange={(base) => {
+					saved.current = { opened: doc, base };
+				}}
+			/>
 			<PromoteButton document={doc} />
 		</div>
 	) : null;

@@ -1,4 +1,4 @@
-// cspell:ignore pousr baprs AKIA
+// cspell:ignore pousr baprs AKIA glpat
 /**
  * Single-pass, error-tolerant scanner over JSON and TOML that finds literal
  * secrets together with their offsets. It never rejects a half-typed draft,
@@ -25,12 +25,18 @@ const URL_PARAM = new RegExp(
 	"i",
 );
 const KNOWN_PREFIX =
-	/(?<![\w-])(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{20,}|xox[baprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g;
+	/(?<![\w-])(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|glpat-[\w-]{16,}|github_pat_\w{20,}|xox[baprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g;
+// Inside a longer string, such as a shell command.
+const EMBEDDED = [
+	/\b(?:authorization|x-api-key)\s*:\s*((?:bearer |token |basic )?[^\s"'\\]{8,})["']/dgi,
+	/--[a-z0-9-]*(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|private[-_]?key)=([^\s"']+)/dgi,
+];
 const PREFIXED_VALUE =
 	/^(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{3,}$/;
 const ENV_REFERENCE = /\$\{[A-Za-z_]\w*\}/g;
+// The lookbehind keeps a long run of word characters linear.
 const ASSIGNMENT =
-	/["']?([a-z0-9_.-]+)["']?\s*[:=]\s*(?:"((?:\\.|[^"\\\r\n])*)"|'([^'\r\n]*)'|([^\s#"'[{,\]]+))/dgi;
+	/["']?(?<![a-z0-9_.-])([a-z0-9_.-]+)["']?\s*[:=]\s*(?:"((?:\\.|[^"\\\r\n])*)"|'([^'\r\n]*)'|([^\s#"'[{,\]]+))/dgi;
 const TABLE_HEADER =
 	/\[\[?([^[\]{},=\r\n]*)\]\]?[ \t]*(?:#[^\r\n]*)?(?=\r?$)/my;
 
@@ -174,6 +180,12 @@ function scanStructured(content: string, json: boolean) {
 			i++;
 			continue;
 		}
+		if (json && (content.startsWith("//", i) || content.startsWith("/*", i))) {
+			const line = content[i + 1] === "/";
+			const close = content.indexOf(line ? "\n" : "*/", i + 2);
+			i = close < 0 ? content.length : close + (line ? 0 : 2);
+			continue;
+		}
 		if (!json && lineStart && char === "[") {
 			TABLE_HEADER.lastIndex = i;
 			const header = TABLE_HEADER.exec(content);
@@ -246,8 +258,16 @@ function scanProse(content: string, consumed: Array<[number, number]>) {
 	return out;
 }
 
+/** A leading `[table]` or `[[table]]` line is TOML, not a JSON array. */
+function isJson(content: string) {
+	const body = content.replace(/^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+/, "");
+	if (body.startsWith("{")) return true;
+	TABLE_HEADER.lastIndex = 0;
+	return /^\[\s*[{["\]]/.test(body) && !TABLE_HEADER.test(body);
+}
+
 export function findSecrets(content: string): SecretRange[] {
-	const json = /^\s*(?:\{|\[\s*[{["\]])/.test(content);
+	const json = isJson(content);
 	const { out, consumed } = scanStructured(content, json);
 	if (!json) out.push(...scanProse(content, consumed));
 	for (const match of content.matchAll(KNOWN_PREFIX)) {
@@ -256,6 +276,14 @@ export function findSecrets(content: string): SecretRange[] {
 			end: match.index + match[0].length,
 			kind: "token",
 		});
+	}
+	for (const pattern of EMBEDDED) {
+		for (const match of content.matchAll(pattern)) {
+			const [start, end] = match.indices?.[1] ?? [0, 0];
+			if (!onlyReferences(content.slice(start, end))) {
+				out.push({ start, end, kind: "token" });
+			}
+		}
 	}
 	out.sort((a, b) => a.start - b.start || b.end - a.end);
 	// Drop ranges already covered by a previous one.

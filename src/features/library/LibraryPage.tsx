@@ -16,7 +16,7 @@ import {
 	librarySourceQueryKey,
 } from "@/lib/ipc/library";
 import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
-import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { LibraryEditor } from "./LibraryEditor";
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryItemList } from "./LibraryItemList";
@@ -40,8 +40,10 @@ export function LibraryPage() {
 	const [sourceOpen, setSourceOpen] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-	const isDesktop = useIsDesktopWorkspace();
+	const wideViewport = useIsDesktopWorkspace();
 	const guard = useDirtyGuard();
+	const isDesktop = useGuardedLayout(wideViewport, guard);
+	const [newDraft, setNewDraft] = useState(0);
 
 	const itemsQuery = useQuery({
 		queryKey: libraryItemsQueryKey,
@@ -119,7 +121,7 @@ export function LibraryPage() {
 		/>
 	) : editing ? (
 		<LibraryEditor
-			key={`${sourceKey}:${selected?.id ?? "new"}`}
+			key={`${sourceKey}:${selected?.id ?? `new-${newDraft}`}`}
 			item={selected}
 			sourceConfig={source}
 			onClose={() => guard.requestAction(() => setEditing(false))}
@@ -182,6 +184,7 @@ export function LibraryPage() {
 								setSelectedId(null);
 								setImporting(false);
 								setEditing(true);
+								setNewDraft((draft) => draft + 1);
 							})
 						}
 					>

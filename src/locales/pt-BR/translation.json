@@ -1170,7 +1170,52 @@
 		"aiModels": "Modelos de IA"
 	},
 	"ipc": {
-		"invaliddata": "Dados inválidos recebidos do aplicativo."
+		"invaliddata": "Dados inválidos recebidos do aplicativo.",
+		"sshhints": {
+			"host-key": "Verifique e aprove a chave do host com o OpenSSH fora deste app.",
+			"authentication": "Configure a autenticação não interativa no OpenSSH fora deste app.",
+			"client-unavailable": "Instale o cliente OpenSSH e verifique se o ssh está no PATH.",
+			"timeout": "Verifique a conectividade e a configuração do OpenSSH e tente novamente.",
+			"connection": "Verifique o host, a porta e a configuração do OpenSSH e tente novamente."
+		},
+		"core": {
+			"ExternalConflict": "O arquivo foi alterado externamente.",
+			"SecretConfirmationRequired": "É preciso confirmar o segredo literal.",
+			"ProtectedField": "As configurações de projeto neste arquivo compartilhado não podem ser alteradas remotamente.",
+			"RemoteDestinationChanged": "O destino autenticado mudou. Abra o arquivo novamente.",
+			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota."
+		},
+		"switcher": {
+			"storageUnavailable": "O armazenamento local de contas está indisponível. Verifique o acesso ao diretório de dados do app.",
+			"keyringUnavailable": "Não foi possível acessar o chaveiro do sistema. Desbloqueie-o e tente novamente.",
+			"operationInProgress": "Outra operação de conta do Claude Desktop já está em andamento. Tente novamente em instantes.",
+			"accountNotFound": "Esta conta não está mais salva. Atualize a lista e tente novamente.",
+			"cannotRemoveActiveAccount": "Não é possível remover a conta ativa. Troque para outra conta primeiro.",
+			"profileSnapshotMissing": "O snapshot de login salvo desta conta não existe. Remova a conta e adicione-a novamente.",
+			"unauthenticated": "Nenhum login válido do Claude Desktop foi encontrado. Entre no Claude Desktop e tente novamente.",
+			"rateLimited": "Limite de requisições da API da Anthropic atingido. Aguarde alguns minutos antes de atualizar.",
+			"apiUnavailable": "A API da Anthropic está indisponível. Verifique sua conexão e tente novamente.",
+			"desktopNotFound": "Não foi possível encontrar o aplicativo Claude Desktop.",
+			"desktopQuitFailed": "O Claude Desktop não fechou a tempo. Feche-o manualmente e tente novamente.",
+			"desktopLaunchFailed": "Não foi possível abrir o Claude Desktop. Verifique a instalação e tente novamente.",
+			"invalidConfig": "A configuração do Claude Desktop está ilegível ou inválida.",
+			"sshImportFailed": "Não foi possível importar os chats SSH. Verifique os hosts SSH e tente novamente.",
+			"rollbackFailed": "A troca de conta falhou e o login anterior não pôde ser totalmente restaurado. Verifique o Claude Desktop antes de tentar novamente."
+		},
+		"prefixed": {
+			"io": "Erro de E/S: {{detail}}",
+			"serialization": "Erro de serialização: {{detail}}",
+			"invalidpath": "Caminho inválido: {{detail}}",
+			"notfound": "Não encontrado: {{detail}}",
+			"permissiondenied": "Permissão negada: {{detail}}",
+			"pathnotallowed": "Caminho não permitido: {{detail}}",
+			"syntax": "Erro de sintaxe: {{detail}}",
+			"duplicateproject": "Projeto já cadastrado: {{detail}}"
+		},
+		"fallback": {
+			"ssh": "Erro de SSH",
+			"unknown": "Erro de IPC desconhecido"
+		}
 	},
 	"systemMonitor": {
 		"title": "Monitor do sistema",

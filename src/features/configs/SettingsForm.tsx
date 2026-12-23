@@ -13,10 +13,13 @@ import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
  * hidden state covers them too, not only plain scalar inputs.
  */
 function maskedComposite(name: string, value: string) {
-	const prefix = `${JSON.stringify(name)}: `;
-	const source = `${prefix}${value}`;
+	// A real object, so the detector sees `env` and `headers` as containers.
+	const prefix = `{${JSON.stringify(name)}: `;
+	const source = `${prefix}${value}}`;
 	const masked = maskedConfig(source, detectSecretSpans(source));
-	return masked.startsWith(prefix) ? masked.slice(prefix.length) : "••••••";
+	return masked.startsWith(prefix)
+		? masked.slice(prefix.length).replace(/\}$/, "")
+		: "••••••";
 }
 
 function isComposite(value: string) {

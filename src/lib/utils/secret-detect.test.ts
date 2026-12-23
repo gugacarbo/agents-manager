@@ -61,6 +61,22 @@ const cases: Array<[string, string, string[]]> = [
 	],
 	["half-typed JSON", '{"env":{"A":"abc', ["abc"]],
 	["markdown prose", "# Setup\n\napi_key: abc123\n", ["abc123"]],
+	[
+		"TOML starting with an array of tables",
+		'[[hooks]]\napi_key = "abc"\n',
+		["abc"],
+	],
+	["TOML starting with a quoted table", '["a.b"]\ntoken = "abc"\n', ["abc"]],
+	[
+		"JSON with leading and inner comments",
+		'// local\n{\n  /* "x": */\n  "env": {"A": "lit"}\n}',
+		["lit"],
+	],
+	[
+		"header and flag inside a command string",
+		'{"command":"curl -H \'Authorization: Bearer abcdefgh\' --token=xyz"}',
+		["Bearer abcdefgh", "xyz"],
+	],
 	["non-ASCII before the secret", '{"ção":"é","token":"sêcret"}', ["sêcret"]],
 ];
 
@@ -84,6 +100,13 @@ describe("parser-based secret detection", () => {
 		);
 		expect(performance.now() - started).toBeLessThan(3000);
 	});
+});
+
+it("does not backtrack over a long unbroken run", () => {
+	const content = `# x\n${"A".repeat(120_000)}`;
+	const started = performance.now();
+	detectSecretSpans(content);
+	expect(performance.now() - started).toBeLessThan(2000);
 });
 
 const sharedPath = resolve("crates/core/tests/fixtures/secret-detection.json");

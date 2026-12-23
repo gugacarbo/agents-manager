@@ -1170,7 +1170,52 @@
 		"aiModels": "AI Models"
 	},
 	"ipc": {
-		"invaliddata": "Invalid data received from the app backend."
+		"invaliddata": "Invalid data received from the app backend.",
+		"sshhints": {
+			"host-key": "Verify and approve the host key using OpenSSH outside this app.",
+			"authentication": "Configure non-interactive authentication in OpenSSH outside this app.",
+			"client-unavailable": "Install the OpenSSH client and ensure ssh is in PATH.",
+			"timeout": "Check connectivity and the OpenSSH configuration, then try again.",
+			"connection": "Check the host, port, and OpenSSH configuration, then try again."
+		},
+		"core": {
+			"ExternalConflict": "File changed externally.",
+			"SecretConfirmationRequired": "Literal secret confirmation required.",
+			"ProtectedField": "Project settings in this shared file cannot be changed remotely.",
+			"RemoteDestinationChanged": "The authenticated destination changed. Open the file again.",
+			"RemoteUnconfirmed": "The remote save could not be confirmed."
+		},
+		"switcher": {
+			"storageUnavailable": "Local account storage is unavailable. Check access to the app data directory.",
+			"keyringUnavailable": "Could not access the system keyring. Unlock it and try again.",
+			"operationInProgress": "Another Claude Desktop account operation is already in progress. Try again shortly.",
+			"accountNotFound": "This account is no longer saved. Refresh the list and try again.",
+			"cannotRemoveActiveAccount": "Cannot remove the currently active account. Switch to another account first.",
+			"profileSnapshotMissing": "Saved sign-in snapshot is missing for this account. Remove it and add it again.",
+			"unauthenticated": "No valid Claude Desktop sign-in was found. Sign in to Claude Desktop and try again.",
+			"rateLimited": "Anthropic API rate limit reached. Wait a few minutes before refreshing again.",
+			"apiUnavailable": "Anthropic API is currently unavailable. Check your connection and try again.",
+			"desktopNotFound": "Could not find the Claude Desktop application.",
+			"desktopQuitFailed": "Claude Desktop did not close in time. Close it manually and try again.",
+			"desktopLaunchFailed": "Could not launch Claude Desktop. Check your installation and try again.",
+			"invalidConfig": "Claude Desktop configuration is unreadable or invalid.",
+			"sshImportFailed": "Could not import SSH chats. Check your SSH hosts and try again.",
+			"rollbackFailed": "The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again."
+		},
+		"prefixed": {
+			"io": "I/O error: {{detail}}",
+			"serialization": "Serialization error: {{detail}}",
+			"invalidpath": "Invalid path: {{detail}}",
+			"notfound": "Not found: {{detail}}",
+			"permissiondenied": "Permission denied: {{detail}}",
+			"pathnotallowed": "Path not allowed: {{detail}}",
+			"syntax": "Syntax error: {{detail}}",
+			"duplicateproject": "Project already registered: {{detail}}"
+		},
+		"fallback": {
+			"ssh": "SSH error",
+			"unknown": "Unknown IPC error"
+		}
 	},
 	"systemMonitor": {
 		"title": "System monitor",

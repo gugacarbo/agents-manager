@@ -1,22 +1,25 @@
 import { useState } from "react";
 import type { Server } from "@/lib/utils/structured";
-import { cloneServer, serverSignature } from "./mcp-validation";
+import { cloneServer, unorderedSignature } from "./mcp-validation";
 
 /**
  * A server draft that survives refreshes. An untouched draft follows the file;
  * an edited one is kept and marked stale when the file changes underneath it.
  */
-export function useRebasedDraft(source: Server) {
+export function useRebasedDraft(
+	source: Server,
+	signature: (server: Server) => string = unorderedSignature,
+) {
 	const load = () => ({
 		base: cloneServer(source),
 		draft: cloneServer(source),
 		stale: false,
 	});
 	const [state, setState] = useState(load);
-	const next = serverSignature(source);
-	if (next !== serverSignature(state.base)) {
-		const draft = serverSignature(state.draft);
-		const untouched = draft === serverSignature(state.base);
+	const next = signature(source);
+	if (next !== signature(state.base)) {
+		const draft = signature(state.draft);
+		const untouched = draft === signature(state.base);
 		setState({
 			base: cloneServer(source),
 			draft: untouched ? cloneServer(source) : state.draft,

@@ -19,6 +19,16 @@ import {
 import { formatCoreError, ipcCall } from "@/lib/ipc/ipc-errors";
 import { agentKindSchema } from "@/lib/ipc/schemas";
 
+async function sha256Hex(text: string) {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(text),
+	);
+	return Array.from(new Uint8Array(digest), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+}
+
 export const libraryItemsQueryKey = ["library-items"] as const;
 export const librarySourceQueryKey = ["library-source"] as const;
 export const libraryItemContentQueryKey = (id: string) =>
@@ -258,15 +268,28 @@ export const library = {
 	}) =>
 		ipcCall(async () => item.parse(await commands.promoteToLibrary(request))),
 	read: (id: string) => ipcCall(() => commands.readLibraryItem(id)),
-	save: async (request: {
+	/** `baseContent`: what the edit started from, to detect outside changes. */
+	save: async ({
+		baseContent,
+		...request
+	}: {
 		itemId?: string;
 		category: Category;
 		agent?: AgentKind | null;
 		name: string;
 		content: string;
 		confirmLiteralSecrets?: boolean;
+		baseContent?: string;
 	}) =>
-		ipcCall(async () => item.parse(await commands.saveLibraryItem(request))),
+		ipcCall(async () => {
+			const payload = {
+				...request,
+				...(baseContent === undefined
+					? {}
+					: { expectedSha256: await sha256Hex(baseContent) }),
+			};
+			return item.parse(await commands.saveLibraryItem(payload));
+		}),
 	delete: (id: string) => ipcCall(() => commands.deleteLibraryItem(id)),
 	unlink: (id: string, path: string, sshEnvId?: string | null) =>
 		ipcCall(() => commands.unlinkSync(id, path, sshEnvId ?? null)),
