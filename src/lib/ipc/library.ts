@@ -168,6 +168,7 @@ export const coreErrorSchema = z.union([
 		"ProtectedField",
 		"SecretConfirmationRequired",
 		"ExternalConflict",
+		"RuleContentHasMarker",
 	]),
 	z.object({
 		SshError: z.object({ kind: sshErrorKind, message: z.string() }),
@@ -185,6 +186,9 @@ export const coreErrorSchema = z.union([
 	z.object({ Serialization: z.object({ message: z.string() }) }),
 	z.object({ InvalidPath: z.object({ path: z.string() }) }),
 	z.object({ NotFound: z.object({ target: z.string() }) }),
+	z.object({
+		MalformedRuleMarkers: z.object({ path: z.string(), line: z.number() }),
+	}),
 ]) satisfies z.ZodType<CoreError>;
 
 // Compile-time exhaustiveness: every `CoreError` variant must be covered by

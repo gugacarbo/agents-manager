@@ -1017,6 +1017,7 @@
 		"targetstatusunlinked": "Unlinked",
 		"deleteconfirmationdescription": "Deleting this item affects these linked targets. Native copies are preserved.",
 		"deleteconfirmationdescriptionwithtargets": "Deleting this item affects these linked targets. Native copies are preserved. Linked targets: {{targets}}.",
+		"deleteconfirmationdescriptionrule": "This item will be removed from the library, and its block will be removed from: {{targets}}. The rest of each file is kept.",
 		"targetsummaryentry": "{{path}} · {{status}}",
 		"syncresultapplied": "{{path}}: Applied ({{strategy}})",
 		"syncresultfailed": "{{path}}: Failed: {{error}}",
@@ -1194,7 +1195,8 @@
 			"SecretConfirmationRequired": "Literal secret confirmation required.",
 			"ProtectedField": "Project settings in this shared file cannot be changed remotely.",
 			"RemoteDestinationChanged": "The authenticated destination changed. Open the file again.",
-			"RemoteUnconfirmed": "The remote save could not be confirmed."
+			"RemoteUnconfirmed": "The remote save could not be confirmed.",
+			"RuleContentHasMarker": "The rule contains an agents-manager block marker. Remove that line."
 		},
 		"switcher": {
 			"storageUnavailable": "Local account storage is unavailable. Check access to the app data directory.",
@@ -1218,6 +1220,7 @@
 			"io": "I/O error: {{detail}}",
 			"serialization": "Serialization error: {{detail}}",
 			"invalidpath": "Invalid path: {{detail}}",
+			"rulemarkers": "Broken rule block markers in {{path}}, line {{line}}. Fix or delete the marker lines; the file was not changed.",
 			"notfound": "Not found: {{detail}}",
 			"permissiondenied": "Permission denied: {{detail}}",
 			"pathnotallowed": "Path not allowed: {{detail}}",

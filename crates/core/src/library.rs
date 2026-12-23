@@ -12,7 +12,10 @@ mod backup;
 mod disk_content;
 mod link_ops;
 mod mcp_translate;
+mod preview;
 mod proposed;
+mod rule_block;
+mod rule_sync;
 mod status;
 use atomic::atomic;
 use backup::{backup_file, backup_skill_tree};
@@ -20,7 +23,12 @@ pub use link_ops::{
     record_remote_sync_link, record_remote_sync_link_from, unlink, unlink_with_state,
     unlink_with_state_from, unlink_with_state_scoped,
 };
+pub use preview::{preview_remote_sync, preview_sync, preview_sync_with_state};
 pub use proposed::compute_proposed_content;
+pub use rule_block::{importable_rule_content, remove_rule_block};
+pub use rule_sync::{
+    RemoteRuleTarget, check_rule_removal, remote_rule_targets, remove_rule_blocks,
+};
 use status::{source_hash, status};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -56,6 +64,10 @@ struct Link {
     /// Hash of the item source that was applied.
     #[serde(default)]
     source_sha256: Option<String>,
+    /// Rules only: digest of the block this link wrote. Absent in state from
+    /// before blocks, when the sync replaced the whole file.
+    #[serde(default)]
+    block_sha256: Option<String>,
     synced_at: String,
 }
 /// Source id of the local library.
@@ -792,6 +804,9 @@ pub fn save_item_with_state(
     {
         return Err(CoreError::SecretConfirmationRequired);
     }
+    if request.category == ConfigCategory::Rules {
+        rule_block::render_body(&request.content)?;
+    }
     let parsed_json = if matches!(
         request.category,
         ConfigCategory::Mcps | ConfigCategory::Settings
@@ -1091,6 +1106,11 @@ pub fn promote_with_state(
             content = normalize_settings_content(&content, entry.format)?;
         }
     }
+    if entry.category == ConfigCategory::Rules {
+        content = importable_rule_content(&content, &entry.path)?
+            .ok_or_else(|| io("the file only holds synced rules; nothing to import"))?
+            .into_owned();
+    }
     let agent = if entry.category == ConfigCategory::Settings {
         Some(entry.agent)
     } else {
@@ -1154,6 +1174,11 @@ pub fn delete_item_with_state(
     let path = Path::new(&meta.source_path);
     ensure_contained(source_dir, path)?;
     let mut state = links(state_dir)?;
+    if meta.category == ConfigCategory::Rules {
+        for removal in rule_sync::plan_item_removals(&state, LOCAL_SOURCE_ID, id)? {
+            rule_sync::apply_removal(&state_dir.join("backups"), &removal)?;
+        }
+    }
     if meta.category == ConfigCategory::Skills {
         let parent = path.parent().ok_or_else(|| io("missing skill directory"))?;
         backup_skill_tree(&state_dir.join("backups"), parent)?;
@@ -1365,8 +1390,10 @@ fn checked_target(state_dir: &Path, meta: &ItemMeta, path: &Path) -> Result<(), 
 }
 fn resolve_sync_strategy(category: ConfigCategory, copy: bool, is_ssh: bool) -> SyncStrategy {
     match category {
-        ConfigCategory::Mcps | ConfigCategory::Settings => SyncStrategy::Merge,
-        ConfigCategory::Rules | ConfigCategory::Skills => {
+        ConfigCategory::Mcps | ConfigCategory::Settings | ConfigCategory::Rules => {
+            SyncStrategy::Merge
+        }
+        ConfigCategory::Skills => {
             if is_ssh || copy {
                 SyncStrategy::Copy
             } else {
@@ -1395,11 +1422,23 @@ pub fn detect_item_secrets(
     false
 }
 fn proposed(
+    state_dir: &Path,
     meta: &ItemMeta,
     target: &ResolvedSyncTarget,
     current: Option<&str>,
 ) -> Result<String, CoreError> {
     let source = read_item_source_content(meta)?;
+    if meta.category == ConfigCategory::Rules {
+        return rule_sync::proposed_rule_file(
+            state_dir,
+            &meta.id,
+            &meta.source_path,
+            &source,
+            &target.entry.path,
+            None,
+            current,
+        );
+    }
     compute_proposed_content(
         meta.category,
         &source,
@@ -1506,151 +1545,6 @@ fn snapshot_skill_dir(
     walk(root, "", true, &mut hasher, &mut skill_md, &mut aux)?;
     aux.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     Ok((skill_md, format!("{:x}", hasher.finalize()), aux))
-}
-pub fn preview_sync_with_state(
-    source_dir: &Path,
-    state_dir: &Path,
-    id: &str,
-    targets: &[ResolvedSyncTarget],
-) -> Result<Vec<SyncPreviewItem>, CoreError> {
-    let meta = get(source_dir, id)?;
-    let mut out = Vec::new();
-    for target in targets {
-        if target.entry.category != meta.category {
-            return Err(io("target category mismatch"));
-        }
-        if target.ssh_env_id.is_some() {
-            return Err(io("remote SSH targets must use preview_remote_sync"));
-        }
-        let path = Path::new(&target.entry.path);
-        checked_target(state_dir, &meta, path)?;
-        let strategy = resolve_sync_strategy(meta.category, target.copy, false);
-        let is_skill = meta.category == ConfigCategory::Skills;
-        let mut current_aux: Vec<ImportSkillFile> = Vec::new();
-        let (current, expected_sha256) = if is_skill {
-            let folder = path.parent().ok_or_else(|| io("missing skill target"))?;
-            if folder.exists() {
-                let (skill_md, fingerprint, aux) = snapshot_skill_dir(folder)?;
-                current_aux = aux;
-                (skill_md, Some(fingerprint))
-            } else {
-                (None, None)
-            }
-        } else {
-            match fs::read_to_string(path) {
-                Ok(s) => {
-                    let digest = hash(s.as_bytes());
-                    (Some(s), Some(digest))
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
-                Err(e) => return Err(e.into()),
-            }
-        };
-        let content = proposed(&meta, target, current.as_deref())?;
-        let (actual, source) = link_path(&meta, path)?;
-        let linked = fs::read_link(&actual).is_ok_and(|p| p == source);
-        let changed = if strategy == SyncStrategy::Symlink {
-            !linked
-        } else if is_skill {
-            linked
-                || expected_sha256.as_deref()
-                    != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
-        } else {
-            linked || current.as_deref() != Some(content.as_str())
-        };
-        let skill_aux_files = if is_skill {
-            let proposed_aux = read_skill_payload(source_dir, id)?.1;
-            aux_inventory(&current_aux, &proposed_aux)
-        } else {
-            Vec::new()
-        };
-        let mut warnings = Vec::new();
-        if strategy == SyncStrategy::Symlink && actual.exists() && !linked {
-            warnings.push("Target exists; choose copy explicitly to replace it".into());
-        }
-        out.push(SyncPreviewItem {
-            target_path: target.entry.path.clone(),
-            agent: target.entry.agent,
-            scope: target.scope,
-            project_id: target.project_id.clone(),
-            ssh_env_id: target.ssh_env_id.clone(),
-            strategy,
-            current_secret_spans: current.as_deref().map(detect_secrets).unwrap_or_default(),
-            proposed_secret_spans: detect_secrets(&content),
-            current_content: current,
-            proposed_content: content,
-            expected_sha256,
-            changed,
-            warnings,
-            skill_aux_files,
-        });
-    }
-    Ok(out)
-}
-pub fn preview_sync(
-    dir: &Path,
-    id: &str,
-    targets: &[ResolvedSyncTarget],
-) -> Result<Vec<SyncPreviewItem>, CoreError> {
-    preview_sync_with_state(dir, dir, id, targets)
-}
-#[allow(clippy::too_many_arguments)]
-pub fn preview_remote_sync(
-    source_dir: &Path,
-    item_id: &str,
-    agent: AgentKind,
-    scope: ConfigScope,
-    ssh_env_id: &str,
-    target_path: &str,
-    format: ConfigFormat,
-    current_content: Option<&str>,
-    current_sha256: Option<String>,
-    current_fingerprint: Option<String>,
-    current_aux_files: &[ImportSkillFile],
-) -> Result<SyncPreviewItem, CoreError> {
-    let meta = get(source_dir, item_id)?;
-    let strategy = resolve_sync_strategy(meta.category, true, true);
-    let source_content = read_item_source_content(&meta)?;
-    let proposed_content = compute_proposed_content(
-        meta.category,
-        &source_content,
-        format,
-        target_path,
-        current_content,
-    )?;
-    let expected_sha256 = if meta.category == ConfigCategory::Skills {
-        current_fingerprint.or(current_sha256)
-    } else {
-        current_sha256.or_else(|| current_content.map(|c| hash(c.as_bytes())))
-    };
-    let changed = if meta.category == ConfigCategory::Skills {
-        let local_fp = item_fingerprint_with_state(source_dir, source_dir, item_id)?;
-        expected_sha256.as_deref() != Some(local_fp.as_str())
-    } else {
-        current_content != Some(proposed_content.as_str())
-    };
-    let skill_aux_files = if meta.category == ConfigCategory::Skills {
-        let proposed_aux = read_skill_payload(source_dir, item_id)?.1;
-        aux_inventory(current_aux_files, &proposed_aux)
-    } else {
-        Vec::new()
-    };
-    Ok(SyncPreviewItem {
-        target_path: target_path.to_owned(),
-        agent,
-        scope,
-        project_id: None,
-        ssh_env_id: Some(ssh_env_id.to_owned()),
-        strategy,
-        current_secret_spans: current_content.map(detect_secrets).unwrap_or_default(),
-        proposed_secret_spans: detect_secrets(&proposed_content),
-        current_content: current_content.map(ToOwned::to_owned),
-        proposed_content,
-        expected_sha256,
-        changed,
-        warnings: Vec::new(),
-        skill_aux_files,
-    })
 }
 fn infer_category_from_id(item_id: &str) -> ConfigCategory {
     if item_id.starts_with("mcps--") {
@@ -1897,7 +1791,25 @@ pub fn apply_sync_with_state_from(
                             || l.ssh_env_id != target.ssh_env_id
                             || !l.belongs_to(source_id)
                     });
+                    let is_rule = meta.category == ConfigCategory::Rules;
+                    if is_rule {
+                        rule_sync::adopt_blocks(
+                            &mut state,
+                            &preview.proposed_content,
+                            &target.entry.path,
+                            None,
+                        );
+                    }
                     state.push(Link {
+                        block_sha256: is_rule
+                            .then(|| {
+                                rule_sync::block_hash(
+                                    &preview.proposed_content,
+                                    id,
+                                    &target.entry.path,
+                                )
+                            })
+                            .flatten(),
                         item_id: id.into(),
                         target_path: target.entry.path.clone(),
                         agent: target.entry.agent,
@@ -2294,6 +2206,18 @@ pub fn build_import_candidates_with_warnings(
                 });
             }
             ConfigCategory::Rules => {
+                let content = match importable_rule_content(&source.content, &source.source_path) {
+                    Ok(Some(content)) => content,
+                    Ok(None) => continue,
+                    Err(err) => {
+                        push_import_warning(
+                            &mut warnings,
+                            source,
+                            format!("Invalid rule markers; source skipped: {err}"),
+                        );
+                        continue;
+                    }
+                };
                 let name = stem_or_label(&source.label, &source.source_path);
                 let Ok(item_slug) = slug(&name) else {
                     push_import_warning(
@@ -2313,8 +2237,8 @@ pub fn build_import_candidates_with_warnings(
                 } else {
                     ImportConflictStatus::New
                 };
-                let has_literal_secrets = !detect_secrets(&source.content).is_empty();
-                let source_sha256 = hash(source.content.as_bytes());
+                let has_literal_secrets = !detect_secrets(&content).is_empty();
+                let source_sha256 = hash(content.as_bytes());
                 out.push(LibraryImportCandidate {
                     candidate_id,
                     category: ConfigCategory::Rules,
@@ -2331,7 +2255,7 @@ pub fn build_import_candidates_with_warnings(
                     conflict_status,
                     has_literal_secrets,
                     source_sha256,
-                    preview_content: source.content.clone(),
+                    preview_content: content.into_owned(),
                 });
             }
         }
@@ -2414,6 +2338,10 @@ fn import_single_item_inner(
         if !value.is_object() {
             return Err(io("library JSON must be an object"));
         }
+    }
+
+    if selection.category == ConfigCategory::Rules {
+        rule_block::render_body(content)?;
     }
 
     if selection.category == ConfigCategory::Skills

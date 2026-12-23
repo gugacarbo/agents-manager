@@ -356,32 +356,37 @@ export type ConfigScope = "global" | "project";
 export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "ProtectedField" | ({ SshError: {
 	kind: SshErrorKind,
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SyntaxError?: never } | "SecretConfirmationRequired" | ({ DuplicateProject: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SyntaxError?: never } | "SecretConfirmationRequired" | ({ DuplicateProject: {
 	id: string,
 	root_path: string,
-} }) & { InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PermissionDenied: {
+} }) & { InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PermissionDenied: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PathNotAllowed: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ PathNotAllowed: {
 	path: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ SyntaxError: {
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | ({ SyntaxError: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never } | "ExternalConflict" |
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never } | "ExternalConflict" |
+/**  A rules file whose managed block markers cannot be paired. */
+({ MalformedRuleMarkers: {
+	path: string,
+	line: number,
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } | "RuleContentHasMarker" |
 /**  Filesystem or I/O operation failure. */
 ({ IoError: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; InvalidPath?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
 /**  Serialization or deserialization failure. */
 ({ Serialization: {
 	message: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; SshError?: never; SyntaxError?: never } |
 /**  Invalid or inaccessible filesystem path. */
 ({ InvalidPath: {
 	path: string,
-} }) & { DuplicateProject?: never; IoError?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
+} }) & { DuplicateProject?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never } |
 /**  Expected resource was not found. */
 ({ NotFound: {
 	target: string,
-} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
+} }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SshError?: never; SyntaxError?: never };
 
 export type CpuMetrics = CpuMetrics_Serialize | CpuMetrics_Deserialize;
 

@@ -49,6 +49,9 @@ pub fn record_remote_sync_link_from(
             || !l.belongs_to(source_id)
     });
     state.push(Link {
+        block_sha256: (category == ConfigCategory::Rules)
+            .then(|| rule_sync::source_block_hash(&source_path))
+            .flatten(),
         item_id: item_id.to_owned(),
         target_path: target_path.to_owned(),
         agent,
@@ -157,7 +160,13 @@ pub fn unlink_with_state_from(
         }
         return Err(not_found(&target));
     };
-    if entry.ssh_env_id.is_none() && is_managed_target_with_state(source_dir, state_dir, path)? {
+    if entry.ssh_env_id.is_none() && rule_sync::is_rule(id) {
+        if let Some(removal) = rule_sync::plan_removal(&state, &entry)? {
+            rule_sync::apply_removal(&state_dir.join("backups"), &removal)?;
+        }
+    } else if entry.ssh_env_id.is_none()
+        && is_managed_target_with_state(source_dir, state_dir, path)?
+    {
         let actual = if entry.skill {
             path.parent().ok_or_else(|| io("missing skill target"))?
         } else {

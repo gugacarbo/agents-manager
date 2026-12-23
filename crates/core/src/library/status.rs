@@ -1,5 +1,7 @@
 //! How a linked destination compares with the library item today.
-use super::{Link, compute_proposed_content, infer_category_from_id, is_toml_path, target_hash};
+use super::{
+    Link, compute_proposed_content, infer_category_from_id, is_toml_path, rule_sync, target_hash,
+};
 use crate::domain::{ConfigCategory, ConfigFormat, SyncStrategy, SyncTargetStatus};
 use serde_json::Value;
 use std::{fs, path::Path};
@@ -72,6 +74,11 @@ pub(super) fn status(link: &Link) -> SyncTargetStatus {
     }
     if link.strategy == SyncStrategy::Symlink && points_at_source(link) {
         return SyncTargetStatus::InSync;
+    }
+    if rule_sync::is_rule(&link.item_id)
+        && let Some(status) = rule_sync::block_status(link)
+    {
+        return status;
     }
     let current = match target_hash(p, link.skill) {
         Ok(Some(current)) => current,

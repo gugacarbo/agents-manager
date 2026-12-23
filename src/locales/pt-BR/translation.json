@@ -1017,6 +1017,7 @@
 		"targetstatusunlinked": "Desvinculado",
 		"deleteconfirmationdescription": "Excluir este item afeta estes destinos vinculados. Cópias nativas são preservadas.",
 		"deleteconfirmationdescriptionwithtargets": "Excluir este item afeta estes destinos vinculados. Cópias nativas são preservadas. Destinos vinculados: {{targets}}.",
+		"deleteconfirmationdescriptionrule": "Este item será removido da biblioteca, e o bloco dele será removido de: {{targets}}. O restante de cada arquivo é mantido.",
 		"targetsummaryentry": "{{path}} · {{status}}",
 		"syncresultapplied": "{{path}}: Aplicado ({{strategy}})",
 		"syncresultfailed": "{{path}}: Falha: {{error}}",
@@ -1194,7 +1195,8 @@
 			"SecretConfirmationRequired": "É preciso confirmar o segredo literal.",
 			"ProtectedField": "As configurações de projeto neste arquivo compartilhado não podem ser alteradas remotamente.",
 			"RemoteDestinationChanged": "O destino autenticado mudou. Abra o arquivo novamente.",
-			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota."
+			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota.",
+			"RuleContentHasMarker": "A regra contém um marcador de bloco do agents-manager. Remova essa linha."
 		},
 		"switcher": {
 			"storageUnavailable": "O armazenamento local de contas está indisponível. Verifique o acesso ao diretório de dados do app.",
@@ -1218,6 +1220,7 @@
 			"io": "Erro de E/S: {{detail}}",
 			"serialization": "Erro de serialização: {{detail}}",
 			"invalidpath": "Caminho inválido: {{detail}}",
+			"rulemarkers": "Marcadores de bloco de regra inválidos em {{path}}, linha {{line}}. Corrija ou apague as linhas de marcador; o arquivo não foi alterado.",
 			"notfound": "Não encontrado: {{detail}}",
 			"permissiondenied": "Permissão negada: {{detail}}",
 			"pathnotallowed": "Caminho não permitido: {{detail}}",
