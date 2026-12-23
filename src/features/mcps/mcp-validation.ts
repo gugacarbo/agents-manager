@@ -50,7 +50,7 @@ function normalizeServer(server: Server): Server {
 	};
 }
 
-export function serverSignature(server: Server): string {
+function serverSignature(server: Server): string {
 	const normalized = normalizeServer(server);
 	return JSON.stringify({
 		name: normalized.name,
