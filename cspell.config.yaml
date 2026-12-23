@@ -6,7 +6,7 @@ useGitignore: true
 # Translation keys are concatenated identifiers (t("accounts.common.refresh")),
 # not prose; the catalogs are spell-checked separately via src/locales/** above.
 ignoreRegExpList:
-  - "(?:i18n\\.)?t\\(\\s*\"[a-zA-Z0-9_.]+\""
+  - "\\b(?:i18n\\.)?t\\(\\s*\"[a-zA-Z0-9_.]+\""
 ignorePaths:
   - target/**
   - src-tauri/target/**

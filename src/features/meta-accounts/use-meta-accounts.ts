@@ -33,17 +33,19 @@ const metaDescriptor: ProviderAccountsDescriptor<
 	queryOptions: metaAccountsQueryOptions,
 	refreshAll: (force) => refreshAllMetaAccounts(force),
 	refreshOne: (id, force) => refreshMetaAccount(id, force),
-	add: (credential) => addMetaAccount(null, credential),
+	add: {
+		run: (credential) => addMetaAccount(null, credential),
+		added: () => i18n.t("accounts.meta.metaaccountadded"),
+		failed: () => i18n.t("accounts.meta.errors.add"),
+	},
 	remove: (id) => removeMetaAccount(id),
 	merge: mergeMetaRefresh,
 	refreshError: (account, error) =>
 		metaRefreshError(account, i18n.t("accounts.meta.errors.refresh"), error),
 	messages: {
 		refreshed: () => i18n.t("accounts.meta.metausagerefreshed"),
-		added: () => i18n.t("accounts.meta.metaaccountadded"),
 		removed: () => i18n.t("accounts.meta.metaaccountremoved"),
 		loadFailed: () => i18n.t("accounts.meta.errors.load"),
-		addFailed: () => i18n.t("accounts.meta.errors.add"),
 		removeFailed: () => i18n.t("accounts.meta.errors.remove"),
 	},
 };

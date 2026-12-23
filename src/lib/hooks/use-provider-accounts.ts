@@ -21,7 +21,7 @@ export function toErrorMessage(error: unknown, fallback: string) {
 
 export interface ProviderAccountsDescriptor<
 	TAccount extends { id: string; error: string | null },
-	TCredential,
+	TCredential = never,
 > {
 	provider: "platon" | "meta" | "openrouter";
 	queryKey: readonly string[];
@@ -30,7 +30,12 @@ export interface ProviderAccountsDescriptor<
 	) => UseQueryOptions<TAccount[], Error, TAccount[], readonly string[]>;
 	refreshAll: (force: boolean) => Promise<TAccount[]>;
 	refreshOne: (id: string, force: boolean) => Promise<TAccount>;
-	add: (credential: TCredential) => Promise<TAccount>;
+	/** Omitted when accounts are added outside this hook. */
+	add?: {
+		run: (credential: TCredential) => Promise<TAccount>;
+		added: () => string;
+		failed: () => string;
+	};
 	remove: (id: string) => Promise<void>;
 	merge: (previous: TAccount, next: TAccount) => TAccount;
 	refreshError: (account: TAccount, error: unknown) => TAccount;
@@ -40,10 +45,8 @@ export interface ProviderAccountsDescriptor<
 	messages: {
 		/** Omitted when a successful refresh is not announced. */
 		refreshed?: () => string;
-		added: () => string;
 		removed: () => string;
 		loadFailed: () => string;
-		addFailed: () => string;
 		removeFailed: () => string;
 	};
 }
@@ -142,7 +145,10 @@ export function useProviderAccounts<
 	// The credential is in the mutation variables: drop them as soon as it ends.
 	const { mutateAsync: addAccountAsync, reset: resetAdd } = useMutation({
 		gcTime: 0,
-		mutationFn: (credential: TCredential) => descriptor.add(credential),
+		mutationFn: async (credential: TCredential) => {
+			if (!descriptor.add) throw new Error(`${provider} has no add action`);
+			return descriptor.add.run(credential);
+		},
 		onMutate: async () => {
 			addBusyId("add");
 			setActionError(null);
@@ -150,10 +156,10 @@ export function useProviderAccounts<
 		},
 		onSuccess: (account) => {
 			upsertAccount(account);
-			toast.success(messages.added());
+			if (descriptor.add) toast.success(descriptor.add.added());
 		},
 		onError: (error) => {
-			setActionError(toErrorMessage(error, messages.addFailed()));
+			setActionError(toErrorMessage(error, descriptor.add?.failed() ?? ""));
 		},
 		onSettled: () => removeBusyId("add"),
 	});

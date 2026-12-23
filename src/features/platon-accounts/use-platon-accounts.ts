@@ -30,7 +30,11 @@ const platonDescriptor: ProviderAccountsDescriptor<
 	queryOptions: platonAccountsQueryOptions,
 	refreshAll: (force) => refreshAllPlatonAccounts(force),
 	refreshOne: (id, force) => refreshPlatonAccount(id, force),
-	add: (credential) => addPlatonAccount(null, credential),
+	add: {
+		run: (credential) => addPlatonAccount(null, credential),
+		added: () => i18n.t("accounts.platon.platonaccountadded"),
+		failed: () => i18n.t("accounts.platon.errors.add"),
+	},
 	remove: (id) => removePlatonAccount(id),
 	merge: mergePlatonRefresh,
 	refreshError: (account, error) =>
@@ -41,10 +45,8 @@ const platonDescriptor: ProviderAccountsDescriptor<
 		),
 	messages: {
 		refreshed: () => i18n.t("accounts.platon.platonusagerefreshed"),
-		added: () => i18n.t("accounts.platon.platonaccountadded"),
 		removed: () => i18n.t("accounts.platon.platonaccountremoved"),
 		loadFailed: () => i18n.t("accounts.platon.errors.load"),
-		addFailed: () => i18n.t("accounts.platon.errors.add"),
 		removeFailed: () => i18n.t("accounts.platon.errors.remove"),
 	},
 };

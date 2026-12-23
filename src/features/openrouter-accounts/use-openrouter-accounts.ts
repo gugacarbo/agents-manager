@@ -7,7 +7,6 @@ import {
 } from "@/lib/hooks/use-provider-accounts";
 import { i18n } from "@/lib/i18n";
 import {
-	addOpenRouterAccount,
 	type OpenRouterAccount,
 	openRouterAccountsQueryKey,
 	openRouterRefreshError,
@@ -16,26 +15,20 @@ import {
 	removeOpenRouterAccount,
 } from "@/lib/ipc/openrouter-accounts-api";
 
-const openRouterDescriptor: ProviderAccountsDescriptor<
-	OpenRouterAccount,
-	{ name: string; key: string }
-> = {
+const openRouterDescriptor: ProviderAccountsDescriptor<OpenRouterAccount> = {
 	provider: "openrouter",
 	queryKey: openRouterAccountsQueryKey,
 	queryOptions: openRouterAccountsQueryOptions,
 	refreshAll: (force) => refreshAllOpenRouterAccounts(force),
 	refreshOne: (id, force) => refreshOpenRouterAccount(id, force),
-	add: ({ name, key }) => addOpenRouterAccount(name, key),
 	remove: (id) => removeOpenRouterAccount(id),
 	merge: (_previous, next) => next,
 	refreshError: openRouterRefreshError,
 	onRemoveError: (message) => toast.error(message),
 	messages: {
-		added: () => i18n.t("accounts.openrouter.openrouteraccountadded"),
 		removed: () => i18n.t("accounts.openrouter.openrouteraccountdisconnected"),
 		loadFailed: () =>
 			i18n.t("accounts.openrouter.couldnotloadopenrouteraccounts"),
-		addFailed: () => i18n.t("accounts.openrouter.errors.add"),
 		removeFailed: () =>
 			i18n.t("accounts.openrouter.couldnotdisconnecttheaccount"),
 	},
