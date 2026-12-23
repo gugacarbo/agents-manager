@@ -9,6 +9,7 @@ use std::{
 };
 
 mod backup;
+mod disk_content;
 mod mcp_translate;
 mod proposed;
 mod status;
@@ -701,10 +702,18 @@ pub fn list_items_with_state(
     // Ghost items (source file missing) stay listed, flagged via
     // `source_missing`, so the UI can offer deletion instead of losing track
     // of them. They remain excluded from sync/preview (source reads fail).
-    metas(source_dir)?
+    // One unreadable item (a non-UTF-8 file, an unsupported symlink) must not
+    // hide the rest of the library, so it is skipped with a logged reason.
+    Ok(metas(source_dir)?
         .iter()
-        .map(|m| item(source_dir, m, &links))
-        .collect()
+        .filter_map(|m| match item(source_dir, m, &links) {
+            Ok(item) => Some(item),
+            Err(error) => {
+                eprintln!("library item {} skipped: {error}", m.id);
+                None
+            }
+        })
+        .collect())
 }
 pub fn list_items(dir: &Path) -> Result<Vec<LibraryItem>, CoreError> {
     list_items_with_state(dir, dir)
@@ -2583,7 +2592,9 @@ fn import_single_item_inner(
         if status == LibraryImportItemStatus::Overwritten {
             backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
         }
-        atomic(Path::new(&meta.source_path), content.as_bytes())?;
+        let disk =
+            disk_content::disk_content(selection.category, Path::new(&meta.source_path), content)?;
+        atomic(Path::new(&meta.source_path), disk.as_bytes())?;
     }
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());

@@ -1,0 +1,135 @@
+#![allow(clippy::unwrap_used)]
+//! Regression tests for library repairs: per-item listing, import format,
+//! and the link, rollback, and quarantine behaviour around them.
+use agents_manager_core::{
+    domain::{
+        AgentKind, ConfigCategory, ImportConflictAction, ImportSourceKind, LibraryImportSelection,
+        SaveLibraryItemRequest,
+    },
+    library,
+};
+use std::fs;
+use tempfile::tempdir;
+
+fn selection(
+    category: ConfigCategory,
+    agent: Option<AgentKind>,
+    name: &str,
+    action: ImportConflictAction,
+) -> LibraryImportSelection {
+    LibraryImportSelection {
+        candidate_id: format!("cand-{name}"),
+        category,
+        agent,
+        name: name.into(),
+        source_kind: ImportSourceKind::Global,
+        source_path: "/tmp/source".into(),
+        project_id: None,
+        ssh_env_id: None,
+        mcp_server_name: None,
+        conflict_action: action,
+        confirm_literal_secrets: None,
+        source_sha256: None,
+    }
+}
+
+#[test]
+fn one_unreadable_skill_does_not_hide_the_rest_of_the_library() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "good-rule".into(),
+            content: "hello".into(),
+            confirm_literal_secrets: None,
+            expected_sha256: None,
+        },
+    )
+    .unwrap();
+    // A skill whose auxiliary symlink is not supported used to fail the whole listing.
+    let bad = lib.join("skills").join("bad");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(bad.join("SKILL.md"), "# bad").unwrap();
+    let outside = tmp.path().join("outside.txt");
+    fs::write(&outside, "x").unwrap();
+    std::os::unix::fs::symlink(&outside, bad.join("aux.txt")).unwrap();
+
+    let items = library::list_items(&lib).unwrap();
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, vec!["rules--good-rule"]);
+}
+
+#[test]
+fn one_non_utf8_rule_does_not_hide_the_rest_of_the_library() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    library::save_item(
+        &lib,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "good-rule".into(),
+            content: "hello".into(),
+            confirm_literal_secrets: None,
+            expected_sha256: None,
+        },
+    )
+    .unwrap();
+    let rules = lib.join("rules");
+    fs::write(rules.join("binary.md"), [0xff_u8, 0xfe, 0x00]).unwrap();
+
+    let items = library::list_items(&lib).unwrap();
+    assert!(items.iter().any(|i| i.name == "good-rule"));
+    assert!(!items.iter().any(|i| i.name == "binary"));
+}
+
+#[test]
+fn import_overwrite_of_a_toml_settings_item_keeps_toml_on_disk() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    // An indexed Codex settings item stored as TOML (the form Codex reads).
+    let toml_path = lib
+        .join("settings")
+        .join("codex")
+        .join("codex-settings.toml");
+    fs::create_dir_all(toml_path.parent().unwrap()).unwrap();
+    fs::write(&toml_path, "model = \"first\"\n").unwrap();
+    fs::write(
+        lib.join("index.json"),
+        format!(
+            r#"[{{"id":"settings--codex--codex-settings","category":"settings","agent":"codex","name":"codex-settings","sourcePath":"{}"}}]"#,
+            toml_path.display()
+        ),
+    )
+    .unwrap();
+
+    let overwritten = library::import_single_item(
+        &lib,
+        &selection(
+            ConfigCategory::Settings,
+            Some(AgentKind::Codex),
+            "codex-settings",
+            ImportConflictAction::Overwrite,
+        ),
+        "{\"model\":\"second\"}",
+        None,
+        None,
+    );
+    let item = overwritten.item.expect("overwrite must succeed");
+    assert_eq!(item.source_path, toml_path.display().to_string());
+    let on_disk = fs::read_to_string(&toml_path).unwrap();
+    let parsed: toml::Table = toml::from_str(&on_disk)
+        .unwrap_or_else(|e| panic!("overwritten settings must stay TOML: {e}\n{on_disk}"));
+    assert_eq!(parsed.get("model").and_then(|v| v.as_str()), Some("second"));
+    assert!(
+        library::list_items(&lib)
+            .unwrap()
+            .iter()
+            .any(|i| i.id == item.id)
+    );
+}
