@@ -1,0 +1,153 @@
+//! Refresh and sign-in flows against fake API, keyring and store directory.
+
+use std::sync::{Mutex, mpsc};
+
+use super::super::add::add_with;
+use super::super::env::{MetaEnv, MetaSecrets};
+use super::super::refresh::refresh_with;
+use super::super::*;
+
+type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
+
+#[derive(Default)]
+struct FakeApi {
+    mint_error: Mutex<Option<String>>,
+    validate_gate: Mutex<Option<Gate>>,
+}
+
+impl MetaApi for FakeApi {
+    fn validate_api_key(&self, _: &str) -> Result<(), String> {
+        if let Some((entered, release)) = self.validate_gate.lock().unwrap().as_ref() {
+            entered.send(()).unwrap();
+            release.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        Ok(())
+    }
+    fn start_device_flow(&self) -> Result<(String, String, String, u64, u64), String> {
+        Err("unused".into())
+    }
+    fn poll_device_token(&self, _: &str) -> Result<DevicePoll, String> {
+        Err("unused".into())
+    }
+    fn refresh_access_token(&self, _: &str) -> Result<DevicePoll, String> {
+        Ok(DevicePoll::Approved {
+            access_token: "new-access".into(),
+            refresh_token: Some("new-refresh".into()),
+            expires_in: Some(3600),
+        })
+    }
+    fn mint_key(&self, _: &str) -> Result<(String, MetaUsageSnapshot), String> {
+        if let Some(error) = self.mint_error.lock().unwrap().clone() {
+            return Err(error);
+        }
+        let mut usage = payg_usage();
+        usage.email = Some("person@example.com".into());
+        Ok(("key".into(), usage))
+    }
+}
+
+#[derive(Default)]
+struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+impl MetaSecrets for MemorySecrets {
+    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(key).cloned())
+    }
+    fn store(&self, key: &str, _: &str, secret: &str) -> Result<(), String> {
+        self.0.lock().unwrap().insert(key.into(), secret.into());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+fn env<'a>(dir: &Path, api: &'a FakeApi, secrets: &'a MemorySecrets) -> MetaEnv<'a> {
+    MetaEnv {
+        dir: dir.to_path_buf(),
+        api,
+        secrets,
+    }
+}
+
+fn sign_in(env: &MetaEnv<'_>, state: &MetaAccountsState) -> MetaAccount {
+    let attempt = uuid::Uuid::new_v4().to_string();
+    state.inner.lock().unwrap().attempts.insert(
+        attempt.clone(),
+        DeviceAttempt {
+            device_code: "device".into(),
+            interval_secs: 5,
+            deadline: Instant::now() + Duration::from_secs(60),
+            next_poll: Instant::now(),
+        },
+    );
+    let completion = state
+        .commit_login(env, &attempt, "access".into(), Some("refresh".into()), None)
+        .unwrap();
+    match completion {
+        MetaLoginCompletion::Completed { account } => *account,
+        other => panic!("unexpected completion: {other:?}"),
+    }
+}
+
+#[test]
+fn successful_oauth_refresh_returns_and_leaves_the_registry_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let api = FakeApi::default();
+        let secrets = MemorySecrets::default();
+        let env = env(&path, &api, &secrets);
+        let state = MetaAccountsState::default();
+        let account = sign_in(&env, &state);
+        let refreshed = refresh_with(&env, &state, &account.id, true).unwrap();
+        sender.send((refreshed, env.list().unwrap().len())).unwrap();
+    });
+    let (refreshed, listed) = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("refresh deadlocked");
+    assert_eq!(refreshed.status, MetaAccountStatus::Ready);
+    assert!(refreshed.usage.is_some() && !refreshed.stale);
+    assert_eq!(listed, 1);
+}
+
+#[test]
+fn listing_is_not_blocked_while_a_new_key_is_being_validated() {
+    let dir = tempfile::tempdir().unwrap();
+    let (entered_tx, entered) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let api = FakeApi::default();
+    *api.validate_gate.lock().unwrap() = Some((entered_tx, release_rx));
+    let secrets = MemorySecrets::default();
+    let path = dir.path();
+    std::thread::scope(|scope| {
+        let adding = scope.spawn(|| {
+            add_with(
+                &env(path, &api, &secrets),
+                None,
+                MetaCredentialInput::Pasted {
+                    credential: "test-key".into(),
+                },
+            )
+        });
+        entered.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (listed_tx, listed) = mpsc::channel();
+        let list_path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let api = FakeApi::default();
+            let secrets = MemorySecrets::default();
+            let _ = listed_tx.send(env(&list_path, &api, &secrets).list());
+        });
+        let listed = listed.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        assert!(
+            listed
+                .expect("list waited for the network")
+                .unwrap()
+                .is_empty()
+        );
+        adding.join().unwrap().unwrap();
+    });
+}
