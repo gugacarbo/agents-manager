@@ -31,15 +31,22 @@ def utf8_names(fd):
     return names
 
 STAGE_PREFIX = '.agents-manager-'
-ALLOWED_AGENTS = ("claude-code", "codex", "antigravity")
 ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
 SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
-ALLOWED_SKILL_ROOTS = (
-    (".claude", "skills"),
-    (".codex", "skills"),
-    (".gemini", "config", "skills"),
-    (".gemini", "skills"),
-)
+# Agents and global config locations, from the Rust manifest. Rust binds MANIFEST_JSON ahead of
+# this script; without it every path lookup finds nothing.
+MANIFEST = ()
+ALLOWED_AGENTS = ()
+ALLOWED_SKILL_ROOTS = ()
+
+def configure(manifest):
+    global MANIFEST, ALLOWED_AGENTS, ALLOWED_SKILL_ROOTS
+    MANIFEST = tuple(dict(row, parts=tuple(row['path'].split('/'))) for row in manifest['rows'])
+    ALLOWED_AGENTS = tuple(manifest['agents'])
+    ALLOWED_SKILL_ROOTS = tuple(row['parts'] for row in MANIFEST if row['kind'] == 'skill-dir')
+
+if 'MANIFEST_JSON' in globals():
+    configure(json.loads(MANIFEST_JSON))
 def resolve_home(pw_dir):
     # The account home may itself be a symlink (e.g. /home/u -> /data/u): it
     # is resolved once here. Links below it are still refused by O_NOFOLLOW.
@@ -190,27 +197,16 @@ def discover_library():
         })
         return True
 
-    # Claude Code global files
-    add_file("claude-code", "settings", "json", (".claude", "settings.json"))
-    add_file("claude-code", "mcps", "json", (".claude.json",))
-    add_file("claude-code", "mcps", "json", (".claude", ".claude.json"))
-    add_file("claude-code", "rules", "markdown", (".claude", "CLAUDE.md"))
+    listed = [row for row in MANIFEST if row['remote_listed']]
 
-    # Codex global files
-    add_file("codex", "settings", "toml", (".codex", "config.toml"))
-    add_file("codex", "rules", "markdown", (".codex", "AGENTS.md"))
-
-    # Antigravity global files
-    if not add_file("antigravity", "settings", "json", (".gemini", "config", "config.json")):
-        add_file("antigravity", "settings", "json", (".gemini", "settings.json"))
-    add_file("antigravity", "mcps", "json", (".gemini", "config", "mcp_config.json"))
-    add_file("antigravity", "rules", "markdown", (".gemini", "GEMINI.md"))
+    # Single files; a fallback is read only when the file before it could not be.
+    loaded = False
+    for row in listed:
+        if row['kind'] == 'file' or (row['kind'] == 'fallback-file' and not loaded):
+            loaded = add_file(row['agent'], row['category'], row['format'], row['parts'])
 
     # Global rules directories (<dir>/rules/*.md), same as the local adapters
-    for agent, rules_parts in (
-        ("claude-code", (".claude", "rules")),
-        ("antigravity", (".gemini", "config", "rules")),
-    ):
+    for agent, rules_parts in ((r['agent'], r['parts']) for r in listed if r['kind'] == 'rule-dir'):
         try:
             rules_fd = open_dir_chain(rules_parts)
         except OSError:
@@ -223,14 +219,8 @@ def discover_library():
             finally:
                 os.close(rules_fd)
 
-    # Skills directories for all 3 agents
-    skill_roots = (
-        ("claude-code", (".claude", "skills")),
-        ("codex", (".codex", "skills")),
-        ("antigravity", (".gemini", "config", "skills")),
-        ("antigravity", (".gemini", "skills")),
-    )
-    for agent, root_parts in skill_roots:
+    # Skills directories of every agent
+    for agent, root_parts in ((r['agent'], r['parts']) for r in listed if r['kind'] == 'skill-dir'):
         try:
             root_fd = open_dir_chain(root_parts)
         except OSError:
@@ -1085,34 +1075,20 @@ def resolve_sync_target_parts(agent, category, slug=None):
     elif slug is not None and slug != '':
         if not isinstance(slug, str) or '\0' in slug or '\\' in slug or '/' in slug or slug in ('.', '..'):
             raise ValueError('unsupported')
-    if agent == 'claude-code':
-        if category == 'mcps':
-            return ('.claude.json',)
-        if category == 'settings':
-            return ('.claude', 'settings.json')
-        if category == 'rules':
-            return ('.claude', 'CLAUDE.md')
-        return ('.claude', 'skills', slug, 'SKILL.md')
-    if agent == 'codex':
-        if category in ('mcps', 'settings'):
-            return ('.codex', 'config.toml')
-        if category == 'rules':
-            return ('.codex', 'AGENTS.md')
-        return ('.codex', 'skills', slug, 'SKILL.md')
-    # antigravity
-    if category == 'mcps':
-        return ('.gemini', 'config', 'mcp_config.json')
-    if category == 'settings':
-        primary = ('.gemini', 'config', 'config.json')
-        if safe_stat_under_home(primary):
-            return primary
-        fallback = ('.gemini', 'settings.json')
-        if safe_stat_under_home(fallback):
-            return fallback
-        return primary
-    if category == 'rules':
-        return ('.gemini', 'GEMINI.md')
-    return ('.gemini', 'config', 'skills', slug, 'SKILL.md')
+    candidates = [row['parts'] for row in MANIFEST
+                  if row['agent'] == agent and row['category'] == category
+                  and (row['sync'] or row['kind'] == 'fallback-file')]
+    if not candidates:
+        raise ValueError('unsupported')
+    primary = candidates[0]
+    if category == 'skills':
+        return primary + (slug, 'SKILL.md')
+    # A fallback location is used only when it exists and the primary one does not.
+    if len(candidates) > 1:
+        for parts in candidates:
+            if safe_stat_under_home(parts):
+                return parts
+    return primary
 
 
 def read_sync_target(agent, category, slug=None):

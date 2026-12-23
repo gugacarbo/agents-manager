@@ -3,6 +3,8 @@ import base64, json, os, sys, tempfile, time, unittest
 
 import remote_config as rc
 
+rc.configure(json.loads(os.environ["AGENTS_MANAGER_MANIFEST"]))
+
 
 def aux(rel, data, executable=False):
     return {"relative_path": rel, "content_base64": base64.b64encode(data).decode("ascii"),

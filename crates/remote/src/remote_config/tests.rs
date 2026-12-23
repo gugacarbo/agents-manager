@@ -1,5 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::codec::*;
+use super::library::*;
+use super::sync_target::*;
+use super::validation::*;
 use super::*;
+use agents_manager_core::domain::{AgentKind, ConfigCategory};
+use std::path::PathBuf;
 
 #[test]
 fn base64_decoder_handles_padding_and_rejects_invalid_input() {
@@ -266,6 +272,7 @@ fn parse_sync_target_snapshot_validates_hash_and_allowlist() {
 #[test]
 fn python_remote_config_syntax_and_operations_in_tempdir() {
     use std::os::unix::fs::symlink;
+    use std::path::Path;
     use std::process::Command;
 
     let py_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/remote_config.py");
@@ -291,6 +298,7 @@ fn python_remote_config_syntax_and_operations_in_tempdir() {
     let driver = r##"
 import base64, errno, hashlib, json, os, sys
 import remote_config as rc
+rc.configure(json.loads(os.environ["AGENTS_MANAGER_MANIFEST"]))
 
 fake_home = sys.argv[1]
 abs_root = sys.argv[2]
@@ -406,6 +414,10 @@ assert rsk["fingerprint"] == h.hexdigest()
         .arg(&fake_home)
         .arg(&abs_root)
         .env("PYTHONPATH", &py_dir)
+        .env(
+            "AGENTS_MANAGER_MANIFEST",
+            agents_manager_adapters::manifest::global_manifest_json(),
+        )
         .output()
         .unwrap();
     assert!(

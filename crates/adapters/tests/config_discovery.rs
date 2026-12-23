@@ -211,7 +211,7 @@ fn partial_install_with_only_claude_json_is_detected() {
     let home = tempdir().unwrap();
     fs::write(home.path().join(".claude.json"), "{}").unwrap();
 
-    let summary = adapter(AgentKind::ClaudeCode).detect(home.path());
+    let summary = adapter(AgentKind::ClaudeCode).detect(home.path().into());
     assert!(summary.detection.is_detected());
     assert!(
         summary
@@ -236,7 +236,7 @@ fn partial_install_with_only_gemini_config_is_detected() {
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "{}").unwrap();
 
-    let summary = adapter(AgentKind::Antigravity).detect(home.path());
+    let summary = adapter(AgentKind::Antigravity).detect(home.path().into());
     assert!(summary.detection.is_detected());
     assert!(
         summary
@@ -309,7 +309,9 @@ fn symlinked_configs_are_not_advertised_as_usable() {
     fs::write(real_claude.join("settings.json"), "{}").unwrap();
     std::os::unix::fs::symlink(&real_claude, home.path().join(".claude")).unwrap();
     assert!(matches!(
-        adapter(AgentKind::ClaudeCode).detect(home.path()).detection,
+        adapter(AgentKind::ClaudeCode)
+            .detect(home.path().into())
+            .detection,
         AgentDetection::Unavailable { .. }
     ));
     let entries = list_agent_configs(AgentKind::ClaudeCode, home.path());
@@ -482,7 +484,7 @@ fn missing_project_entry_with_absent_subdir_opens_empty() {
 #[cfg(unix)]
 #[test]
 fn missing_custom_claude_config_dir_entry_opens_empty() {
-    use agents_manager_adapters::allowed_config_with_claude_config_dir;
+    use agents_manager_adapters::{ConfigDirs, allowed_config_with_config_dirs};
     use agents_manager_core::config::read_config;
     // Same absent-subdir defect in the CLAUDE_CONFIG_DIR branch: the
     // custom dir itself does not exist yet.
@@ -491,8 +493,12 @@ fn missing_custom_claude_config_dir_entry_opens_empty() {
     fs::create_dir_all(&home).unwrap();
     let custom = temp.path().join("custom-claude");
     let missing = custom.join("settings.json");
-    let entry =
-        allowed_config_with_claude_config_dir(&home, &missing, Some(custom.as_path())).unwrap();
+    let entry = allowed_config_with_config_dirs(
+        &home,
+        &missing,
+        &ConfigDirs::default().with(AgentKind::ClaudeCode, Some(custom.as_path())),
+    )
+    .unwrap();
     assert!(!entry.exists);
     let doc = read_config(entry).unwrap();
     assert_eq!(doc.content, "");
@@ -501,10 +507,10 @@ fn missing_custom_claude_config_dir_entry_opens_empty() {
     let link = temp.path().join("linked-claude");
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     assert!(
-        allowed_config_with_claude_config_dir(
+        allowed_config_with_config_dirs(
             &home,
             &link.join("settings.json"),
-            Some(link.as_path()),
+            &ConfigDirs::default().with(AgentKind::ClaudeCode, Some(link.as_path()))
         )
         .is_none()
     );
@@ -561,7 +567,7 @@ fn empty_anchor_directories_are_not_detected() {
         AgentKind::Codex,
         AgentKind::Antigravity,
     ] {
-        let summary = adapter(kind).detect(home.path());
+        let summary = adapter(kind).detect(home.path().into());
         assert_eq!(
             summary.detection,
             AgentDetection::Missing,
@@ -592,15 +598,18 @@ fn antigravity_malformed_config_does_not_shadow_valid_legacy_for_sync() {
 #[test]
 fn custom_claude_config_dir_detects_lists_and_authorizes() {
     use agents_manager_adapters::{
-        allowed_config_with_claude_config_dir, detect_all_with_claude_config_dir,
-        list_agent_configs_with_claude_config_dir,
+        ConfigDirs, allowed_config_with_config_dirs, detect_all_with_config_dirs,
+        list_agent_configs_with_config_dirs,
     };
     let home = tempdir().unwrap();
     let custom = home.path().join("custom-claude");
     fs::create_dir_all(&custom).unwrap();
     fs::write(custom.join("settings.json"), "{}").unwrap();
 
-    let summaries = detect_all_with_claude_config_dir(home.path(), Some(custom.as_path()));
+    let summaries = detect_all_with_config_dirs(
+        home.path(),
+        &ConfigDirs::default().with(AgentKind::ClaudeCode, Some(custom.as_path())),
+    );
     let claude = summaries
         .iter()
         .find(|s| s.kind == AgentKind::ClaudeCode)
@@ -610,10 +619,10 @@ fn custom_claude_config_dir_detects_lists_and_authorizes() {
         Some(custom.to_string_lossy().as_ref())
     );
 
-    let entries = list_agent_configs_with_claude_config_dir(
+    let entries = list_agent_configs_with_config_dirs(
         AgentKind::ClaudeCode,
         home.path(),
-        Some(custom.as_path()),
+        &ConfigDirs::default().with(AgentKind::ClaudeCode, Some(custom.as_path())),
     );
     assert!(
         entries
@@ -621,10 +630,10 @@ fn custom_claude_config_dir_detects_lists_and_authorizes() {
             .any(|e| e.path == custom.join("settings.json").to_string_lossy() && e.exists)
     );
     assert!(
-        allowed_config_with_claude_config_dir(
+        allowed_config_with_config_dirs(
             home.path(),
             &custom.join("settings.json"),
-            Some(custom.as_path())
+            &ConfigDirs::default().with(AgentKind::ClaudeCode, Some(custom.as_path()))
         )
         .is_some()
     );
@@ -635,8 +644,8 @@ fn custom_claude_config_dir_detects_lists_and_authorizes() {
 #[test]
 fn custom_codex_home_detects_lists_and_authorizes_scoped() {
     use agents_manager_adapters::{
-        allowed_config_with_codex_home, detect_all_with_codex_home,
-        list_agent_configs_with_codex_home,
+        ConfigDirs, allowed_config_with_config_dirs, detect_all_with_config_dirs,
+        list_agent_configs_with_config_dirs,
     };
     let home = tempdir().unwrap();
     let custom = home.path().join("custom-codex");
@@ -646,7 +655,10 @@ fn custom_codex_home_detects_lists_and_authorizes_scoped() {
     let secret = custom.join("secret.toml");
     fs::write(&secret, "").unwrap();
 
-    let summaries = detect_all_with_codex_home(home.path(), Some(custom.as_path()));
+    let summaries = detect_all_with_config_dirs(
+        home.path(),
+        &ConfigDirs::default().with(AgentKind::Codex, Some(custom.as_path())),
+    );
     let codex = summaries
         .iter()
         .find(|s| s.kind == AgentKind::Codex)
@@ -656,8 +668,11 @@ fn custom_codex_home_detects_lists_and_authorizes_scoped() {
         Some(custom.to_string_lossy().as_ref())
     );
 
-    let entries =
-        list_agent_configs_with_codex_home(AgentKind::Codex, home.path(), Some(custom.as_path()));
+    let entries = list_agent_configs_with_config_dirs(
+        AgentKind::Codex,
+        home.path(),
+        &ConfigDirs::default().with(AgentKind::Codex, Some(custom.as_path())),
+    );
     assert!(
         entries
             .iter()
@@ -669,20 +684,29 @@ fn custom_codex_home_detects_lists_and_authorizes_scoped() {
         })
     );
     assert!(
-        allowed_config_with_codex_home(
+        allowed_config_with_config_dirs(
             home.path(),
             &custom.join("config.toml"),
-            Some(custom.as_path())
+            &ConfigDirs::default().with(AgentKind::Codex, Some(custom.as_path()))
         )
         .is_some()
     );
     // Scoped to the resolved dir: siblings stay unauthorized, and without
     // the override the custom file stays unauthorized.
-    assert!(allowed_config_with_codex_home(home.path(), &secret, Some(custom.as_path())).is_none());
+    assert!(
+        allowed_config_with_config_dirs(
+            home.path(),
+            &secret,
+            &ConfigDirs::default().with(AgentKind::Codex, Some(custom.as_path()))
+        )
+        .is_none()
+    );
     assert!(allowed_config(home.path(), &custom.join("config.toml")).is_none());
     // Injected home preserved: default detection sees only ~/.codex.
     assert_eq!(
-        adapter(AgentKind::Codex).detect(home.path()).detection,
+        adapter(AgentKind::Codex)
+            .detect(home.path().into())
+            .detection,
         AgentDetection::Missing
     );
 }
@@ -708,7 +732,7 @@ fn non_utf8_home_and_skill_names_do_not_degrade_detection() {
 
     // The serializable path does not round-trip to the real PathBuf, so
     // detection is Unavailable (not Detected with a broken path, not Missing).
-    let summary = adapter(AgentKind::ClaudeCode).detect(&home);
+    let summary = adapter(AgentKind::ClaudeCode).detect(home.as_path().into());
     assert!(
         matches!(
             &summary.detection,
@@ -747,7 +771,7 @@ fn unreadable_candidate_dir_is_unavailable_not_missing() {
         let _ = fs::set_permissions(&codex, fs::Permissions::from_mode(0o755));
         return;
     }
-    let summary = adapter(AgentKind::Codex).detect(home.path());
+    let summary = adapter(AgentKind::Codex).detect(home.path().into());
     let _ = fs::set_permissions(&codex, fs::Permissions::from_mode(0o755));
     assert!(
         matches!(summary.detection, AgentDetection::Unavailable { .. }),

@@ -1,6 +1,8 @@
 use agents_manager_core::domain::{AgentKind, ConfigCategory, ConfigScope};
 use std::path::{Path, PathBuf};
 
+use crate::commands::config_dirs;
+
 /// Local sync destination honoring edge-resolved custom config dirs
 /// (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`): global Claude/Codex targets land
 /// under the custom dir, and that dir becomes the containment root for
@@ -17,22 +19,15 @@ pub(super) fn resolve_local_sync_target(
     claude_dir: Option<&Path>,
     codex_home: Option<&Path>,
 ) -> Option<(agents_manager_core::domain::ConfigFileEntry, PathBuf)> {
+    let dirs = config_dirs(claude_dir, codex_home);
     let entry = agents_manager_adapters::resolve_sync_target_with_config_dirs(
-        agent, scope, root, category, item_id, claude_dir, codex_home,
+        agent, scope, root, category, item_id, &dirs,
     )?;
     // The custom config dir is the containment root only when the target
     // actually lands under it (Claude Settings/Rules/Skills/Mcps under a
     // custom CLAUDE_CONFIG_DIR; Codex under a custom CODEX_HOME). Otherwise
     // (default dir, or a target outside it) the containment root is `root`.
-    let custom_dir = if scope == ConfigScope::Global {
-        match agent {
-            AgentKind::ClaudeCode => claude_dir,
-            AgentKind::Codex => codex_home,
-            _ => None,
-        }
-    } else {
-        None
-    };
+    let custom_dir = dirs.get(agent).filter(|_| scope == ConfigScope::Global);
     let effective_root = custom_dir
         .filter(|dir| Path::new(&entry.path).starts_with(dir))
         .map(Path::to_path_buf)

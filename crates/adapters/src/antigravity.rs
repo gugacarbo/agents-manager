@@ -1,14 +1,10 @@
 use std::path::Path;
 
-use agents_manager_core::domain::{
-    AgentKind, AgentSummary, ConfigCategory, ConfigCategory as C, ConfigFileEntry,
-    ConfigFormat as F, ConfigScope, ConfigScope as S,
-};
+use agents_manager_core::domain::{AgentKind, AgentSummary};
 
 use crate::{
-    AgentAdapter, add, add_children, build_config_entry, build_skill_sync_entry,
-    detect_from_usable_global_entries, non_utf8_usable_child_reason, unavailable_reason,
-    usable_file,
+    AgentAdapter, AgentRoots, detect_from_usable_global_entries, non_utf8_usable_child_reason,
+    unavailable_reason, usable_file,
 };
 
 const CONFIG_SETTINGS_RELATIVE: &str = ".gemini/config/config.json";
@@ -24,16 +20,6 @@ fn readable_settings_file(home: &Path, relative: &str) -> bool {
             .is_ok_and(|content| serde_json::from_str::<serde_json::Value>(&content).is_ok())
 }
 
-fn global_settings_relative_path(home: &Path) -> &'static str {
-    if readable_settings_file(home, CONFIG_SETTINGS_RELATIVE) {
-        CONFIG_SETTINGS_RELATIVE
-    } else if usable_file(home, &home.join(LEGACY_SETTINGS_RELATIVE)) {
-        LEGACY_SETTINGS_RELATIVE
-    } else {
-        CONFIG_SETTINGS_RELATIVE
-    }
-}
-
 /// Adapter for Antigravity configuration under `~/.gemini/antigravity`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AntigravityAdapter;
@@ -47,8 +33,38 @@ impl AgentAdapter for AntigravityAdapter {
         "Antigravity"
     }
 
-    fn detect(&self, home: &Path) -> AgentSummary {
-        let entries = self.list_global_configs(home);
+    // Lists both settings files when both are usable so the legacy file is never
+    // hidden behind the preferred one.
+    fn listed_files(
+        &self,
+        home: &Path,
+        primary: &'static str,
+        fallback: &'static str,
+    ) -> Vec<&'static str> {
+        let primary_usable = usable_file(home, &home.join(primary));
+        match (primary_usable, usable_file(home, &home.join(fallback))) {
+            (true, true) => vec![primary, fallback],
+            (false, true) => vec![fallback],
+            _ => vec![primary],
+        }
+    }
+
+    fn sync_file(
+        &self,
+        home: &Path,
+        primary: &'static str,
+        fallback: &'static str,
+    ) -> &'static str {
+        if !readable_settings_file(home, primary) && usable_file(home, &home.join(fallback)) {
+            fallback
+        } else {
+            primary
+        }
+    }
+
+    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary {
+        let home = roots.home;
+        let entries = self.list_global_configs(roots);
         let config_dir = home.join(".gemini/config");
         let antigravity_dir = home.join(".gemini/antigravity");
         let legacy_settings = home.join(LEGACY_SETTINGS_RELATIVE);
@@ -93,158 +109,6 @@ impl AgentAdapter for AntigravityAdapter {
             unavailable,
         )
     }
-
-    fn list_global_configs(&self, home: &Path) -> Vec<ConfigFileEntry> {
-        let kind = self.kind();
-        let mut entries = Vec::new();
-        // List both settings files when both are usable so the legacy file is
-        // never hidden behind the preferred one; otherwise list the preferred
-        // file (or a single not-found placeholder).
-        let config_usable = usable_file(home, &home.join(CONFIG_SETTINGS_RELATIVE));
-        let legacy_usable = usable_file(home, &home.join(LEGACY_SETTINGS_RELATIVE));
-        if config_usable && legacy_usable {
-            add(
-                &mut entries,
-                home,
-                kind,
-                C::Settings,
-                F::Json,
-                CONFIG_SETTINGS_RELATIVE,
-            );
-            add(
-                &mut entries,
-                home,
-                kind,
-                C::Settings,
-                F::Json,
-                LEGACY_SETTINGS_RELATIVE,
-            );
-        } else if legacy_usable && !readable_settings_file(home, CONFIG_SETTINGS_RELATIVE) {
-            add(
-                &mut entries,
-                home,
-                kind,
-                C::Settings,
-                F::Json,
-                LEGACY_SETTINGS_RELATIVE,
-            );
-            if config_usable {
-                add(
-                    &mut entries,
-                    home,
-                    kind,
-                    C::Settings,
-                    F::Json,
-                    CONFIG_SETTINGS_RELATIVE,
-                );
-            }
-        } else {
-            add(
-                &mut entries,
-                home,
-                kind,
-                C::Settings,
-                F::Json,
-                global_settings_relative_path(home),
-            );
-        }
-        add(
-            &mut entries,
-            home,
-            kind,
-            C::Mcps,
-            F::Json,
-            ".gemini/config/mcp_config.json",
-        );
-        add(
-            &mut entries,
-            home,
-            kind,
-            C::Rules,
-            F::Markdown,
-            ".gemini/GEMINI.md",
-        );
-        add_children(
-            &mut entries,
-            home,
-            kind,
-            C::Rules,
-            ".gemini/config/rules",
-            false,
-        );
-        add_children(
-            &mut entries,
-            home,
-            kind,
-            C::Skills,
-            ".gemini/config/skills",
-            true,
-        );
-        add_children(&mut entries, home, kind, C::Skills, ".gemini/skills", true);
-        entries
-    }
-    fn list_project_configs(&self, root: &Path) -> Vec<ConfigFileEntry> {
-        let mut entries = Vec::new();
-        let kind = self.kind();
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Settings,
-            F::Json,
-            ".gemini/settings.json",
-        );
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Mcps,
-            F::Json,
-            ".gemini/mcp_config.json",
-        );
-        add(&mut entries, root, kind, C::Rules, F::Markdown, "AGENTS.md");
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Rules,
-            F::Markdown,
-            ".gemini/GEMINI.md",
-        );
-        add_children(&mut entries, root, kind, C::Rules, ".agents/rules", false);
-        add_children(&mut entries, root, kind, C::Skills, ".agents/skills", true);
-        add_children(&mut entries, root, kind, C::Skills, ".gemini/skills", true);
-        entries
-    }
-
-    fn resolve_sync_target(
-        &self,
-        scope: ConfigScope,
-        root: &Path,
-        category: ConfigCategory,
-        slug: &str,
-    ) -> Option<ConfigFileEntry> {
-        let (relative, format) = match (scope, category) {
-            (S::Global, C::Mcps) => (".gemini/config/mcp_config.json", F::Json),
-            (S::Project, C::Mcps) => (".gemini/mcp_config.json", F::Json),
-            (S::Global, C::Settings) => (global_settings_relative_path(root), F::Json),
-            (S::Project, C::Settings) => (".gemini/settings.json", F::Json),
-            (_, C::Rules) => (".gemini/GEMINI.md", F::Markdown),
-            (S::Global, C::Skills) => {
-                return build_skill_sync_entry(root, self.kind(), ".gemini/config/skills", slug);
-            }
-            (S::Project, C::Skills) => {
-                return build_skill_sync_entry(root, self.kind(), ".gemini/skills", slug);
-            }
-        };
-        Some(build_config_entry(
-            root,
-            self.kind(),
-            category,
-            format,
-            relative,
-        ))
-    }
 }
 
 #[cfg(test)]
@@ -262,7 +126,7 @@ mod tests {
         fs::create_dir_all(&expected).unwrap();
         fs::write(expected.join("config.json"), "{}").unwrap();
 
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.kind, AgentKind::Antigravity);
         assert_eq!(summary.name, "Antigravity");
         assert_eq!(
@@ -279,7 +143,7 @@ mod tests {
         fs::create_dir_all(temp.path().join(".gemini/config")).unwrap();
         fs::create_dir_all(temp.path().join(".gemini/antigravity")).unwrap();
 
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
     }
 
@@ -290,18 +154,18 @@ mod tests {
         fs::create_dir(&gemini_dir).unwrap();
         fs::write(gemini_dir.join("settings.json"), "{}").unwrap();
 
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
     }
 
     #[test]
     fn reports_missing_when_absent_and_unavailable_when_candidate_is_file() {
         let temp = tempdir().unwrap();
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
 
         fs::write(temp.path().join(".gemini"), "not a directory").unwrap();
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert!(matches!(
             summary.detection,
             AgentDetection::Unavailable { ref reason } if reason.contains(".gemini")
@@ -313,7 +177,7 @@ mod tests {
         let temp = tempdir().unwrap();
         fs::create_dir_all(temp.path().join(".gemini/config/config.json")).unwrap();
 
-        let summary = AntigravityAdapter.detect(temp.path());
+        let summary = AntigravityAdapter.detect(temp.path().into());
         assert!(matches!(
             summary.detection,
             AgentDetection::Unavailable { ref reason } if reason.contains("config.json")

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! Keeps the remote discovery table (`remote_config.py`) in step with the
-//! local adapters: both must report the same global config files for a home.
+//! Keeps remote discovery (`remote_config.py`) in step with the local
+//! adapters, which share one path table: both must report the same global config files for a home.
 
 use agents_manager_core::domain::{AgentKind, ConfigCategory};
 use std::collections::BTreeSet;
@@ -12,8 +12,9 @@ type Entry = (String, String, String);
 const KNOWN_REMOTE_GAPS: &[(&str, &str, &str)] = &[("codex", "mcps", ".codex/config.toml")];
 
 const DRIVER: &str = r#"
-import json, sys
+import json, os, sys
 import remote_config as rc
+rc.configure(json.loads(os.environ["AGENTS_MANAGER_MANIFEST"]))
 rc.home = sys.argv[1]
 print(json.dumps(rc.discover_library()["items"]))
 "#;
@@ -31,6 +32,10 @@ fn remote_discovery(home: &Path) -> BTreeSet<Entry> {
         .arg(DRIVER)
         .arg(home)
         .env("PYTHONPATH", &src)
+        .env(
+            "AGENTS_MANAGER_MANIFEST",
+            agents_manager_adapters::manifest::global_manifest_json(),
+        )
         .output()
         .unwrap();
     assert!(

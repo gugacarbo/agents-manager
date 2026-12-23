@@ -1,6 +1,6 @@
 //! Global config files of every adapter, honouring `CLAUDE_CONFIG_DIR` and
 //! `CODEX_HOME` the same way the rest of the app resolves them.
-use crate::commands::{claude_config_dir, codex_home};
+use crate::commands::{claude_config_dir, codex_home, config_dirs};
 use agents_manager_core::{domain::ConfigFileEntry, error::CoreError};
 use std::path::Path;
 
@@ -18,16 +18,10 @@ fn config_entries_in(
     claude_dir: Option<&Path>,
     codex: &Path,
 ) -> Vec<ConfigFileEntry> {
+    let dirs = config_dirs(claude_dir, Some(codex));
     agents_manager_adapters::all_adapters()
         .iter()
-        .flat_map(|adapter| {
-            agents_manager_adapters::list_agent_configs_with_config_dirs(
-                adapter.kind(),
-                home_dir,
-                claude_dir,
-                Some(codex),
-            )
-        })
+        .flat_map(|adapter| adapter.list_global_configs(dirs.roots(adapter.kind(), home_dir)))
         .collect()
 }
 
