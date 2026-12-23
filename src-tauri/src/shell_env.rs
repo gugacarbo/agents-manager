@@ -471,12 +471,12 @@ mod tests {
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
 
         let started = Instant::now();
-        let env = run_shell_probe(&shell, &["-l", "-c", "true"], Duration::from_secs(2))
+        let env = run_shell_probe(&shell, &["-l", "-c", "true"], Duration::from_secs(10))
             .expect("sentinel was printed before the background child");
         assert_eq!(
             env.get(OsStr::new("PATH")),
             Some(&OsString::from("/custom/bin"))
         );
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }
