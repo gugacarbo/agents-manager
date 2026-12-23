@@ -100,7 +100,7 @@ export function PlatonAccountSummary({
 									: window.duration || t("accounts.platon.quota");
 							const label = group
 								? `${group}, ${duration}`
-								: `${duration} quota`;
+								: t("accounts.quota.windowQuota", { duration });
 							const shown = displayQuota(window.pct, preference, "platon");
 							return (
 								<AccountQuotaRow

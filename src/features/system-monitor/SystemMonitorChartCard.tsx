@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/chart";
 import type { SystemMetricsHistoryPoint } from "@/lib/ipc/system-monitor-schema";
 import { cn } from "@/lib/utils/utils";
+import { insertGapPoints } from "./system-monitor-charts";
 
 export interface ChartSeriesConfig {
 	dataKey: keyof SystemMetricsHistoryPoint;
@@ -80,7 +81,7 @@ export function SystemMonitorChartCard({
 		series.map((entry) => [String(entry.dataKey), { label: entry.label }]),
 	);
 
-	const chartData = [...points];
+	const chartData = insertGapPoints(points);
 
 	const latestSummary = series
 		.map((entry) => {

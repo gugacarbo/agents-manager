@@ -4,6 +4,10 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { App } from "./App";
 import {
+	registerFocusRefetch,
+	registerProviderAccountsSync,
+} from "./lib/hooks/account-sync";
+import {
 	getQuotaGaugeColors,
 	registerTrayGaugeColorSync,
 } from "./lib/hooks/quota-gauge-colors";
@@ -11,6 +15,7 @@ import {
 	getQuotaGaugeThresholds,
 	registerTrayGaugeThresholdSync,
 } from "./lib/hooks/quota-gauge-thresholds";
+import { syncQuotaRefreshIntervalFromPreferences } from "./lib/hooks/quota-refresh";
 import {
 	enabledWeeklyBottleneckProviders,
 	registerTrayWeeklyBottleneckSync,
@@ -31,6 +36,14 @@ const queryClient = new QueryClient({
 			refetchOnWindowFocus: false,
 		},
 	},
+});
+
+registerFocusRefetch();
+void registerProviderAccountsSync(queryClient).catch(() => {
+	/* Without the event, focus and polling still refresh the accounts. */
+});
+void syncQuotaRefreshIntervalFromPreferences().catch(() => {
+	/* The local mirror stays in use when preferences cannot be read. */
 });
 
 registerTrayGaugeColorSync((colors) => syncTrayGaugePalettes(colors));

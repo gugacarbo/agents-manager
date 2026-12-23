@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { FavoriteTrayAccounts } from "@/features/coding-plans";
+import { FavoriteTrayAccounts } from "@/features/favorite-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";

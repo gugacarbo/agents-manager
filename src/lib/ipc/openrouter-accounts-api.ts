@@ -4,7 +4,9 @@ import {
 	type OpenRouterAccount_Serialize,
 	type OpenRouterUsage_Serialize,
 } from "@/bindings/tauri";
+import { i18n } from "@/lib/i18n";
 import { formatCoreError } from "./ipc-errors";
+import { quotaIconPlanSchema } from "./quota-icon-plan";
 
 const usageSchema = z.object({
 	dailyUsd: z.number(),
@@ -22,6 +24,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	lastCheckedAt: z.string().nullable(),
 	error: z.string().nullable(),
+	quotaIcon: quotaIconPlanSchema.optional(),
 }) satisfies z.ZodType<OpenRouterAccount_Serialize>;
 export type OpenRouterAccount = z.infer<typeof accountSchema>;
 
@@ -77,7 +80,7 @@ export function openRouterRefreshError(
 		error:
 			error instanceof Error && error.message
 				? error.message
-				: "Could not refresh usage.",
+				: i18n.t("accounts.openrouter.errors.refresh"),
 	};
 }
 

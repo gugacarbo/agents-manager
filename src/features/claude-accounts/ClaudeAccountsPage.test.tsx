@@ -400,6 +400,9 @@ describe("ClaudeAccountsPage", () => {
 
 		// Import chats
 		fireEvent.click(screen.getByRole("button", { name: "Import chats" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() =>
 			expect(
 				calls.some((call) => call.command === "import_claude_desktop_chats"),
@@ -408,6 +411,9 @@ describe("ClaudeAccountsPage", () => {
 
 		// Add account clears activeAccountId, disabling Import chats
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		expect(await screen.findByRole("article", { name: "Extra" })).toBeVisible();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 
@@ -813,6 +819,9 @@ describe("ClaudeAccountsPage", () => {
 		expect(screen.getByRole("article", { name: "One" })).toBeVisible();
 
 		fireEvent.click(screen.getByRole("button", { name: "Import chats" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
 				/Could not import SSH chats/i,
@@ -915,6 +924,9 @@ describe("ClaudeAccountsPage", () => {
 		await screen.findByRole("article", { name: "Personal" });
 
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() => expect(calls).toContain("add_claude_desktop_account"));
 
 		currentState = makeState({

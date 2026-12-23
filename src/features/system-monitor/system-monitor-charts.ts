@@ -60,6 +60,29 @@ export function maxNumeric(
 	return max;
 }
 
+/**
+ * Inserts an empty point where sampling stopped (app closed), so the chart
+ * breaks its line instead of drawing readings that never existed.
+ */
+export function insertGapPoints(
+	points: readonly SystemMetricsHistoryPoint[],
+): SystemMetricsHistoryPoint[] {
+	const deltas = points
+		.slice(1)
+		.map((point, i) => point.timestampMs - (points[i]?.timestampMs ?? 0))
+		.sort((a, b) => a - b);
+	const typical = deltas[Math.floor(deltas.length / 2)] ?? 0;
+	return points.flatMap((point, i) => {
+		const previous = points[i - 1];
+		if (!previous || point.timestampMs - previous.timestampMs <= typical * 3)
+			return [point];
+		const empty = Object.fromEntries(
+			Object.keys(point).map((key) => [key, null]),
+		) as unknown as SystemMetricsHistoryPoint;
+		return [{ ...empty, timestampMs: previous.timestampMs + typical }, point];
+	});
+}
+
 /** Builds the 6 chart card specifications for the `/system-monitor` grid. */
 export function buildSystemMonitorCharts(
 	points: readonly SystemMetricsHistoryPoint[],

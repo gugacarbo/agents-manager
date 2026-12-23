@@ -230,7 +230,9 @@
 			"noAccounts": "Nenhuma conta ainda",
 			"quotaNotChecked": "A cota ainda não foi verificada.",
 			"activeSuffix": "(Ativa)",
-			"refreshaccountfor": "Atualizar {{account}}"
+			"refreshaccountfor": "Atualizar {{account}}",
+			"addAccount": "Adicionar conta",
+			"staleData": "A atualização falhou. Exibindo a última leitura."
 		},
 		"status": {
 			"ready": "Pronta",
@@ -240,7 +242,26 @@
 		"quota": {
 			"shortFiveHour": "5h",
 			"shortSevenDay": "7d",
-			"week": "semana"
+			"week": "semana",
+			"used": "usado",
+			"remaining": "restante",
+			"shown": "Exibindo cota: {{meaning}}",
+			"notAvailable": "N/D",
+			"now": "agora",
+			"hoverReset": "{{label}} {{percent}} - renova {{clock}}",
+			"windowQuota": "Cota {{duration}}",
+			"weekly": "Semanal",
+			"weeklyQuota": "Cota semanal",
+			"generic": "Cota",
+			"limit": "Limite",
+			"limitWithPeriod": "Limite ({{period}})",
+			"period": {
+				"daily": "diário",
+				"weekly": "semanal",
+				"monthly": "mensal"
+			},
+			"named": "Nomeados",
+			"auto": "Auto"
 		},
 		"claude": {
 			"title": "Claude",
@@ -308,6 +329,21 @@
 				"noMonitorIcons": "Nenhum sensor do monitor do sistema está ativado",
 				"sensorReading": "{{sensor}}: {{value}}",
 				"refreshQuotas": "Atualizar cotas"
+			},
+			"errors": {
+				"add": "Não foi possível adicionar uma conta do Claude Desktop.",
+				"switch": "Não foi possível trocar a conta do Claude Desktop.",
+				"refresh": "Não foi possível atualizar as cotas do Claude Desktop.",
+				"importChats": "Não foi possível importar os chats do Claude Desktop.",
+				"sshImport": "Não foi possível salvar a preferência de importação de chats SSH.",
+				"remove": "Não foi possível remover a conta do Claude Desktop.",
+				"load": "Não foi possível carregar as contas do Claude Desktop."
+			},
+			"closeDesktop": {
+				"title": "Fechar o Claude Desktop?",
+				"add": "O Claude Desktop está aberto. Ele será fechado para você entrar com outra conta.",
+				"importChats": "O Claude Desktop está aberto. Ele será fechado durante a importação dos chats.",
+				"confirm": "Fechar e continuar"
 			}
 		},
 		"codex": {
@@ -366,7 +402,8 @@
 			"toasts": {
 				"added": "Conta do Codex adicionada.",
 				"reconnected": "Conta do Codex reconectada."
-			}
+			},
+			"account": "Conta Codex"
 		},
 		"meta": {
 			"title": "Meta",
@@ -400,7 +437,15 @@
 			"payasyougo": "Pré-pago",
 			"subscription": "Assinatura",
 			"removeaccount": "Remover conta",
-			"removeaccountdescription": "Remover {{name}} deste app? Isso não revoga a credencial na Meta."
+			"removeaccountdescription": "Remover {{name}} deste app? Isso não revoga a credencial na Meta.",
+			"errors": {
+				"load": "Não foi possível carregar as contas Meta.",
+				"add": "Não foi possível adicionar esta conta Meta.",
+				"remove": "Não foi possível remover esta conta Meta.",
+				"refresh": "Não foi possível atualizar esta conta Meta.",
+				"startSignIn": "Não foi possível iniciar o login da Meta.",
+				"checkSignIn": "Não foi possível verificar o login da Meta."
+			}
 		},
 		"openrouter": {
 			"usagenotavailable": "Uso indisponível.",
@@ -431,7 +476,12 @@
 			"couldnotloadopenrouteraccounts": "Não foi possível carregar as contas do OpenRouter.",
 			"disconnect": "Desconectar",
 			"disconnectaccount": "Desconectar {{account}}",
-			"disconnectdescription": "Remove a chave deste app. Não revoga a chave no OpenRouter."
+			"disconnectdescription": "Remove a chave deste app. Não revoga a chave no OpenRouter.",
+			"errors": {
+				"add": "Não foi possível adicionar a conta OpenRouter.",
+				"cancel": "Não foi possível cancelar a autorização do OpenRouter.",
+				"refresh": "Não foi possível atualizar o uso."
+			}
 		},
 		"platon": {
 			"blocked": "Bloqueado",
@@ -478,7 +528,14 @@
 			"remainingbalance": "{{value}} restantes",
 			"limitvalue": "limite de {{value}}",
 			"noquotawindowsavailable": "Nenhuma janela de cota disponível.",
-			"testratelimitsfor": "Testar limites de {{account}}"
+			"testratelimitsfor": "Testar limites de {{account}}",
+			"errors": {
+				"load": "Não foi possível carregar as contas Platon.",
+				"add": "Não foi possível adicionar esta conta Platon.",
+				"remove": "Não foi possível remover esta conta Platon.",
+				"refresh": "Não foi possível atualizar esta conta Platon.",
+				"testRateLimits": "Não foi possível testar os limites de taxa."
+			}
 		}
 	},
 	"patterns": {
@@ -541,6 +598,11 @@
 			"title": "Uso",
 			"collapse": "Recolher uso",
 			"expand": "Expandir uso"
+		},
+		"hotkeys": {
+			"openPalette": "Abrir paleta de comandos",
+			"openSettings": "Abrir configurações",
+			"toggleSidebar": "Alternar barra lateral"
 		}
 	},
 	"ui": {

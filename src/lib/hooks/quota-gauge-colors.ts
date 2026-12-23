@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { readStoredValue, writeStoredValue } from "@/lib/hooks/stored-value";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 
 const key = "agents-manager-quota-gauge-colors";
@@ -138,12 +139,7 @@ export function getQuotaGaugeColors(): QuotaGaugeColors {
 }
 
 function readQuotaGaugeColors(): QuotaGaugeColors {
-	let raw: string | null;
-	try {
-		raw = localStorage.getItem(key);
-	} catch {
-		raw = null;
-	}
+	const raw = readStoredValue(key);
 	if (raw !== cacheRaw) {
 		cacheRaw = raw;
 		cacheValue = parseQuotaGaugeColors(raw);
@@ -185,11 +181,7 @@ function subscribe(callback: () => void) {
 }
 
 function persist(colors: QuotaGaugeColors) {
-	try {
-		localStorage.setItem(key, JSON.stringify(colors));
-	} catch {
-		/* Storage unavailable (private mode, quota) — keep in-memory state only. */
-	}
+	writeStoredValue(key, JSON.stringify(colors));
 	window.dispatchEvent(new Event(eventName));
 }
 

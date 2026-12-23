@@ -206,11 +206,11 @@ export function SystemMonitorPage({
 				/>
 			) : null}
 
-			{!historyQuery.isError && points.length > 0 ? (
+			{points.length > 0 ? (
 				<SystemMonitorKpiStrip points={points} locale={locale} />
 			) : null}
 
-			{!historyQuery.isError && points.length > 0 ? (
+			{points.length > 0 ? (
 				<div className="grid gap-4 lg:grid-cols-2">
 					{charts.map((chart) => (
 						<SystemMonitorChartCard

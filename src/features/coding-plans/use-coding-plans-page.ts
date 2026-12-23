@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useClaudeAccounts } from "@/features/claude-accounts";
 import { useCodexAccounts } from "@/features/codex-accounts";
@@ -8,7 +9,10 @@ import {
 	removeFavoriteAccounts,
 	useFavoriteAccounts,
 } from "@/lib/hooks/favorite-accounts";
+import { accountRemovalKey } from "@/lib/hooks/provider-account-queries";
+import type { ProviderAccountsId } from "@/lib/ipc/provider-accounts";
 
+export type DesktopCloseAction = "add" | "importChats";
 export type ProviderId = "claude" | "codex" | "platon" | "meta" | "openrouter";
 export type Provider = "all" | "favorites" | ProviderId;
 export const providers = [
@@ -31,6 +35,7 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 	const [provider, setProvider] = useState<Provider>(initialProvider);
 	const overview = provider === "all" || provider === "favorites";
 	const favorites = useFavoriteAccounts();
+	const queryClient = useQueryClient();
 	function visible(id: ProviderId) {
 		return (
 			provider === "all" ||
@@ -55,11 +60,32 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 	const [providerDialogOpen, setProviderDialogOpen] = useState(false);
 	const [platonDialogOpen, setPlatonDialogOpen] = useState(false);
 	const [metaDialogOpen, setMetaDialogOpen] = useState(false);
+	// Add and Import quit Claude Desktop, so ask first while it is running.
+	const [desktopClose, setDesktopClose] = useState<DesktopCloseAction | null>(
+		null,
+	);
+	function requestDesktopClose(action: DesktopCloseAction) {
+		if (claude.state?.desktopRunning) setDesktopClose(action);
+		else runDesktopClose(action);
+	}
+	function runDesktopClose(action: DesktopCloseAction) {
+		setDesktopClose(null);
+		if (action === "add") void claude.addAccount();
+		else void claude.importChats();
+	}
+	const guardedClaude = {
+		...claude,
+		addAccount: () => requestDesktopClose("add"),
+		importChats: () => requestDesktopClose("importChats"),
+	};
 	// Prune favorites that point at accounts no longer present in a loaded
 	// provider list (deleted/disconnected accounts), once that provider's
 	// query has actually loaded successfully.
 	useEffect(() => {
 		const orphans: string[] = [];
+		// An optimistic removal is not final: a failed one restores the account.
+		const removing = (id: ProviderAccountsId) =>
+			queryClient.isMutating({ mutationKey: accountRemovalKey(id) }) > 0;
 		const collect = (prefix: string, validIds: string[]) => {
 			for (const key of favorites) {
 				if (
@@ -69,7 +95,12 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 					orphans.push(key);
 			}
 		};
-		if (!claude.isLoading && !claude.isError && claude.state)
+		if (
+			!claude.isLoading &&
+			!claude.isError &&
+			claude.state &&
+			claude.pendingAction?.kind !== "remove"
+		)
 			collect(
 				"claude",
 				claude.state.accounts.map((account) => account.uuid),
@@ -79,23 +110,23 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 				"codex",
 				codex.accounts.map((account) => account.id),
 			);
-		if (!platon.isLoading && !platon.isError)
+		if (!platon.isLoading && !platon.isError && !removing("platon"))
 			collect(
 				"platon",
 				platon.accounts.map((account) => account.id),
 			);
-		if (!meta.isLoading && !meta.isError)
+		if (!meta.isLoading && !meta.isError && !removing("meta"))
 			collect(
 				"meta",
 				meta.accounts.map((account) => account.id),
 			);
-		if (openRouter.query.isSuccess)
+		if (openRouter.query.isSuccess && !removing("openrouter"))
 			collect(
 				"openrouter",
 				openRouter.accounts.map((account) => account.id),
 			);
 		if (orphans.length > 0) removeFavoriteAccounts(orphans);
-	}, [claude, codex, meta, openRouter, platon, favorites]);
+	}, [claude, codex, meta, openRouter, platon, favorites, queryClient]);
 	function refresh() {
 		if (visible("claude") && !claude.isBusy) {
 			if (claude.state) claude.refreshQuotas(null);
@@ -112,7 +143,7 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 	}
 	function addSelectedProvider(selected: ProviderId) {
 		setProviderDialogOpen(false);
-		if (selected === "claude") void claude.addAccount();
+		if (selected === "claude") requestDesktopClose("add");
 		if (selected === "codex") void codex.beginLogin();
 		if (selected === "platon") setPlatonDialogOpen(true);
 		if (selected === "meta") setMetaDialogOpen(true);
@@ -146,7 +177,10 @@ export function useCodingPlansPage(initialProvider: Provider = "favorites") {
 		overview,
 		favorites,
 		visible,
-		claude,
+		claude: guardedClaude,
+		desktopClose,
+		cancelDesktopClose: () => setDesktopClose(null),
+		confirmDesktopClose: () => desktopClose && runDesktopClose(desktopClose),
 		codex,
 		platon,
 		meta,

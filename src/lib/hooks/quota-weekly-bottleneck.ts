@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { readStoredValue, writeStoredValue } from "@/lib/hooks/stored-value";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import type { GaugeProviderId } from "./quota-gauge-colors";
 
@@ -61,12 +62,7 @@ export function getWeeklyBottleneckProviders(): WeeklyBottleneckProviders {
 }
 
 function readWeeklyBottleneckProviders(): WeeklyBottleneckProviders {
-	let raw: string | null;
-	try {
-		raw = localStorage.getItem(key);
-	} catch {
-		raw = null;
-	}
+	const raw = readStoredValue(key);
 	if (raw !== cacheRaw) {
 		cacheRaw = raw;
 		cacheValue = parseWeeklyBottleneckProviders(raw);
@@ -101,11 +97,7 @@ function subscribe(callback: () => void) {
 }
 
 function persist(providers: WeeklyBottleneckProviders) {
-	try {
-		localStorage.setItem(key, JSON.stringify(providers));
-	} catch {
-		/* Storage unavailable (private mode, quota) — keep in-memory state only. */
-	}
+	writeStoredValue(key, JSON.stringify(providers));
 	window.dispatchEvent(new Event(eventName));
 }
 

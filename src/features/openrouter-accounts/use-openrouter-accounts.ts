@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { removeFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
+import {
+	accountRemovalKey,
+	openRouterAccountsQueryOptions,
+} from "@/lib/hooks/provider-account-queries";
 import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
@@ -9,7 +14,6 @@ import {
 	type OpenRouterAccount,
 	openRouterAccountsQueryKey,
 	openRouterRefreshError,
-	refreshAllOpenRouterAccounts,
 	refreshOpenRouterAccount,
 	removeOpenRouterAccount,
 } from "@/lib/ipc/openrouter-accounts-api";
@@ -18,12 +22,8 @@ export function useOpenRouterAccounts(enabled: boolean) {
 	const client = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const query = useQuery({
-		queryKey: openRouterAccountsQueryKey,
-		queryFn: () => refreshAllOpenRouterAccounts(),
-		staleTime: 30_000,
-		refetchInterval: quotaRefetchInterval(refreshInterval),
+		...openRouterAccountsQueryOptions(quotaRefetchInterval(refreshInterval)),
 		enabled,
-		retry: false,
 	});
 	const accounts = query.data ?? [];
 
@@ -77,6 +77,7 @@ export function useOpenRouterAccounts(enabled: boolean) {
 	});
 
 	const disconnectMutation = useMutation({
+		mutationKey: accountRemovalKey("openrouter"),
 		mutationFn: (id: string) => removeOpenRouterAccount(id),
 		onMutate: async (id) => {
 			await client.cancelQueries({ queryKey: openRouterAccountsQueryKey });
@@ -89,7 +90,8 @@ export function useOpenRouterAccounts(enabled: boolean) {
 			);
 			return { previous };
 		},
-		onSuccess: () => {
+		onSuccess: (_data, id) => {
+			removeFavoriteAccounts([`openrouter:${id}`]);
 			toast.success(
 				i18n.t("accounts.openrouter.openrouteraccountdisconnected"),
 			);
