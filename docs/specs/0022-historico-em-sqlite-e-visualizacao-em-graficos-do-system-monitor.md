@@ -68,6 +68,14 @@ e ação para limpar o histórico.
   (`src-tauri/src/system_monitor/clock.rs`). Assim, um relógio adiantado em 8 dias ao abrir o app
   não apaga o histórico, e uma ausência real de duas semanas ainda expira a retenção normalmente.
   Após reinicialização do sistema não há referência comparável e o relógio de parede é usado.
+- Danos no arquivo são tratados em `src-tauri/src/system_monitor/recovery.rs`. Na abertura, o
+  arquivo é movido para `<nome>.corrupt-<ms>` (junto com `-wal` e `-shm`) somente quando o
+  `PRAGMA quick_check` reporta dano ou o SQLite responde com erro de corrupção. Um banco bloqueado,
+  ocupado ou sem espaço nunca é movido. Durante o uso, um erro de gravação só dispara a troca do
+  arquivo quando o `quick_check` da conexão também reporta dano; então um histórico novo começa no
+  mesmo arquivo. Se o novo arquivo não puder ser criado, o histórico segue em memória.
+- `get_system_monitor_storage_info` expõe `persistent`. Quando é `false`, o histórico vale só até o
+  app fechar, e `/system-monitor` mostra o aviso "O histórico não está sendo salvo".
 - O relógio de retenção avança também durante o período desligado, sem passar do relógio de parede,
   para que a retenção de 1, 7 ou 30 dias continue correspondendo ao tempo real.
 - Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
@@ -144,6 +152,8 @@ e ação para limpar o histórico.
 | 14  | O monitor fica desligado por um período e depois é religado                        | Retomar a amostragem imediatamente com deltas preparados; a primeira linha surge em até um intervalo; o período aparece como lacuna. |
 | 15  | O aplicativo reinicia com o monitor desligado                                      | Não gravar amostras enquanto estiver desligado, manter o histórico existente e executar o expurgo de retenção na inicialização.      |
 | 17  | O relógio de parede está adiantado na inicialização (ex.: 8 dias)                  | Expurgar pela referência salva mais o uptime decorrido, preservando o histórico recente.                                             |
+| 18  | O arquivo do histórico está danificado na abertura ou durante o uso                | Mover o arquivo para `.corrupt-<ms>`, começar um histórico novo e manter `persistent: true` quando o arquivo novo for criado.        |
+| 19  | O banco está bloqueado, ocupado ou o disco está cheio                              | Não mover o arquivo; registrar sem persistência (`persistent: false`) e mostrar o aviso em `/system-monitor`.                        |
 | 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
 
 ## Out of scope
@@ -163,7 +173,7 @@ SQLite com retenção padrão de 7 dias e limpeza confirmada definidas com o pro
 ## Definition of Done
 
 ```bash
-cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–17: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
+cargo test --workspace system_monitor                                     # exit 0 — casos 1, 4, 7, 8, 13–19: schema SQLite WAL, inserção, bucketing/downsampling, retenção, limpeza, ausência de amostras com o monitor desligado, retomada, persistência entre reinícios, migração e falha de gravação
 bun run test:ts -- src/features/system-monitor/SystemMonitorPage.test.tsx # exit 0 — casos 3, 5, 6, 8–10, 12, 14: gráficos, períodos, retenção, ConfirmDialog, estados, lacuna de pausa e i18n
 bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx     # exit 0 — caso 2: navegação para /system-monitor pelo widget expandido e recolhido
 bun run check:guards                                                      # exit 0 — guardrails de arquitetura, UI, tokens, tamanho, stories e i18n

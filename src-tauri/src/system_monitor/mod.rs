@@ -11,6 +11,7 @@ mod linux_sensors;
 pub mod recorder;
 mod recovery;
 pub mod storage;
+mod storage_meta;
 pub mod switch;
 
 #[cfg(test)]

@@ -1230,6 +1230,10 @@
 		}
 	},
 	"systemMonitor": {
+		"unsaved": {
+			"title": "History is not being saved",
+			"description": "The telemetry database could not be opened or was damaged. This history lasts only until the app closes."
+		},
 		"saveError": "Could not save the system monitor setting. It was switched back.",
 		"off": {
 			"title": "The system monitor is off",

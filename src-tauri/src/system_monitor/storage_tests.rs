@@ -267,3 +267,44 @@ fn startup_prune_still_expires_history_after_a_normal_two_week_absence() {
 
     assert_eq!(storage.storage_info().unwrap().sample_count, 0);
 }
+
+#[test]
+fn in_memory_history_reports_that_it_is_not_persistent() {
+    let storage = SystemMonitorStorage::open_in_memory().unwrap();
+    assert!(!storage.storage_info().unwrap().persistent);
+}
+
+#[test]
+fn file_history_reports_that_it_is_persistent() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = SystemMonitorStorage::open(&temp.path().join("system-monitor.db")).unwrap();
+    assert!(storage.storage_info().unwrap().persistent);
+}
+
+#[test]
+fn a_damaged_database_is_replaced_in_place_and_the_damaged_file_is_kept_aside() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("system-monitor.db");
+    let storage = SystemMonitorStorage::open(&path).unwrap();
+    storage
+        .insert_snapshot(super::storage::now_ms(), &SystemMetricsSnapshot::default())
+        .unwrap();
+
+    storage.reset_damaged_database().unwrap();
+
+    let info = storage.storage_info().unwrap();
+    assert_eq!(info.sample_count, 0);
+    assert!(info.persistent);
+    let kept_aside = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".corrupt-")
+        })
+        .count();
+    assert_eq!(kept_aside, 1);
+}

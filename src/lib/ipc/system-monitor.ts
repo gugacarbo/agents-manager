@@ -25,6 +25,7 @@ const EMPTY_STORAGE_INFO: SystemMonitorStorageInfo = {
 	dbSizeBytes: 0,
 	retentionDays: 7,
 	oldestTimestampMs: null,
+	persistent: true,
 };
 
 export async function getSystemMetrics(): Promise<SystemMetricsSnapshot> {

@@ -1521,6 +1521,8 @@ export type SystemMonitorStorageInfo_Deserialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs?: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 export type SystemMonitorStorageInfo_Serialize = {
@@ -1528,6 +1530,8 @@ export type SystemMonitorStorageInfo_Serialize = {
 	dbSizeBytes: number | null,
 	retentionDays: number,
 	oldestTimestampMs: number | null,
+	/**  False when history is kept in memory only, so it is lost when the app closes. */
+	persistent: boolean,
 };
 
 /**  Public tray icon configuration and runtime state exposed to the frontend via IPC. */

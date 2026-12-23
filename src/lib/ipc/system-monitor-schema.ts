@@ -88,6 +88,7 @@ export const systemMonitorStorageInfoSchema = z.object({
 	dbSizeBytes: z.number(),
 	retentionDays: z.number().int(),
 	oldestTimestampMs: z.number().nullable(),
+	persistent: z.boolean(),
 });
 
 export type MemoryMetrics = z.infer<typeof memoryMetricsSchema>;
