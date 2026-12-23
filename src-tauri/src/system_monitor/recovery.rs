@@ -8,16 +8,27 @@ use rusqlite::{Connection, ErrorCode};
 
 use super::storage::{SystemMonitorStorage, now_ms};
 
-/// Opens `path`. When SQLite reports it as damaged, moves it aside first and starts a new history.
+/// Opens `path`. Only when the open fails is the file checked: a damaged file is set aside and a
+/// new history starts. A healthy database therefore starts without a full `quick_check`, which
+/// costs over a second on a cold cache at the longest retention. Damage that shows up later is
+/// handled by the first read or write that fails (see `SystemMonitorStorage::with_conn`).
 pub(super) fn open_or_recover(path: &Path) -> Result<SystemMonitorStorage, String> {
-    if path.exists() && file_is_damaged(path) {
-        let aside = move_aside(path)?;
-        eprintln!(
-            "system monitor database was damaged; moved it to {aside} and started a new history"
-        );
+    match SystemMonitorStorage::open(path) {
+        Ok(storage) => Ok(storage),
+        Err(_) if path.exists() && file_is_damaged(path) => {
+            let aside = move_aside(path)?;
+            eprintln!(
+                "system monitor database was damaged; moved it to {aside} and started a new history"
+            );
+            SystemMonitorStorage::open(path)
+        }
+        Err(err) => Err(err),
     }
-    SystemMonitorStorage::open(path)
 }
+
+/// Number of set-aside damaged copies kept. Older ones are deleted, so repeated damage cannot
+/// fill the disk with copies of a history that is up to 30 days long.
+pub(super) const KEEP_DAMAGED_COPIES: usize = 3;
 
 /// Moves the database and its WAL and shared-memory sidecars to `<name>.corrupt-<ms>`, returning
 /// that name. Callers must have closed their connections first.
@@ -30,7 +41,40 @@ pub(super) fn move_aside(path: &Path) -> Result<String, String> {
                 .map_err(|err| format!("failed to move damaged system monitor db aside: {err}"))?;
         }
     }
+    remove_old_copies(path, KEEP_DAMAGED_COPIES);
     Ok(aside)
+}
+
+/// Deletes the oldest set-aside copies of `path` so that at most `keep` remain. Copies are
+/// ordered by the millisecond stamp in their name. A failed delete is reported, not ignored.
+fn remove_old_copies(path: &Path, keep: usize) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.corrupt-", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut stamps: Vec<i64> = entries
+        .filter_map(|entry| {
+            let file = entry.ok()?.file_name().to_string_lossy().into_owned();
+            let rest = file.strip_prefix(&prefix)?;
+            rest.split('-').next()?.parse().ok()
+        })
+        .collect();
+    stamps.sort_unstable();
+    stamps.dedup();
+    let excess = stamps.len().saturating_sub(keep);
+    for stamp in &stamps[..excess] {
+        for suffix in ["", "-wal", "-shm"] {
+            let old = dir.join(format!("{prefix}{stamp}{suffix}"));
+            if let Err(err) = std::fs::remove_file(&old)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("failed to delete old damaged system monitor copy: {err}");
+            }
+        }
+    }
 }
 
 /// True only when SQLite reports the file as damaged. A file that cannot be opened or read right
@@ -116,6 +160,21 @@ mod tests {
 
         assert_eq!(storage.storage_info().unwrap().sample_count, 0);
         assert_eq!(corrupt_siblings(temp.path()), 1);
+    }
+
+    #[test]
+    fn repeated_damage_keeps_only_the_newest_copies() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("system-monitor.db");
+        for _ in 0..6 {
+            std::fs::write(&path, vec![b'x'; 4096]).unwrap();
+            let storage = open_or_recover(&path).expect("recovers into a new database");
+            assert_eq!(storage.storage_info().unwrap().sample_count, 0);
+            drop(storage);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        assert_eq!(corrupt_siblings(temp.path()), KEEP_DAMAGED_COPIES);
     }
 
     #[test]
