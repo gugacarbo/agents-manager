@@ -1,5 +1,5 @@
 use super::{
-    authorized_in, claude_config_dir, codex_home, data_dir, default_library_source_dir, home,
+    authorized_entry, claude_config_dir, codex_home, data_dir, default_library_source_dir, home,
     library_state_dir, registry, registry_lock, reject_account_path, ssh::ssh_registry,
 };
 use agents_manager_core::domain::{
@@ -371,7 +371,7 @@ pub async fn promote_to_library(request: PromoteLibraryRequest) -> Result<Librar
         let (source, mut entry) = {
             let _guard = registry_lock()?;
             let source = resolve_active_source_unlocked()?;
-            let entry = authorized_in(&home()?, &registry()?, Path::new(&request.path))?;
+            let entry = authorized_entry(Path::new(&request.path))?;
             (source, entry)
         };
         if entry.category != request.category {
@@ -1489,7 +1489,7 @@ struct ResolvedImportSource {
 /// Settings items are agent-scoped: an explicit selection agent that
 /// diverges from the resolved source agent must fail the item (mirrors
 /// `promote`, which derives the agent from the source entry). Authorization
-/// itself stays path-based (`authorized_in` / SSH discovery membership).
+/// itself stays path-based (`authorized_entry` / SSH discovery membership).
 fn import_settings_agent_error(
     category: ConfigCategory,
     selection_agent: Option<AgentKind>,
@@ -1549,7 +1549,7 @@ fn resolve_import_source(
         ImportSourceKind::Global | ImportSourceKind::Project => {
             let mut entry = {
                 let _guard = registry_lock()?;
-                authorized_in(&home()?, &registry()?, Path::new(&selection.source_path))?
+                authorized_entry(Path::new(&selection.source_path))?
             };
             if entry.category != selection.category {
                 if entry.agent == AgentKind::Codex

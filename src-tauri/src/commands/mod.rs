@@ -222,6 +222,7 @@ pub(crate) fn public_configs(
     Ok(public)
 }
 
+#[cfg(test)]
 pub(crate) fn authorized_in(
     home: &Path,
     registry: &Path,
@@ -230,6 +231,7 @@ pub(crate) fn authorized_in(
     authorized_in_with_claude_config_dir(home, registry, path, None)
 }
 
+#[cfg(test)]
 pub(crate) fn authorized_in_with_claude_config_dir(
     home: &Path,
     registry: &Path,
