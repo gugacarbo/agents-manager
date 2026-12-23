@@ -12,7 +12,9 @@ use agents_manager_core::domain::{
     SyncSelection,
 };
 use agents_manager_core::error::CoreError;
-use agents_manager_core::library::{ExternalLibraryItem, ImportSkillFile, ImportSourceEntry};
+use agents_manager_core::library::{
+    ExternalLibraryItem, ImportSkillFile, ImportSourceEntry, LOCAL_SOURCE_ID,
+};
 use agents_manager_remote::{
     remote_config::{
         RemoteLibrarySource, RemoteSourceEntry, delete_remote_library_item,
@@ -27,7 +29,9 @@ use std::path::{Path, PathBuf};
 const MAX_REMOTE_BACKUPS: usize = 20;
 
 mod global_sources;
+mod local_target;
 mod ssh_write;
+use local_target::resolve_local_sync_target;
 use ssh_write::{
     Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
     remote_skill_tree_backup, seen_digest, skill_executables, write_staged_item,
@@ -274,10 +278,7 @@ pub async fn list_library_items() -> Result<Vec<LibraryItem>, CoreError> {
             ActiveLibrarySource::Local {
                 source_dir,
                 state_dir,
-            } => {
-                let _guard = registry_lock()?;
-                agents_manager_core::library::list_items_with_state(&source_dir, &state_dir)
-            }
+            } => agents_manager_core::library::list_items_with_state(&source_dir, &state_dir),
             ActiveLibrarySource::Ssh {
                 env,
                 remote_path,
@@ -310,7 +311,6 @@ pub async fn list_library_items() -> Result<Vec<LibraryItem>, CoreError> {
                         }
                     })
                     .collect();
-                let _guard = registry_lock()?;
                 agents_manager_core::library::list_items_from_external_scoped(
                     &external, &state_dir, &env.id,
                 )
@@ -540,65 +540,34 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn unlink_sync(
+pub async fn unlink_sync(
     item_id: String,
     target_path: String,
     ssh_env_id: Option<String>,
 ) -> Result<(), CoreError> {
-    let _guard = registry_lock()?;
-    let path = Path::new(&target_path);
-    reject_account_path(path)?;
-    let state_dir = library_state_dir()?;
-    let source_dir = match resolve_active_source_unlocked()? {
-        ActiveLibrarySource::Local { source_dir, .. } => source_dir,
-        ActiveLibrarySource::Ssh { .. } => default_library_source_dir()?,
-    };
-    agents_manager_core::library::unlink_with_state_scoped(
-        &source_dir,
-        &state_dir,
-        &item_id,
-        path,
-        ssh_env_id.as_deref(),
-    )
-}
-
-/// Local sync destination honoring edge-resolved custom config dirs
-/// (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`): global Claude/Codex targets land
-/// under the custom dir, and that dir becomes the containment root for
-/// `safe_sync_target` (otherwise a destination outside `home` would be
-/// rejected). Project scope and other agents keep the plain root mapping.
-/// Returns the entry plus the effective containment root. SSH targets do
-/// NOT use this — they stay on the plain resolver (resolved remotely).
-fn resolve_local_sync_target(
-    agent: AgentKind,
-    scope: ConfigScope,
-    root: &Path,
-    category: ConfigCategory,
-    item_id: &str,
-    claude_dir: Option<&Path>,
-    codex_home: Option<&Path>,
-) -> Option<(agents_manager_core::domain::ConfigFileEntry, PathBuf)> {
-    let entry = agents_manager_adapters::resolve_sync_target_with_config_dirs(
-        agent, scope, root, category, item_id, claude_dir, codex_home,
-    )?;
-    // The custom config dir is the containment root only when the target
-    // actually lands under it (Claude Settings/Rules/Skills/Mcps under a
-    // custom CLAUDE_CONFIG_DIR; Codex under a custom CODEX_HOME). Otherwise
-    // (default dir, or a target outside it) the containment root is `root`.
-    let custom_dir = if scope == ConfigScope::Global {
-        match agent {
-            AgentKind::ClaudeCode => claude_dir,
-            AgentKind::Codex => codex_home,
-            _ => None,
-        }
-    } else {
-        None
-    };
-    let effective_root = custom_dir
-        .filter(|dir| Path::new(&entry.path).starts_with(dir))
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| root.to_path_buf());
-    Some((entry, effective_root))
+    run_blocking(move || {
+        let path = Path::new(&target_path);
+        reject_account_path(path)?;
+        let _guard = registry_lock()?;
+        let (source_id, source_dir, state_dir) = match resolve_active_source_unlocked()? {
+            ActiveLibrarySource::Local {
+                source_dir,
+                state_dir,
+            } => (LOCAL_SOURCE_ID.to_owned(), source_dir, state_dir),
+            ActiveLibrarySource::Ssh { env, state_dir, .. } => {
+                (env.id, default_library_source_dir()?, state_dir)
+            }
+        };
+        agents_manager_core::library::unlink_with_state_from(
+            &source_id,
+            &source_dir,
+            &state_dir,
+            &item_id,
+            path,
+            ssh_env_id.as_deref(),
+        )
+    })
+    .await
 }
 
 fn resolve_targets_unlocked(
@@ -882,15 +851,15 @@ pub async fn apply_sync(
     request: SyncApplyRequest,
 ) -> Result<Vec<SyncApplyResult>, CoreError> {
     let request_for_prepare = request.clone();
-    let (staged, source_dir, state_dir, backups_dir, item, plans, fingerprint, paths) =
+    let (staged, source_id, source_dir, state_dir, backups_dir, item, plans, fingerprint, paths) =
         run_blocking(move || {
             let source = resolve_active_source()?;
             let transport = SshTransport::default();
-            let (staged, source_dir, state_dir, source_is_ssh) = match source {
+            let (staged, source_id, source_dir, state_dir) = match source {
                 ActiveLibrarySource::Local {
                     source_dir,
                     state_dir,
-                } => (None, source_dir, state_dir, false),
+                } => (None, LOCAL_SOURCE_ID.to_owned(), source_dir, state_dir),
                 ActiveLibrarySource::Ssh {
                     env,
                     remote_path,
@@ -898,7 +867,7 @@ pub async fn apply_sync(
                 } => {
                     let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
                     let dir = temp.dir.path().to_path_buf();
-                    (Some(temp), dir, state_dir, true)
+                    (Some(temp), env.id, dir, state_dir)
                 }
             };
             let _guard = registry_lock()?;
@@ -914,7 +883,7 @@ pub async fn apply_sync(
                 .iter()
                 .map(|target| target.selection.clone())
                 .collect();
-            let plans = resolve_targets_unlocked(&item, &selections, source_is_ssh)?;
+            let plans = resolve_targets_unlocked(&item, &selections, source_id != LOCAL_SOURCE_ID)?;
             let fingerprint = agents_manager_core::library::item_fingerprint_with_state(
                 &source_dir,
                 &state_dir,
@@ -924,6 +893,7 @@ pub async fn apply_sync(
             let backups_dir = data_dir()?.join("backups");
             Ok((
                 staged,
+                source_id,
                 source_dir,
                 state_dir,
                 backups_dir,
@@ -1007,15 +977,18 @@ pub async fn apply_sync(
                 if !preview.changed {
                     let record_res = if let Some(digest) = preview.expected_sha256.as_deref() {
                         match registry_lock() {
-                            Ok(_guard) => agents_manager_core::library::record_remote_sync_link(
-                                &source_dir,
-                                &state_dir,
-                                &item.id,
-                                &env.id,
-                                plan.resolved.entry.agent,
-                                &preview.target_path,
-                                digest,
-                            ),
+                            Ok(_guard) => {
+                                agents_manager_core::library::record_remote_sync_link_from(
+                                    &source_id,
+                                    &source_dir,
+                                    &state_dir,
+                                    &item.id,
+                                    &env.id,
+                                    plan.resolved.entry.agent,
+                                    &preview.target_path,
+                                    digest,
+                                )
+                            }
                             Err(error) => Err(error),
                         }
                     } else {
@@ -1173,15 +1146,18 @@ pub async fn apply_sync(
                 match write_res {
                     Ok(_) | Err(CoreError::RemoteUnconfirmed) if verified_write => {
                         let record_res = match registry_lock() {
-                            Ok(_guard) => agents_manager_core::library::record_remote_sync_link(
-                                &source_dir,
-                                &state_dir,
-                                &item.id,
-                                &env.id,
-                                plan.resolved.entry.agent,
-                                &preview.target_path,
-                                &expected_digest,
-                            ),
+                            Ok(_guard) => {
+                                agents_manager_core::library::record_remote_sync_link_from(
+                                    &source_id,
+                                    &source_dir,
+                                    &state_dir,
+                                    &item.id,
+                                    &env.id,
+                                    plan.resolved.entry.agent,
+                                    &preview.target_path,
+                                    &expected_digest,
+                                )
+                            }
                             Err(error) => Err(error),
                         };
                         match record_res {
@@ -1236,7 +1212,8 @@ pub async fn apply_sync(
                         continue;
                     }
                 };
-                match agents_manager_core::library::apply_sync_with_state(
+                match agents_manager_core::library::apply_sync_with_state_from(
+                    &source_id,
                     &source_dir,
                     &state_dir,
                     &backups_dir,

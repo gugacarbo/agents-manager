@@ -190,3 +190,97 @@ fn copy_target(path: &Path) -> ResolvedSyncTarget {
         copy: true,
     }
 }
+
+fn external_rule(id: &str) -> [library::ExternalLibraryItem; 1] {
+    [library::ExternalLibraryItem {
+        id: id.into(),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "shared".into(),
+        source_path: "/remote/lib/rules/shared.md".into(),
+        has_literal_secrets: false,
+    }]
+}
+
+fn save_rule(lib: &Path) -> String {
+    library::save_item(
+        lib,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "shared".into(),
+            content: "new".into(),
+            confirm_literal_secrets: None,
+            expected_sha256: None,
+        },
+    )
+    .unwrap()
+    .id
+}
+
+#[test]
+fn local_sync_of_an_ssh_library_item_belongs_to_that_library() {
+    let tmp = tempdir().unwrap();
+    let staged = tmp.path().join("staged");
+    let state = tmp.path().join("state");
+    let id = save_rule(&staged);
+    let target = copy_target(&tmp.path().join("CLAUDE.md"));
+    let preview =
+        library::preview_sync_with_state(&staged, &state, &id, std::slice::from_ref(&target))
+            .unwrap();
+
+    library::apply_sync_with_state_from(
+        "env-lib",
+        &staged,
+        &state,
+        &tmp.path().join("backups"),
+        &id,
+        std::slice::from_ref(&target),
+        &preview,
+    )
+    .unwrap();
+
+    let external = external_rule(&id);
+    let listed = library::list_items_from_external_scoped(&external, &state, "env-lib").unwrap();
+    assert_eq!(listed[0].targets.len(), 1);
+    let local = library::list_items_with_state(&staged, &state).unwrap();
+    assert!(local[0].targets.is_empty());
+}
+
+#[test]
+fn link_saved_without_a_source_id_stays_listed_and_removable_on_its_host() {
+    let tmp = tempdir().unwrap();
+    let lib = tmp.path().join("library");
+    let state = tmp.path().join("state");
+    let id = save_rule(&lib);
+    fs::create_dir_all(&state).unwrap();
+    // As written by a build that had no `sourceId`.
+    fs::write(
+        state.join("sync-state.json"),
+        format!(
+            r#"[{{"itemId":"{id}","targetPath":"/remote/CLAUDE.md","agent":"claude-code",
+            "scope":"global","projectId":null,"sshEnvId":"env-1","strategy":"copy",
+            "sourcePath":"/gone/rules/shared.md","skill":false,
+            "lastSyncedSha256":"x","syncedAt":"2026-01-01T00:00:00Z"}}]"#
+        ),
+    )
+    .unwrap();
+
+    let external = external_rule(&id);
+    let listed = library::list_items_from_external_scoped(&external, &state, "env-1").unwrap();
+    assert_eq!(listed[0].targets.len(), 1);
+    let other = library::list_items_from_external_scoped(&external, &state, "env-2").unwrap();
+    assert!(other[0].targets.is_empty());
+
+    library::unlink_with_state_from(
+        "env-1",
+        &lib,
+        &state,
+        &id,
+        Path::new("/remote/CLAUDE.md"),
+        Some("env-1"),
+    )
+    .unwrap();
+    assert!(library::list_state_targets(&state, &id).unwrap().is_empty());
+}
