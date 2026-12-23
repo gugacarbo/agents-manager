@@ -1,4 +1,5 @@
 import { ArrowRightLeft, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
@@ -18,6 +19,8 @@ export function TraySwitchConfirm({
 	onConfirm: () => void;
 }) {
 	const { t } = useTranslation();
+	const cancelRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => cancelRef.current?.focus(), []);
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: non-form confirmation prompt group inside tray card.
 		<div
@@ -30,6 +33,7 @@ export function TraySwitchConfirm({
 			</p>
 			<div className="grid grid-cols-2 gap-1.5">
 				<Button
+					ref={cancelRef}
 					type="button"
 					variant="outline"
 					size="sm"

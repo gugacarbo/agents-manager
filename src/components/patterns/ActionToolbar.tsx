@@ -25,7 +25,7 @@ export function ActionToolbar({
 	const content = (
 		<>
 			{start ? (
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+				<div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-2">
 					{start}
 				</div>
 			) : null}

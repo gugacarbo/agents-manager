@@ -131,7 +131,7 @@
 			"enabledLabel": "Mostrar monitor do sistema",
 			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na barra lateral.",
 			"intervalLabel": "Intervalo de atualização",
-			"intervalDescription": "Frequência com que o aplicativo desktop coleta a telemetria local.",
+			"intervalDescription": "Frequência com que o aplicativo coleta a telemetria local.",
 			"metricsLabel": "Métricas visíveis",
 			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da barra lateral.",
 			"historyLabel": "Histórico de telemetria",
@@ -248,7 +248,7 @@
 			"errorTitle": "Erro na conta do Claude Desktop",
 			"never": "Nunca",
 			"savedAccounts": "Contas salvas",
-			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar a primeira cópia da conta.",
+			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar a primeira conta.",
 			"actions": {
 				"switch": "Trocar",
 				"switchTo": "Trocar para {{account}}"
@@ -268,7 +268,7 @@
 			},
 			"remove": {
 				"title": "Remover conta?",
-				"description": "Remover esta conta salva do Claude?"
+				"description": "Remover {{account}} das contas Claude salvas?"
 			},
 			"switch": {
 				"title": "Trocar a conta do Claude Desktop?",
@@ -294,6 +294,7 @@
 				"confirmPrompt": "Fechar o Claude Desktop e trocar para {{account}}?",
 				"loading": "Carregando contas...",
 				"noFavorites": "Nenhuma conta favorita ainda.",
+				"noFavoritesHint": "Use a estrela de uma conta para adicioná-la aos favoritos. Elas aparecem aqui e na bandeja.",
 				"confirmQuit": "Confirmar saída",
 				"quit": "Sair"
 			},
@@ -483,6 +484,7 @@
 	"patterns": {
 		"reset": "Redefinir",
 		"reset2": "Redefinir:",
+		"confirm": "Confirmar",
 		"somethingwentwrong": "Algo deu errado",
 		"lastchecked": "Verificado pela última vez: {{value}}",
 		"hidesecrets": "Ocultar segredos",
@@ -574,6 +576,7 @@
 		"outofdate": "Desatualizado",
 		"attention": "Atenção",
 		"quotaunavailable": "Cota indisponível",
+		"quotabar": "Cota de {{label}}",
 		"activeaccount": "{{label}} (Ativo)",
 		"switchtoaccount": "Mudar para {{label}}",
 		"unpinfromtray": "Desfixar {{label}} do ícone da bandeja",
@@ -620,7 +623,7 @@
 		"noconfigurationpathdetected": "Nenhum caminho de configuração detectado"
 	},
 	"codingPlans": {
-		"codingplans": "Planos de codificação",
+		"codingplans": "Planos de IA",
 		"addaccount": "Adicionar conta",
 		"chooseprovider": "Escolher provedor",
 		"selectwhichaccounttoadd": "Selecione qual conta adicionar.",
@@ -940,6 +943,7 @@
 		"syncresultapplied": "{{path}}: Aplicado ({{strategy}})",
 		"syncresultfailed": "{{path}}: Falha: {{error}}",
 		"openitem": "Abrir {{name}}",
+		"open": "Abrir",
 		"selectansshenvironmentrequired": "Selecione um ambiente SSH.",
 		"enteraremotedirectorypath": "Informe um caminho de diretório remoto.",
 		"savesource": "Salvar origem",
@@ -1091,7 +1095,7 @@
 		"mcps": "MCPs",
 		"projects": "Projetos",
 		"library": "Biblioteca",
-		"codingplans": "Planos e cotas",
+		"codingplans": "Planos de IA",
 		"diffdemo": "Demo de diff",
 		"systemmonitor": "Monitor do sistema",
 		"aiModels": "Modelos de IA"

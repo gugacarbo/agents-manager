@@ -95,6 +95,44 @@ describe("agentSummarySchema", () => {
 });
 
 describe("App", () => {
+	it("renders the tray with system monitor sensors through the real entry point", async () => {
+		window.location.hash = "#/tray-menu";
+		mockWindows("tray-menu");
+		mockIPC((command) => {
+			if (command === "get_claude_switcher_state") {
+				return {
+					accounts: [],
+					activeAccountId: null,
+					sshImport: false,
+					lastSwitchAt: null,
+					desktopRunning: false,
+					persistFailed: false,
+				};
+			}
+			if (command === "get_tray_icon_state") {
+				return {
+					primaryAccountKey: null,
+					effectivePrimaryAccountKey: null,
+					extrasExpanded: false,
+					canExpandExtras: false,
+					monitorIconsExpanded: true,
+					canExpandMonitorIcons: true,
+				};
+			}
+			return null;
+		});
+
+		renderApp();
+
+		expect(
+			await screen.findByRole("button", {
+				name: "Hide system monitor sensors",
+			}),
+		).toBeVisible();
+		expect(screen.getByRole("button", { name: "Quit" })).toBeVisible();
+		expect(screen.queryByText("Telemetry unavailable")).toBeNull();
+	});
+
 	it.each([
 		["main", "#/accounts/claude", "group", "5-hour quota", "Refresh quotas"],
 		["tray-menu", "#/tray-menu", "list", "Claude accounts", "Refresh quotas"],
@@ -210,7 +248,7 @@ describe("App", () => {
 				}),
 			);
 
-			expect(await quotas.findByText("83.4%")).toBeInTheDocument();
+			expect(await quotas.findByText("83%")).toBeInTheDocument();
 
 			await act(async () => finishRefresh());
 			await waitFor(() =>
@@ -218,7 +256,7 @@ describe("App", () => {
 					screen.getByRole("button", { name: refreshLabel }),
 				).toBeEnabled(),
 			);
-			expect(quotas.getByText("83.4%")).toBeInTheDocument();
+			expect(quotas.getByText("83%")).toBeInTheDocument();
 			expect(quotas.queryByText("81%")).not.toBeInTheDocument();
 		},
 	);

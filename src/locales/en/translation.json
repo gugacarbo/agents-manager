@@ -268,7 +268,7 @@
 			},
 			"remove": {
 				"title": "Remove account?",
-				"description": "Remove this saved Claude account?"
+				"description": "Remove {{account}} from the saved Claude accounts?"
 			},
 			"switch": {
 				"title": "Switch Claude Desktop account?",
@@ -294,6 +294,7 @@
 				"confirmPrompt": "Close Claude Desktop and switch to {{account}}?",
 				"loading": "Loading accounts...",
 				"noFavorites": "No favorite accounts yet.",
+				"noFavoritesHint": "Use the star on an account to add it to favorites. They appear here and in the tray.",
 				"confirmQuit": "Confirm quit",
 				"quit": "Quit"
 			},
@@ -483,6 +484,7 @@
 	"patterns": {
 		"reset": "Reset",
 		"reset2": "Reset:",
+		"confirm": "Confirm",
 		"somethingwentwrong": "Something went wrong",
 		"lastchecked": "Last checked: {{value}}",
 		"hidesecrets": "Hide secrets",
@@ -574,6 +576,7 @@
 		"outofdate": "Out of date",
 		"attention": "Attention",
 		"quotaunavailable": "Quota unavailable",
+		"quotabar": "{{label}} quota",
 		"activeaccount": "{{label}} (Active)",
 		"switchtoaccount": "Switch to {{label}}",
 		"unpinfromtray": "Unpin {{label}} from tray icon",
@@ -940,6 +943,7 @@
 		"syncresultapplied": "{{path}}: Applied ({{strategy}})",
 		"syncresultfailed": "{{path}}: Failed: {{error}}",
 		"openitem": "Open {{name}}",
+		"open": "Open",
 		"selectansshenvironmentrequired": "Select an SSH environment.",
 		"enteraremotedirectorypath": "Enter a remote directory path.",
 		"savesource": "Save source",

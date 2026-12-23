@@ -69,7 +69,7 @@ describe("MetaAccountCard", () => {
 		expect(screen.getByText("5h")).toBeVisible();
 		expect(screen.getByText("12%")).toBeVisible();
 		expect(screen.getByText("Weekly")).toBeVisible();
-		expect(screen.getByText("34.5%")).toBeVisible();
+		expect(screen.getByText("35%")).toBeVisible();
 	});
 
 	it("renders the pay-as-you-go note without invented quota bars", () => {

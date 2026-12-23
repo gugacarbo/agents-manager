@@ -6,6 +6,7 @@ import {
 	createRoute,
 	createRouter,
 	Link,
+	lazyRouteComponent,
 	Outlet,
 	type RouterHistory,
 	redirect,
@@ -56,18 +57,8 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
-import { AiModelsPage } from "@/features/ai-models";
 import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
-import {
-	CodingPlansPage,
-	FavoriteSidebarAccounts,
-} from "@/features/coding-plans";
-import { AgentConfigsPage } from "@/features/configs";
-import { DiffDemoPage } from "@/features/diff";
-import { LibraryPage } from "@/features/library";
-import { McpsPage } from "@/features/mcps";
-import { ProjectsPage } from "@/features/projects";
-import { SystemMonitorPage } from "@/features/system-monitor";
+import { FavoriteSidebarAccounts } from "@/features/coding-plans";
 import { useAppUpdater } from "@/lib/hooks/use-app-updater";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
@@ -168,16 +159,24 @@ function RootLayout() {
 			}}
 		/>
 	);
+	const breadcrumbLinkClass =
+		"truncate rounded-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 	const breadcrumb = (
 		<Breadcrumb>
-			<BreadcrumbList className="text-xs sm:gap-1.5">
-				<BreadcrumbItem>{t("routes.workspace")}</BreadcrumbItem>
+			<BreadcrumbList className="min-w-0 flex-nowrap overflow-hidden whitespace-nowrap text-xs sm:gap-1.5">
+				<BreadcrumbItem className="min-w-0 max-xl:hidden">
+					<Link to="/" className={breadcrumbLinkClass}>
+						{t("routes.workspace")}
+					</Link>
+				</BreadcrumbItem>
 				{currentSection && (
 					<>
-						<BreadcrumbSeparator />
-						<BreadcrumbItem>
+						<BreadcrumbSeparator className="max-xl:hidden" />
+						<BreadcrumbItem className="shrink-0">
 							{isConfiguration ? (
-								<span>{currentSection.label}</span>
+								<Link to={activeSection} className={breadcrumbLinkClass}>
+									{currentSection.label}
+								</Link>
 							) : (
 								<BreadcrumbPage className="font-medium">
 									{currentSection.label}
@@ -330,6 +329,40 @@ function RootLayout() {
 		</ThemeProvider>
 	);
 }
+
+// Route pages load on demand so the first paint only ships the workspace shell.
+const AiModelsPage = lazyRouteComponent(
+	() => import("@/features/ai-models"),
+	"AiModelsPage",
+);
+const AgentConfigsPage = lazyRouteComponent(
+	() => import("@/features/configs"),
+	"AgentConfigsPage",
+);
+const DiffDemoPage = lazyRouteComponent(
+	() => import("@/features/diff"),
+	"DiffDemoPage",
+);
+const LibraryPage = lazyRouteComponent(
+	() => import("@/features/library"),
+	"LibraryPage",
+);
+const McpsPage = lazyRouteComponent(
+	() => import("@/features/mcps"),
+	"McpsPage",
+);
+const ProjectsPage = lazyRouteComponent(
+	() => import("@/features/projects"),
+	"ProjectsPage",
+);
+const SystemMonitorPage = lazyRouteComponent(
+	() => import("@/features/system-monitor"),
+	"SystemMonitorPage",
+);
+const CodingPlansPage = lazyRouteComponent(
+	() => import("@/features/coding-plans"),
+	"CodingPlansPage",
+);
 
 const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({

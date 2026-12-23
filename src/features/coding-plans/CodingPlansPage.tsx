@@ -102,7 +102,10 @@ export function CodingPlansPage({
 			}
 		>
 			{provider === "favorites" && favorites.length === 0 && (
-				<EmptyState title={t("accounts.claude.tray.noFavorites")} />
+				<EmptyState
+					title={t("accounts.claude.tray.noFavorites")}
+					description={t("accounts.claude.tray.noFavoritesHint")}
+				/>
 			)}
 			<div hidden={!visible("claude")}>
 				<ClaudeAccountsSection

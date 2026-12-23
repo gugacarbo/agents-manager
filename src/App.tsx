@@ -2,6 +2,8 @@ import { type CustomHotkeys, HotkeysProvider } from "@tanstack/react-hotkeys";
 import { RouterProvider } from "@tanstack/react-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo } from "react";
+import { ErrorBoundary } from "@/components/shell/ErrorBoundary";
+import { TrayFallback } from "@/components/shell/TrayFallback";
 import {
 	TrayMenuView,
 	useClaudeSwitcherSync,
@@ -64,7 +66,11 @@ function AppContent() {
 		window.location.hash.startsWith("#/tray-menu");
 	const router = useMemo(() => createAppRouter(), []);
 	if (isTrayMenu) {
-		return <TrayMenuView />;
+		return (
+			<ErrorBoundary fallback={(reset) => <TrayFallback onRetry={reset} />}>
+				<TrayMenuView />
+			</ErrorBoundary>
+		);
 	}
 	return <RouterProvider router={router} />;
 }

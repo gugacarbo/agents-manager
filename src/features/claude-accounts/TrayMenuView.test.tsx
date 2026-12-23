@@ -9,7 +9,6 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import type {
 	SwitcherAccount_Serialize,
 	SwitcherStateView_Serialize,
@@ -19,7 +18,6 @@ import {
 	refreshClaudeDesktopQuotas,
 	switchClaudeDesktopAccount,
 } from "@/lib/ipc/claude-accounts";
-import { getSystemMetrics } from "@/lib/ipc/system-monitor";
 import {
 	getTrayIconState,
 	hideTrayMenu,
@@ -34,7 +32,6 @@ import {
 } from "@/lib/ipc/tray";
 import { formatHoverQuotaSegment } from "@/lib/utils/quota-reset";
 import { TrayMenuView } from "./TrayMenuView";
-import { TraySystemMonitorIcons } from "./TraySystemMonitorIcons";
 
 vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
 	const actual =
@@ -539,21 +536,29 @@ describe("TrayMenuView", () => {
 	});
 
 	it("shows enabled system monitor sensors in the tray menu", async () => {
-		const queryClient = new QueryClient({
-			defaultOptions: { queries: { retry: false } },
-		});
-		render(
-			<QueryClientProvider client={queryClient}>
-				<TooltipProvider>
-					<TraySystemMonitorIcons />
-				</TooltipProvider>
-			</QueryClientProvider>,
-		);
+		const iconState = {
+			primaryAccountKey: null,
+			effectivePrimaryAccountKey: "claude:acct-personal",
+			extrasExpanded: false,
+			canExpandExtras: true,
+			monitorIconsExpanded: true,
+			canExpandMonitorIcons: true,
+		};
+		vi.mocked(getTrayIconState).mockResolvedValue(iconState);
+		renderTrayMenu();
 
-		await waitFor(() => expect(getSystemMetrics).toHaveBeenCalled());
 		expect(
-			screen.getByRole("region", { name: "Enabled system monitor sensors" }),
+			await screen.findByRole("region", {
+				name: "Enabled system monitor sensors",
+			}),
 		).toBeVisible();
 		expect(screen.getByRole("img", { name: /CPU: —/ })).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Hide system monitor sensors" }),
+		).toBeVisible();
+		vi.mocked(getTrayIconState).mockResolvedValue({
+			...iconState,
+			monitorIconsExpanded: false,
+		});
 	});
 });
