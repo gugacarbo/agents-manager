@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	buildManifest,
 	collectAssets,
@@ -120,9 +120,8 @@ describe("buildManifest", () => {
 });
 
 describe("signAssets", () => {
-	const saved = { ...process.env };
 	afterEach(() => {
-		process.env = { ...saved };
+		vi.unstubAllEnvs();
 	});
 
 	it("signs updater packages with the file name and version", () => {
@@ -132,8 +131,8 @@ describe("signAssets", () => {
 			[TAURI, "signer", "generate", "--ci", "-p", "test", "-w", key],
 			{ stdio: "ignore" },
 		);
-		process.env.TAURI_SIGNING_PRIVATE_KEY = fs.readFileSync(key, "utf8");
-		process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "test";
+		vi.stubEnv("TAURI_SIGNING_PRIVATE_KEY", fs.readFileSync(key, "utf8"));
+		vi.stubEnv("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "test");
 		collectAssets(VERSION, downloads, assetsDir);
 		signAssets(VERSION, assetsDir);
 		for (const { name, platforms } of releaseAssets(VERSION)) {
@@ -148,7 +147,7 @@ describe("signAssets", () => {
 	});
 
 	it("fails without a usable key", () => {
-		process.env.TAURI_SIGNING_PRIVATE_KEY = "not a key";
+		vi.stubEnv("TAURI_SIGNING_PRIVATE_KEY", "not a key");
 		collectAssets(VERSION, downloads, assetsDir);
 		expect(() => signAssets(VERSION, assetsDir)).toThrow(/Could not sign/);
 	});
