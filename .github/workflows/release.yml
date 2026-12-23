@@ -179,6 +179,10 @@ jobs:
   # minimize/restore, maximize toggle, fullscreen toggle, close-to-tray,
   # drag by title bar, updater check prompts; (2) tray popover: opens,
   # quota list renders, refresh works, open-main works, event listen live.
+
+  # Compiles and packages, unsigned. This is where third-party code runs (build
+  # scripts, proc macros, Vite plugins), so the job gets neither the signing key
+  # nor a token that can write to the repository.
   build:
     name: Build (${{ matrix.label }})
     needs: prepare
@@ -189,23 +193,29 @@ jobs:
       && github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository))
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: Linux x86_64
+            artifact: linux-x86_64
             platform: ubuntu-22.04
             args: ""
             rust_target: ""
+            bundle_dir: target/release/bundle
           - label: macOS Apple Silicon
+            artifact: darwin-aarch64
             platform: macos-latest
             args: "--target aarch64-apple-darwin"
             rust_target: aarch64-apple-darwin
+            bundle_dir: target/aarch64-apple-darwin/release/bundle
           - label: macOS Intel
+            artifact: darwin-x86_64
             platform: macos-latest
             args: "--target x86_64-apple-darwin"
             rust_target: x86_64-apple-darwin
+            bundle_dir: target/x86_64-apple-darwin/release/bundle
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
     steps:
@@ -290,35 +300,105 @@ jobs:
             console.log("Embedded updater pubkey matches the pubkey verified in prepare.");
           '
 
-      # This step gets no signing key in its environment, but that is not
-      # isolation: the next step signs on the same runner and workspace, so code
-      # run here (build scripts, proc macros, Vite plugins) could alter files,
-      # PATH or environment used there and capture the key. Real isolation
-      # needs signing in a separate job.
-      - name: Compile without signing keys
-        run: bunx tauri build --ci --no-bundle ${{ matrix.args }} -- --locked
-
-      # tauriScript turns the action's `tauri build` into `tauri bundle`, which
-      # packages and signs the binary compiled above without rebuilding it.
-      - name: Bundle, sign, and upload release artifacts
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - name: Build unsigned packages
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The DMG window layout is skipped under CI=true otherwise.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        run: bunx tauri build --ci --no-sign ${{ matrix.args }} -- --locked
+
+      - name: Stage packages
+        env:
+          BUNDLE_DIR: ${{ matrix.bundle_dir }}
+        run: |
+          mkdir unsigned
+          if [ "$RUNNER_OS" = Linux ]; then
+            cp "$BUNDLE_DIR"/appimage/*.AppImage "$BUNDLE_DIR"/deb/*.deb "$BUNDLE_DIR"/rpm/*.rpm unsigned/
+          else
+            cp "$BUNDLE_DIR"/dmg/*.dmg "$BUNDLE_DIR"/macos/*.app.tar.gz unsigned/
+          fi
+
+      - name: Upload unsigned packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-${{ matrix.artifact }}
+          path: unsigned/
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+          # A re-run of a failed build replaces what it had uploaded.
+          overwrite: true
+          retention-days: 7
+
+  # Runs on its own machine and only reads the packages built above, so build
+  # code cannot reach the signing key. It does not make the packages themselves
+  # trustworthy: a compromised build is still signed.
+  sign:
+    name: Sign and upload
+    needs: [prepare, build]
+    if: >-
+      needs.prepare.outputs.should_release == 'true' && ((github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      # Only for the Tauri CLI, at the version and hash in bun.lock. Without
+      # install scripts, no package runs code here; the CLI is the only one used.
+      - name: Install Tauri CLI
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download unsigned packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: unsigned-*
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Collect release assets
+        run: >-
+          bun scripts/release/release-assets.ts collect "$RELEASE_TAG" "$RUNNER_TEMP/unsigned"
+          "$RUNNER_TEMP/assets"
+
+      - name: Sign updater packages
+        env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: "Agents Manager ${{ needs.prepare.outputs.tag }}"
-          releaseDraft: true
-          prerelease: false
-          # Becomes the `notes` shown by the in-app updater (latest.json).
-          releaseBody: ${{ needs.prepare.outputs.notes }}
-          tauriScript: bash scripts/release/tauri-bundle-only.sh
-          args: ${{ matrix.args }}
+        run: bun scripts/release/release-assets.ts sign "$RELEASE_TAG" "$RUNNER_TEMP/assets"
+
+      - name: Write latest.json
+        env:
+          # Becomes the `notes` shown by the in-app updater.
+          RELEASE_NOTES: ${{ needs.prepare.outputs.notes }}
+        run: bun scripts/release/release-assets.ts manifest "$RELEASE_TAG" "$RUNNER_TEMP/assets"
+
+      # latest.json goes last: its presence means the draft is complete.
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/assets"
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber agents-manager*
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber latest.json
 
   publish:
     name: Publish GitHub Release
-    needs: [prepare, build]
+    needs: [prepare, sign]
     if: >-
       needs.prepare.outputs.should_release == 'true' && ((github.event_name == 'workflow_dispatch'
       && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' &&

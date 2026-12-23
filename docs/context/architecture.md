@@ -179,10 +179,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   `noUncheckedIndexedAccess`.
 - `scripts/` se divide em `guards/` (guardrails), `ci/` (`validate.ts` e os hooks `pre-commit` e
   `pre-push` invocados pelo Husky), `release/` (`compute-release.ts` para SemVer,
-  `updater-pubkey.ts` para a chave pública do updater, `resolve-release.sh` e `tauri-bundle-only.sh`
-  no workflow de release) e `tools/` (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA
-  (`docs-check`, `docs-reserve`, `casa-update-check`), `install-smoke.sh` e `claude-hooks/`. Saídas
-  geradas (build do Vite, Storybook, coverage e Playwright) vão para `.artifacts/`, ignorada pelo
-  git, e `src-tauri/tauri.conf.json` aponta `frontendDist` para `.artifacts/dist`.
+  `updater-pubkey.ts` para a chave pública do updater, `resolve-release.sh` e `release-assets.ts` no
+  workflow de release, cujo job `sign` é o único que assina pacotes e não executa código de build) e
+  `tools/` (`generate-ui-catalog.ts`); na raiz ficam as ferramentas CASA (`docs-check`,
+  `docs-reserve`, `casa-update-check`), `install-smoke.sh` e `claude-hooks/`. Saídas geradas (build
+  do Vite, Storybook, coverage e Playwright) vão para `.artifacts/`, ignorada pelo git, e
+  `src-tauri/tauri.conf.json` aponta `frontendDist` para `.artifacts/dist`.
 - `bun run check` complementa os guardrails com Biome (`biome.json`: máximo de 400 linhas fora de
   testes e `noConsole`), `tsc --noEmit`, `cargo fmt --all -- --check` e `cargo clippy`.

@@ -162,24 +162,3 @@ describe("newest-release-tag.sh", () => {
 		expect(result.stdout).toBe("");
 	});
 });
-
-describe("tauri-bundle-only.sh", () => {
-	const run = (...args: string[]) =>
-		spawnSync("bash", [path.join(SCRIPTS, "tauri-bundle-only.sh"), ...args], {
-			encoding: "utf8",
-			env: env({}),
-		});
-
-	it("turns build into bundle and drops the cargo arguments", () => {
-		fakeBin("bunx", 'echo "$@"');
-		const result = run("build", "--target", "x86_64-apple-darwin", "--", "-v");
-		expect(result.stdout.trim()).toBe(
-			"tauri bundle --ci --target x86_64-apple-darwin",
-		);
-		expect(run("build").stdout.trim()).toBe("tauri bundle --ci");
-	});
-
-	it("rejects any other command", () => {
-		expect(run("dev").status).not.toBe(0);
-	});
-});

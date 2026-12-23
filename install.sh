@@ -190,7 +190,7 @@ check_signed_metadata() {
       version:*) signed_version="${field#version:}" ;;
     esac
   done
-  # macOS archives are signed before the release upload adds the arch to the name.
+  # Older releases signed macOS archives before adding the arch to the name.
   local bare_name="${name}"
   case "${name}" in
     *_aarch64.app.tar.gz) bare_name="${name%_aarch64.app.tar.gz}.app.tar.gz" ;;
