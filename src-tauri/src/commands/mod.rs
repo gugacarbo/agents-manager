@@ -2,6 +2,8 @@ mod agents;
 mod ai_models;
 pub use ai_models::*;
 #[cfg(unix)]
+pub mod account_notices;
+#[cfg(unix)]
 pub mod claude_switcher;
 #[cfg(unix)]
 pub mod codex_accounts;

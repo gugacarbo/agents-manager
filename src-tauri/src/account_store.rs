@@ -12,6 +12,8 @@ use std::{
 
 use serde::de::DeserializeOwned;
 
+pub(crate) mod notices;
+
 pub(crate) struct AccountStore<'a, T> {
     pub lock: &'a Mutex<()>,
     pub load: &'a dyn Fn() -> Result<T, String>,
@@ -47,7 +49,7 @@ impl<T> AccountStore<'_, T> {
 /// Reads a provider registry file. A missing file is an empty registry. A file
 /// that does not parse is moved aside as `accounts.corrupt-<timestamp>.json`
 /// so the next save cannot overwrite it, and an empty registry is returned.
-/// The move is reported on stderr. `unreadable` is the error for I/O failures.
+/// [`notices`] reports the move to the accounts page. `unreadable` is the error for I/O failures.
 pub(crate) fn read_registry_file<T: DeserializeOwned + Default>(
     path: &Path,
     unreadable: &str,
@@ -63,10 +65,6 @@ pub(crate) fn read_registry_file<T: DeserializeOwned + Default>(
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
     let quarantined = path.with_file_name(format!("accounts.corrupt-{stamp}.json"));
     fs::rename(path, &quarantined).map_err(|_| unreadable.to_owned())?;
-    eprintln!(
-        "moved an unreadable account registry to {}",
-        quarantined.display()
-    );
     Ok(T::default())
 }
 

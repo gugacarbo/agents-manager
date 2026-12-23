@@ -278,7 +278,7 @@ fn cooldown_until(message: &str) -> Option<i64> {
         .then(|| chrono::Utc::now().timestamp() + 60)
 }
 
-fn store_root() -> Result<PathBuf, String> {
+pub(crate) fn store_root() -> Result<PathBuf, String> {
     directories::ProjectDirs::from("", "", "agents-manager")
         .map(|dirs| dirs.data_dir().join(PRIVATE_STORE_NAME))
         .ok_or_else(|| "Application data directory is unavailable.".to_owned())

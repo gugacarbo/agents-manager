@@ -24,6 +24,9 @@ seletor de cadastro.
    inicia diretamente o fluxo de cadastro correspondente.
 4. **Refresh quotas** atualiza os provedores na visão corrente. Os cartões continuam oferecendo
    atualização por conta e as ações específicas de cada provedor.
+5. Se a lista salva de contas de um provedor estiver corrompida, o arquivo é guardado ao lado como
+   `accounts.corrupt-<data>.json`, a lista recomeça vazia e a tela mostra um aviso até o usuário
+   dispensá-lo.
 
 ## Contract
 
@@ -38,6 +41,10 @@ seletor de cadastro.
   preferência de cotas da [SPEC-0015](0015-preferencia-de-exibicao-de-cotas.md).
 - O cadastro inicial oferece Claude e Codex. O filtro e o seletor de cadastro refletem a lista de
   provedores integrados no app.
+- O aviso de arquivo corrompido informa o provedor e o caminho do arquivo guardado. O backend o
+  entrega como `AccountRegistryNotice { provider, fileName, path }` em
+  `get_account_registry_notices`; `dismiss_account_registry_notice` dispensa o aviso sem apagar o
+  arquivo.
 
 ## Edge cases
 
@@ -51,6 +58,8 @@ seletor de cadastro.
 | 6   | O usuário aciona **Refresh quotas** na visão geral ou filtrada | Atualizar os provedores da visão corrente e apresentar falhas no grupo correspondente                       |
 | 7   | O usuário abre um link de contas fora do runtime desktop       | Redirecionar à página inicial e manter a entrada **Coding plans** fora da navegação web                     |
 | 8   | Uma conta tem dados de cota parciais ou desatualizados         | Mostrar os dados disponíveis e o estado da leitura, respeitando a preferência de cotas                      |
+| 9   | A lista salva de um provedor está corrompida                   | Guardar o arquivo sem sobrescrevê-lo, avisar o provedor e o caminho e seguir com a lista vazia              |
+| 10  | O usuário dispensa o aviso                                     | Ocultar o aviso também após reabrir o app e manter o arquivo guardado                                       |
 
 ## Open questions
 
@@ -63,6 +72,7 @@ bun run test:ts                                   # exit 0 — casos 1–8: filt
 bun run test:e2e tests/e2e/codex-accounts.spec.ts # exit 0 — casos 1–3: navegação e cadastro simulado, com axe e capturas em tema claro e escuro
 bun run check                                     # exit 0 — análise estática, tipos e formatação Rust
 bun run check:guards                              # exit 0 — guardrails de arquitetura e interface
+cargo test -p agents-manager --lib account_       # exit 0 — casos 9–10: quarentena, aviso e dispensa
 python3 scripts/docs-check                        # exit 0 — integridade CASA
 ```
 

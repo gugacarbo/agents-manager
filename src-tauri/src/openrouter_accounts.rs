@@ -485,7 +485,7 @@ impl SecretIo for SecretServiceStore {
     }
 }
 
-fn private_store() -> Result<PathBuf, String> {
+pub(crate) fn private_store() -> Result<PathBuf, String> {
     crate::commands::data_dir()
         .map(|path| path.join("openrouter-accounts"))
         .map_err(|_| "Could not locate the OpenRouter account store.".to_owned())

@@ -511,7 +511,7 @@ fn find_model_entries(value: &Value) -> impl Iterator<Item = &Value> {
         .iter()
 }
 
-fn private_store() -> Result<PathBuf, String> {
+pub(crate) fn private_store() -> Result<PathBuf, String> {
     crate::commands::data_dir()
         .map(|path| path.join("platon-accounts"))
         .map_err(|_| "Could not locate the Platon account store.".to_owned())

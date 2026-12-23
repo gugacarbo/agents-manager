@@ -712,7 +712,11 @@
 		"favoriteaccountsummarystale": "{{name}}: {{summary}} · Desatualizado",
 		"favorites": "Favoritos",
 		"allProviders": "Todos os provedores",
-		"providerremaining": "{{provider}} · restante"
+		"providerremaining": "{{provider}} · restante",
+		"registrydamaged": "A lista de contas {{provider}} estava corrompida",
+		"registrydamageddescription": "O arquivo corrompido foi guardado em {{path}}. Adicione as contas novamente.",
+		"dismissnotice": "Dispensar",
+		"dismissnoticefailed": "Não foi possível dispensar o aviso."
 	},
 	"configs": {
 		"nestedremovalunsupported": "Chaves aninhadas não podem ser removidas aqui. Remova-as no modo Raw: {{items}}",
