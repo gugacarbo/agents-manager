@@ -1647,7 +1647,7 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
                     secs,
                     mins,
                     || quota_schedule::configured_interval_mins(&app),
-                    || is_closed(),
+                    &is_closed,
                 );
             }
         });
