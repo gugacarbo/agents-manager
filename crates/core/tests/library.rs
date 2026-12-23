@@ -236,6 +236,24 @@ fn import_stage_leftovers_are_not_listed_as_items() {
 }
 
 #[test]
+fn backup_manifest_maps_backup_files_back_to_their_origin() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    let item = save_named(&dir, None, "Foo");
+    library::delete_item(&dir, &item.id).unwrap();
+
+    let backups = dir.join("backups");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(backups.join("manifest.json")).unwrap()).unwrap();
+    let entries = manifest.as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["originalPath"], item.source_path.as_str());
+    let file = entries[0]["file"].as_str().unwrap();
+    assert!(backups.join(file).is_file());
+    assert!(entries[0]["createdAt"].as_str().is_some());
+}
+
+#[test]
 fn name_freed_by_rename_can_be_reused() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path().join("library");

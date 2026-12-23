@@ -169,7 +169,9 @@ fn saving_and_deleting_an_item_check_the_hash_and_keep_backups() {
     agents_manager_core::library::delete_item(&env.library, &id).unwrap();
     let mut saved: Vec<String> = std::fs::read_dir(env.library.join("backups"))
         .unwrap()
-        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.file_name().is_some_and(|name| name != "manifest.json"))
+        .map(|path| std::fs::read_to_string(path).unwrap())
         .collect();
     saved.sort();
     assert_eq!(saved, ["edited elsewhere", "mine"]);
