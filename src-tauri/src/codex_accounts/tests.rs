@@ -447,3 +447,27 @@ for line in sys.stdin:
 
 mod concurrency;
 mod removal;
+
+#[test]
+fn stop_closes_stdin_so_the_service_can_finish_its_writes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("fake-codex-stop");
+    let marker = directory.path().join("stopped");
+    let script = format!(
+        "#!/usr/bin/python3\nimport sys\nsys.stdin.read()\nopen('{}', 'w').close()\n",
+        marker.display()
+    );
+    fs::write(&executable, script).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let profile = directory.path().join("private-profile");
+    let mut client = RpcClient::spawn_with(&profile, executable.as_os_str()).unwrap();
+    client.stop();
+
+    assert!(
+        marker.exists(),
+        "the service was killed before it saw end of input"
+    );
+}
