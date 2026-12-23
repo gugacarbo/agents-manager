@@ -64,8 +64,8 @@ export function openRouterAccountsQueryOptions(
 }
 
 /**
- * Manual refresh: replaces any in-flight automatic read with one that asks the
- * backend to skip its freshness cache. Failures land in the query state.
+ * Manual refresh: asks the backend to skip its freshness cache, replacing any
+ * in-flight automatic read. A failure re-runs the query, which reports it.
  */
 export async function forceRefreshAccounts<T>(
 	queryClient: QueryClient,
@@ -73,7 +73,11 @@ export async function forceRefreshAccounts<T>(
 	refresh: () => Promise<T>,
 ): Promise<void> {
 	await queryClient.cancelQueries({ queryKey });
-	await queryClient
-		.fetchQuery({ queryKey, queryFn: refresh, staleTime: 0, retry: false })
-		.catch(() => undefined);
+	try {
+		const accounts = await refresh();
+		await queryClient.cancelQueries({ queryKey });
+		queryClient.setQueryData(queryKey, accounts);
+	} catch {
+		await queryClient.invalidateQueries({ queryKey });
+	}
 }
