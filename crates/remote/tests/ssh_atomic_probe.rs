@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used)]
 //! Isolated research probe for SPEC-0005, not an implementation of remote editing.
 #[cfg(target_os = "linux")]
+#[allow(clippy::duplicate_mod)]
+mod common;
+
 #[test]
 fn ssh_atomic_replace_revalidates_but_exposes_postcheck_race() {
     use std::{
@@ -51,16 +54,9 @@ fn ssh_atomic_replace_revalidates_but_exposes_postcheck_race() {
         .unwrap()
         .trim()
         .to_owned();
-    let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    if !sshd.is_file() {
-        eprintln!(
-            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
-            sshd.display()
-        );
+    let Some(sshd) = common::sshd_or_skip() else {
         return;
-    }
+    };
     let mut helpers = String::new();
     if let Some(base) = sshd.parent().and_then(Path::parent) {
         let session = base.join("lib/openssh/sshd-session");

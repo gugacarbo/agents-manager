@@ -18,6 +18,9 @@ fn write_executable(path: &std::path::Path, contents: &str) {
     drop(file);
 }
 
+#[allow(clippy::duplicate_mod)]
+mod common;
+
 #[test]
 fn registry_persists_and_rejects_invalid_before_saving() {
     let temp = tempdir().unwrap();
@@ -447,16 +450,9 @@ fn real_openssh_alias_and_manual_auth_identity_and_host_key_failures() {
             bin.display()
         ),
     );
-    let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    if !sshd.is_file() {
-        eprintln!(
-            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
-            sshd.display()
-        );
+    let Some(sshd) = common::sshd_or_skip() else {
         return;
-    }
+    };
     let mut extra = String::new();
     if let Some(base) = sshd.parent().and_then(|p| p.parent()) {
         let session = base.join("lib/openssh/sshd-session");
