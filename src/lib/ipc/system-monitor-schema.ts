@@ -91,6 +91,8 @@ export const systemMonitorStorageInfoSchema = z.object({
 	persistent: z.boolean(),
 });
 
+export const systemMonitorEnabledSchema = z.boolean();
+
 export type MemoryMetrics = z.infer<typeof memoryMetricsSchema>;
 export type SystemMetricsSnapshot = z.infer<typeof systemMetricsSnapshotSchema>;
 export type SystemMetricsHistoryPoint = z.infer<

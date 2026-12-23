@@ -7,6 +7,7 @@ import {
 	type SystemMonitorStorageInfo,
 	systemMetricsHistoryResponseSchema,
 	systemMetricsSnapshotSchema,
+	systemMonitorEnabledSchema,
 	systemMonitorStorageInfoSchema,
 } from "./system-monitor-schema";
 
@@ -105,7 +106,9 @@ export async function getSystemMonitorEnabled(): Promise<boolean> {
 	}
 
 	try {
-		return await commands.getSystemMonitorEnabled();
+		return systemMonitorEnabledSchema.parse(
+			await commands.getSystemMonitorEnabled(),
+		);
 	} catch (err) {
 		throw formatCoreError(err);
 	}
@@ -120,7 +123,9 @@ export async function saveSystemMonitorEnabled(
 	}
 
 	try {
-		return await commands.setSystemMonitorEnabled(enabled);
+		return systemMonitorEnabledSchema.parse(
+			await commands.setSystemMonitorEnabled(enabled),
+		);
 	} catch (err) {
 		throw formatCoreError(err);
 	}
@@ -135,7 +140,9 @@ export async function migrateSystemMonitorEnabled(
 	}
 
 	try {
-		return await commands.migrateSystemMonitorEnabled(enabled);
+		return systemMonitorEnabledSchema.parse(
+			await commands.migrateSystemMonitorEnabled(enabled),
+		);
 	} catch (err) {
 		throw formatCoreError(err);
 	}
