@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { invalidateLibraryLinks } from "@/features/configs/invalidate-agent-state";
+import { invalidateLibraryLinks } from "@/features/configs";
 import { i18n } from "@/lib/i18n";
 import {
 	environments,

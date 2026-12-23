@@ -1,6 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { mcpsQueryKey } from "@/features/mcps/mcp-data";
-import { mcpLibraryQueryKey } from "@/features/mcps/mcp-library";
+import { mcpLibraryQueryKey, mcpsQueryKey } from "@/features/mcps";
 import { libraryItemsQueryKey } from "@/lib/ipc/library";
 import { projectsQueryKey } from "@/lib/ipc/projects";
 
