@@ -5,7 +5,7 @@
 mod support;
 
 use agents_manager_claude_accounts::desktop::{
-    DesktopLaunch, DesktopProcessController, ProcessError,
+    DesktopLaunch, DesktopProcessController, ProcessError, write_file_atomic,
 };
 use agents_manager_claude_accounts::snapshots::{
     backup, restore_backup, save_profile_for, snapshot_account,
@@ -273,4 +273,27 @@ fn restoring_a_missing_backup_keeps_the_current_sign_in() {
 
     assert_eq!(env.active().as_deref(), Some("acc-a"));
     assert_eq!(env.cookies(), "cookies-acc-a");
+}
+
+#[test]
+fn restore_and_write_go_through_a_symlinked_config_without_touching_its_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new(&["acc-a"]);
+    let dotfiles = env.store.parent().unwrap().join("dotfiles");
+    let real = dotfiles.join("config.json");
+    write_file(&real, config_of("acc-b").as_bytes());
+    fs::set_permissions(&dotfiles, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_file(env.desktop.config_path()).unwrap();
+    symlink(&real, env.desktop.config_path()).unwrap();
+    let previous = env.store.join("backups/previous");
+    write_file(&previous.join("config.json"), config_of("acc-a").as_bytes());
+
+    restore_backup(&env.desktop, &previous).unwrap();
+    write_file_atomic(&env.desktop.config_path(), config_of("acc-a").as_bytes()).unwrap();
+
+    let link = fs::symlink_metadata(env.desktop.config_path()).unwrap();
+    assert!(link.file_type().is_symlink());
+    assert_eq!(env.active().as_deref(), Some("acc-a"));
+    let mode = fs::metadata(&dotfiles).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }
