@@ -260,11 +260,8 @@ pub(crate) fn terminate(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
-/// Spawns `command`, retrying only `ETXTBSY` for a few milliseconds.
-///
-/// Linux returns `ETXTBSY` when the executable is being replaced or written at the exact instant of
-/// the `execve` (for example the `ssh` package being upgraded), and the window is transient. Any
-/// other error is returned immediately, unchanged.
+/// Spawns `command`, retrying only the transient `ETXTBSY` (executable being
+/// replaced at the instant of the `execve`) for a few milliseconds.
 pub(crate) fn spawn_retrying_txtbusy(
     command: &mut Command,
 ) -> std::io::Result<std::process::Child> {
@@ -431,6 +428,9 @@ fn proxy_kind(resolved: &str) -> Option<&'static str> {
 /// user can act on. `msg` must be lowercase. Returns `None` when stderr says
 /// nothing usable, so the caller keeps its own message.
 pub(crate) fn classify_session_failure(msg: &str) -> Option<CoreError> {
+    // `ssh -v` debug lines echo the remote command and name harmless missing files.
+    let said = msg.lines().filter(|line| !line.starts_with("debug"));
+    let msg = said.collect::<Vec<_>>().join("\n");
     let msg = msg.trim();
     if msg.is_empty() {
         return None;

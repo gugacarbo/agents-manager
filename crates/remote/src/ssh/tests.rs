@@ -188,3 +188,13 @@ fn child_env_allowlist_keeps_agent_socket_and_kerberos_cache() {
     assert!(CHILD_ENV_ALLOWLIST.contains(&"XDG_RUNTIME_DIR"));
     assert!(CHILD_ENV_ALLOWLIST.contains(&"KRB5CCNAME"));
 }
+
+#[test]
+fn session_failure_ignores_ssh_debug_lines() {
+    let log = "debug1: sending command: /bin/sh -c '/usr/bin/python3 -u'\n\
+               debug1: load_hostkeys: fopen /etc/ssh/ssh_known_hosts2: no such file or directory\n";
+    assert!(classify_session_failure(log).is_none());
+    let missing = format!("{log}/bin/sh: 1: /usr/bin/python3: not found\n");
+    let text = format!("{:?}", classify_session_failure(&missing));
+    assert!(text.contains("/usr/bin/python3"), "{text}");
+}
