@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { readStoredValue, writeStoredValue } from "@/lib/hooks/stored-value";
+import { isTauriRuntime } from "@/lib/ipc/agents";
 
 const key = "agents-manager-quota-refresh-interval";
 const eventName = "quota-refresh-interval-change";
@@ -27,11 +29,7 @@ function parseStored(value: string | null): QuotaRefreshIntervalMinutes {
 }
 
 function readQuotaRefreshInterval(): QuotaRefreshIntervalMinutes {
-	try {
-		return parseStored(localStorage.getItem(key));
-	} catch {
-		return QUOTA_REFRESH_DEFAULT_MINUTES;
-	}
+	return parseStored(readStoredValue(key));
 }
 
 /** Cache writer registered by the settings UI to update TanStack state on success. */
@@ -43,11 +41,7 @@ let writeGeneration = 0;
 let writeChain: Promise<void> = Promise.resolve();
 
 function writeStored(value: QuotaRefreshIntervalMinutes) {
-	try {
-		localStorage.setItem(key, value === null ? "off" : String(value));
-	} catch {
-		/* Storage unavailable: in-memory state for this window only. */
-	}
+	writeStoredValue(key, value === null ? "off" : String(value));
 	window.dispatchEvent(new Event(eventName));
 }
 
@@ -88,6 +82,20 @@ export function setQuotaRefreshInterval(
 		}
 		throw error;
 	});
+}
+
+/**
+ * Boot-time reconciliation: the Rust tray loop polls on `preferences.json`, so
+ * that value wins over this window's `localStorage` mirror.
+ */
+export async function syncQuotaRefreshIntervalFromPreferences(): Promise<void> {
+	if (!isTauriRuntime()) return;
+	const generation = writeGeneration;
+	const { getAppPreferences } = await import("@/lib/ipc/preferences");
+	const stored = (await getAppPreferences()).quotaRefreshIntervalMins;
+	// A change made while reading is newer than what was read.
+	if (generation !== writeGeneration) return;
+	writeStored(stored === null ? null : clampMinutes(stored));
 }
 
 function subscribe(callback: () => void) {

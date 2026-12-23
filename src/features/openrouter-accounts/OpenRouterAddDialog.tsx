@@ -57,7 +57,7 @@ export function OpenRouterAddDialog({
 		setError(
 			cause instanceof Error
 				? cause.message
-				: "Could not add the OpenRouter account.",
+				: t("accounts.openrouter.errors.add"),
 		);
 	};
 
@@ -76,6 +76,8 @@ export function OpenRouterAddDialog({
 	});
 
 	const addKeyMutation = useMutation({
+		// The key is in the mutation variables: do not keep them cached.
+		gcTime: 0,
 		mutationFn: ({ label, key }: { label: string; key: string }) =>
 			addOpenRouterAccount(label, key),
 		onMutate: async () => {
@@ -95,7 +97,7 @@ export function OpenRouterAddDialog({
 		onError: () => {
 			pendingRef.current = null;
 			setPending(null);
-			setError("Could not cancel OpenRouter authorization.");
+			setError(t("accounts.openrouter.errors.cancel"));
 		},
 		onSettled: () => {
 			cancelingRef.current = false;
@@ -114,7 +116,10 @@ export function OpenRouterAddDialog({
 		} else {
 			pendingRef.current = "manual";
 			setPending("manual");
-			addKeyMutation.mutate({ label, key });
+			addKeyMutation.mutate(
+				{ label, key },
+				{ onSettled: () => addKeyMutation.reset() },
+			);
 		}
 	}
 

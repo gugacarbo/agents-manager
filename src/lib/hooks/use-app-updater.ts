@@ -9,6 +9,10 @@ import {
 	type UpdateDownloadProgress,
 } from "@/lib/ipc/updater";
 
+const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60_000;
+// Shorter after a failure, e.g. when the app starts before the network is up.
+const UPDATE_RETRY_INTERVAL_MS = 10 * 60_000;
+
 const appUpdateQueryKey = ["app-update"] as const;
 const appVersionQueryKey = ["app-version"] as const;
 const appUpdateInstallMutationKey = ["app-update-install"] as const;
@@ -38,6 +42,11 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		refetchOnWindowFocus: false,
 	});
 
+	// Shared across the banner and the settings panel so neither offers a second install.
+	const installsInProgress = useIsMutating({
+		mutationKey: appUpdateInstallMutationKey,
+	});
+
 	const updateQuery = useQuery({
 		queryKey: appUpdateQueryKey,
 		queryFn: checkForAppUpdate,
@@ -45,12 +54,16 @@ export function useAppUpdater(enabled = isTauriRuntime()) {
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
 		refetchOnWindowFocus: false,
+		// The app lives in the tray for days, so a single check is not enough.
+		refetchInterval: (query) => {
+			if (installsInProgress > 0) return false;
+			return query.state.status === "error"
+				? UPDATE_RETRY_INTERVAL_MS
+				: UPDATE_CHECK_INTERVAL_MS;
+		},
+		refetchIntervalInBackground: true,
 	});
 
-	// Shared across the banner and the settings panel so neither offers a second install.
-	const installsInProgress = useIsMutating({
-		mutationKey: appUpdateInstallMutationKey,
-	});
 	const installMutation = useMutation({
 		mutationKey: appUpdateInstallMutationKey,
 		mutationFn: async (update: AvailableUpdate) => {

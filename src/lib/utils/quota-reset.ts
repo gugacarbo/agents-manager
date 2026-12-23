@@ -19,8 +19,14 @@ export function formatResetClock(
 		: clock;
 }
 
+/** Percentage clamped to 0-100 with at most one decimal, in the UI locale. */
 export function formatPercentText(used: number | null): string {
-	return used === null ? "N/A" : `${used}%`;
+	if (used === null || !Number.isFinite(used))
+		return i18n.t("accounts.quota.notAvailable");
+	const value = new Intl.NumberFormat(i18n.language, {
+		maximumFractionDigits: 1,
+	}).format(Math.max(0, Math.min(100, used)));
+	return `${value}%`;
 }
 
 function formatResetDate(resetMs: number): string {
@@ -40,7 +46,7 @@ export function formatTrayReset(
 	if (Number.isNaN(resetMs)) return null;
 	const remainingMs = resetMs - nowMs;
 	if (remainingMs > 36 * 60 * 60 * 1000) return formatResetDate(resetMs);
-	if (remainingMs <= 0) return "now";
+	if (remainingMs <= 0) return i18n.t("accounts.quota.now");
 	const minutes = Math.ceil(remainingMs / 60_000);
 	const hours = Math.floor(minutes / 60);
 	const remainder = minutes % 60;
@@ -58,5 +64,12 @@ export function formatHoverQuotaSegment(
 ): string {
 	const pct = formatPercentText(used);
 	const clock = formatResetClock(resetAt, includeDate);
-	return clock ? `${label} ${pct} - reset ${clock}` : `${label} ${pct}`;
+	return clock
+		? i18n.t("accounts.quota.hoverReset", {
+				label,
+				percent: pct,
+				clock,
+				interpolation: { escapeValue: false },
+			})
+		: `${label} ${pct}`;
 }

@@ -230,7 +230,9 @@
 			"noAccounts": "No accounts yet",
 			"quotaNotChecked": "Quota has not been checked yet.",
 			"activeSuffix": "(Active)",
-			"refreshaccountfor": "Refresh {{account}}"
+			"refreshaccountfor": "Refresh {{account}}",
+			"addAccount": "Add account",
+			"staleData": "Refresh failed. Showing the last reading."
 		},
 		"status": {
 			"ready": "Ready",
@@ -240,7 +242,26 @@
 		"quota": {
 			"shortFiveHour": "5h",
 			"shortSevenDay": "7d",
-			"week": "week"
+			"week": "week",
+			"used": "used",
+			"remaining": "remaining",
+			"shown": "Showing quota {{meaning}}",
+			"notAvailable": "N/A",
+			"now": "now",
+			"hoverReset": "{{label}} {{percent}} - reset {{clock}}",
+			"windowQuota": "{{duration}} quota",
+			"weekly": "Weekly",
+			"weeklyQuota": "Weekly quota",
+			"generic": "Quota",
+			"limit": "Limit",
+			"limitWithPeriod": "Limit ({{period}})",
+			"period": {
+				"daily": "daily",
+				"weekly": "weekly",
+				"monthly": "monthly"
+			},
+			"named": "Named",
+			"auto": "Auto"
 		},
 		"claude": {
 			"title": "Claude",
@@ -307,6 +328,21 @@
 				"noMonitorIcons": "No system monitor sensors are enabled",
 				"sensorReading": "{{sensor}}: {{value}}",
 				"refreshQuotas": "Refresh quotas"
+			},
+			"errors": {
+				"add": "Could not add a Claude Desktop account.",
+				"switch": "Could not switch Claude Desktop account.",
+				"refresh": "Could not refresh Claude Desktop quotas.",
+				"importChats": "Could not import Claude Desktop chats.",
+				"sshImport": "Could not update SSH chat import preference.",
+				"remove": "Could not remove Claude Desktop account.",
+				"load": "Could not load Claude Desktop accounts."
+			},
+			"closeDesktop": {
+				"title": "Close Claude Desktop?",
+				"add": "Claude Desktop is open. It will be closed so you can sign in with another account.",
+				"importChats": "Claude Desktop is open. It will be closed while chats are imported.",
+				"confirm": "Close and continue"
 			}
 		},
 		"codex": {
@@ -365,7 +401,8 @@
 			"toasts": {
 				"added": "Codex account added.",
 				"reconnected": "Codex account reconnected."
-			}
+			},
+			"account": "Codex account"
 		},
 		"meta": {
 			"title": "Meta",
@@ -399,7 +436,15 @@
 			"payasyougo": "Pay as you go",
 			"subscription": "Subscription",
 			"removeaccount": "Remove account",
-			"removeaccountdescription": "Remove {{name}} from this app? This does not revoke the credential at Meta."
+			"removeaccountdescription": "Remove {{name}} from this app? This does not revoke the credential at Meta.",
+			"errors": {
+				"load": "Could not load Meta accounts.",
+				"add": "Could not add this Meta account.",
+				"remove": "Could not remove this Meta account.",
+				"refresh": "Could not refresh this Meta account.",
+				"startSignIn": "Could not start Meta sign-in.",
+				"checkSignIn": "Meta sign-in could not be checked."
+			}
 		},
 		"openrouter": {
 			"usagenotavailable": "Usage not available.",
@@ -430,7 +475,12 @@
 			"couldnotloadopenrouteraccounts": "Could not load OpenRouter accounts.",
 			"disconnect": "Disconnect",
 			"disconnectaccount": "Disconnect {{account}}",
-			"disconnectdescription": "Removes the key from this app. It does not revoke the key on OpenRouter."
+			"disconnectdescription": "Removes the key from this app. It does not revoke the key on OpenRouter.",
+			"errors": {
+				"add": "Could not add the OpenRouter account.",
+				"cancel": "Could not cancel OpenRouter authorization.",
+				"refresh": "Could not refresh usage."
+			}
 		},
 		"platon": {
 			"blocked": "Blocked",
@@ -477,7 +527,14 @@
 			"remainingbalance": "{{value}} remaining",
 			"limitvalue": "{{value}} limit",
 			"noquotawindowsavailable": "No quota windows are available.",
-			"testratelimitsfor": "Test rate limits for {{account}}"
+			"testratelimitsfor": "Test rate limits for {{account}}",
+			"errors": {
+				"load": "Could not load Platon accounts.",
+				"add": "Could not add this Platon account.",
+				"remove": "Could not remove this Platon account.",
+				"refresh": "Could not refresh this Platon account.",
+				"testRateLimits": "Could not test rate limits."
+			}
 		}
 	},
 	"patterns": {
@@ -539,6 +596,11 @@
 			"title": "Usage",
 			"collapse": "Collapse usage",
 			"expand": "Expand usage"
+		},
+		"hotkeys": {
+			"openPalette": "Open command palette",
+			"openSettings": "Open settings",
+			"toggleSidebar": "Toggle sidebar"
 		}
 	},
 	"ui": {

@@ -139,7 +139,7 @@ export function PlatonUsageBudgets({ account }: { account: PlatonAccount }) {
 								<BudgetRow
 									key={`${entry.duration}-${entry.resetAt}`}
 									entry={{ ...entry, esgotado: null }}
-									label={`${duration} quota`}
+									label={t("accounts.quota.windowQuota", { duration })}
 									shortLabel={duration}
 									spentLabel={`${formatPlatonCredits(entry.spent, usage.creditsPerUsd)} / ${formatPlatonCredits(entry.maxBudget, usage.creditsPerUsd)}`}
 								/>
