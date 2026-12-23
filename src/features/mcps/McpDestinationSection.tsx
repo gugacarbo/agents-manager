@@ -23,8 +23,8 @@ import {
 	isDestinationEditable,
 	type ServerFieldErrors,
 	scopedDestinationLabel,
-	serverSignature,
 	shortPath,
+	unorderedSignature,
 	validateServer,
 } from "./mcp-validation";
 import { useFocusFirstError } from "./use-focus-first-error";
@@ -80,8 +80,8 @@ export function McpDestinationSection({
 	const label = destinationLabel(destination, t);
 	const originalName = existing?.name;
 	const dirty =
-		serverSignature(draft) !==
-		serverSignature(existing ?? baseServer ?? emptyServer());
+		unorderedSignature(draft) !==
+		unorderedSignature(existing ?? baseServer ?? emptyServer());
 	const removes = Boolean(existing?.enabled) && !draft.enabled;
 	useReportDirty(dirty, onDirtyChange);
 	const blockedText = destination.error

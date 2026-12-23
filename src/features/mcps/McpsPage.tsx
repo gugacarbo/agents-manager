@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
@@ -82,6 +82,14 @@ export function McpsPage() {
 	const showWorkspace =
 		Boolean(mcps.snapshot) &&
 		(entries.length > 0 || catalog.length > 0 || mode?.kind === "new");
+
+	// Pin the default selection: a refresh that adds a server sorting first
+	// must not swap the editor, and its draft, for another one.
+	useEffect(() => {
+		if (mode === null && selectedName !== null) {
+			setMode({ kind: "server", name: selectedName });
+		}
+	}, [mode, selectedName]);
 
 	function startNew() {
 		guard.requestAction(() => {

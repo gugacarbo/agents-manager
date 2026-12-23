@@ -17,7 +17,7 @@ import {
 	isDestinationEditable,
 	type ServerFieldErrors,
 	sameDefinition,
-	serverSignature,
+	unorderedSignature,
 	validateServer,
 	writeStatus,
 } from "./mcp-validation";
@@ -40,6 +40,10 @@ interface McpGlobalSectionProps {
 	onDirtyChange: (dirty: boolean) => void;
 }
 
+function definitionSignature(server: Server) {
+	return unorderedSignature({ ...server, enabled: true });
+}
+
 export function McpGlobalSection({
 	server,
 	names,
@@ -52,8 +56,10 @@ export function McpGlobalSection({
 	onDirtyChange,
 }: McpGlobalSectionProps) {
 	const { t } = useTranslation();
+	// The on/off state is per destination here (`enabledIn`), not in the draft.
 	const { draft, setDraft, stale, reset } = useRebasedDraft(
 		server ?? emptyServer(),
+		definitionSignature,
 	);
 	const savedEnabled = initialEnabled(destinations, server?.name);
 	const [enabledIn, setEnabledIn] = useRebasedFlags(savedEnabled);
@@ -63,7 +69,7 @@ export function McpGlobalSection({
 
 	const originalName = server?.name;
 	useReportDirty(
-		serverSignature(draft) !== serverSignature(server ?? emptyServer()) ||
+		!sameDefinition(draft, server ?? emptyServer()) ||
 			destinations.some(({ id }) => enabledIn[id] !== savedEnabled[id]),
 		onDirtyChange,
 	);
