@@ -236,7 +236,10 @@ impl ClaudeDesktopSwitcher {
             .usage
             .as_ref()
             .and_then(|usage| DateTime::parse_from_rfc3339(&usage.checked_at).ok())
-            .is_some_and(|checked_at| SystemTime::from(checked_at) > fetched.asked_at);
+            .map(SystemTime::from)
+            // A reading from the future was saved before the clock went back:
+            // it must not keep every later answer out.
+            .is_some_and(|checked_at| checked_at > fetched.asked_at && checked_at <= self.now());
         let rejected = matches!(
             fetched.result,
             Err(SourceError::Unauthenticated | SourceError::TokenExpired)

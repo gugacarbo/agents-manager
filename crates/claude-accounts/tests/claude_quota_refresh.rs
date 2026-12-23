@@ -231,3 +231,15 @@ fn a_rejected_token_does_not_mark_an_account_that_signed_in_again() {
 
     assert_eq!(view.accounts[0].problem, None);
 }
+
+#[test]
+fn a_clock_that_went_back_does_not_freeze_the_quotas() {
+    let env = Late::new();
+    env.switcher.refresh_quotas(Some("acc-a")).unwrap();
+    env.clock_ms.fetch_sub(3_600_000, Ordering::SeqCst);
+    *env.api.hook.lock().unwrap() = Some(Box::new(|| Ok(windows(10.0))));
+
+    let view = env.switcher.refresh_quotas(Some("acc-a")).unwrap();
+
+    assert_eq!(view.accounts[0].usage.as_ref().unwrap().session, Some(10.0));
+}
