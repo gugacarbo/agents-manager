@@ -866,8 +866,8 @@ describe("ClaudeAccountsPage", () => {
 			await screen.findByRole("article", { name: "acct-uuid-only" }),
 		);
 		expect(uuidCard.getByText("acct-uuid-only")).toBeVisible();
-		expect(uuidCard.getByText("42.4%")).toBeVisible();
-		expect(uuidCard.getByText("15.9%")).toBeVisible();
+		expect(uuidCard.getByText("42%")).toBeVisible();
+		expect(uuidCard.getByText("16%")).toBeVisible();
 
 		const sameEmailCard = within(
 			screen.getByRole("article", { name: "same@example.com" }),

@@ -2,7 +2,19 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { useQuotaGaugeThresholds } from "@/lib/hooks/quota-gauge-thresholds";
+import {
+	quotaWindowTone,
+	shortWindowLabel,
+	type UsageTone,
+} from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
+
+const TONE_TEXT_CLASS: Record<UsageTone, string> = {
+	normal: "",
+	warning: "text-primary",
+	critical: "text-destructive",
+};
 
 export function AccountQuotaHeader({
 	identity,
@@ -68,6 +80,14 @@ export function AccountQuotaRow({
 	detail?: ReactNode;
 }) {
 	const { t } = useTranslation();
+	const thresholds = useQuotaGaugeThresholds();
+	// Thresholds are defined on used quota; `meaning` says which side `percent` is.
+	const tone = quotaWindowTone(
+		shortWindowLabel(shortLabel),
+		percent === null || meaning !== "remaining" ? percent : 100 - percent,
+		thresholds,
+	);
+	const rounded = percent === null ? null : Math.round(percent);
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: non-form quota summary group.
 		<div
@@ -82,11 +102,14 @@ export function AccountQuotaRow({
 				{shortLabel}
 			</span>
 			<span
-				className="col-start-2 text-right font-semibold"
+				className={cn(
+					"col-start-2 text-right font-semibold",
+					TONE_TEXT_CLASS[tone],
+				)}
 				title={percent === null ? t("patterns.unavailable") : meaning}
 			>
 				<span>
-					{percent === null ? t("patterns.notavailable") : `${percent}%`}
+					{rounded === null ? t("patterns.notavailable") : `${rounded}%`}
 				</span>
 				{percent !== null && <span className="sr-only"> {meaning}</span>}
 			</span>
@@ -101,7 +124,12 @@ export function AccountQuotaRow({
 				<Progress
 					aria-hidden="true"
 					value={percent ?? 0}
-					className="col-span-full h-1"
+					data-tone={tone}
+					className={cn(
+						"col-span-full h-1",
+						tone === "critical" &&
+							"*:data-[slot=progress-indicator]:bg-destructive",
+					)}
 				/>
 			) : (
 				<div className="col-span-full">{detail}</div>
