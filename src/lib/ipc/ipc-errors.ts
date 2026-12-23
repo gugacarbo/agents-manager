@@ -1,3 +1,4 @@
+// cspell:ignore sshhints invaliddata
 import { ZodError } from "zod";
 import type { CoreError, SwitcherError } from "@/bindings/tauri";
 import { i18n } from "@/lib/i18n";
@@ -7,25 +8,36 @@ export function invalidIpcDataMessage(): string {
 	return i18n.t("ipc.invaliddata");
 }
 
-const SSH_ERROR_HINTS: Record<string, string> = {
-	"host-key": "Verify and approve the host key using OpenSSH outside this app.",
-	authentication:
-		"Configure non-interactive authentication in OpenSSH outside this app.",
-	"client-unavailable": "Install the OpenSSH client and ensure ssh is in PATH.",
-	timeout: "Check connectivity and the OpenSSH configuration, then try again.",
-	connection:
-		"Check the host, port, and OpenSSH configuration, then try again.",
-};
+/** Read through getters so each message follows the current language. */
+function localized<K extends string>(
+	group: "sshhints" | "core" | "switcher",
+	codes: Record<K, true>,
+): Record<K, string> {
+	const messages = {} as Record<K, string>;
+	for (const code of Object.keys(codes) as K[]) {
+		Object.defineProperty(messages, code, {
+			enumerable: true,
+			get: () => i18n.t(`ipc.${group}.${code}` as "ipc.invaliddata"),
+		});
+	}
+	return messages;
+}
 
-const CORE_UNIT_MESSAGES: Record<Extract<CoreError, string>, string> = {
-	ExternalConflict: "File changed externally.",
-	SecretConfirmationRequired: "Literal secret confirmation required.",
-	ProtectedField:
-		"Project settings in this shared file cannot be changed remotely.",
-	RemoteDestinationChanged:
-		"The authenticated destination changed. Open the file again.",
-	RemoteUnconfirmed: "The remote save could not be confirmed.",
-};
+const SSH_ERROR_HINTS: Record<string, string> = localized("sshhints", {
+	"host-key": true,
+	authentication: true,
+	"client-unavailable": true,
+	timeout: true,
+	connection: true,
+});
+
+const CORE_UNIT_MESSAGES = localized<Extract<CoreError, string>>("core", {
+	ExternalConflict: true,
+	SecretConfirmationRequired: true,
+	ProtectedField: true,
+	RemoteDestinationChanged: true,
+	RemoteUnconfirmed: true,
+});
 
 /**
  * Friendly messages for every unit `SwitcherError` variant (bindings type
@@ -36,43 +48,31 @@ const CORE_UNIT_MESSAGES: Record<Extract<CoreError, string>, string> = {
  * errors are a larger typed-enum migration — tracked debt, intentionally
  * not churned here; unknown strings keep passing through as the message.
  */
-export const SWITCHER_ERROR_MESSAGES = {
-	storageUnavailable:
-		"Local account storage is unavailable. Check access to the app data directory.",
-	keyringUnavailable:
-		"Could not access the system keyring. Unlock it and try again.",
-	operationInProgress:
-		"Another Claude Desktop account operation is already in progress. Try again shortly.",
-	accountNotFound:
-		"This account is no longer saved. Refresh the list and try again.",
-	cannotRemoveActiveAccount:
-		"Cannot remove the currently active account. Switch to another account first.",
-	profileSnapshotMissing:
-		"Saved sign-in snapshot is missing for this account. Remove it and add it again.",
-	unauthenticated:
-		"No valid Claude Desktop sign-in was found. Sign in to Claude Desktop and try again.",
-	rateLimited:
-		"Anthropic API rate limit reached. Wait a few minutes before refreshing again.",
-	apiUnavailable:
-		"Anthropic API is currently unavailable. Check your connection and try again.",
-	desktopNotFound: "Could not find the Claude Desktop application.",
-	desktopQuitFailed:
-		"Claude Desktop did not close in time. Close it manually and try again.",
-	desktopLaunchFailed:
-		"Could not launch Claude Desktop. Check your installation and try again.",
-	invalidConfig: "Claude Desktop configuration is unreadable or invalid.",
-	sshImportFailed:
-		"Could not import SSH chats. Check your SSH hosts and try again.",
-	rollbackFailed:
-		"The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again.",
-} satisfies Record<SwitcherError, string>;
+export const SWITCHER_ERROR_MESSAGES = localized<SwitcherError>("switcher", {
+	storageUnavailable: true,
+	keyringUnavailable: true,
+	operationInProgress: true,
+	accountNotFound: true,
+	cannotRemoveActiveAccount: true,
+	profileSnapshotMissing: true,
+	unauthenticated: true,
+	rateLimited: true,
+	apiUnavailable: true,
+	desktopNotFound: true,
+	desktopQuitFailed: true,
+	desktopLaunchFailed: true,
+	invalidConfig: true,
+	sshImportFailed: true,
+	rollbackFailed: true,
+});
 
-const UNIT_MESSAGE_TO_CODE: ReadonlyMap<string, string> = new Map(
-	[
+function codeForMessage(message: string): string | null {
+	const entry = [
 		...Object.entries(CORE_UNIT_MESSAGES),
 		...Object.entries(SWITCHER_ERROR_MESSAGES),
-	].map(([code, message]) => [message, code]),
-);
+	].find(([, text]) => text === message);
+	return entry?.[0] ?? null;
+}
 
 function isUnitCode(value: unknown): value is Extract<CoreError, string> {
 	return typeof value === "string" && Object.hasOwn(CORE_UNIT_MESSAGES, value);
@@ -129,7 +129,7 @@ export function errorCode(err: unknown): string | null {
 		return code;
 	}
 	if (err instanceof Error) {
-		return UNIT_MESSAGE_TO_CODE.get(err.message) ?? null;
+		return codeForMessage(err.message);
 	}
 	for (const key of Object.keys(err)) {
 		if (isAnyErrorCode(key)) {
@@ -168,7 +168,7 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 		readStringProperty(record.IoError, "message") ??
 		readStringProperty(record.Io, "message");
 	if (ioMessage !== null) {
-		return `I/O error: ${ioMessage}`;
+		return i18n.t("ipc.prefixed.io", { detail: ioMessage });
 	}
 
 	const serializationMessage = readStringProperty(
@@ -176,17 +176,19 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 		"message",
 	);
 	if (serializationMessage !== null) {
-		return `Serialization error: ${serializationMessage}`;
+		return i18n.t("ipc.prefixed.serialization", {
+			detail: serializationMessage,
+		});
 	}
 
 	const invalidPath = readStringProperty(record.InvalidPath, "path");
 	if (invalidPath !== null) {
-		return `Invalid path: ${invalidPath}`;
+		return i18n.t("ipc.prefixed.invalidpath", { detail: invalidPath });
 	}
 
 	const notFoundTarget = readStringProperty(record.NotFound, "target");
 	if (notFoundTarget !== null) {
-		return `Not found: ${notFoundTarget}`;
+		return i18n.t("ipc.prefixed.notfound", { detail: notFoundTarget });
 	}
 
 	const permissionDeniedMessage = readStringProperty(
@@ -194,17 +196,19 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 		"message",
 	);
 	if (permissionDeniedMessage !== null) {
-		return `Permission denied: ${permissionDeniedMessage}`;
+		return i18n.t("ipc.prefixed.permissiondenied", {
+			detail: permissionDeniedMessage,
+		});
 	}
 
 	const pathNotAllowed = readStringProperty(record.PathNotAllowed, "path");
 	if (pathNotAllowed !== null) {
-		return `Path not allowed: ${pathNotAllowed}`;
+		return i18n.t("ipc.prefixed.pathnotallowed", { detail: pathNotAllowed });
 	}
 
 	const syntaxMessage = readStringProperty(record.SyntaxError, "message");
 	if (syntaxMessage !== null) {
-		return `Syntax error: ${syntaxMessage}`;
+		return i18n.t("ipc.prefixed.syntax", { detail: syntaxMessage });
 	}
 
 	const duplicateRootPath = readStringProperty(
@@ -212,7 +216,9 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 		"root_path",
 	);
 	if (duplicateRootPath !== null) {
-		return `Project already registered: ${duplicateRootPath}`;
+		return i18n.t("ipc.prefixed.duplicateproject", {
+			detail: duplicateRootPath,
+		});
 	}
 
 	const sshMessage = readStringProperty(record.SshError, "message");
@@ -221,7 +227,9 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 		const hint = Object.hasOwn(SSH_ERROR_HINTS, kind)
 			? SSH_ERROR_HINTS[kind]
 			: undefined;
-		return [sshMessage, hint].filter(Boolean).join(" ") || "SSH error";
+		return (
+			[sshMessage, hint].filter(Boolean).join(" ") || i18n.t("ipc.fallback.ssh")
+		);
 	}
 
 	// Single-key unit variant objects (defensive; bindings use raw strings).
@@ -272,7 +280,7 @@ export function formatCoreError(err: unknown): Error {
 	if (typeof err === "string") {
 		return new Error(err);
 	}
-	return new Error("Unknown IPC error");
+	return new Error(i18n.t("ipc.fallback.unknown"));
 }
 
 /** Runs an IPC call, normalizing any rejection through `formatCoreError`. */
