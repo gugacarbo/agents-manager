@@ -23,8 +23,12 @@ use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
 use crate::preferences_state::PreferencesState;
 
+#[cfg(target_os = "linux")]
+mod legacy_entries;
 mod sync;
 mod window_events;
+#[cfg(target_os = "linux")]
+use legacy_entries::*;
 pub use window_events::handle_window_event;
 
 #[cfg(all(unix, not(target_os = "linux")))]
@@ -772,72 +776,6 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Prefix of legacy sign-in `.desktop` handlers.
-#[cfg(target_os = "linux")]
-const LEGACY_LOGIN_ENTRY_PREFIX: &str = "agents-manager-claude-login-";
-
-/// Removes legacy sign-in handlers and stale `mimeapps.list` defaults.
-#[cfg(target_os = "linux")]
-fn cleanup_legacy_desktop_entries() {
-    let Some(base_dirs) = directories::BaseDirs::new() else {
-        return;
-    };
-    let apps_dir = base_dirs.data_local_dir().join("applications");
-    remove_legacy_login_entries_in(&apps_dir);
-    for mimeapps in [
-        base_dirs.config_dir().join("mimeapps.list"),
-        apps_dir.join("mimeapps.list"),
-    ] {
-        let _ = strip_legacy_login_associations(&mimeapps);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn remove_legacy_login_entries_in(apps_dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(apps_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(LEGACY_LOGIN_ENTRY_PREFIX) && name.ends_with(".desktop") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn strip_legacy_login_associations(mimeapps: &std::path::Path) -> std::io::Result<()> {
-    let content = match std::fs::read_to_string(mimeapps) {
-        Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    if !content.contains(LEGACY_LOGIN_ENTRY_PREFIX) {
-        return Ok(());
-    }
-    let mut kept = String::with_capacity(content.len());
-    for line in content.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            kept.push_str(line);
-            kept.push('\n');
-            continue;
-        };
-        let handlers: Vec<&str> = value
-            .split(';')
-            .filter(|handler| !handler.trim().starts_with(LEGACY_LOGIN_ENTRY_PREFIX))
-            .collect();
-        if handlers.iter().all(|handler| handler.trim().is_empty()) {
-            continue;
-        }
-        kept.push_str(key);
-        kept.push('=');
-        kept.push_str(&handlers.join(";"));
-        kept.push('\n');
-    }
-    std::fs::write(mimeapps, kept)
-}
-
 #[cfg(target_os = "linux")]
 type TrayFrame = Vec<crate::sni_tray::ArgbIcon>;
 
@@ -897,11 +835,17 @@ struct TauriTraySink<R: tauri::Runtime> {
 #[cfg(all(unix, not(target_os = "linux")))]
 impl<R: tauri::Runtime> NativeTraySink for TauriTraySink<R> {
     fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str) {
-        if let Some(tray) = self.app.tray_by_id(TRAY_ID) {
-            let image = Image::new_owned(rgba, ICON_SIZE, ICON_SIZE);
-            let _ = tray.set_icon(Some(image));
-            let _ = tray.set_tooltip(Some(tooltip));
-        }
+        // Queue instead of waiting: callers hold `TRAY_CONTROLLER`, which the main
+        // thread also locks, so blocking on it here would deadlock.
+        let app = self.app.clone();
+        let tooltip = tooltip.to_owned();
+        let _ = self.app.run_on_main_thread(move || {
+            if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                let image = Image::new_owned(rgba, ICON_SIZE, ICON_SIZE);
+                let _ = tray.set_icon(Some(image));
+                let _ = tray.set_tooltip(Some(tooltip));
+            }
+        });
     }
 
     fn is_closed(&self) -> bool {
