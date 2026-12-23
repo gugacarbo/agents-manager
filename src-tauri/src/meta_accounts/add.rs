@@ -8,7 +8,6 @@ pub(super) fn add_with(
     credential_input: MetaCredentialInput,
 ) -> Result<MetaAccount, String> {
     // Keyring and network work run without the registry lock.
-    let registry = env.read()?;
     let id = uuid::Uuid::new_v4().to_string();
     let (credential_source, environment_name, credential) = match credential_input {
         MetaCredentialInput::Environment { variable_name } => {
@@ -35,6 +34,10 @@ pub(super) fn add_with(
         }
     };
     env.api.validate_api_key(&credential)?;
+    // Read after the slow validation, with other additions kept out, so the
+    // same credential cannot be registered twice.
+    let _adding = locks::hold(&locks::ADDITIONS);
+    let registry = env.read()?;
     // Re-adding the same env var/key reuses the existing registration
     // instead of creating duplicates with independent caches.
     if let Some(existing) = registry.accounts.iter().find(|saved| {
@@ -69,6 +72,8 @@ pub(super) fn add_with(
         status: MetaAccountStatus::Ready,
         oauth_expires_at: None,
     };
+    let lock = locks::credentials(&id);
+    let _credentials = locks::hold(&lock);
     let mut secret_stored = false;
     if account.credential_source == MetaCredentialSource::SecretService {
         env.secrets.store(&id, "Meta API key", &credential)?;

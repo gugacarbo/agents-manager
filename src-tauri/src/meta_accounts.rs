@@ -40,6 +40,7 @@ mod add;
 mod api;
 mod browser;
 mod env;
+mod locks;
 mod login;
 mod parse;
 mod quota_icon;

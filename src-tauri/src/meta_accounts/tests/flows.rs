@@ -10,13 +10,13 @@ use super::super::*;
 use crate::provider_failure::ProviderFailure;
 use crate::secret_store::SecretIo;
 
-type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
+pub(super) type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
 #[derive(Default)]
-struct FakeApi {
-    mint_error: Mutex<Option<ProviderFailure>>,
-    validate_gate: Mutex<Option<Gate>>,
-    renew_gate: Mutex<Option<Gate>>,
+pub(super) struct FakeApi {
+    pub(super) mint_error: Mutex<Option<ProviderFailure>>,
+    pub(super) validate_gate: Mutex<Option<Gate>>,
+    pub(super) renew_gate: Mutex<Option<Gate>>,
 }
 
 impl MetaApi for FakeApi {
@@ -55,12 +55,12 @@ impl MetaApi for FakeApi {
 }
 
 #[derive(Default)]
-struct MemorySecrets(
-    Mutex<HashMap<String, String>>,
-    Mutex<bool>,
-    Mutex<bool>,
+pub(super) struct MemorySecrets(
+    pub(super) Mutex<HashMap<String, String>>,
+    pub(super) Mutex<bool>,
+    pub(super) Mutex<bool>,
     /// Refuses to store refresh tokens only.
-    Mutex<bool>,
+    pub(super) Mutex<bool>,
 );
 
 impl SecretIo for MemorySecrets {
@@ -83,7 +83,7 @@ impl SecretIo for MemorySecrets {
     }
 }
 
-fn env<'a>(dir: &Path, api: &'a FakeApi, secrets: &'a MemorySecrets) -> MetaEnv<'a> {
+pub(super) fn env<'a>(dir: &Path, api: &'a FakeApi, secrets: &'a MemorySecrets) -> MetaEnv<'a> {
     MetaEnv {
         dir: dir.to_path_buf(),
         api,
@@ -91,11 +91,11 @@ fn env<'a>(dir: &Path, api: &'a FakeApi, secrets: &'a MemorySecrets) -> MetaEnv<
     }
 }
 
-fn sign_in(env: &MetaEnv<'_>, state: &MetaAccountsState) -> MetaAccount {
+pub(super) fn sign_in(env: &MetaEnv<'_>, state: &MetaAccountsState) -> MetaAccount {
     sign_in_with(env, state, "access", "refresh")
 }
 
-fn sign_in_with(
+pub(super) fn sign_in_with(
     env: &MetaEnv<'_>,
     state: &MetaAccountsState,
     access: &str,
@@ -313,10 +313,14 @@ fn environment_account_is_removable_without_a_keyring() {
     assert!(env.list().unwrap().is_empty());
 }
 
-/// Records whether each removal, and each lookup, ran while the registry lock
-/// was held.
+/// Records whether each removal ran with the account's credentials locked, and
+/// each lookup with the registry locked.
 #[derive(Default)]
-struct LockProbe(Mutex<Vec<bool>>, Mutex<Vec<bool>>);
+struct LockProbe {
+    account_id: String,
+    removals: Mutex<Vec<bool>>,
+    lookups: Mutex<Vec<bool>>,
+}
 
 impl SecretIo for LockProbe {
     fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
@@ -327,15 +331,15 @@ impl SecretIo for LockProbe {
             std::thread::yield_now();
         }
         let held = REGISTRY_LOCKS.changing();
-        self.1.lock().unwrap().push(held);
+        self.lookups.lock().unwrap().push(held);
         Ok(None)
     }
     fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
     fn remove(&self, _: &str) -> Result<(), String> {
-        let held = REGISTRY_LOCKS.changing();
-        self.0.lock().unwrap().push(held);
+        let held = locks::credentials(&self.account_id).try_lock().is_err();
+        self.removals.lock().unwrap().push(held);
         Ok(())
     }
 }
@@ -349,7 +353,10 @@ fn oauth_secrets_are_removed_while_refreshes_cannot_write() {
         &env(dir.path(), &api, &secrets),
         &MetaAccountsState::default(),
     );
-    let probe = LockProbe::default();
+    let probe = LockProbe {
+        account_id: account.id.clone(),
+        ..LockProbe::default()
+    };
 
     super::super::remove::remove_with(
         &MetaEnv {
@@ -361,9 +368,9 @@ fn oauth_secrets_are_removed_while_refreshes_cannot_write() {
     )
     .unwrap();
 
-    assert_eq!(*probe.0.lock().unwrap(), [true, true]);
+    assert_eq!(*probe.removals.lock().unwrap(), [true, true]);
     // The unlock prompt is answered before anyone has to wait for the lock.
-    assert_eq!(*probe.1.lock().unwrap(), [false]);
+    assert_eq!(*probe.lookups.lock().unwrap(), [false]);
 }
 
 #[test]

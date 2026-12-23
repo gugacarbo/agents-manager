@@ -36,15 +36,6 @@ impl<'a> MetaEnv<'a> {
         self.store().update(change)
     }
 
-    /// Reads once no registry change is in progress and keeps changes out
-    /// while `act` runs.
-    pub(super) fn with_current<R>(
-        &self,
-        act: impl FnOnce(&Registry) -> Result<R, String>,
-    ) -> Result<R, String> {
-        self.store().with_current(act)
-    }
-
     pub(super) fn list(&self) -> Result<Vec<MetaAccount>, String> {
         let registry = self.read()?;
         let cache = session_cache()

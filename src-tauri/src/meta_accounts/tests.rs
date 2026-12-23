@@ -159,6 +159,7 @@ fn mint_response_rejects_incompatible_payload() {
     assert!(parse_mint_response(&json!({"unexpected": true})).is_err());
 }
 
+mod concurrency;
 mod flows;
 
 #[test]
