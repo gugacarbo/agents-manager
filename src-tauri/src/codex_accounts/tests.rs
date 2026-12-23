@@ -6,20 +6,9 @@ fn parses_optional_windows_and_prefers_grouped_limits() {
         "rateLimits":{"primary":{"usedPercent":12}},
         "rateLimitsByLimitId":{"codex":{"limitName":"Codex","primary":{"usedPercent":77,"windowDurationMins":300,"resetsAt":1234},"secondary":null}}
     });
-    let grouped = response
-        .get("rateLimitsByLimitId")
-        .and_then(Value::as_object)
-        .unwrap();
-    let (id, bucket) = grouped.iter().next().unwrap();
-    let group = CodexQuotaGroup {
-        id: id.clone(),
-        name: bucket
-            .get("limitName")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        primary: parse_window(bucket.get("primary")),
-        secondary: parse_window(bucket.get("secondary")),
-    };
+    let groups = quota::quota_groups(&response);
+    assert_eq!(groups.len(), 1);
+    let group = &groups[0];
     assert_eq!(group.id, "codex");
     assert_eq!(group.name.as_deref(), Some("Codex"));
     assert_eq!(
@@ -27,6 +16,11 @@ fn parses_optional_windows_and_prefers_grouped_limits() {
         Some(77)
     );
     assert!(group.secondary.is_none());
+
+    let fallback = quota::quota_groups(&json!({"rateLimits":{"primary":{"usedPercent":12}}}));
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(fallback[0].id, "default");
+    assert!(fallback[0].name.is_none());
 }
 
 #[test]

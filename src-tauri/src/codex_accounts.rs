@@ -37,6 +37,7 @@ pub struct CodexIdentity {
 mod identity;
 mod login;
 mod orphans;
+mod quota;
 mod refresh;
 mod removal;
 mod rpc;
@@ -467,30 +468,7 @@ fn quota_snapshot(client: &mut RpcClient) -> Result<(CodexQuotaSnapshot, CodexId
         json!({"excludeResetCreditDetails":true}),
     )?;
     let identity = identity_from(&account, &response);
-    let buckets = response
-        .get("rateLimitsByLimitId")
-        .and_then(Value::as_object)
-        .filter(|map| !map.is_empty())
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut map = serde_json::Map::new();
-            if let Some(single) = response.get("rateLimits") {
-                map.insert("default".to_owned(), single.clone());
-            }
-            map
-        });
-    let groups = buckets
-        .into_iter()
-        .map(|(id, bucket)| CodexQuotaGroup {
-            name: bucket
-                .get("limitName")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            id,
-            primary: parse_window(bucket.get("primary")),
-            secondary: parse_window(bucket.get("secondary")),
-        })
-        .collect();
+    let groups = quota::quota_groups(&response);
     Ok((
         CodexQuotaSnapshot {
             fetched_at: now_iso(),
