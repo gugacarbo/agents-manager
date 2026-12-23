@@ -87,6 +87,8 @@ function makeState(
 		lastSwitchAt: "2026-12-01T12:00:00Z",
 		desktopRunning: true,
 		persistFailed: false,
+		relaunchFailed: false,
+		syncIssues: [],
 		...overrides,
 	};
 }
@@ -833,6 +835,67 @@ describe("ClaudeAccountsPage", () => {
 			}),
 		).not.toBeInTheDocument();
 		expect(screen.getByRole("article", { name: "Two" })).toBeVisible();
+	});
+
+	it("keeps showing what a switch could not finish and reports an incomplete import as an error", async () => {
+		const work = makeAccount({
+			uuid: "acct-work",
+			displayName: "Work",
+			email: "work@example.com",
+			active: false,
+		});
+		const state = makeState({
+			accounts: [makeAccount(), work],
+			desktopRunning: false,
+		});
+		mockIPC((command) => {
+			switch (command) {
+				case "list_agents":
+				case "list_ssh_environments":
+					return [];
+				case "get_claude_switcher_state":
+				case "refresh_claude_desktop_quotas":
+					return state;
+				case "switch_claude_desktop_account":
+					return {
+						...state,
+						relaunchFailed: true,
+						persistFailed: true,
+						syncIssues: [{ code: "projects", path: "/x/spaces.json" }],
+					};
+				case "import_claude_desktop_chats":
+					return {
+						...state,
+						syncIssues: [{ code: "chats", path: "/x/local_1.json" }],
+					};
+				default:
+					throw new Error(`Unexpected IPC: ${command}`);
+			}
+		});
+
+		renderPage();
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Switch to Work" }),
+		);
+
+		expect(
+			await screen.findByText("Projects not synced: /x/spaces.json"),
+		).toBeVisible();
+		expect(screen.getByText(/could not be reopened/)).toBeVisible();
+		expect(screen.getByText(/could not save its own state/)).toBeVisible();
+		expect(screen.getByText("Account switched, with warnings")).toBeVisible();
+
+		const importButton = screen.getByRole("button", { name: "Import chats" });
+		await waitFor(() => expect(importButton).toBeEnabled());
+		fireEvent.click(importButton);
+
+		expect(
+			await screen.findByText("Chat not synced: /x/local_1.json"),
+		).toBeVisible();
+		expect(screen.getByText("Chat import was incomplete")).toBeVisible();
+		expect(
+			screen.queryByText("Projects not synced: /x/spaces.json"),
+		).not.toBeInTheDocument();
 	});
 
 	it("renders uuid fallback, suppresses duplicate email subtitle, and rounds fractional quotas", async () => {

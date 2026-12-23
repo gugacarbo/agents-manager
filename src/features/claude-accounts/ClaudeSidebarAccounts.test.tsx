@@ -101,6 +101,8 @@ describe("ClaudeSidebarAccounts", () => {
 			lastSwitchAt: null,
 			desktopRunning: true,
 			persistFailed: false,
+			relaunchFailed: false,
+			syncIssues: [],
 		};
 
 		mockIPC((command) => {

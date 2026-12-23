@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { FavoriteTrayAccounts } from "@/features/favorite-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
+import { ClaudeActionNotice } from "./ClaudeActionNotice";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
 import { TrayMenuHeader } from "./TrayMenuHeader";
 import { ProtectedTraySystemMonitorIcons } from "./TraySystemMonitorIcons";
@@ -33,6 +34,7 @@ export function TrayMenuView() {
 		isBusy,
 		pendingAction,
 		errorMessage,
+		actionNotice,
 		switchAccount,
 		refreshQuotas,
 	} = useClaudeAccounts();
@@ -149,6 +151,8 @@ export function TrayMenuView() {
 							</AlertDescription>
 						</Alert>
 					) : null}
+
+					<ClaudeActionNotice notice={actionNotice} compact />
 
 					<main
 						ref={mainRef}

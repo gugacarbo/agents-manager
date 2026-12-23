@@ -14,6 +14,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { ClaudeAccountCard } from "./ClaudeAccountCard";
+import { ClaudeActionNotice } from "./ClaudeActionNotice";
 import type { useClaudeAccounts } from "./use-claude-accounts";
 
 /** Unified Claude Desktop account switcher and live quota view. */
@@ -38,6 +39,7 @@ export function ClaudeAccountsSection({
 		isLoading,
 		isError,
 		errorMessage,
+		actionNotice,
 		pendingAction,
 		isBusy,
 		retry,
@@ -156,6 +158,8 @@ export function ClaudeAccountsSection({
 					}
 				/>
 			) : null}
+
+			<ClaudeActionNotice notice={actionNotice} />
 
 			{isLoading ? (
 				<LoadingState message={t("accounts.claude.loading")} />

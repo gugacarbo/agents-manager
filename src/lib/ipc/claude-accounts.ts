@@ -6,6 +6,8 @@ import {
 	type SwitcherAccount_Serialize,
 	type SwitcherError,
 	type SwitcherStateView_Serialize,
+	type SyncIssue,
+	type SyncIssueCode,
 } from "@/bindings/tauri";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
@@ -21,6 +23,7 @@ export type {
 	SwitcherAccount_Serialize,
 	SwitcherError,
 	SwitcherStateView_Serialize,
+	SyncIssueCode,
 };
 
 /** Canonical query key for the Claude switcher state query. */
@@ -46,6 +49,18 @@ const switcherAccountSchema = z.object({
 	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<SwitcherAccount_Serialize>;
 
+const syncIssueSchema = z.object({
+	code: z.enum([
+		"chats",
+		"projects",
+		"archivedIndex",
+		"sshChats",
+		"chatCleanup",
+		"desktopOpen",
+	]),
+	path: z.string(),
+}) satisfies z.ZodType<SyncIssue>;
+
 const switcherStateSchema = z.object({
 	accounts: switcherAccountSchema.array(),
 	activeAccountId: z.string().nullable(),
@@ -53,6 +68,8 @@ const switcherStateSchema = z.object({
 	lastSwitchAt: z.string().nullable(),
 	desktopRunning: z.boolean(),
 	persistFailed: z.boolean().default(false),
+	relaunchFailed: z.boolean().default(false),
+	syncIssues: syncIssueSchema.array().default([]),
 }) satisfies z.ZodType<SwitcherStateView_Serialize>;
 
 // SWITCHER_ERROR_MESSAGES lives in ipc-errors.ts (canonical, reused by formatCoreErrorMessage).

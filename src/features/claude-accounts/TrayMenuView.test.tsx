@@ -149,6 +149,8 @@ function makeState(
 		lastSwitchAt: null,
 		desktopRunning: true,
 		persistFailed: false,
+		relaunchFailed: false,
+		syncIssues: [],
 	};
 }
 
