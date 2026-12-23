@@ -45,6 +45,7 @@ export function CodexAccountsSection({
 		retry,
 		beginLogin,
 		refreshOne,
+		removeAccount,
 		cancelLogin,
 		confirmLoginIdentity,
 	} = accountState;
@@ -133,6 +134,7 @@ export function CodexAccountsSection({
 							}
 							onRefresh={refreshOne}
 							onReconnect={(accountId) => void beginLogin(accountId)}
+							onRemove={removeAccount}
 						/>
 					))}
 				</div>
