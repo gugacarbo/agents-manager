@@ -9,7 +9,7 @@ use std::sync::{
 use std::time::Duration;
 
 #[cfg(unix)]
-use super::ledger::Slot;
+use super::ledger::{Ledger, Slot};
 #[cfg(unix)]
 use super::publish::update_controller;
 #[cfg(unix)]
@@ -90,6 +90,18 @@ pub(super) fn loading_animation_frames() -> &'static [TrayFrame] {
     })
 }
 
+/// Takes the primary icon for the spinner started as `token`; its frames overwrite the gauge, so
+/// the gauge is forgotten. False when the spinner was replaced while it waited for the lock: the
+/// gauge being drawn then must still be published.
+#[cfg(unix)]
+fn claim_primary(ledger: &mut Ledger, latest: &AtomicU64, token: u64) -> bool {
+    let current = latest.load(Ordering::SeqCst) == token;
+    if current {
+        ledger.forget(&Slot::Primary);
+    }
+    current
+}
+
 #[cfg(unix)]
 pub(super) fn sync_tray_animation() {
     let token = ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -99,10 +111,9 @@ pub(super) fn sync_tray_animation() {
     };
 
     let primary = TRAY_CONTROLLER.lock().ok().and_then(|mut guard| {
-        guard.as_mut().map(|controller| {
-            // The frames overwrite the gauge, so it has to be drawn again afterwards.
-            controller.ledger.forget(&Slot::Primary);
-            controller.primary.clone()
+        guard.as_mut().and_then(|controller| {
+            claim_primary(&mut controller.ledger, &ANIM_GEN, token)
+                .then(|| controller.primary.clone())
         })
     });
 
@@ -207,4 +218,22 @@ pub fn begin_account_switch() -> TrayActivityGuard {
 #[allow(dead_code)]
 pub fn begin_loading() -> TrayActivityGuard {
     TrayActivityGuard {}
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replaced_spinner_does_not_discard_the_gauge_being_drawn() {
+        let mut ledger = Ledger::default();
+        ledger.request(&Slot::Primary, 1, "gauge");
+        let latest = AtomicU64::new(8);
+
+        assert!(!claim_primary(&mut ledger, &latest, 7));
+        assert_eq!(ledger.current(&Slot::Primary, 1), Some("gauge"));
+
+        assert!(claim_primary(&mut ledger, &latest, 8));
+        assert_eq!(ledger.current(&Slot::Primary, 1), None);
+    }
 }
