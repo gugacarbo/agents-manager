@@ -137,3 +137,17 @@ pub fn toggle_monitor_tray_icons<R: tauri::Runtime>(
 pub fn quit_app<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     app.exit(0);
 }
+
+/// Sets the language of the native texts (tray tooltips, tray menu, shortcut name) to the one
+/// the interface renders, and saves it for the next startup.
+#[tauri::command]
+#[specta::specta]
+pub fn set_native_language<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    language: String,
+) -> Result<(), String> {
+    if crate::native_text::set(&language).map_err(|err| err.to_string())? {
+        crate::tray::apply_language(&app);
+    }
+    Ok(())
+}

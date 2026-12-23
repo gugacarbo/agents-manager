@@ -109,6 +109,11 @@ export const commands = {
 	syncTrayMonitorMetrics: (metrics: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("sync_tray_monitor_metrics", { metrics }, options),
 	/**  Toggles native tray icons for the enabled system-monitor sensors. */
 	toggleMonitorTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<TrayIconState_Serialize>("toggle_monitor_tray_icons", undefined, options),
+	/**
+	 *  Sets the language of the native texts (tray tooltips, tray menu, shortcut name) to the one
+	 *  the interface renders, and saves it for the next startup.
+	 */
+	setNativeLanguage: (language: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_native_language", { language }, options),
 	/**  Exits the desktop application. */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_app", undefined, options),
 	/**  Returns the current Claude Desktop switcher state and active account. */

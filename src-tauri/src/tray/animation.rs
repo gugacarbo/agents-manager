@@ -17,7 +17,9 @@ use super::{
     TRAY_CONTROLLER, TrayFrame, render_loading_cached_frame, render_switching_cached_frame,
 };
 #[cfg(unix)]
-use crate::tray_icon::{LOADING_TOOLTIP, SWITCH_ANIMATION_FRAMES, SWITCHING_TOOLTIP};
+use crate::native_text::{Text, text};
+#[cfg(unix)]
+use crate::tray_icon::SWITCH_ANIMATION_FRAMES;
 
 #[cfg(unix)]
 pub(super) static SWITCHING_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -111,13 +113,13 @@ pub(super) fn sync_tray_animation() {
                     tauri::async_runtime::spawn_blocking(switching_animation_frames)
                         .await
                         .unwrap_or(&[]),
-                    SWITCHING_TOOLTIP,
+                    Text::SwitchingTooltip,
                 ),
                 TrayAnimKind::Loading => (
                     tauri::async_runtime::spawn_blocking(loading_animation_frames)
                         .await
                         .unwrap_or(&[]),
-                    LOADING_TOOLTIP,
+                    Text::LoadingTooltip,
                 ),
             };
             if frames.is_empty() {
@@ -132,7 +134,7 @@ pub(super) fn sync_tray_animation() {
                     if ANIM_GEN.load(Ordering::SeqCst) != token {
                         break;
                     }
-                    handle.update_frame(&frames[idx % frames.len()], tooltip);
+                    handle.update_frame(&frames[idx % frames.len()], text(tooltip));
                 }
                 idx = idx.wrapping_add(1);
                 let _ = tauri::async_runtime::spawn_blocking(|| {

@@ -215,6 +215,17 @@ impl TrayController {
         )
     }
 
+    /// Makes every tray host read its menu again.
+    pub(super) fn refresh_menus(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            self.primary.0.menu_changed();
+            for (_, handle) in self.extra_handles.iter().chain(&self.monitor_handles) {
+                handle.menu_changed();
+            }
+        }
+    }
+
     /// Plans, draws and publishes in one go, for tests without the global controller.
     #[cfg(all(test, not(target_os = "linux")))]
     pub(super) fn redraw(&mut self) {

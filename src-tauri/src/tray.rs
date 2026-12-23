@@ -13,6 +13,7 @@ mod controller;
 #[cfg(all(debug_assertions, target_os = "linux"))]
 mod dev_entry;
 mod geometry;
+mod language;
 #[cfg(unix)]
 mod ledger;
 #[cfg(target_os = "linux")]
@@ -47,6 +48,7 @@ use targets::*;
 
 pub use animation::{begin_account_switch, begin_loading};
 pub(crate) use click::{toggle_tray_menu, toggle_tray_menu_from_shortcut};
+pub(crate) use language::apply_language;
 pub use notify::*;
 pub(crate) use popover::{hide_tray_menu, resize_tray_menu, restore_main_window};
 pub use position::flush_pinned_tray_pos;

@@ -171,7 +171,11 @@ impl TrayController {
 
         for metric in metrics {
             let percent = metric_percent(&metric, &self.monitor_snapshot);
-            let tooltip = metric_tooltip(&metric, &self.monitor_snapshot);
+            let tooltip = metric_tooltip(
+                &metric,
+                &self.monitor_snapshot,
+                crate::native_text::current(),
+            );
             let slot = Slot::Monitor(metric.clone());
             let image = image_key(&metric_image_key(&metric, percent));
             match self.ledger.request(&slot, image, &tooltip) {

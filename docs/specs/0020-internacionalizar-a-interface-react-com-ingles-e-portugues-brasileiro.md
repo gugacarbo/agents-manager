@@ -24,7 +24,10 @@ idioma selecionado.
 2. O usuário abre Preferences → Language e escolhe System, English ou Português (Brasil).
 3. A interface troca imediatamente, sem reiniciar, na janela principal e no menu React da bandeja, e
    a escolha fica salva para as próximas aberturas.
-4. O usuário pode voltar a qualquer uma das opções a qualquer momento.
+4. Os textos desenhados pelo sistema operacional (tooltips e menu da bandeja, nome do atalho de
+   teclado no desktop) passam para o mesmo idioma, também sem reiniciar, e já aparecem corretos na
+   próxima abertura, antes de qualquer janela carregar.
+5. O usuário pode voltar a qualquer uma das opções a qualquer momento.
 
 ## Contract
 
@@ -49,8 +52,15 @@ idioma selecionado.
   pt-BR explicitamente.
 - A preferência de idioma é persistida no `localStorage` em chave própria compartilhada entre as
   janelas — o mesmo mecanismo de `app-hotkeys` em `src/App.tsx:75,85` — e a troca é propagada para a
-  outra janela sem reiniciar nenhuma das duas. Nada da preferência cruza o IPC nem é gravado pelo
-  backend.
+  outra janela sem reiniciar nenhuma das duas.
+- Textos nativos: a interface informa ao backend o idioma **resolvido** (`en` ou `pt-BR`) pelo
+  comando `set_native_language`, ao iniciar e a cada troca. O backend grava esse valor em
+  `<diretório de dados>/language` e o usa na abertura seguinte; sem arquivo válido, usa o locale do
+  sistema (`LC_ALL`, `LC_MESSAGES`, `LANG`: pt-BR quando corresponder; inglês caso contrário). São
+  cobertos: tooltips dos ícones da bandeja (conta, sensores, carregando e trocando de conta),
+  rótulos genéricos de cota, o menu nativo da bandeja e o nome do atalho global no GNOME. O nome do
+  produto, nomes de contas e provedores e siglas (CPU, RAM, GPU, Swap) permanecem literais. A tabela
+  de textos é própria do app, sem crate de i18n (ADR-0020).
 - Esta entrega inclui criar o guard de i18n (acusar string visível fixa sem chave em `src/`) e
   ligá-lo ao conjunto executado por `bun run check:guards`; sem isso, esse comando passa sem exercer
   checagem alguma e a conformidade do ADR-0020 não é verificável.
@@ -69,13 +79,15 @@ idioma selecionado.
 | 8   | O usuário busca nas Preferências em qualquer idioma        | Encontrar as seções pelo texto visível e pelos sinônimos declarados no catálogo.       |
 | 9   | Uma data, número ou moeda é exibido em pt-BR               | Formatá-lo no idioma selecionado, preservando valor, moeda e instante.                 |
 | 10  | O menu React da bandeja é aberto após a troca de idioma    | Exibir os textos no idioma resolvido, igual à janela principal.                        |
+| 11  | O idioma é trocado com a bandeja visível                   | Atualizar tooltips e menu nativo sem reiniciar nem redesenhar ícones iguais.           |
+| 12  | O app é aberto depois de uma troca de idioma               | Criar a bandeja já no idioma gravado pelo backend, antes de qualquer janela carregar.  |
+| 13  | Não há idioma gravado, ou o arquivo é ilegível ou inválido | Usar o locale do sistema nos textos nativos (pt-BR ou inglês), sem impedir a abertura. |
 
 ## Out of scope
 
-- Textos nativos do Rust (tooltips da bandeja, título da janela, `localization` do bundle) e
-  mensagens de erro IPC (`Result<_, String>`): permanecem em inglês; serão tratados em decisão
-  própria quando houver enum tipado de erros. Sem issue criado — reabrir quando a fronteira IPC
-  ganhar erros tipados (ver diagnóstico no ADR-0020).
+- Título da janela, `localization` do bundle e mensagens de erro IPC (`Result<_, String>`):
+  permanecem em inglês; serão tratados em decisão própria quando houver enum tipado de erros. Sem
+  issue criado — reabrir quando a fronteira IPC ganhar erros tipados (ver diagnóstico no ADR-0020).
 - Novos idiomas além de `en` e `pt-BR`, download de traduções e serviços de tradução contínua.
 - Conteúdo do usuário e de integrações externas (nomes de contas, projetos, mensagens de provedores)
   exibido como dado.
@@ -89,12 +101,13 @@ preferência é persistida no `localStorage`, compartilhada entre as janelas (ve
 ## Definition of Done
 
 ```bash
-bun run test:ts            # exit 0 — casos 1–10: resolução, persistência, fallback de chave, busca, formatação e bandeja nos dois idiomas
-bun run check              # exit 0 — tipos das chaves (tsc), lint e clippy
-bun run check:guards       # exit 0 — guard de i18n: nenhuma string visível fixa sem chave em src/
-bun run test:e2e           # exit 0 — interface nos dois idiomas + acessibilidade no Chromium
-bun run build:web          # exit 0 — catálogos empacotados resolvem em build de produção
-python3 scripts/docs-check # exit 0 — integridade CASA
+bun run test:ts                                               # exit 0 — casos 1–10: resolução, persistência, fallback de chave, busca, formatação e bandeja nos dois idiomas
+cargo test -p agents-manager -- native_text tray_monitor_icon # exit 0 — casos 11–13: idioma gravado, locale do sistema e textos nativos
+bun run check                                                 # exit 0 — tipos das chaves (tsc), lint e clippy
+bun run check:guards                                          # exit 0 — guard de i18n: nenhuma string visível fixa sem chave em src/
+bun run test:e2e                                              # exit 0 — interface nos dois idiomas + acessibilidade no Chromium
+bun run build:web                                             # exit 0 — catálogos empacotados resolvem em build de produção
+python3 scripts/docs-check                                    # exit 0 — integridade CASA
 ```
 
 ## Human review

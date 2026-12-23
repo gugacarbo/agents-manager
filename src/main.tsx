@@ -21,6 +21,7 @@ import {
 	registerTrayWeeklyBottleneckSync,
 } from "./lib/hooks/quota-weekly-bottleneck";
 import { i18n } from "./lib/i18n";
+import { startNativeLanguageSync } from "./lib/ipc/language";
 import {
 	syncTrayGaugePalettes,
 	syncTrayGaugeThresholds,
@@ -40,6 +41,7 @@ const queryClient = new QueryClient({
 });
 
 registerFocusRefetch();
+startNativeLanguageSync(i18n);
 void registerProviderAccountsSync(queryClient).catch(() => {
 	/* Without the event, focus and polling still refresh the accounts. */
 });

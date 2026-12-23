@@ -1,6 +1,10 @@
 //! Small, theme-resilient sensor glyphs for the Linux StatusNotifier tray.
 
-use crate::{system_monitor::SystemMetricsSnapshot, tray_icon::TRAY_ICON_SIZES};
+use crate::{
+    native_text::{Language, Text},
+    system_monitor::SystemMetricsSnapshot,
+    tray_icon::TRAY_ICON_SIZES,
+};
 
 const GOLD: [u8; 4] = [234, 193, 123, 255];
 const OUTLINE: [u8; 4] = [56, 47, 34, 255];
@@ -54,8 +58,13 @@ fn usage_color(fraction: f64) -> [u8; 4] {
 }
 
 /// Formats a concise tooltip title and reading for a system-monitor sensor.
-pub(crate) fn metric_tooltip(metric: &str, snapshot: &SystemMetricsSnapshot) -> String {
-    let label = metric_label(metric);
+pub(crate) fn metric_tooltip(
+    metric: &str,
+    snapshot: &SystemMetricsSnapshot,
+    language: Language,
+) -> String {
+    let label = metric_label(metric, language);
+    let unavailable = || Text::Unavailable.in_language(language).to_owned();
     let value = match metric {
         "cpu" => snapshot
             .cpu
@@ -106,6 +115,7 @@ pub(crate) fn metric_tooltip(metric: &str, snapshot: &SystemMetricsSnapshot) -> 
             .power
             .as_ref()
             .filter(|v| !v.sources.is_empty())
+            .filter(|v| v.total_watts.is_finite())
             .map(|v| format_watts(v.total_watts))
             .unwrap_or_else(unavailable),
         _ => unavailable(),
@@ -113,16 +123,16 @@ pub(crate) fn metric_tooltip(metric: &str, snapshot: &SystemMetricsSnapshot) -> 
     format!("Agents Manager — {label}: {value}")
 }
 
-fn metric_label(metric: &str) -> &'static str {
+fn metric_label(metric: &str, language: Language) -> &'static str {
     match metric {
         "cpu" => "CPU",
         "ram" => "RAM",
         "swap" => "Swap",
         "gpu" => "GPU",
-        "network" => "Network",
-        "storage" => "Storage",
-        "power" => "Power",
-        _ => "System monitor",
+        "network" => Text::Network.in_language(language),
+        "storage" => Text::Storage.in_language(language),
+        "power" => Text::Power.in_language(language),
+        _ => Text::SystemMonitor.in_language(language),
     }
 }
 
@@ -156,18 +166,11 @@ fn format_rate(value: Option<f64>) -> String {
 }
 
 fn format_watts(value: f64) -> String {
-    if !value.is_finite() {
-        return unavailable();
-    }
     if value.abs() >= 1000.0 {
         format!("{:.1} kW", value / 1000.0)
     } else {
         format!("{value:.1} W")
     }
-}
-
-fn unavailable() -> String {
-    "Unavailable".to_owned()
 }
 
 struct Canvas {
@@ -366,6 +369,19 @@ mod tests {
         assert_ne!(key(50.0), key(60.0));
         assert_ne!(key(74.99), key(75.0));
         assert_ne!(metric_image_key("cpu", None), key(0.0));
+    }
+
+    #[test]
+    fn the_tooltip_follows_the_language() {
+        let snapshot = SystemMetricsSnapshot::default();
+        assert_eq!(
+            metric_tooltip("storage", &snapshot, Language::En),
+            "Agents Manager — Storage: Unavailable"
+        );
+        assert_eq!(
+            metric_tooltip("storage", &snapshot, Language::PtBr),
+            "Agents Manager — Armazenamento: Indisponível"
+        );
     }
 
     #[test]

@@ -27,12 +27,6 @@ pub const TRAY_ICON_SIZES: &[u32] = &[22, 32, 64, 128];
 /// Number of frames in one full rotation of the tray animations.
 pub const SWITCH_ANIMATION_FRAMES: usize = 12;
 
-/// Tray tooltip shown while switching Claude accounts.
-pub const SWITCHING_TOOLTIP: &str = "Agents Manager — Switching account…";
-
-/// Tray tooltip shown while loading the app or refreshing account data.
-pub const LOADING_TOOLTIP: &str = "Agents Manager — Loading…";
-
 const LOGICAL_SIZE: f64 = 100.0;
 
 const CENTER: f64 = 50.0;

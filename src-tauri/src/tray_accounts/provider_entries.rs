@@ -1,6 +1,7 @@
 //! Tray entries built from the accounts of the non-Claude providers.
 
 use super::*;
+use crate::native_text::{Text, text};
 
 fn format_duration_mins(minutes: Option<u64>, fallback: &str) -> String {
     match minutes {
@@ -23,7 +24,7 @@ pub(crate) fn codex_entries_from_accounts(
                 .as_deref()
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
-                .unwrap_or("Codex account")
+                .unwrap_or(text(Text::CodexAccount))
                 .to_owned();
             let mut windows: Vec<(String, f64, Option<u64>)> = Vec::new();
             if let Some(quota) = account.quota.as_ref() {
@@ -33,7 +34,7 @@ pub(crate) fn codex_entries_from_accounts(
                         .as_deref()
                         .map(str::trim)
                         .filter(|v| !v.is_empty())
-                        .unwrap_or("Quota");
+                        .unwrap_or(text(Text::Quota));
                     for win in [&group.primary, &group.secondary].into_iter().flatten() {
                         windows.push((
                             format_duration_mins(win.window_duration_mins, fallback),
@@ -98,7 +99,7 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
                     let trimmed = account.name.trim();
                     (!trimmed.is_empty()).then_some(trimmed)
                 })
-                .unwrap_or("Platon account")
+                .unwrap_or(text(Text::PlatonAccount))
                 .to_owned();
 
             let mut windows: Vec<(String, f64)> = Vec::new();
@@ -119,9 +120,9 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
                         if let Some(pct) = entry.pct {
                             let dur = entry.duration.as_deref().unwrap_or("").trim();
                             let win_label = if dur.is_empty() {
-                                "Named".to_owned()
+                                text(Text::Named).to_owned()
                             } else {
-                                format!("Named {dur}")
+                                format!("{} {dur}", text(Text::Named))
                             };
                             windows.push((win_label, pct));
                         }
@@ -134,7 +135,7 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
                                 .as_deref()
                                 .map(str::trim)
                                 .filter(|v| !v.is_empty())
-                                .unwrap_or("Quota");
+                                .unwrap_or(text(Text::Quota));
                             windows.push((dur.to_owned(), pct));
                         }
                     }
@@ -147,7 +148,7 @@ pub(crate) fn platon_entries_from_accounts(accounts: &[PlatonAccount]) -> Vec<Tr
                         .or_else(|| payg.restante.map(|rem| (max_budget - rem).max(0.0)));
                     if let Some(spent) = spent {
                         let pct = ((spent / max_budget) * 100.0).clamp(0.0, 100.0);
-                        windows.push(("Budget".to_owned(), pct));
+                        windows.push((text(Text::Budget).to_owned(), pct));
                     }
                 }
             }
@@ -206,7 +207,7 @@ pub(crate) fn meta_entries_from_accounts(
                 {
                     email.to_owned()
                 } else {
-                    "Meta account".to_owned()
+                    text(Text::MetaAccount).to_owned()
                 }
             };
             let five_hour = account
@@ -277,8 +278,8 @@ pub(crate) fn openrouter_entries_from_accounts(
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                 {
-                    Some(reset) => format!("Limit ({reset})"),
-                    None => "Limit".to_owned(),
+                    Some(reset) => format!("{} ({reset})", text(Text::Limit)),
+                    None => text(Text::Limit).to_owned(),
                 };
                 TrayUsageSnapshot::provider(
                     "OpenRouter",
