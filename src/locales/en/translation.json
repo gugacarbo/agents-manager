@@ -970,6 +970,7 @@
 		"blockeddestination": "Editing {{path}} is blocked because the file has fields this form cannot preserve ({{items}}). Edit that file directly instead.",
 		"blockedtitle": "Editing unavailable",
 		"readerror": "Could not read this file: {{message}}",
+		"denyfileinvalid": "{{path}} has an unexpected shape, so its denied servers are unknown.",
 		"sampledata": "Sample data",
 		"noinstalledagentshint": "Install an agent or open the desktop app to save MCP servers.",
 		"nameinvalid": "Enter a server name.",

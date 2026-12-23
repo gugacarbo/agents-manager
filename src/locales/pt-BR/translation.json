@@ -970,6 +970,7 @@
 		"blockeddestination": "A edição de {{path}} está bloqueada porque o arquivo tem campos que este formulário não preserva ({{items}}). Edite esse arquivo diretamente.",
 		"blockedtitle": "Edição indisponível",
 		"readerror": "Não foi possível ler este arquivo: {{message}}",
+		"denyfileinvalid": "{{path}} tem um formato inesperado, então os servidores negados são desconhecidos.",
 		"sampledata": "Dados de exemplo",
 		"noinstalledagentshint": "Instale um agente ou abra o app desktop para salvar servidores MCP.",
 		"nameinvalid": "Informe um nome para o servidor.",
