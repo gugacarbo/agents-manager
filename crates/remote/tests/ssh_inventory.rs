@@ -18,6 +18,9 @@ fn write_executable(path: &std::path::Path, contents: &str) {
     drop(file);
 }
 
+#[allow(clippy::duplicate_mod)]
+mod common;
+
 #[test]
 fn registry_persists_and_rejects_invalid_before_saving() {
     let temp = tempdir().unwrap();
@@ -45,32 +48,73 @@ fn registry_persists_and_rejects_invalid_before_saving() {
 }
 
 #[test]
-fn registry_rejects_duplicate_ids_invalid_entries_and_duplicate_destinations() {
+fn registry_listing_skips_invalid_entries_but_saving_refuses_them() {
     use std::fs;
     let temp = tempdir().unwrap();
     let path = temp.path().join("ssh.json");
     let entry = |id: &str, alias: &str| serde_json::json!({"id":id,"name":"n","connection":{"mode":"alias","alias":alias}});
-    // Duplicate ids quarantine the whole registry with a visible error.
+    let draft = SshEnvironmentDraft {
+        name: "new".into(),
+        connection: SshConnection::Alias {
+            alias: "fresh".into(),
+        },
+    };
+    // A duplicate id keeps the first entry; the repeat is skipped, not fatal.
     fs::write(
         &path,
         serde_json::to_string(&vec![entry("a", "one"), entry("a", "two")]).unwrap(),
     )
     .unwrap();
-    assert!(ssh::list_environments(&path).is_err());
-    // An entry failing backend validation is likewise refused.
+    let listed = ssh::list_environments(&path).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed[0].connection,
+        SshConnection::Alias {
+            alias: "one".into()
+        }
+    );
+    // An entry failing backend validation is skipped while valid ones remain.
     fs::write(
         &path,
-        serde_json::to_string(&vec![entry("a", "-bad")]).unwrap(),
+        serde_json::to_string(&vec![entry("bad", "-bad"), entry("good", "two")]).unwrap(),
     )
     .unwrap();
-    assert!(ssh::list_environments(&path).is_err());
-    // Empty id is invalid too.
+    let listed = ssh::list_environments(&path).unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["good"]
+    );
+    // Empty id is skipped too.
     fs::write(
         &path,
         serde_json::to_string(&vec![entry("", "one")]).unwrap(),
     )
     .unwrap();
+    assert!(ssh::list_environments(&path).unwrap().is_empty());
+    // Saving over a corrupt registry is still refused, so nothing is dropped.
+    assert!(ssh::save_environment(&path, None, &draft).is_err());
+    // A file that is not a JSON array remains a hard error.
+    fs::write(&path, "{}").unwrap();
     assert!(ssh::list_environments(&path).is_err());
+}
+
+#[test]
+fn removing_an_entry_keeps_invalid_siblings_for_repair() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("ssh.json");
+    let entry = |id: &str, alias: &str| serde_json::json!({"id":id,"name":"n","connection":{"mode":"alias","alias":alias}});
+    std::fs::write(
+        &path,
+        serde_json::to_string(&vec![entry("a", "one"), entry("b", "-bad")]).unwrap(),
+    )
+    .unwrap();
+    ssh::remove_environment(&path, "a").unwrap();
+    let remaining: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(remaining, vec![entry("b", "-bad")]);
 }
 
 #[test]
@@ -406,16 +450,9 @@ fn real_openssh_alias_and_manual_auth_identity_and_host_key_failures() {
             bin.display()
         ),
     );
-    let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    if !sshd.is_file() {
-        eprintln!(
-            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
-            sshd.display()
-        );
+    let Some(sshd) = common::sshd_or_skip() else {
         return;
-    }
+    };
     let mut extra = String::new();
     if let Some(base) = sshd.parent().and_then(|p| p.parent()) {
         let session = base.join("lib/openssh/sshd-session");

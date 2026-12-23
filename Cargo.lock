@@ -110,6 +110,7 @@ dependencies = [
 name = "agents-manager-remote"
 version = "0.17.0"
 dependencies = [
+ "agents-manager-adapters",
  "agents-manager-core",
  "glob",
  "nix 0.30.1",

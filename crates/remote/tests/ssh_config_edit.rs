@@ -46,6 +46,9 @@ fn document() -> RemoteConfigDocument {
         metadata_hash: "meta".into(),
     }
 }
+#[allow(clippy::duplicate_mod)]
+mod common;
+
 #[test]
 fn backend_rejects_invalid_syntax_and_edits_to_protected_project_data() {
     let doc = document();
@@ -171,16 +174,9 @@ for line in child.stdout:
             proxy.display()
         ),
     );
-    let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    if !sshd.is_file() {
-        eprintln!(
-            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
-            sshd.display()
-        );
+    let Some(sshd) = common::sshd_or_skip() else {
         return;
-    }
+    };
     let mut extra = String::new();
     if let Some(base) = sshd.parent().and_then(std::path::Path::parent) {
         let session = base.join("lib/openssh/sshd-session");

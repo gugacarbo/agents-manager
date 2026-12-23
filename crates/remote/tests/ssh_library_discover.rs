@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
 #[cfg(target_os = "linux")]
+#[allow(clippy::duplicate_mod)]
+mod common;
+
 #[test]
 fn discovers_global_configs_for_all_agents_and_refuses_symlinks_over_real_ssh() {
     use agents_manager_core::{
@@ -173,16 +176,9 @@ int getpwuid_r(uid_t id, struct passwd *pwd, char *buf, size_t len, struct passw
         ),
     );
 
-    let sshd = std::env::var_os("AGENTS_MANAGER_SSHD")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "/usr/sbin/sshd".into());
-    if !sshd.is_file() {
-        eprintln!(
-            "skipping: sshd not found at {} (set AGENTS_MANAGER_SSHD or install openssh-server)",
-            sshd.display()
-        );
+    let Some(sshd) = common::sshd_or_skip() else {
         return;
-    }
+    };
     let mut extra = String::new();
     if let Some(base) = sshd.parent().and_then(std::path::Path::parent) {
         let session = base.join("lib/openssh/sshd-session");
@@ -320,7 +316,7 @@ int getpwuid_r(uid_t id, struct passwd *pwd, char *buf, size_t len, struct passw
     assert!(tainted.aux_files.is_empty());
 
     // Direct skill read works for clean skills and fails closed on symlinks & traversal
-    let (content, aux) = remote_config::read_remote_skill_files(
+    let (content, aux, _) = remote_config::read_remote_skill_files(
         &transport,
         &draft,
         ".claude/skills/deploy/SKILL.md",

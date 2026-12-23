@@ -211,11 +211,12 @@ impl AgentAdapter for ClaudeCodeAdapter {
         slug: &str,
         claude_config_dir: Option<&Path>,
     ) -> Option<ConfigFileEntry> {
-        // Global Settings/Rules/Skills follow the resolved
-        // CLAUDE_CONFIG_DIR (mirroring global discovery); global Mcps keep
-        // the canonical home-level `.claude.json`, and project sync keeps
-        // the root-relative mapping. A symlinked config-dir root is
-        // refused, like discovery/authorization refuse to follow it.
+        // Global Settings/Rules/Skills/Mcps follow the explicitly set
+        // CLAUDE_CONFIG_DIR (Claude Code reads `<dir>/.claude.json` then);
+        // project sync keeps the root-relative mapping. A symlinked
+        // config-dir root is refused, like discovery/authorization refuse
+        // to follow it. An unset variable arrives as `None` and keeps the
+        // home-level `.claude.json`.
         let Some(dir) = claude_config_dir.filter(|_dir| scope == S::Global) else {
             return self.resolve_sync_target(scope, root, category, slug);
         };
@@ -224,7 +225,13 @@ impl AgentAdapter for ClaudeCodeAdapter {
         }
         let kind = self.kind();
         match category {
-            C::Mcps => self.resolve_sync_target(scope, root, category, slug),
+            C::Mcps => Some(entry_from_path(
+                dir,
+                kind,
+                category,
+                F::Json,
+                &dir.join(".claude.json"),
+            )),
             C::Settings => Some(entry_from_path(
                 dir,
                 kind,
@@ -507,8 +514,8 @@ mod tests {
             (C::Settings, custom.join("settings.json")),
             (C::Rules, custom.join("CLAUDE.md")),
             (C::Skills, custom.join("skills/example/SKILL.md")),
-            // Global Mcps keep the canonical home-level .claude.json.
-            (C::Mcps, home.join(".claude.json")),
+            // An explicit CLAUDE_CONFIG_DIR moves global Mcps there too.
+            (C::Mcps, custom.join(".claude.json")),
         ] {
             let entry = resolve_sync_target_with_config_dirs(
                 AgentKind::ClaudeCode,

@@ -11,6 +11,18 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+/// POSIX inventory probe run on the remote host (see `inventory_command`).
+const INVENTORY_SCRIPT: &str = r#"am_has_agent() {
+    command -v "$1" >/dev/null 2>&1 ||
+        { test -n "${HOME:-}" && test -f "$HOME/.local/bin/$1" && test -x "$HOME/.local/bin/$1"; }
+}
+printf 'AM_SSH_INVENTORY_V1\n'
+printf 'host='; hostname
+printf 'user='; id -un
+if am_has_agent claude; then printf 'claude=1\n'; else printf 'claude=0\n'; fi
+if am_has_agent codex; then printf 'codex=1\n'; else printf 'codex=0\n'; fi
+printf 'AM_SSH_END_V1\n'"#;
+
 fn error(kind: SshErrorKind, message: &str) -> CoreError {
     CoreError::SshError {
         kind,
@@ -61,7 +73,21 @@ pub fn validate(draft: &SshEnvironmentDraft) -> Result<(), CoreError> {
     }
     Ok(())
 }
+/// Lists the usable environments. An entry that fails validation (or repeats
+/// an id) is logged and skipped, so one bad entry never hides the others.
 pub fn list_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
+    match fs::read(registry) {
+        Ok(bytes) => {
+            let values: Vec<serde_json::Value> = serde_json::from_slice(&bytes)?;
+            Ok(usable_entries(values))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.into()),
+    }
+}
+/// Strict load used before any write: a corrupt registry is refused wholesale,
+/// so saving can never silently drop an invalid sibling entry.
+fn load_strict(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
     match fs::read(registry) {
         Ok(bytes) => {
             let items: Vec<SshEnvironment> = serde_json::from_slice(&bytes)?;
@@ -71,6 +97,34 @@ pub fn list_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreErr
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e.into()),
     }
+}
+/// Keeps the well-formed, unique entries and logs each discarded one.
+fn usable_entries(values: Vec<serde_json::Value>) -> Vec<SshEnvironment> {
+    let mut seen = std::collections::HashSet::new();
+    let mut kept = Vec::new();
+    for (index, value) in values.into_iter().enumerate() {
+        let described = registry_entry_id(&value)
+            .map(|id| format!("id {id:?}"))
+            .unwrap_or_else(|| format!("entry #{index}"));
+        match serde_json::from_value::<SshEnvironment>(value) {
+            Ok(entry) if entry_is_well_formed(&entry) && seen.insert(entry.id.clone()) => {
+                kept.push(entry);
+            }
+            _ => eprintln!("Skipping invalid SSH environment registry {described}."),
+        }
+    }
+    kept
+}
+fn entry_is_well_formed(entry: &SshEnvironment) -> bool {
+    entry.id.trim() == entry.id
+        && !entry.id.is_empty()
+        && entry.id.len() <= 255
+        && !entry.id.chars().any(char::is_control)
+        && validate(&SshEnvironmentDraft {
+            name: entry.name.clone(),
+            connection: entry.connection.clone(),
+        })
+        .is_ok()
 }
 fn registry_error(message: &str) -> CoreError {
     error(SshErrorKind::InvalidInput, message)
@@ -105,7 +159,7 @@ fn validate_registry_entries(items: &[SshEnvironment]) -> Result<(), CoreError> 
     }
     Ok(())
 }
-fn store(registry: &Path, items: &[SshEnvironment]) -> Result<(), CoreError> {
+fn store<T: serde::Serialize>(registry: &Path, items: &[T]) -> Result<(), CoreError> {
     let parent = registry
         .parent()
         .ok_or_else(|| error(SshErrorKind::InvalidInput, "Invalid registry path."))?;
@@ -123,7 +177,7 @@ pub fn save_environment(
     draft: &SshEnvironmentDraft,
 ) -> Result<SshEnvironment, CoreError> {
     validate(draft)?;
-    let mut items = list_environments(registry)?;
+    let mut items = load_strict(registry)?;
     let id = if let Some(id) = id {
         if !items.iter().any(|e| e.id == id) {
             return Err(CoreError::NotFound { target: id.into() });
@@ -180,42 +234,9 @@ fn read_registry_values(registry: &Path) -> Result<Vec<serde_json::Value>, CoreE
 fn registry_entry_id(value: &serde_json::Value) -> Option<&str> {
     value.get("id").and_then(serde_json::Value::as_str)
 }
-/// Filters raw entries down to the valid, unique ones, logging each discarded
-/// entry (quarantine for removal rewrites: the on-disk file is cleaned as a
-/// side effect of a successful removal, never requiring a manual edit first).
-fn quarantine_registry_entries(values: Vec<serde_json::Value>) -> Vec<SshEnvironment> {
-    let mut seen = std::collections::HashSet::new();
-    let mut kept = Vec::new();
-    for (index, value) in values.into_iter().enumerate() {
-        let described = registry_entry_id(&value)
-            .map(|id| format!("id {id:?}"))
-            .unwrap_or_else(|| format!("entry #{index}"));
-        let entry: Result<SshEnvironment, _> = serde_json::from_value(value);
-        match entry {
-            Ok(entry)
-                if entry.id.trim() == entry.id
-                    && !entry.id.is_empty()
-                    && entry.id.len() <= 255
-                    && !entry.id.chars().any(char::is_control)
-                    && seen.insert(entry.id.clone())
-                    && validate(&SshEnvironmentDraft {
-                        name: entry.name.clone(),
-                        connection: entry.connection.clone(),
-                    })
-                    .is_ok() =>
-            {
-                kept.push(entry);
-            }
-            _ => {
-                eprintln!("Discarding invalid SSH environment registry {described} during removal.")
-            }
-        }
-    }
-    kept
-}
 pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
-    // Removal tolerates invalid sibling entries: match by raw `id` first,
-    // quarantine (discard + log) whatever else is invalid, and rewrite.
+    // Removal tolerates invalid sibling entries: match by raw `id` and keep
+    // every other entry verbatim, so a fixable entry is never discarded.
     // Listing/saving still refuse a corrupt registry wholesale.
     let values = read_registry_values(registry)?;
     let before = values.len();
@@ -226,8 +247,7 @@ pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
     if before == remaining.len() {
         return Err(CoreError::NotFound { target: id.into() });
     }
-    let items = quarantine_registry_entries(remaining);
-    store(registry, &items)
+    store(registry, &remaining)
 }
 pub(crate) fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
@@ -326,7 +346,17 @@ fn hardened_args(config_only: bool, timeout: Duration) -> Vec<String> {
 /// dropped. AppImage-internal entries are trimmed from the kept values, and
 /// `LC_MESSAGES=C` pins ssh's diagnostics to the English substrings used by
 /// [`classify_stderr`] regardless of the user's locale.
-const CHILD_ENV_ALLOWLIST: &[&str] = &["HOME", "PATH", "SSH_AUTH_SOCK", "USER", "LOGNAME", "LANG"];
+// XDG_RUNTIME_DIR locates IdentityAgent sockets; KRB5CCNAME locates GSSAPI tickets.
+const CHILD_ENV_ALLOWLIST: &[&str] = &[
+    "HOME",
+    "PATH",
+    "SSH_AUTH_SOCK",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "XDG_RUNTIME_DIR",
+    "KRB5CCNAME",
+];
 
 fn configure_child_env(command: &mut Command) {
     command.env_clear();
@@ -397,6 +427,23 @@ fn proxy_kind(resolved: &str) -> Option<&'static str> {
 
 /// Classifies ssh stderr (pinned to `LC_MESSAGES=C`) into typed error kinds.
 /// Raw stderr text is never surfaced; only these generic messages are.
+/// Maps the captured stderr of a failed remote session start to the error the
+/// user can act on. `msg` must be lowercase. Returns `None` when stderr says
+/// nothing usable, so the caller keeps its own message.
+pub(crate) fn classify_session_failure(msg: &str) -> Option<CoreError> {
+    let msg = msg.trim();
+    if msg.is_empty() {
+        return None;
+    }
+    if msg.contains("python3") && (msg.contains("not found") || msg.contains("no such file")) {
+        return Some(error(
+            SshErrorKind::Protocol,
+            "Remote host has no /usr/bin/python3, which the remote library requires.",
+        ));
+    }
+    Some(classify_stderr(msg))
+}
+
 fn classify_stderr(msg: &str) -> CoreError {
     if msg.contains("host key")
         || msg.contains("remote host identification")
@@ -472,9 +519,6 @@ impl SshTransport {
             timeout,
         }
     }
-    fn run(&self, draft: &SshEnvironmentDraft, config_only: bool) -> Result<String, CoreError> {
-        self.run_with_destination(draft, config_only, None, Instant::now() + self.timeout)
-    }
     fn run_with_destination(
         &self,
         draft: &SshEnvironmentDraft,
@@ -532,18 +576,12 @@ impl SshTransport {
             }
         }
         if !config_only {
-            command.arg(
-                r#"am_has_agent() {
-    command -v "$1" >/dev/null 2>&1 ||
-        { test -n "${HOME:-}" && test -f "$HOME/.local/bin/$1" && test -x "$HOME/.local/bin/$1"; }
-}
-printf 'AM_SSH_INVENTORY_V1\n'
-printf 'host='; hostname
-printf 'user='; id -un
-if am_has_agent claude; then printf 'claude=1\n'; else printf 'claude=0\n'; fi
-if am_has_agent codex; then printf 'codex=1\n'; else printf 'codex=0\n'; fi
-printf 'AM_SSH_END_V1\n'"#,
-            );
+            // Sent base64-encoded and run by a piped `/bin/sh`, so the login
+            // shell (fish, csh, ...) never parses the POSIX script.
+            command.arg(format!(
+                "printf %s {} | /usr/bin/base64 -d | /bin/sh",
+                crate::remote_config::encode_base64(INVENTORY_SCRIPT.as_bytes())
+            ));
         }
         let mut child = spawn_retrying_txtbusy(&mut command).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -658,84 +696,6 @@ printf 'AM_SSH_END_V1\n'"#,
             .filter(|port| *port > 0)
             .ok_or_else(|| error(SshErrorKind::Protocol, "Could not resolve the SSH port."))
     }
-    /// Returns OpenSSH's resolved direct route for this saved environment.
-    pub fn conversation_route(
-        &self,
-        draft: &SshEnvironmentDraft,
-    ) -> Result<(String, String, u16), CoreError> {
-        self.parse_conversation_route(&self.run(draft, true)?)
-    }
-    /// Resolves a host reference from a Claude session without overriding OpenSSH's configured port.
-    pub fn conversation_reference_route(
-        &self,
-        ssh_host: &str,
-        user: Option<&str>,
-    ) -> Result<(String, String, u16), CoreError> {
-        let (host, embedded_user) = match ssh_host.split_once('@') {
-            Some((embedded, host)) if !host.contains('@') => (host, Some(embedded)),
-            Some(_) => {
-                return Err(error(
-                    SshErrorKind::InvalidInput,
-                    "Invalid SSH session host.",
-                ));
-            }
-            None => (ssh_host, None),
-        };
-        let resolved_user = match (embedded_user, user) {
-            (Some(embedded), Some(user)) if embedded != user => {
-                return Err(error(
-                    SshErrorKind::InvalidInput,
-                    "Conflicting SSH session users.",
-                ));
-            }
-            (Some(embedded), _) => Some(embedded),
-            (None, user) => user,
-        };
-        if !valid(host, true) || resolved_user.is_some_and(|value| !valid(value, false)) {
-            return Err(error(
-                SshErrorKind::InvalidInput,
-                "Invalid SSH session route.",
-            ));
-        }
-        let draft = SshEnvironmentDraft {
-            name: "session reference".into(),
-            connection: SshConnection::Alias { alias: host.into() },
-        };
-        let output = self.run_with_destination(
-            &draft,
-            true,
-            Some((host, resolved_user)),
-            Instant::now() + self.timeout,
-        )?;
-        self.parse_conversation_route(&output)
-    }
-    fn parse_conversation_route(&self, resolved: &str) -> Result<(String, String, u16), CoreError> {
-        if resolved.lines().any(|line| {
-            line.strip_prefix("proxycommand ")
-                .or_else(|| line.strip_prefix("proxyjump "))
-                .is_some_and(|value| !value.eq_ignore_ascii_case("none"))
-        }) {
-            return Err(error(
-                SshErrorKind::Protocol,
-                "Session discovery requires a directly authenticated SSH connection.",
-            ));
-        }
-        let field = |name: &str| {
-            resolved
-                .lines()
-                .find_map(|line| line.strip_prefix(name))
-                .filter(|value| !value.is_empty())
-        };
-        let host = field("hostname ")
-            .ok_or_else(|| error(SshErrorKind::Protocol, "Could not resolve the SSH host."))?;
-        let user = field("user ")
-            .ok_or_else(|| error(SshErrorKind::Protocol, "Could not resolve the SSH user."))?;
-        let port = field("port ")
-            .and_then(|value| value.parse::<u16>().ok())
-            .filter(|port| *port > 0)
-            .ok_or_else(|| error(SshErrorKind::Protocol, "Could not resolve the SSH port."))?;
-        Ok((host.into(), user.into(), port))
-    }
     pub(crate) fn remote_command(
         &self,
         draft: &SshEnvironmentDraft,
@@ -846,180 +806,4 @@ pub fn inventory(draft: &SshEnvironmentDraft) -> Result<SshInventory, CoreError>
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    fn joined(args: &[String]) -> String {
-        args.join(" ")
-    }
-
-    #[test]
-    fn hardened_args_are_shared_and_proxy_overrides_skip_config_mode() {
-        let run_args = joined(&hardened_args(false, Duration::from_secs(15)));
-        assert!(
-            run_args.contains("ConnectTimeout=15"),
-            "run args: {run_args}"
-        );
-        for expected in PROXY_HARDENED_ARGS {
-            assert!(run_args.contains(expected), "run args missing {expected}");
-        }
-        let config_args = joined(&hardened_args(true, Duration::from_secs(7)));
-        assert!(
-            config_args.contains("ConnectTimeout=7"),
-            "ConnectTimeout must derive from the transport timeout: {config_args}"
-        );
-        assert_eq!(
-            connect_timeout_arg(Duration::from_millis(200)),
-            "ConnectTimeout=1"
-        );
-        for expected in BASE_HARDENED_ARGS {
-            assert!(config_args.contains(expected), "-G args missing {expected}");
-        }
-        assert!(
-            !config_args.contains("ProxyJump") && !config_args.contains("ProxyCommand"),
-            "-G mode must not hide a configured proxy: {config_args}"
-        );
-        // remote_command uses the same helper, so its argv carries the full set.
-        let draft = SshEnvironmentDraft {
-            name: "x".into(),
-            connection: SshConnection::Alias {
-                alias: "lab".into(),
-            },
-        };
-        let command = SshTransport::default()
-            .remote_command(&draft, "true")
-            .unwrap();
-        let argv = command
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join(" ");
-        for expected in PROXY_HARDENED_ARGS.iter().chain(BASE_HARDENED_ARGS.iter()) {
-            assert!(
-                argv.contains(expected),
-                "remote argv missing {expected}: {argv}"
-            );
-        }
-        assert!(
-            argv.starts_with("-v -T"),
-            "remote argv keeps -v -T prefix: {argv}"
-        );
-    }
-
-    #[test]
-    fn child_env_is_an_allowlist_with_c_locale() {
-        let mut command = Command::new("ssh");
-        configure_child_env(&mut command);
-        let envs: Vec<(String, String)> = command
-            .get_envs()
-            .filter_map(|(key, value)| {
-                value.map(|v| {
-                    (
-                        key.to_string_lossy().into_owned(),
-                        v.to_string_lossy().into_owned(),
-                    )
-                })
-            })
-            .collect();
-        assert!(
-            envs.iter()
-                .any(|(k, _)| CHILD_ENV_ALLOWLIST.contains(&k.as_str()))
-        );
-        assert!(
-            envs.iter()
-                .all(|(k, _)| CHILD_ENV_ALLOWLIST.contains(&k.as_str()) || k == "LC_MESSAGES"),
-            "non-allowlisted variables leaked: {envs:?}"
-        );
-        assert!(envs.iter().any(|(k, v)| k == "LC_MESSAGES" && v == "C"));
-        assert!(!envs.iter().any(|(k, _)| k == "LD_PRELOAD"));
-    }
-
-    #[test]
-    fn bare_ssh_resolves_to_absolute_system_path() {
-        let resolved = ssh_program(Path::new("ssh"));
-        if Path::new("/usr/bin/ssh").exists() {
-            assert_eq!(resolved, PathBuf::from("/usr/bin/ssh"));
-        }
-        assert_eq!(
-            ssh_program(Path::new("/custom/ssh")),
-            PathBuf::from("/custom/ssh")
-        );
-        assert_eq!(ssh_program(Path::new("./ssh")), PathBuf::from("./ssh"));
-    }
-
-    #[test]
-    fn stderr_classification_covers_host_key_auth_and_timeout() {
-        let kind = |msg: &str| match classify_stderr(msg) {
-            CoreError::SshError { kind, .. } => kind,
-            other => panic!("expected SshError, got {other:?}"),
-        };
-        assert_eq!(kind("host key verification failed"), SshErrorKind::HostKey);
-        assert_eq!(
-            kind("warning: remote host identification has changed"),
-            SshErrorKind::HostKey
-        );
-        assert_eq!(kind("no matching host key type"), SshErrorKind::HostKey);
-        assert_eq!(
-            kind("permission denied (publickey,password)"),
-            SshErrorKind::Authentication
-        );
-        assert_eq!(
-            kind("keyboard-interactive/pam: authentication failed"),
-            SshErrorKind::Authentication
-        );
-        assert_eq!(kind("connection timed out"), SshErrorKind::Timeout);
-        assert_eq!(kind("connect timeout"), SshErrorKind::Timeout);
-        assert_eq!(
-            kind("could not resolve hostname x"),
-            SshErrorKind::Connection
-        );
-    }
-
-    #[test]
-    fn drain_capped_keeps_cap_plus_one_and_reports_overflow() {
-        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 70_000]), 65536);
-        assert_eq!(kept.len(), 65537);
-        assert!(overflow);
-        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 65536]), 65536);
-        assert_eq!(kept.len(), 65536);
-        assert!(!overflow);
-        let (kept, overflow) = drain_capped(std::io::Cursor::new(vec![b'a'; 10]), 65536);
-        assert_eq!(kept.len(), 10);
-        assert!(!overflow);
-    }
-
-    #[test]
-    fn remove_environment_tolerates_corrupt_sibling_entries() {
-        let temp = tempfile::tempdir().unwrap();
-        let registry = temp.path().join("ssh-environments.json");
-        fs::write(
-            &registry,
-            r#"[
-              {"id":"good","name":"Good","connection":{"mode":"alias","alias":"work"}},
-              {"id":"bad-alias","name":"Bad","connection":{"mode":"alias","alias":"-bad"}},
-              {"id":"shapeless"}
-            ]"#,
-        )
-        .unwrap();
-        // Listing still refuses the corrupt registry wholesale...
-        assert!(list_environments(&registry).is_err());
-        // ...but removing the valid entry works without a manual edit, and
-        // the invalid siblings are quarantined (discarded) by the rewrite.
-        remove_environment(&registry, "good").unwrap();
-        assert_eq!(list_environments(&registry).unwrap(), vec![]);
-        // An invalid entry itself can also be removed by its raw id.
-        fs::write(
-            &registry,
-            r#"[
-              {"id":"broken","name":"","connection":{"mode":"alias","alias":"x"}},
-              {"id":"kept","name":"Kept","connection":{"mode":"alias","alias":"y"}}
-            ]"#,
-        )
-        .unwrap();
-        remove_environment(&registry, "broken").unwrap();
-        let items = list_environments(&registry).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "kept");
-    }
-}
+mod tests;
