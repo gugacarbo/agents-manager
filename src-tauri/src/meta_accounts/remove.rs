@@ -9,6 +9,11 @@ use super::*;
 /// renewed tokens in between. Only the keys the account can own are touched:
 /// an environment account is removable without any keyring.
 pub(super) fn remove_with(env: &MetaEnv<'_>, account_id: &str) -> Result<(), String> {
+    // Any unlock prompt is answered here, before the lock the account list needs.
+    if get_account(&env.read()?, account_id)?.credential_source != MetaCredentialSource::Environment
+    {
+        crate::secret_store::for_user(|| env.secrets.lookup_optional(account_id))?;
+    }
     env.update(|registry| {
         let position = registry
             .accounts

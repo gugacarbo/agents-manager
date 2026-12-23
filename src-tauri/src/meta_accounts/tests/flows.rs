@@ -313,12 +313,21 @@ fn environment_account_is_removable_without_a_keyring() {
     assert!(env.list().unwrap().is_empty());
 }
 
-/// Records whether each removal ran while the registry lock was held.
+/// Records whether each removal, and each lookup, ran while the registry lock
+/// was held.
 #[derive(Default)]
-struct LockProbe(Mutex<Vec<bool>>);
+struct LockProbe(Mutex<Vec<bool>>, Mutex<Vec<bool>>);
 
 impl SecretIo for LockProbe {
     fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
+        // Other tests hold this lock briefly: only a hold that never ends is
+        // the caller's own.
+        let until = Instant::now() + Duration::from_secs(2);
+        while REGISTRY_LOCKS.changing() && Instant::now() < until {
+            std::thread::yield_now();
+        }
+        let held = REGISTRY_LOCKS.changing();
+        self.1.lock().unwrap().push(held);
         Ok(None)
     }
     fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
@@ -353,6 +362,8 @@ fn oauth_secrets_are_removed_while_refreshes_cannot_write() {
     .unwrap();
 
     assert_eq!(*probe.0.lock().unwrap(), [true, true]);
+    // The unlock prompt is answered before anyone has to wait for the lock.
+    assert_eq!(*probe.1.lock().unwrap(), [false]);
 }
 
 #[test]
