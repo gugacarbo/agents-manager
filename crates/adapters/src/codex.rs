@@ -1,14 +1,10 @@
 use std::path::Path;
 
-use agents_manager_core::domain::{
-    AgentKind, AgentSummary, ConfigCategory, ConfigCategory as C, ConfigFileEntry,
-    ConfigFormat as F, ConfigScope, ConfigScope as S,
-};
+use agents_manager_core::domain::{AgentKind, AgentSummary};
 
 use crate::{
-    AgentAdapter, add, add_children, build_config_entry, build_skill_sync_entry,
-    detect_from_usable_global_entries, entry_from_path, is_symlinked_root,
-    non_utf8_usable_child_reason, reject_symlinked_root_entries, unavailable_reason,
+    AgentAdapter, AgentRoots, detect_from_usable_global_entries, non_utf8_usable_child_reason,
+    unavailable_reason,
 };
 
 /// Adapter for OpenAI Codex CLI configuration under `~/.codex`.
@@ -24,15 +20,16 @@ impl AgentAdapter for CodexAdapter {
         "Codex"
     }
 
-    fn detect(&self, home: &Path) -> AgentSummary {
-        self.detect_with_codex_home(home, None)
+    fn config_prefix(&self) -> Option<&'static str> {
+        Some(".codex")
     }
 
-    fn detect_with_codex_home(&self, home: &Path, codex_home: Option<&Path>) -> AgentSummary {
-        let entries = self.list_global_configs_with_codex_home(home, codex_home);
-        let anchor = codex_home
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(|| home.join(".codex"));
+    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary {
+        let entries = self.list_global_configs(roots);
+        let anchor = roots
+            .config_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| roots.home.join(".codex"));
         // Detected only when >=1 managed file under the anchor is usable;
         // an empty anchor directory alone is not evidence.
         let unavailable = unavailable_reason(
@@ -49,170 +46,6 @@ impl AgentAdapter for CodexAdapter {
             unavailable,
         )
     }
-
-    fn list_global_configs_with_codex_home(
-        &self,
-        home: &Path,
-        codex_home: Option<&Path>,
-    ) -> Vec<ConfigFileEntry> {
-        let Some(dir) = codex_home else {
-            return self.list_global_configs(home);
-        };
-        let kind = self.kind();
-        let mut entries = Vec::new();
-        entries.push(entry_from_path(
-            dir,
-            kind,
-            C::Settings,
-            F::Toml,
-            &dir.join("config.toml"),
-        ));
-        entries.push(entry_from_path(
-            dir,
-            kind,
-            C::Mcps,
-            F::Toml,
-            &dir.join("config.toml"),
-        ));
-        entries.push(entry_from_path(
-            dir,
-            kind,
-            C::Rules,
-            F::Markdown,
-            &dir.join("AGENTS.md"),
-        ));
-        add_children(&mut entries, dir, kind, C::Skills, "skills", true);
-        // A symlinked CODEX_HOME root is not followed: its entries stay
-        // listed but `exists=false`, and detection surfaces `Unavailable`
-        // from the anchor probe instead of `Detected`.
-        reject_symlinked_root_entries(dir, &mut entries);
-        entries
-    }
-
-    fn list_global_configs(&self, home: &Path) -> Vec<ConfigFileEntry> {
-        let kind = self.kind();
-        let mut entries = Vec::new();
-        add(
-            &mut entries,
-            home,
-            kind,
-            C::Settings,
-            F::Toml,
-            ".codex/config.toml",
-        );
-        add(
-            &mut entries,
-            home,
-            kind,
-            C::Mcps,
-            F::Toml,
-            ".codex/config.toml",
-        );
-        add(
-            &mut entries,
-            home,
-            kind,
-            C::Rules,
-            F::Markdown,
-            ".codex/AGENTS.md",
-        );
-        add_children(&mut entries, home, kind, C::Skills, ".codex/skills", true);
-        entries
-    }
-    fn list_project_configs(&self, root: &Path) -> Vec<ConfigFileEntry> {
-        let mut entries = Vec::new();
-        let kind = self.kind();
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Settings,
-            F::Toml,
-            ".codex/config.toml",
-        );
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Mcps,
-            F::Toml,
-            ".codex/config.toml",
-        );
-        add(&mut entries, root, kind, C::Rules, F::Markdown, "AGENTS.md");
-        add(
-            &mut entries,
-            root,
-            kind,
-            C::Rules,
-            F::Markdown,
-            "AGENTS.override.md",
-        );
-        add_children(&mut entries, root, kind, C::Skills, ".agents/skills", true);
-        add_children(&mut entries, root, kind, C::Skills, ".codex/skills", true);
-        entries
-    }
-
-    fn resolve_sync_target(
-        &self,
-        scope: ConfigScope,
-        root: &Path,
-        category: ConfigCategory,
-        slug: &str,
-    ) -> Option<ConfigFileEntry> {
-        let (relative, format) = match (scope, category) {
-            (_, C::Mcps | C::Settings) => (".codex/config.toml", F::Toml),
-            (S::Global, C::Rules) => (".codex/AGENTS.md", F::Markdown),
-            (S::Project, C::Rules) => ("AGENTS.md", F::Markdown),
-            (S::Global, C::Skills) => {
-                return build_skill_sync_entry(root, self.kind(), ".codex/skills", slug);
-            }
-            (S::Project, C::Skills) => {
-                return build_skill_sync_entry(root, self.kind(), ".agents/skills", slug);
-            }
-        };
-        Some(build_config_entry(
-            root,
-            self.kind(),
-            category,
-            format,
-            relative,
-        ))
-    }
-
-    fn resolve_sync_target_with_codex_home(
-        &self,
-        scope: ConfigScope,
-        root: &Path,
-        category: ConfigCategory,
-        slug: &str,
-        codex_home: Option<&Path>,
-    ) -> Option<ConfigFileEntry> {
-        // Global sync follows the resolved CODEX_HOME (mirroring global
-        // discovery); project sync and the no-override default keep the
-        // home-relative mapping. A symlinked CODEX_HOME root is refused,
-        // like discovery/authorization refuse to follow it.
-        let Some(dir) = codex_home.filter(|_dir| scope == S::Global) else {
-            return self.resolve_sync_target(scope, root, category, slug);
-        };
-        if is_symlinked_root(dir) {
-            return None;
-        }
-        let kind = self.kind();
-        let (filename, format) = match category {
-            C::Mcps | C::Settings => ("config.toml", F::Toml),
-            C::Rules => ("AGENTS.md", F::Markdown),
-            C::Skills => {
-                return build_skill_sync_entry(dir, kind, "skills", slug);
-            }
-        };
-        Some(entry_from_path(
-            dir,
-            kind,
-            category,
-            format,
-            &dir.join(filename),
-        ))
-    }
 }
 
 #[cfg(test)]
@@ -220,6 +53,7 @@ impl AgentAdapter for CodexAdapter {
 mod tests {
     use super::*;
     use agents_manager_core::domain::AgentDetection;
+    use agents_manager_core::domain::{ConfigCategory as C, ConfigScope as S};
     use std::fs;
     use tempfile::tempdir;
 
@@ -230,7 +64,7 @@ mod tests {
         fs::create_dir_all(&expected).unwrap();
         fs::write(expected.join("config.toml"), "").unwrap();
 
-        let summary = CodexAdapter.detect(temp.path());
+        let summary = CodexAdapter.detect(temp.path().into());
         assert_eq!(summary.kind, AgentKind::Codex);
         assert_eq!(summary.name, "Codex");
         assert_eq!(
@@ -246,18 +80,18 @@ mod tests {
         let temp = tempdir().unwrap();
         fs::create_dir(temp.path().join(".codex")).unwrap();
 
-        let summary = CodexAdapter.detect(temp.path());
+        let summary = CodexAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
     }
 
     #[test]
     fn reports_missing_when_absent_and_unavailable_when_candidate_is_file() {
         let temp = tempdir().unwrap();
-        let summary = CodexAdapter.detect(temp.path());
+        let summary = CodexAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
 
         fs::write(temp.path().join(".codex"), "not a directory").unwrap();
-        let summary = CodexAdapter.detect(temp.path());
+        let summary = CodexAdapter.detect(temp.path().into());
         assert!(matches!(
             summary.detection,
             AgentDetection::Unavailable { ref reason } if reason.contains(".codex")
@@ -273,14 +107,20 @@ mod tests {
         fs::create_dir_all(&custom).unwrap();
         fs::write(custom.join("config.toml"), "").unwrap();
 
-        let summary = CodexAdapter.detect_with_codex_home(&home, Some(&custom));
+        let summary = CodexAdapter.detect(AgentRoots {
+            home: &home,
+            config_dir: Some(&custom),
+        });
         assert_eq!(
             summary.detection,
             AgentDetection::Detected {
                 path: custom.to_string_lossy().into_owned()
             }
         );
-        let entries = CodexAdapter.list_global_configs_with_codex_home(&home, Some(&custom));
+        let entries = CodexAdapter.list_global_configs(AgentRoots {
+            home: &home,
+            config_dir: Some(&custom),
+        });
         assert!(
             entries
                 .iter()
@@ -288,7 +128,7 @@ mod tests {
         );
         // Injected home is preserved when no override is given.
         assert_eq!(
-            CodexAdapter.detect(&home).detection,
+            CodexAdapter.detect(home.as_path().into()).detection,
             AgentDetection::Missing
         );
     }
@@ -296,7 +136,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinked_codex_home_is_not_detected_or_authorized() {
-        use crate::{allowed_config_with_codex_home, resolve_sync_target_with_codex_home};
+        use crate::{
+            ConfigDirs, allowed_config_with_config_dirs, resolve_sync_target_with_config_dirs,
+        };
         let temp = tempdir().unwrap();
         let home = temp.path().join("home");
         let real = temp.path().join("real-codex");
@@ -308,26 +150,37 @@ mod tests {
 
         // Not detected: entries under the symlinked root stay exists=false
         // and the anchor probe reports Unavailable instead of Detected.
-        let entries = CodexAdapter.list_global_configs_with_codex_home(&home, Some(&link));
+        let entries = CodexAdapter.list_global_configs(AgentRoots {
+            home: &home,
+            config_dir: Some(&link),
+        });
         assert!(entries.iter().all(|entry| !entry.exists));
-        let summary = CodexAdapter.detect_with_codex_home(&home, Some(&link));
+        let summary = CodexAdapter.detect(AgentRoots {
+            home: &home,
+            config_dir: Some(&link),
+        });
         assert!(matches!(
             summary.detection,
             AgentDetection::Unavailable { ref reason } if reason.contains("link-codex")
         ));
         // Not authorized through the lexically-under-the-link spelling.
         assert!(
-            allowed_config_with_codex_home(&home, &link.join("config.toml"), Some(&link)).is_none()
+            allowed_config_with_config_dirs(
+                &home,
+                &link.join("config.toml"),
+                &ConfigDirs::default().with(AgentKind::Codex, Some(&link))
+            )
+            .is_none()
         );
         // And sync refuses to target under a symlinked root.
         assert!(
-            resolve_sync_target_with_codex_home(
+            resolve_sync_target_with_config_dirs(
                 AgentKind::Codex,
                 S::Global,
                 &home,
                 C::Settings,
                 "example",
-                Some(&link),
+                &ConfigDirs::default().with(AgentKind::Codex, Some(&link)),
             )
             .is_none()
         );
@@ -335,7 +188,7 @@ mod tests {
 
     #[test]
     fn sync_target_under_custom_codex_home() {
-        use crate::resolve_sync_target_with_config_dirs;
+        use crate::{ConfigDirs, resolve_sync_target_with_config_dirs};
         let temp = tempdir().unwrap();
         let home = temp.path().join("home");
         let custom = temp.path().join("custom-codex");
@@ -353,8 +206,7 @@ mod tests {
                 &home,
                 category,
                 "example",
-                None,
-                Some(&custom),
+                &ConfigDirs::default().with(AgentKind::Codex, Some(&custom)),
             )
             .unwrap();
             assert_eq!(entry.path, custom.join(relative).to_string_lossy());
@@ -366,8 +218,7 @@ mod tests {
             &home,
             C::Rules,
             "example",
-            None,
-            Some(&custom),
+            &ConfigDirs::default().with(AgentKind::Codex, Some(&custom)),
         )
         .unwrap();
         assert_eq!(project.path, home.join("AGENTS.md").to_string_lossy());
@@ -378,7 +229,7 @@ mod tests {
         let temp = tempdir().unwrap();
         fs::create_dir_all(temp.path().join(".codex/config.toml")).unwrap();
 
-        let summary = CodexAdapter.detect(temp.path());
+        let summary = CodexAdapter.detect(temp.path().into());
         assert!(matches!(
             summary.detection,
             AgentDetection::Unavailable { ref reason } if reason.contains("config.toml")

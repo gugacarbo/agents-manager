@@ -22,7 +22,7 @@ pub use sync_target::{
 
 use aux::encode_aux_payload;
 pub(crate) use codec::encode_base64;
-use codec::{agent_str, category_str, hash};
+use codec::hash;
 use session::Session;
 use sync_target::MAX_REMOTE_PAYLOAD_BYTES;
 use validation::{

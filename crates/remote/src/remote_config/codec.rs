@@ -1,9 +1,6 @@
-//! Base64, content hashing and wire names.
+//! Base64 and content hashing.
 
-use agents_manager_core::{
-    domain::{AgentKind, ConfigCategory},
-    error::CoreError,
-};
+use agents_manager_core::error::CoreError;
 use sha2::{Digest, Sha256};
 
 use super::err;
@@ -49,23 +46,6 @@ pub(super) fn decode_base64(input: &str) -> Result<Vec<u8>, CoreError> {
         }
     }
     Ok(out)
-}
-
-pub(super) fn agent_str(agent: AgentKind) -> &'static str {
-    match agent {
-        AgentKind::ClaudeCode => "claude-code",
-        AgentKind::Codex => "codex",
-        AgentKind::Antigravity => "antigravity",
-    }
-}
-
-pub(super) fn category_str(category: ConfigCategory) -> &'static str {
-    match category {
-        ConfigCategory::Mcps => "mcps",
-        ConfigCategory::Skills => "skills",
-        ConfigCategory::Rules => "rules",
-        ConfigCategory::Settings => "settings",
-    }
 }
 
 pub(crate) fn encode_base64(input: &[u8]) -> String {

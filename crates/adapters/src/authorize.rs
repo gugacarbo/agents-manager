@@ -1,12 +1,9 @@
 use std::path::Path;
 
-use agents_manager_core::domain::{AgentKind, ConfigFileEntry};
+use agents_manager_core::domain::ConfigFileEntry;
 
 use crate::probe::is_symlinked_root;
-use crate::{
-    list_agent_configs_with_claude_config_dir, list_agent_configs_with_codex_home,
-    list_agent_configs_with_config_dirs, list_project_configs,
-};
+use crate::{ConfigDirs, all_adapters};
 
 /// Reject symlink traversal in destination ancestors, while leaving the final link
 /// (or skill directory link) for the sync engine to validate.
@@ -103,13 +100,9 @@ pub fn allowed_project_config(
             Some(canonical_root)
         })
         .flat_map(|root| {
-            [
-                AgentKind::ClaudeCode,
-                AgentKind::Codex,
-                AgentKind::Antigravity,
-            ]
-            .into_iter()
-            .flat_map(move |kind| list_project_configs(kind, &root))
+            all_adapters()
+                .into_iter()
+                .flat_map(move |adapter| adapter.list_project_configs(&root))
         })
         .find(|entry| {
             let entry_path = Path::new(&entry.path);
@@ -138,11 +131,12 @@ pub(crate) fn safe_relative(root: &Path, path: &Path) -> bool {
 
 /// Resolve only an exact discovered path, rejecting symbolic-link traversal.
 pub fn allowed_config(home: &Path, path: &Path) -> Option<ConfigFileEntry> {
-    allowed_config_with_claude_config_dir(home, path, None)
+    allowed_config_with_config_dirs(home, path, &ConfigDirs::default())
 }
 
 /// Like `allowed_config`, additionally accepting exact discovered entries
-/// under a custom Claude config dir.
+/// under the custom config directories, each scoped to its own resolved dir
+/// (siblings of those dirs stay unauthorized).
 ///
 /// Authorization aligns with the project rule (`allowed_project_config`):
 /// a path is accepted when its *resolved* form (canonical target for an
@@ -153,70 +147,34 @@ pub fn allowed_config(home: &Path, path: &Path) -> Option<ConfigFileEntry> {
 /// readable/savable through the link — and `save_config` canonicalizes
 /// before persisting, preserving the link — without being advertised or
 /// detected as usable evidence. Symlinks escaping home stay rejected.
-pub fn allowed_config_with_claude_config_dir(
-    home: &Path,
-    path: &Path,
-    claude_config_dir: Option<&Path>,
-) -> Option<ConfigFileEntry> {
-    allowed_config_with_config_dirs(home, path, claude_config_dir, None)
-}
-
-/// Like `allowed_config`, additionally accepting exact discovered entries
-/// under a custom Codex home (`CODEX_HOME`), scoped to that resolved dir.
-pub fn allowed_config_with_codex_home(
-    home: &Path,
-    path: &Path,
-    codex_home: Option<&Path>,
-) -> Option<ConfigFileEntry> {
-    allowed_config_with_config_dirs(home, path, None, codex_home)
-}
-
-/// Like `allowed_config`, additionally accepting exact discovered entries
-/// under a custom Claude config dir and/or a custom Codex home, each scoped
-/// to its own resolved dir (siblings of those dirs stay unauthorized).
 pub fn allowed_config_with_config_dirs(
     home: &Path,
     path: &Path,
-    claude_config_dir: Option<&Path>,
-    codex_home: Option<&Path>,
+    dirs: &ConfigDirs<'_>,
 ) -> Option<ConfigFileEntry> {
     // A symlinked custom root is never followed (parity with the default
     // symlink-is-unusable rule): dropping it here also keeps the branches
     // below from resurrecting its entries through home-relative matching.
-    let claude_config_dir = claude_config_dir.filter(|dir| !is_symlinked_root(dir));
-    let codex_home = codex_home.filter(|dir| !is_symlinked_root(dir));
+    let dirs = dirs.clone().retain(|dir| !is_symlinked_root(dir));
+    let discovered = || {
+        all_adapters()
+            .into_iter()
+            .flat_map(|adapter| adapter.list_global_configs(dirs.roots(adapter.kind(), home)))
+    };
     // Lexical `..` spellings stay rejected even when they resolve inside
     // home; confinement decisions use resolved paths, not traversal tricks.
     if has_parent_component(path) {
         return None;
     }
     if safe_relative(home, path)
-        && let Some(entry) = [
-            AgentKind::ClaudeCode,
-            AgentKind::Codex,
-            AgentKind::Antigravity,
-        ]
-        .into_iter()
-        .flat_map(|kind| {
-            list_agent_configs_with_config_dirs(kind, home, claude_config_dir, codex_home)
-        })
-        .find(|entry| Path::new(&entry.path) == path)
+        && let Some(entry) = discovered().find(|entry| Path::new(&entry.path) == path)
     {
         return Some(entry);
     }
     let requested = resolved_path(path)?;
     if let Ok(canonical_home) = home.canonicalize()
         && requested.starts_with(&canonical_home)
-        && let Some(entry) = [
-            AgentKind::ClaudeCode,
-            AgentKind::Codex,
-            AgentKind::Antigravity,
-        ]
-        .into_iter()
-        .flat_map(|kind| {
-            list_agent_configs_with_config_dirs(kind, home, claude_config_dir, codex_home)
-        })
-        .find(|entry| {
+        && let Some(entry) = discovered().find(|entry| {
             let entry_path = Path::new(&entry.path);
             entry_path == path || resolved_path(entry_path).is_some_and(|r| r == requested)
         })
@@ -244,21 +202,17 @@ pub fn allowed_config_with_config_dirs(
             entry_path == path || resolved_path(entry_path).is_some_and(|r| r == requested)
         })
     };
-    if let Some(dir) = claude_config_dir
-        && let Some(entry) = in_custom_dir(
-            dir,
-            list_agent_configs_with_claude_config_dir(AgentKind::ClaudeCode, home, Some(dir)),
-        )
-    {
-        return Some(entry);
-    }
-    if let Some(dir) = codex_home
-        && let Some(entry) = in_custom_dir(
-            dir,
-            list_agent_configs_with_codex_home(AgentKind::Codex, home, Some(dir)),
-        )
-    {
-        return Some(entry);
+    // Only an agent that has a config directory to relocate opens one.
+    for adapter in all_adapters() {
+        if adapter.config_prefix().is_some()
+            && let Some(dir) = dirs.get(adapter.kind())
+            && let Some(entry) = in_custom_dir(
+                dir,
+                adapter.list_global_configs(dirs.roots(adapter.kind(), home)),
+            )
+        {
+            return Some(entry);
+        }
     }
     None
 }

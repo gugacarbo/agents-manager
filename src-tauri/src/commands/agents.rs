@@ -1,4 +1,4 @@
-use super::{claude_config_dir, codex_home, home, public_configs};
+use super::{claude_config_dir, codex_home, config_dirs, home, public_configs};
 use agents_manager_core::domain::{AgentKind, AgentSummary, ConfigFileEntry};
 use agents_manager_core::error::CoreError;
 
@@ -8,8 +8,7 @@ use agents_manager_core::error::CoreError;
 pub fn list_agents() -> Result<Vec<AgentSummary>, CoreError> {
     Ok(agents_manager_adapters::detect_all_with_config_dirs(
         &home()?,
-        claude_config_dir()?.as_deref(),
-        Some(&codex_home()?),
+        &config_dirs(claude_config_dir()?.as_deref(), Some(&codex_home()?)),
     ))
 }
 
@@ -20,8 +19,7 @@ pub fn list_agent_configs(kind: AgentKind) -> Result<Vec<ConfigFileEntry>, CoreE
         agents_manager_adapters::list_agent_configs_with_config_dirs(
             kind,
             &home()?,
-            claude_config_dir()?.as_deref(),
-            Some(&codex_home()?),
+            &config_dirs(claude_config_dir()?.as_deref(), Some(&codex_home()?)),
         ),
     )
 }

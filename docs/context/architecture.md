@@ -18,8 +18,14 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   preferências (`preferences.rs`), mantendo o núcleo agnóstico a sistema operacional.
 - `crates/adapters` (`agents-manager-adapters`): implementa a trait `AgentAdapter` (`Send + Sync`)
   para **Claude Code**, **Codex** e **Antigravity** (`claude_code.rs`, `codex.rs`,
-  `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem diretórios base por parâmetro
-  (`&Path`) e nunca leem `$HOME` diretamente.
+  `antigravity.rs`), além de `resolve_sync_target`. Adapters recebem os diretórios por parâmetro
+  (`AgentRoots`: home e diretório de configuração opcional; `ConfigDirs` associa cada override ao
+  seu agente) e nunca leem `$HOME` diretamente.
+- `crates/adapters/src/manifest.rs` é a tabela única (agente, escopo, categoria, path relativo,
+  tipo) da descoberta local, dos alvos de sincronização e do script remoto. Path novo entra só ali.
+  A lista de agentes vem de `all_adapters()`; o que é particular de um agente (detecção, diretório
+  substituído pelo override, preferência entre arquivo e fallback) é método do adapter, sem `match`
+  por agente no código compartilhado.
 - Na tela MCPs, desligar um servidor o remove do arquivo do agente. Antes de sair do último agente,
   a definição vai para a biblioteca (`src/features/mcps/mcp-library.ts`), e a lista une arquivos e
   biblioteca. Só "Remover" no escopo Global apaga também a cópia. O estado "desativado" que já
@@ -32,7 +38,7 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
 - `crates/remote` (`agents-manager-remote`): encapsula o registro de ambientes e o transporte
   OpenSSH sem shell (`ssh.rs`), bem como as escritas atômicas restritas a alvos fechados da
   biblioteca e da sincronização (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e
-  `CoreError` de `crates/core`.
+  `CoreError` de `crates/core` e a tabela de paths de `crates/adapters`.
 - `crates/claude-accounts` (`agents-manager-claude-accounts`): implementa o switcher unificado de
   contas, cotas e importação de sessões do Claude Desktop no diretório padrão (`desktop.rs`,
   `snapshots.rs`, `sessions.rs`, `spaces.rs`, `ssh_import.rs`, `source.rs`, `switcher.rs` e
@@ -84,9 +90,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   estritas (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
   `ClearAllForwardings=yes`, `PermitLocalCommand=no`).
 - `crates/remote/src/remote_config.rs` restringe operações a um conjunto fechado de alvos e executa
-  `remote_config.py` com entrada JSON. Escritas da biblioteca e dos alvos de sincronização só
-  ocorrem sobre o digest visto, substituem o arquivo atomicamente sem seguir links simbólicos e não
-  são repetidas automaticamente em perda de confirmação.
+  `remote_config.py` com entrada JSON. O script não mantém paths próprios: o Rust prefixa nele as
+  linhas globais do manifesto (`MANIFEST_JSON`), e sem elas nenhum alvo é resolvido. Escritas da
+  biblioteca e dos alvos de sincronização só ocorrem sobre o digest visto, substituem o arquivo
+  atomicamente sem seguir links simbólicos e não são repetidas automaticamente em perda de
+  confirmação.
 - O editor remoto de arquivo único da
   [SPEC-0005](../specs/0005-editar-configuracoes-globais-de-agentes-via-ssh.md) foi removido
   (depreciado em 2026-12-23, nunca exposto na interface): não há sessões remotas abertas nem tokens

@@ -11,17 +11,6 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-pub(crate) fn build_config_entry(
-    root: &Path,
-    agent: AgentKind,
-    category: ConfigCategory,
-    format: ConfigFormat,
-    relative: &str,
-) -> ConfigFileEntry {
-    let path = root.join(relative);
-    entry_from_path(root, agent, category, format, &path)
-}
-
 /// Builds an entry from the original `PathBuf` (never round-tripped through a
 /// lossy string) for the usable probe, but `exists` additionally requires
 /// the path to be valid UTF-8: a non-round-trippable `path: String` must
@@ -57,24 +46,13 @@ pub(crate) fn build_skill_sync_entry(
     if !is_valid_slug(slug) {
         return None;
     }
-    Some(build_config_entry(
+    Some(entry_from_path(
         root,
         agent,
         ConfigCategory::Skills,
         ConfigFormat::Markdown,
-        &format!("{skills_dir}/{slug}/SKILL.md"),
+        &root.join(format!("{skills_dir}/{slug}/SKILL.md")),
     ))
-}
-
-pub(crate) fn add(
-    entries: &mut Vec<ConfigFileEntry>,
-    home: &Path,
-    agent: AgentKind,
-    category: ConfigCategory,
-    format: ConfigFormat,
-    relative: &str,
-) {
-    entries.push(build_config_entry(home, agent, category, format, relative));
 }
 
 pub(crate) fn add_children(

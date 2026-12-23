@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
+use crate::entries::entry_from_path;
 use agents_manager_core::domain::{AgentDetection, ConfigFormat};
 use std::fs;
 use tempfile::tempdir;
@@ -334,5 +335,34 @@ fn resolve_sync_target_rejects_invalid_slugs() {
             .is_none(),
             "expected None for slug {bad:?}"
         );
+    }
+}
+
+#[test]
+fn manifest_gives_every_adapter_one_sync_destination_per_scope_and_category() {
+    use crate::manifest::{MANIFEST, RowKind, rows};
+    for adapter in all_adapters() {
+        for scope in [ConfigScope::Global, ConfigScope::Project] {
+            for category in [
+                ConfigCategory::Mcps,
+                ConfigCategory::Settings,
+                ConfigCategory::Rules,
+                ConfigCategory::Skills,
+            ] {
+                let synced = rows(adapter.kind(), scope)
+                    .filter(|row| row.category == category && row.sync)
+                    .count();
+                assert_eq!(synced, 1, "{:?} {scope:?} {category:?}", adapter.kind());
+            }
+        }
+    }
+    for pair in MANIFEST.windows(2) {
+        if pair[1].kind == RowKind::FallbackFile {
+            assert_eq!(pair[0].kind, RowKind::File);
+            assert_eq!(
+                (pair[0].agent, pair[0].scope, pair[0].category),
+                (pair[1].agent, pair[1].scope, pair[1].category),
+            );
+        }
     }
 }

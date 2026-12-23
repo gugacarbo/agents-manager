@@ -2,8 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use agents_manager_adapters::{
+    all_adapters,
+    manifest::{RowKind, rows},
+};
 use agents_manager_core::{
-    domain::{AgentKind, ConfigCategory},
+    domain::{AgentKind, ConfigCategory, ConfigScope},
     error::CoreError,
 };
 
@@ -120,9 +124,7 @@ pub(super) fn validate_library_rel_path(rel_path: &str) -> Result<bool, CoreErro
                 return Ok(false);
             }
         }
-        ["settings", agent, filename]
-            if matches!(*agent, "claude-code" | "codex" | "antigravity") =>
-        {
+        ["settings", agent, filename] if is_agent_id(agent) => {
             if let Some(slug) = filename
                 .strip_suffix(".json")
                 .or_else(|| filename.strip_suffix(".toml"))
@@ -169,37 +171,18 @@ pub(super) fn allowed_sync_target_paths(
 ) -> Result<Vec<PathBuf>, CoreError> {
     validate_sync_target_args(category, slug)?;
     let home_path = Path::new(home);
-    let paths = match (agent, category) {
-        (AgentKind::ClaudeCode, ConfigCategory::Mcps) => vec![home_path.join(".claude.json")],
-        (AgentKind::ClaudeCode, ConfigCategory::Settings) => {
-            vec![home_path.join(".claude/settings.json")]
-        }
-        (AgentKind::ClaudeCode, ConfigCategory::Rules) => {
-            vec![home_path.join(".claude/CLAUDE.md")]
-        }
-        (AgentKind::ClaudeCode, ConfigCategory::Skills) => {
-            vec![home_path.join(format!(".claude/skills/{slug}/SKILL.md"))]
-        }
-        (AgentKind::Codex, ConfigCategory::Mcps | ConfigCategory::Settings) => {
-            vec![home_path.join(".codex/config.toml")]
-        }
-        (AgentKind::Codex, ConfigCategory::Rules) => vec![home_path.join(".codex/AGENTS.md")],
-        (AgentKind::Codex, ConfigCategory::Skills) => {
-            vec![home_path.join(format!(".codex/skills/{slug}/SKILL.md"))]
-        }
-        (AgentKind::Antigravity, ConfigCategory::Mcps) => {
-            vec![home_path.join(".gemini/config/mcp_config.json")]
-        }
-        (AgentKind::Antigravity, ConfigCategory::Settings) => vec![
-            home_path.join(".gemini/config/config.json"),
-            home_path.join(".gemini/settings.json"),
-        ],
-        (AgentKind::Antigravity, ConfigCategory::Rules) => {
-            vec![home_path.join(".gemini/GEMINI.md")]
-        }
-        (AgentKind::Antigravity, ConfigCategory::Skills) => {
-            vec![home_path.join(format!(".gemini/config/skills/{slug}/SKILL.md"))]
-        }
-    };
-    Ok(paths)
+    Ok(rows(agent, ConfigScope::Global)
+        .filter(|row| row.category == category && row.is_sync_candidate())
+        .map(|row| match row.kind {
+            RowKind::SkillDir => home_path.join(format!("{}/{slug}/SKILL.md", row.path)),
+            _ => home_path.join(row.path),
+        })
+        .collect())
+}
+
+/// Whether `name` is the wire id of a registered agent.
+fn is_agent_id(name: &str) -> bool {
+    all_adapters()
+        .iter()
+        .any(|adapter| serde_json::json!(adapter.kind()) == name)
 }

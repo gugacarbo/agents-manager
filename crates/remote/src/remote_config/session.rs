@@ -7,6 +7,7 @@ use std::{
     time::Instant,
 };
 
+use agents_manager_adapters::manifest::global_manifest_json;
 use agents_manager_core::{
     domain::{SshEnvironmentDraft, SshErrorKind},
     error::CoreError,
@@ -15,6 +16,13 @@ use serde::Deserialize;
 
 use super::{INCOMPLETE_SKILL, MAX_OUTPUT, SCRIPT, encode_base64, err};
 use crate::ssh::{self, SshTransport};
+
+/// The script with the path table it works from bound ahead of it. A JSON string literal is
+/// also a Python string literal.
+fn script() -> String {
+    let manifest = serde_json::Value::String(global_manifest_json());
+    format!("MANIFEST_JSON = {manifest}\n{SCRIPT}")
+}
 
 #[derive(Deserialize)]
 pub(super) struct Hello {
@@ -65,7 +73,7 @@ impl Session {
         // quoting. Tools are absolute: the session PATH may be minimal.
         let remote = format!(
             "/bin/sh -c '/usr/bin/python3 -u -c \"$(printf %s {} | /usr/bin/base64 -d)\"'",
-            encode_base64(SCRIPT.as_bytes())
+            encode_base64(script().as_bytes())
         );
         let mut command = transport.remote_command(draft, &remote)?;
         let mut child = ssh::spawn_retrying_txtbusy(&mut command).map_err(|e| {

@@ -10,7 +10,7 @@ use agents_manager_core::{
 use serde::Deserialize;
 
 use super::aux::{RawRemoteAuxFile, decode_safe_aux_files, encode_aux_payload, executables};
-use super::codec::{agent_str, category_str, hash};
+use super::codec::hash;
 use super::validation::{allowed_sync_target_paths, validate_sync_target_args};
 use super::{Session, err};
 use crate::ssh::SshTransport;
@@ -107,8 +107,8 @@ pub fn read_remote_sync_target(
     let value = session.request(
         &serde_json::json!({
             "op": "read_sync_target",
-            "agent": agent_str(agent),
-            "category": category_str(category),
+            "agent": agent,
+            "category": category,
             "slug": slug,
         }),
         false,
@@ -144,8 +144,8 @@ pub fn write_remote_sync_target(
     let value = session.request(
         &serde_json::json!({
             "op": "write_sync_target",
-            "agent": agent_str(agent),
-            "category": category_str(category),
+            "agent": agent,
+            "category": category,
             "slug": slug,
             "expected_sha256": expected_sha256,
             "content": content,
