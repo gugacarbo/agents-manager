@@ -1210,7 +1210,7 @@
 			"operationInProgress": "Outra operação de conta do Claude Desktop já está em andamento. Tente novamente em instantes.",
 			"accountNotFound": "Esta conta não está mais salva. Atualize a lista e tente novamente.",
 			"cannotRemoveActiveAccount": "Não é possível remover a conta ativa. Troque para outra conta primeiro.",
-			"profileSnapshotMissing": "O snapshot de login salvo desta conta não existe. Remova a conta e adicione-a novamente.",
+			"profileSnapshotMissing": "A cópia do login salva desta conta não existe. Remova a conta e adicione-a novamente.",
 			"unauthenticated": "Nenhum login válido do Claude Desktop foi encontrado. Entre no Claude Desktop e tente novamente.",
 			"rateLimited": "Limite de requisições da API da Anthropic atingido. Aguarde alguns minutos antes de atualizar.",
 			"apiUnavailable": "A API da Anthropic está indisponível. Verifique sua conexão e tente novamente.",

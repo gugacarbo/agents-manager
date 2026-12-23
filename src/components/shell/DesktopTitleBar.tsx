@@ -120,7 +120,8 @@ export function DesktopTitleBar({
 					className="flex h-full min-w-0 flex-1 items-center gap-2 px-3"
 				>
 					{breadcrumb ? (
-						<div className="pointer-events-none flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+						// Only the links take the pointer: everywhere else still drags.
+						<div className="pointer-events-none flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground [&_a]:pointer-events-auto">
 							{breadcrumb}
 						</div>
 					) : (
