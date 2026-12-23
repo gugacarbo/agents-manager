@@ -312,6 +312,30 @@ describe("structured editing", () => {
 			),
 		);
 	});
+	it("does not offer a restore that would drop unsaved form edits", () => {
+		renderWithQueryClient(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: '{"old":1}',
+					sha256: "old",
+					secretSpans: [],
+				}}
+			/>,
+		);
+		const previous = screen.getByRole("button", { name: "Previous versions" });
+		fireEvent.click(screen.getByRole("button", { name: "Structured" }));
+		expect(previous).toBeEnabled();
+		fireEvent.change(screen.getByLabelText("old"), { target: { value: "2" } });
+		expect(previous).toBeDisabled();
+	});
 	it("blocks structured mode when raw syntax is invalid", () => {
 		renderWithQueryClient(
 			<ConfigEditor
