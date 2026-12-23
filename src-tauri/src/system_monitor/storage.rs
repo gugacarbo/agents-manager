@@ -92,7 +92,7 @@ impl SystemMonitorStorage {
     pub fn open_default() -> Self {
         let path = default_db_path();
         if let Some(ref db_path) = path {
-            match Self::open(db_path) {
+            match super::recovery::open_or_recover(db_path) {
                 Ok(storage) => return storage,
                 Err(err) => {
                     eprintln!("system monitor sqlite open failed ({err}); falling back to memory");

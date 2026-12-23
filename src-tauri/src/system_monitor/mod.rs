@@ -8,6 +8,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 mod linux_sensors;
 pub mod recorder;
+mod recovery;
 pub mod storage;
 
 #[cfg(test)]
