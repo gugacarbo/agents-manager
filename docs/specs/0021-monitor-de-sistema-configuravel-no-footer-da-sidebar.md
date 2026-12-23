@@ -127,6 +127,7 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 | 14  | Um valor de `enabled` existe no `localStorage` de versão anterior                   | Entregá-lo ao backend uma única vez, remover o valor do `localStorage` e preservar um valor já salvo no backend.       |
 | 15  | A gravação do interruptor falha                                                     | Voltar o interruptor ao valor anterior, exibir o erro em `toast` e não alterar a coleta.                               |
 | 16  | O monitor está desligado e o usuário abre `/system-monitor`                         | Exibir o aviso com o botão "Ligar monitor", que liga o monitor e a coleta sem recarregar a página.                     |
+| 17  | O monitor é desligado com ícones de sensor na bandeja (Linux)                       | Remover os ícones de sensor; ao religar, mostrar de novo os mesmos sensores escolhidos, sem alterar a escolha salva.   |
 
 ## Out of scope
 
@@ -147,6 +148,7 @@ energia definidas com o proprietário em 2026-12-15).
 
 ```bash
 cargo test --workspace system_monitor                                          # exit 0 — casos 5–8, 13–15: parsers Linux (/proc, sysfs, statvfs), deltas, sensores ausentes, interruptor persistido e falha de gravação
+cargo test -p agents-manager sensor_icons                                      # exit 0 — caso 17: ícones de sensor ocultos com o monitor desligado
 bun run test:ts -- src/lib/hooks/system-monitor-preferences.test.ts            # exit 0 — casos 1–4: defaults, persistência e reatividade das preferências
 bun run test:ts -- src/lib/hooks/system-monitor-enabled.test.ts                # exit 0 — casos 3, 13–15: carga do backend, migração única, troca, ordem de gravação e reversão na falha
 bun run test:ts -- src/features/system-monitor/SystemMonitorOffNotice.test.tsx # exit 0 — caso 16: aviso com o botão "Ligar monitor"

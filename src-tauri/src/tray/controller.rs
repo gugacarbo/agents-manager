@@ -1,12 +1,16 @@
 //! State behind every tray icon: accounts, preferences and the live items.
 
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
 use super::PrimaryTrayTarget;
 use super::ledger::Ledger;
+#[cfg(target_os = "linux")]
+use crate::system_monitor::recorder::RecorderControl;
 
 #[cfg(unix)]
 pub(super) struct TrayController {
@@ -24,6 +28,9 @@ pub(super) struct TrayController {
     pub(super) extra_bottlenecks: HashMap<String, bool>,
     #[cfg(target_os = "linux")]
     pub(super) monitor_planned: Vec<String>,
+    /// The monitor switch; sensor icons are hidden while it is off.
+    #[cfg(target_os = "linux")]
+    pub(super) monitor_switch: Option<Arc<RecorderControl>>,
     #[cfg(target_os = "linux")]
     pub(super) monitor_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
@@ -68,6 +75,7 @@ impl TrayController {
             extra_handles: Vec::new(),
             extra_bottlenecks: HashMap::new(),
             monitor_planned: Vec::new(),
+            monitor_switch: None,
             monitor_handles: Vec::new(),
             monitor_snapshot: crate::system_monitor::SystemMetricsSnapshot::default(),
             toggle_cb,

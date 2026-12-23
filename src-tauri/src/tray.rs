@@ -100,11 +100,12 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         );
         window_events::track_primary_tray(handle.clone());
         if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
-            *guard = Some(TrayController::new(
-                PrimaryTrayTarget(handle.clone()),
-                toggle_cb,
-                open_main_cb,
-            ));
+            let mut controller =
+                TrayController::new(PrimaryTrayTarget(handle.clone()), toggle_cb, open_main_cb);
+            controller.monitor_switch = app
+                .try_state::<Arc<crate::system_monitor::recorder::RecorderControl>>()
+                .map(|control| Arc::clone(&control));
+            *guard = Some(controller);
         }
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }

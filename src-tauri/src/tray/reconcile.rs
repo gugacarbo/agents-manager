@@ -151,11 +151,15 @@ impl TrayController {
     fn plan_monitor_icons(&mut self, jobs: &mut Vec<Job>) {
         use crate::tray_monitor_icon::{metric_image_key, metric_percent, metric_tooltip};
 
-        let metrics = if self.config.monitor_icons_expanded {
-            self.config.monitor_metric_keys.clone()
-        } else {
-            Vec::new()
-        };
+        let enabled = self
+            .monitor_switch
+            .as_ref()
+            .is_none_or(|control| control.is_enabled());
+        let metrics = sensor_icons(
+            enabled,
+            self.config.monitor_icons_expanded,
+            &self.config.monitor_metric_keys,
+        );
         for metric in std::mem::replace(&mut self.monitor_planned, metrics.clone()) {
             if !metrics.contains(&metric) {
                 self.ledger.forget(&Slot::Monitor(metric));
@@ -189,5 +193,34 @@ impl TrayController {
                 Change::Nothing => {}
             }
         }
+    }
+}
+
+/// The sensor icons to show: the chosen metrics, while the monitor is on and they are expanded.
+#[cfg(target_os = "linux")]
+fn sensor_icons(monitor_on: bool, expanded: bool, chosen: &[String]) -> Vec<String> {
+    if monitor_on && expanded {
+        chosen.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::sensor_icons;
+    use crate::system_monitor::recorder::RecorderControl;
+
+    #[test]
+    fn sensor_icons_hide_while_the_monitor_is_off_and_come_back_when_on() {
+        let chosen = vec!["cpu".to_owned(), "ram".to_owned()];
+        let control = RecorderControl::new(true);
+        let shown = |control: &RecorderControl| sensor_icons(control.is_enabled(), true, &chosen);
+        assert_eq!(shown(&control), chosen);
+        control.set_enabled(false);
+        assert!(shown(&control).is_empty());
+        control.set_enabled(true);
+        assert_eq!(shown(&control), chosen);
+        assert!(sensor_icons(true, false, &chosen).is_empty());
     }
 }
