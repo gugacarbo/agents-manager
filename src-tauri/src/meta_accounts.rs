@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -37,9 +38,12 @@ static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
 static ATTEMPTS_LOCK: Mutex<()> = Mutex::new(());
 
 mod add;
+mod browser;
 mod env;
 mod login;
+mod quota_icon;
 mod refresh;
+use browser::{open_browser, validate_verification_url};
 use env::MetaEnv;
 
 pub(crate) fn add_account(
@@ -48,25 +52,6 @@ pub(crate) fn add_account(
 ) -> Result<MetaAccount, String> {
     let api = HttpMetaApi::new()?;
     add::add_with(&MetaEnv::production(&api)?, name, credential_input)
-}
-
-fn validate_verification_url(url: &str) -> Result<(), String> {
-    let parsed =
-        url::Url::parse(url).map_err(|_| "Meta returned an invalid sign-in address.".to_owned())?;
-    if parsed.scheme() != "https"
-        || parsed.host_str() != Some("auth.meta.com")
-        || parsed.port_or_known_default() != Some(443)
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-    {
-        return Err("Meta returned an invalid sign-in address.".into());
-    }
-    Ok(())
-}
-
-fn open_browser(url: &str) -> Result<(), String> {
-    validate_verification_url(url)?;
-    crate::open_url::open_external_url(url)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -127,6 +112,8 @@ pub struct MetaAccount {
     pub usage: Option<MetaUsageSnapshot>,
     pub stale: bool,
     pub error: Option<String>,
+    #[serde(default)]
+    pub quota_icon: QuotaIconPlan,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -169,6 +156,7 @@ impl From<StoredAccount> for MetaAccount {
             usage: None,
             stale: true,
             error: None,
+            quota_icon: QuotaIconPlan::offline(),
         }
     }
 }
@@ -726,6 +714,7 @@ fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> Met
             result.email = usage.email.clone().or(result.email);
         }
     }
+    result.quota_icon = quota_icon::view_plan(result.usage.as_ref());
     result
 }
 

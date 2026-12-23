@@ -53,6 +53,16 @@ const paygAccount: MetaAccount = {
 	},
 	stale: false,
 	error: null,
+	quotaIcon: {
+		outerPct: 0,
+		outerTone: "offline",
+		outerTrackTone: "offline",
+		innerPct: null,
+		innerTone: "offline",
+		innerTrackTone: "offline",
+		showExclamation: false,
+		offline: true,
+	},
 };
 
 function wrapper({ children }: { children: ReactNode }) {

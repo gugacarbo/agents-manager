@@ -87,6 +87,7 @@ pub(super) fn refresh_with(
             usage: previous.usage.clone(),
             stale,
             error: Some(message),
+            quota_icon: quota_icon::view_plan(previous.usage.as_ref()),
         })
     };
 

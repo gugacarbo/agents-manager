@@ -8,6 +8,7 @@ import {
 	type MetaUsageSnapshot_Serialize,
 } from "@/bindings/tauri";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
 const quotaWindowSchema = z.object({
 	usedPercent: z.number().nullable(),
@@ -34,6 +35,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	stale: z.boolean(),
 	error: z.string().nullable(),
+	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<MetaAccount_Serialize>;
 
 const loginAttemptSchema = z.object({

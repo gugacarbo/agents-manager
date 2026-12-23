@@ -149,3 +149,36 @@ fn mint_response_rejects_incompatible_payload() {
 }
 
 mod flows;
+
+#[test]
+fn quota_icon_follows_the_shared_gauge_rule_for_5h_and_7d() {
+    let window = |used| {
+        Some(MetaQuotaWindow {
+            used_percent: Some(used),
+            window_duration_mins: None,
+            reset_at: None,
+        })
+    };
+    let usage = MetaUsageSnapshot {
+        fetched_at: "2026-12-10T12:00:00Z".to_owned(),
+        email: None,
+        plan: None,
+        subscription_active: true,
+        billing_kind: "subscription".to_owned(),
+        five_hour: window(20.0),
+        weekly: window(98.0),
+    };
+    let thresholds = agents_manager_claude_accounts::quota_icon::QuotaThresholds::default();
+    assert_eq!(
+        quota_icon::from_usage(Some(&usage), true, thresholds),
+        QuotaIconPlan::from_usage(Some(20.0), Some(98.0), true)
+    );
+    assert_eq!(
+        quota_icon::from_usage(Some(&usage), false, thresholds),
+        QuotaIconPlan::from_usage(Some(20.0), Some(98.0), false)
+    );
+    assert_eq!(
+        quota_icon::from_usage(None, true, thresholds),
+        QuotaIconPlan::offline()
+    );
+}

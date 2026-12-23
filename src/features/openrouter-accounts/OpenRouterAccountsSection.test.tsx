@@ -27,6 +27,16 @@ const oauthAccount: OpenRouterAccount = {
 	},
 	lastCheckedAt: "2026-12-15T12:00:00.000Z",
 	error: null,
+	quotaIcon: {
+		outerPct: 0,
+		outerTone: "offline",
+		outerTrackTone: "offline",
+		innerPct: null,
+		innerTone: "offline",
+		innerTrackTone: "offline",
+		showExclamation: false,
+		offline: true,
+	},
 };
 
 const apiKeyAccount: OpenRouterAccount = {
@@ -36,6 +46,16 @@ const apiKeyAccount: OpenRouterAccount = {
 	usage: null,
 	lastCheckedAt: null,
 	error: "Usage endpoint returned 401.",
+	quotaIcon: {
+		outerPct: 0,
+		outerTone: "offline",
+		outerTrackTone: "offline",
+		innerPct: null,
+		innerTone: "offline",
+		innerTrackTone: "offline",
+		showExclamation: false,
+		offline: true,
+	},
 };
 
 function makeState(

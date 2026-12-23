@@ -652,6 +652,7 @@ export type MetaAccount_Deserialize = {
 	usage?: MetaUsageSnapshot_Deserialize | null,
 	stale: boolean,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type MetaAccount_Serialize = {
@@ -663,6 +664,7 @@ export type MetaAccount_Serialize = {
 	usage: MetaUsageSnapshot_Serialize | null,
 	stale: boolean,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type MetaCredentialInput = MetaCredentialInput_Serialize | MetaCredentialInput_Deserialize;
@@ -742,6 +744,7 @@ export type OpenRouterAccount_Deserialize = {
 	usage?: OpenRouterUsage_Deserialize | null,
 	lastCheckedAt?: string | null,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type OpenRouterAccount_Serialize = {
@@ -751,6 +754,7 @@ export type OpenRouterAccount_Serialize = {
 	usage: OpenRouterUsage_Serialize | null,
 	lastCheckedAt: string | null,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type OpenRouterCredentialSource = "api_key" | "oauth";
