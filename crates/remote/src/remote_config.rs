@@ -281,7 +281,8 @@ struct RemoteFile {
 }
 struct Session {
     child: Child,
-    input: ChildStdin,
+    /// Lent to a writer thread while a request is uploaded.
+    input: Option<ChildStdin>,
     output: Receiver<Vec<u8>>,
     deadline: Instant,
     timeout: std::time::Duration,
@@ -395,7 +396,7 @@ impl Session {
         }
         Ok(Self {
             child,
-            input,
+            input: Some(input),
             output: rx,
             deadline,
             timeout: transport.operation_timeout(),
@@ -418,12 +419,7 @@ impl Session {
         }
         let mut bytes = serde_json::to_vec(request)?;
         bytes.push(b'\n');
-        if self
-            .input
-            .write_all(&bytes)
-            .and_then(|_| self.input.flush())
-            .is_err()
-        {
+        if !self.upload(bytes) {
             return Err(if write {
                 CoreError::RemoteUnconfirmed
             } else {
@@ -473,6 +469,28 @@ impl Session {
             });
         }
         Ok(value)
+    }
+    /// A pipe write has no timeout of its own, so it runs on a thread; on
+    /// expiry the client is killed, which also releases that thread.
+    fn upload(&mut self, bytes: Vec<u8>) -> bool {
+        let Some(mut input) = self.input.take() else {
+            return false;
+        };
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            let written = input.write_all(&bytes).and_then(|()| input.flush());
+            let _ = done.send((input, written));
+        });
+        match finished.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
+            Ok((input, Ok(()))) => {
+                self.input = Some(input);
+                true
+            }
+            _ => {
+                ssh::terminate(&mut self.child);
+                false
+            }
+        }
     }
     fn read(&mut self, id: RemoteConfigId) -> Result<RemoteFile, CoreError> {
         let value = self.request(&serde_json::json!({"op":"read","id":key(id)}), false)?;
