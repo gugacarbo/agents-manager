@@ -231,7 +231,7 @@ pub(crate) fn refresh_account_forced(
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     let api = HttpMetaApi::new()?;
     let env = MetaEnv::production(&api)?;
-    crate::secret_store::for_user(|| remove_with(&env, account_id))?;
+    remove_with(&env, account_id)?;
     if let Ok(mut cache) = session_cache().lock() {
         cache.remove(account_id);
     }

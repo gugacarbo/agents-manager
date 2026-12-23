@@ -99,3 +99,37 @@ fn a_manifest_written_by_an_older_release_is_still_listed() {
     assert_eq!(versions[0].id, "old-file");
     assert_eq!(versions[0].created_at, "2026-01-02T03:04:05+00:00");
 }
+
+/// A destination backed up before it became a link to the source held its own
+/// content: it is not a version of the item, nor of another linked destination.
+#[cfg(unix)]
+#[test]
+fn what_a_destination_held_before_being_linked_stays_its_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let id = save(dir, None, "shared");
+    let source = library::list_items(dir).unwrap().remove(0).source_path;
+    let (first, second) = (dir.join("first.md"), dir.join("second.md"));
+    for link in [&first, &second] {
+        std::os::unix::fs::symlink(&source, link).unwrap();
+    }
+    let backups = dir.join("backups");
+    fs::create_dir_all(&backups).unwrap();
+    fs::write(backups.join("own"), "first's own text").unwrap();
+    let manifest = serde_json::json!([{
+        "file": "own",
+        "originalPath": first,
+        "createdAt": "2026-01-02T03:04:05+00:00",
+    }]);
+    fs::write(backups.join("manifest.json"), manifest.to_string()).unwrap();
+
+    assert!(
+        library::list_item_versions(dir, dir, &id)
+            .unwrap()
+            .is_empty()
+    );
+    let dirs = [backups];
+    let listed = |path: &Path| agents_manager_core::backups::list(&dirs, path.to_str().unwrap());
+    assert!(listed(&second).is_empty());
+    assert_eq!(listed(&first).len(), 1);
+}

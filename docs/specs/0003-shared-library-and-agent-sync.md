@@ -39,7 +39,7 @@ TOML** em MCPs e Settings e alerta explícito contra promoção inadvertida de s
 7. Na biblioteca local, **Versões anteriores** de um item lista o conteúdo substituído por
    salvamentos anteriores, mostra o diff contra o atual com segredos mascarados e, após confirmação,
    restaura a versão pelo mesmo caminho de salvamento (a atual vira backup). Em Skills, cobre o
-   `SKILL.md`.
+   `SKILL.md`. O que um destino continha antes de virar link para a biblioteca não é versão do item.
 
 ## Contract
 

@@ -135,8 +135,9 @@ export function useLibrarySync({
 
 	/** Undefined when the item cannot be read, so it can still be deleted. */
 	async function shownContent(itemId: string) {
-		if (current) return current.content;
+		// Content cached from before the file vanished would refuse every delete.
 		if (item.sourceMissing) return undefined;
+		if (current) return current.content;
 		try {
 			return (await library.read(itemId)).content;
 		} catch {
