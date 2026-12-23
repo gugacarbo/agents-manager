@@ -524,7 +524,7 @@ def discard_tree(parent_fd, aside, token):
 def mirror_dir_modes(new_fd, old_fd, inherited):
     """Gives each rebuilt directory the mode of the one it replaces; a directory
     with no counterpart takes its parent's."""
-    mode = inherited if old_fd is None else stat.S_IMODE(os.fstat(old_fd).st_mode) | 0o700
+    mode = inherited if old_fd is None else stat.S_IMODE(os.fstat(old_fd).st_mode)
     for name in os.listdir(new_fd):
         if not stat.S_ISDIR(os.lstat(name, dir_fd=new_fd).st_mode):
             continue
@@ -621,7 +621,7 @@ def write_new_file_at(dir_fd, name, data, mode):
         os.close(fd)
 
 
-def replace_skill_tree(skills_fd, name, content, validated_aux):
+def replace_skill_tree(skills_fd, name, content, validated_aux, still_expected):
     """Builds the new tree beside the old one and swaps them by rename, so a
     failure at any point leaves the previous tree in place."""
     sweep_orphans(skills_fd)
@@ -636,6 +636,10 @@ def replace_skill_tree(skills_fd, name, content, validated_aux):
         before = None
         if old_fd is not None:
             before = tree_digest(skills_fd, name)
+            # After `before`: a change up to here fails this check, a later one
+            # no longer matches `before` once the tree is moved aside.
+            if not still_expected(old_fd):
+                raise ConflictError()
         os.mkdir(staged, 0o755 if old_fd is None else 0o700, dir_fd=skills_fd)
         stage_fd = None
         try:
@@ -1045,7 +1049,8 @@ def library_source_write(root_path, rel_path, content, aux_files=None, expected_
         if whole_tree:
             skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2])
             try:
-                replace_skill_tree(skills_fd, rel_parts[-2], data, validated_aux)
+                replace_skill_tree(skills_fd, rel_parts[-2], data, validated_aux,
+                                   lambda fd: not refused(fd))
             except ConflictError:
                 return {"error": "conflict"}
             finally:
@@ -1074,6 +1079,10 @@ def remove_dir_tree_at(parent_fd, name):
         raise ValueError('unsupported')
     dir_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
     try:
+        # A preserved read-only mode must not keep a discarded tree around.
+        mode = stat.S_IMODE(os.fstat(dir_fd).st_mode)
+        if mode & 0o700 != 0o700:
+            os.fchmod(dir_fd, mode | 0o700)
         for entry in os.listdir(dir_fd):
             st = os.lstat(entry, dir_fd=dir_fd)
             if stat.S_ISLNK(st.st_mode):
@@ -1334,7 +1343,9 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
         if category == 'skills':
             skills_fd = open_dir_chain_abs(home, parts[:-2])
             try:
-                replace_skill_tree(skills_fd, parts[-2], data, validated_aux)
+                replace_skill_tree(
+                    skills_fd, parts[-2], data, validated_aux,
+                    lambda fd: not check_sync_target_conflict(fd, parts[-1], category, expected_sha256))
             except ConflictError:
                 return {"error": "conflict"}
             finally:

@@ -72,19 +72,25 @@ pub async fn delete_library_item(
                     )
                 });
                 ssh_write::backup_before_delete(&data_dir()?.join("backups"), &env.id, &entry)?;
-                delete_remote_library_item(
+                let deleted = delete_remote_library_item(
                     &transport,
                     &draft,
                     &remote_path,
                     &entry.rel_path,
                     &expected,
                     expected_tree.as_deref(),
-                )?;
+                );
+                // Already gone on the host: the local links still have to go,
+                // and the caller is told nothing was deleted.
+                if !matches!(deleted, Ok(()) | Err(CoreError::NotFound { .. })) {
+                    return deleted;
+                }
                 forget_seen(&env.id, &remote_path, &item_id);
                 let _guard = registry_lock()?;
                 agents_manager_core::library::clear_item_links_for_ssh(
                     &state_dir, &item_id, &env.id,
-                )
+                )?;
+                deleted
             }
         }
     })

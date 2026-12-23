@@ -20,6 +20,14 @@ fn symlinks_on_the_way_are_refused() {
     fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
     symlink(&target, skill.join("run.sh")).unwrap();
     symlink(&outside, skill.join("bin")).unwrap();
+    let inside = skill.join("own.sh");
+    fs::write(&inside, "x").unwrap();
+    fs::set_permissions(&inside, fs::Permissions::from_mode(0o600)).unwrap();
+    mark_executable(&skill, &["own.sh".to_owned()]).unwrap();
+    assert_eq!(
+        fs::metadata(&inside).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
 
     for relative in ["run.sh", "bin/run.sh"] {
         assert!(mark_executable(&skill, &[relative.to_owned()]).is_err());

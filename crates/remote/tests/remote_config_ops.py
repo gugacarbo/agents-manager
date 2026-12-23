@@ -340,14 +340,14 @@ class RemoteWriteSafety(Base):
     def test_replace_keeps_directory_modes(self):
         put(os.path.join(self.target, "SKILL.md"), b"old")
         put(os.path.join(self.target, "private", "a"), b"1")
-        os.chmod(os.path.join(self.target, "private"), 0o700)
-        os.chmod(self.target, 0o700)
+        os.chmod(os.path.join(self.target, "private"), 0o500)
+        os.chmod(self.target, 0o750)
         current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
         rc.write_sync_target("claude-code", "skills", "foo", current, "new",
                              [aux("private/a", b"2"), aux("added/b", b"3")])
-        for name in ("", "private", "added"):
-            mode = os.stat(os.path.join(self.target, name)).st_mode & 0o777
-            self.assertEqual(mode, 0o700, name)
+        modes = {name: os.stat(os.path.join(self.target, name)).st_mode & 0o777
+                 for name in ("", "private", "added")}
+        self.assertEqual(modes, {"": 0o750, "private": 0o500, "added": 0o750})
 
     def test_change_made_while_staging_is_a_conflict(self):
         put(os.path.join(self.target, "SKILL.md"), b"old")
@@ -364,6 +364,35 @@ class RemoteWriteSafety(Base):
         self.assertEqual(result, {"error": "conflict"})
         self.assertEqual(tree(self.target), {"SKILL.md": b"old", "theirs": b"keep"})
         self.assertEqual(os.listdir(os.path.dirname(self.target)), ["foo"])
+
+    def test_change_made_after_the_caller_checked_is_a_conflict(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+
+        def concurrent(real):
+            def sweep(fd):
+                put(os.path.join(self.target, "theirs"), b"keep")
+                return real(fd)
+            return sweep
+
+        self.patched("sweep_orphans", concurrent)
+        result = rc.write_sync_target("claude-code", "skills", "foo", current, "new", [])
+        self.assertEqual(result, {"error": "conflict"})
+        self.assertEqual(tree(self.target), {"SKILL.md": b"old", "theirs": b"keep"})
+
+    def test_change_made_while_deleting_is_a_conflict(self):
+        seen = self.library_skill()
+
+        def concurrent(real):
+            def digest_after_change(parent_fd, name):
+                put(os.path.join(os.path.dirname(self.skill), name, "theirs"), b"keep")
+                return real(parent_fd, name)
+            return digest_after_change
+
+        self.patched("tree_digest", concurrent)
+        result = rc.library_source_delete(self.lib, "skills/foo/SKILL.md", digest(b"old"), seen)
+        self.assertEqual(result, {"error": "conflict"})
+        self.assertEqual(read(os.path.join(self.skill, "theirs")), b"keep")
 
     def test_empty_directories_do_not_change_the_fingerprint(self):
         put(os.path.join(self.target, "SKILL.md"), b"old")
