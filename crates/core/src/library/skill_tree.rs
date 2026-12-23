@@ -108,6 +108,18 @@ pub fn skill_payload_fingerprint(content: &str, aux_files: &[ImportSkillFile]) -
     format!("{:x}", hasher.finalize())
 }
 
+/// Whether anything but directories lives under `dir`. Empty directories are
+/// never transferred, so fingerprints leave them out.
+fn holds_files(dir: &Path) -> Result<bool, CoreError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() || holds_files(&entry.path())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn fingerprint_path(
     path: &Path,
     hasher: &mut Sha256,
@@ -122,6 +134,9 @@ pub(super) fn fingerprint_path(
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             let name = entry.file_name();
+            if entry.file_type()?.is_dir() && !holds_files(&entry.path())? {
+                continue;
+            }
             hasher.update(name.to_string_lossy().as_bytes());
             // Uniform policy (mirrors snapshot_skill_dir): a root SKILL.md
             // symlink resolving to a regular file is read by leaf bytes;
@@ -236,8 +251,11 @@ pub(super) fn snapshot_skill_dir(
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
-            hasher.update(name.as_bytes());
             let ty = entry.file_type()?;
+            if ty.is_dir() && !holds_files(&entry.path())? {
+                continue;
+            }
+            hasher.update(name.as_bytes());
             if ty.is_symlink() {
                 // A symlinked root SKILL.md resolving to a file is valid.
                 if !(is_root
