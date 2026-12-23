@@ -1230,6 +1230,12 @@
 		}
 	},
 	"systemMonitor": {
+		"saveError": "Could not save the system monitor setting. It was switched back.",
+		"off": {
+			"title": "The system monitor is off",
+			"description": "Nothing is recorded while it is off. Saved history is kept.",
+			"turnOn": "Turn on monitor"
+		},
 		"title": "System monitor",
 		"configure": "Configure system monitor",
 		"enabled": "Show in sidebar",

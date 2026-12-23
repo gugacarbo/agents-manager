@@ -1,4 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
+import {
+	getSystemMonitorEnabled,
+	migrateSystemMonitorEnabled,
+	saveSystemMonitorEnabled,
+} from "@/lib/ipc/system-monitor";
 
 export type SystemMonitorMetricKey =
 	| "cpu"
@@ -50,7 +57,17 @@ export const DEFAULT_SYSTEM_MONITOR_PREFERENCES: SystemMonitorPreferences = {
 const STORAGE_KEY = "agents-manager-system-monitor-preferences";
 const EVENT_NAME = "system-monitor-preferences-change";
 
+/**
+ * The on/off switch lives in the backend, so the recorder knows it before any window opens.
+ * This is the last value the backend reported or accepted.
+ */
+let backendEnabled = DEFAULT_SYSTEM_MONITOR_PREFERENCES.enabled;
+let hydration: Promise<void> | undefined;
+/** Saves run one after another, so the last switch made is the one the backend keeps. */
+let enabledSaves: Promise<void> = Promise.resolve();
+
 let cachedRaw: string | null | undefined;
+let cachedEnabled = backendEnabled;
 let cachedSnapshot: SystemMonitorPreferences =
 	DEFAULT_SYSTEM_MONITOR_PREFERENCES;
 
@@ -65,6 +82,36 @@ function isSystemMonitorIntervalMs(
 		typeof value === "number" &&
 		(SYSTEM_MONITOR_INTERVALS as readonly number[]).includes(value)
 	);
+}
+
+/** Reads the `enabled` flag kept in localStorage by earlier versions, if it is a valid one. */
+function readLegacyEnabled(raw: string | null): boolean | undefined {
+	if (raw === null) {
+		return undefined;
+	}
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!isPlainRecord(parsed) || typeof parsed.enabled !== "boolean") {
+			return undefined;
+		}
+		return parsed.enabled;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Removes the legacy `enabled` flag once it has been handed to the backend. */
+function dropLegacyEnabled(raw: string): void {
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!isPlainRecord(parsed)) {
+			return;
+		}
+		const { enabled: _legacy, ...rest } = parsed;
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+	} catch {
+		/* Leaving the old value in place is harmless: the backend value wins. */
+	}
 }
 
 function parsePreferences(raw: string | null): SystemMonitorPreferences {
@@ -114,16 +161,25 @@ function readRawStorage(): string | null {
 
 function getSnapshot(): SystemMonitorPreferences {
 	const raw = readRawStorage();
-	if (raw === cachedRaw) {
+	if (raw === cachedRaw && backendEnabled === cachedEnabled) {
 		return cachedSnapshot;
 	}
 	cachedRaw = raw;
-	cachedSnapshot = parsePreferences(raw);
+	cachedEnabled = backendEnabled;
+	cachedSnapshot = { ...parsePreferences(raw), enabled: backendEnabled };
 	return cachedSnapshot;
 }
 
+function notifySubscribers(): void {
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new Event(EVENT_NAME));
+	}
+}
+
+/** Stores the appearance preferences. The on/off switch is not stored here. */
 function writePreferences(next: SystemMonitorPreferences): void {
-	const serialized = JSON.stringify(next);
+	const { enabled: _enabled, ...stored } = next;
+	const serialized = JSON.stringify(stored);
 	try {
 		localStorage.setItem(STORAGE_KEY, serialized);
 		cachedRaw = serialized;
@@ -131,9 +187,42 @@ function writePreferences(next: SystemMonitorPreferences): void {
 	} catch {
 		/* Ignore storage failures in restricted or non-persistent environments. */
 	}
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(new Event(EVENT_NAME));
+	notifySubscribers();
+}
+
+function setBackendEnabled(enabled: boolean): void {
+	if (backendEnabled === enabled) {
+		return;
 	}
+	backendEnabled = enabled;
+	notifySubscribers();
+}
+
+async function loadBackendEnabled(): Promise<void> {
+	const raw = readRawStorage();
+	const legacy = readLegacyEnabled(raw);
+	if (legacy === undefined) {
+		setBackendEnabled(await getSystemMonitorEnabled());
+		return;
+	}
+	setBackendEnabled(await migrateSystemMonitorEnabled(legacy));
+	if (raw !== null) {
+		dropLegacyEnabled(raw);
+	}
+}
+
+/**
+ * Loads the on/off switch from the backend once. A value that earlier versions kept in
+ * localStorage is handed to the backend first; a value saved there already is never overridden.
+ */
+export function hydrateSystemMonitorEnabled(): Promise<void> {
+	if (!hydration) {
+		hydration = loadBackendEnabled().catch((err: unknown) => {
+			hydration = undefined;
+			throw err;
+		});
+	}
+	return hydration;
 }
 
 function subscribe(callback: () => void): () => void {
@@ -155,6 +244,11 @@ function subscribe(callback: () => void): () => void {
 
 /** Subscribes to persisted system monitor preferences in localStorage. */
 export function useSystemMonitorPreferences(): SystemMonitorPreferences {
+	useEffect(() => {
+		hydrateSystemMonitorEnabled().catch(() => {
+			/* The default stays in use until the backend can be read. */
+		});
+	}, []);
 	return useSyncExternalStore(
 		subscribe,
 		getSnapshot,
@@ -162,13 +256,26 @@ export function useSystemMonitorPreferences(): SystemMonitorPreferences {
 	);
 }
 
-/** Enables or disables the sidebar system monitor widget and polling. */
+/**
+ * Enables or disables background collection and the sidebar widget. The switch changes at once;
+ * if saving it fails, it goes back to its previous value and the error is shown.
+ */
 export function setSystemMonitorEnabled(enabled: boolean): void {
-	const current = getSnapshot();
-	writePreferences({
-		...current,
-		enabled,
-	});
+	const previous = backendEnabled;
+	setBackendEnabled(enabled);
+	enabledSaves = enabledSaves
+		.then(() => saveSystemMonitorEnabled(enabled))
+		.then(
+			() => undefined,
+			(err: unknown) => {
+				if (backendEnabled === enabled) {
+					setBackendEnabled(previous);
+				}
+				toast.error(i18n.t("systemMonitor.saveError"), {
+					description: err instanceof Error ? err.message : String(err),
+				});
+			},
+		);
 }
 
 /** Collapses or expands the sidebar monitor block (icon-and-bar compact mode). */
