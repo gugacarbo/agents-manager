@@ -349,7 +349,7 @@
     "path": "docs/specs/0005-editar-configuracoes-globais-de-agentes-via-ssh.md",
     "layer": "specs",
     "title": "Editar configurações globais de agentes via SSH",
-    "status": "accepted",
+    "status": "deprecated",
     "builds-on": [
       "ADR-0004",
       "ADR-0005",

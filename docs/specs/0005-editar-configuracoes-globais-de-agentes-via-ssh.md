@@ -1,11 +1,16 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-11-27
 builds-on: [ADR-0004, ADR-0005, ADR-0006, ADR-0007, SPEC-0004]
 implemented-by: []
 ---
 
 # Editar configurações globais de agentes via SSH
+
+> Depreciada em 2026-12-23: a interface nunca expôs o editor remoto, e nenhuma rota leva até ele.
+> Por decisão do dono do produto, o editor de arquivo único foi removido. A leitura, a importação
+> por SSH da [SPEC-0004](0004-cadastrar-e-inspecionar-ambientes-ssh.md) e a biblioteca seguem
+> válidas.
 
 ## Goal
 
