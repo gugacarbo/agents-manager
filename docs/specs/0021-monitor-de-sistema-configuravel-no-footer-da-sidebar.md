@@ -75,11 +75,14 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
 
 ### Preferências e apresentação na UI
 
-- O interruptor geral do System Monitor (`enabled`) é guardado no backend, na tabela `meta` do
-  `system-monitor.db` (chave `monitor_enabled`, `1` ou `0`), porque o gravador de `SPEC-0022`
-  precisa conhecê-lo antes de qualquer janela abrir. O backend expõe `get_system_monitor_enabled`,
-  `set_system_monitor_enabled` e `migrate_system_monitor_enabled`, todos em
-  `src-tauri/src/commands/system_monitor.rs`. Padrão em instalação nova: ligado.
+- O interruptor geral do System Monitor (`enabled`) é guardado no backend, no `preferences.json` do
+  app (chave `systemMonitorEnabled`, `true` ou `false`), porque o gravador de `SPEC-0022` precisa
+  conhecê-lo antes de qualquer janela abrir. Não fica no banco de histórico: assim, um histórico
+  danificado, movido para o lado ou em memória não liga a coleta de novo. `set_app_preferences`
+  preserva essa chave e os campos desconhecidos do arquivo ao salvar as demais preferências. O
+  backend expõe `get_system_monitor_enabled`, `set_system_monitor_enabled` e
+  `migrate_system_monitor_enabled`, todos em `src-tauri/src/commands/system_monitor.rs`. Padrão em
+  instalação nova: ligado.
 - A troca grava primeiro no backend e só então altera o gravador. Se a gravação falhar, o
   interruptor volta ao valor anterior e um `toast` de erro é exibido.
 - Na primeira carga da UI, um valor `enabled` que versões anteriores deixaram no `localStorage` é

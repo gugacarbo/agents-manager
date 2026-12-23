@@ -51,13 +51,14 @@ e ação para limpar o histórico.
   banco) enquanto o processo desktop estiver ativo **e o interruptor do monitor estiver ligado**
   (`src-tauri/src/system_monitor/recorder.rs`). Executa expurgo de amostras anteriores a
   `now - retention_days` periodicamente e na inicialização, inclusive com o monitor desligado.
-- O interruptor (`monitor_enabled`, na tabela `meta`, padrão ligado) é lido na inicialização, antes
-  de qualquer janela abrir, e é a única fonte de verdade para o gravador
-  (`src-tauri/src/system_monitor/switch.rs`). Desligar interrompe o ciclo em curso no mesmo instante
-  (sem esperar o intervalo); ligar retoma a amostragem imediatamente, primeiro preparando os deltas
-  de CPU, rede e disco, de modo que a primeira linha gravada cubra um intervalo completo. O período
-  desligado aparece como lacuna no gráfico (`insertGapPoints`), nunca como linha. O histórico
-  gravado é mantido.
+- O interruptor (`systemMonitorEnabled` em `preferences.json`, padrão ligado) é lido na
+  inicialização, antes de qualquer janela abrir, e é a única fonte de verdade para o gravador
+  (`src-tauri/src/system_monitor/switch.rs`, `src-tauri/src/preferences_file.rs`). A escrita é
+  atômica e mescla os campos existentes do arquivo, então salvar outras preferências não o perde.
+  Desligar interrompe o ciclo em curso no mesmo instante (sem esperar o intervalo); ligar retoma a
+  amostragem imediatamente, primeiro preparando os deltas de CPU, rede e disco, de modo que a
+  primeira linha gravada cubra um intervalo completo. O período desligado aparece como lacuna no
+  gráfico (`insertGapPoints`), nunca como linha. O histórico gravado é mantido.
 - Enquanto o interruptor está desligado, o ícone de monitor da bandeja recebe um snapshot vazio e
   mostra "sem leitura" em vez de congelar no último valor. Ele não dispara amostragem própria; as
   leituras ao vivo usadas pelo ícone não reiniciam o gravador. O comando `get_system_metrics` também
@@ -89,8 +90,9 @@ e ação para limpar o histórico.
 - Comandos IPC tipados (`#[tauri::command]` + `#[specta::specta]`) expostos via `tauri-specta` e
   encapsulados em `src/lib/ipc/system-monitor.ts` com validação `zod`:
   - `get_system_monitor_enabled() -> bool`: retorna o interruptor atual do gravador.
-  - `set_system_monitor_enabled(enabled: bool) -> bool`: grava `monitor_enabled` primeiro e só então
-    altera o gravador. Se a gravação falhar, retorna erro e o gravador permanece no estado anterior.
+  - `set_system_monitor_enabled(enabled: bool) -> bool`: grava `systemMonitorEnabled` primeiro e só
+    então altera o gravador. Se a gravação falhar, retorna erro e o gravador permanece no estado
+    anterior.
   - `migrate_system_monitor_enabled(enabled: bool) -> bool`: grava o valor legado somente se não
     houver valor salvo, e retorna o valor em vigor.
   - `get_system_metrics_history(range_secs: u32, max_points: u32) -> SystemMetricsHistoryResponse`:
@@ -162,6 +164,7 @@ e ação para limpar o histórico.
 | 17  | O relógio de parede está adiantado na inicialização (ex.: 8 dias)                  | Expurgar pela referência salva mais o uptime decorrido, preservando o histórico recente.                                             |
 | 18  | O arquivo do histórico está danificado na abertura ou durante o uso                | Mover o arquivo para `.corrupt-<ms>`, começar um histórico novo e manter `persistent: true` quando o arquivo novo for criado.        |
 | 19  | O banco está bloqueado, ocupado ou o disco está cheio                              | Não mover o arquivo; registrar sem persistência (`persistent: false`) e mostrar o aviso em `/system-monitor`.                        |
+| 20  | O monitor está desligado e o histórico é movido para o lado ou fica em memória     | Reiniciar mantendo o monitor desligado, porque o interruptor vem de `preferences.json`, não do banco.                                |
 | 16  | Gravar o interruptor do monitor falha                                              | Manter o gravador no estado anterior e devolver erro, sem interromper nem iniciar a coleta.                                          |
 
 ## Out of scope
