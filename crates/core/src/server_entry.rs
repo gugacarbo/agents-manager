@@ -11,7 +11,7 @@ pub(crate) fn is_unchanged(
     agent: Option<AgentKind>,
     toml: bool,
 ) -> bool {
-    let url = entry.get("url").and_then(Value::as_str);
+    let url = entry_url(entry);
     let http = matches!(server.transport, McpTransport::Http);
     if url.is_some() != http || url != server.url.as_deref() {
         return false;
@@ -52,6 +52,35 @@ pub(crate) fn is_unchanged(
         && enabled == server.enabled
 }
 
+fn entry_url(entry: &Map<String, Value>) -> Option<&str> {
+    entry
+        .get("url")
+        .or_else(|| entry.get("serverUrl"))
+        .and_then(Value::as_str)
+}
+
+/// Antigravity spells the address `serverUrl`; an editor that does not read it
+/// reports such a server as a command-less stdio one, which must stay HTTP.
+pub(crate) fn adopt_server_urls(
+    servers: &[McpServerConfig],
+    existing: Option<&Value>,
+) -> Vec<McpServerConfig> {
+    let mut servers = servers.to_vec();
+    for server in &mut servers {
+        let blank = server.command.as_deref().is_none_or(str::is_empty) && server.url.is_none();
+        let url = existing
+            .and_then(|all| all.get(&server.name))
+            .and_then(|entry| entry.get("serverUrl"))
+            .and_then(Value::as_str);
+        if blank && let Some(url) = url {
+            server.transport = McpTransport::Http;
+            server.url = Some(url.to_owned());
+            server.command = None;
+        }
+    }
+    servers
+}
+
 /// Keys that belong to the other transport and that the agent may refuse.
 pub(crate) fn stale_keys(server: &McpServerConfig, toml: bool) -> Vec<&'static str> {
     match server.transport {
@@ -65,6 +94,7 @@ pub(crate) fn stale_keys(server: &McpServerConfig, toml: bool) -> Vec<&'static s
         }
         McpTransport::Stdio => vec![
             "url",
+            "serverUrl",
             "headers",
             "http_headers",
             "env_http_headers",
@@ -94,7 +124,12 @@ pub(crate) fn patch(
         }
         McpTransport::Http => {
             if let Some(url) = &server.url {
-                map.insert("url".into(), Value::String(url.clone()));
+                let key = if existing.contains_key("serverUrl") && !existing.contains_key("url") {
+                    "serverUrl"
+                } else {
+                    "url"
+                };
+                map.insert(key.into(), Value::String(url.clone()));
             }
         }
     }

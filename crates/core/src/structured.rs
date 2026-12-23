@@ -104,7 +104,7 @@ fn detect_indent(content: &str) -> String {
     }
     "  ".to_owned()
 }
-fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
+pub(crate) fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
     let indent = detect_indent(content);
     let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
     let mut out = Vec::new();
@@ -166,7 +166,8 @@ pub(crate) fn json_content(
         }
     }
     if let Some(servers) = &request.mcp_servers {
-        validate_servers(servers)?;
+        let servers = server_entry::adopt_server_urls(servers, doc.get("mcpServers"));
+        validate_servers(&servers)?;
         let root = doc
             .as_object_mut()
             .ok_or_else(|| invalid("JSON root must be an object"))?;
@@ -179,7 +180,7 @@ pub(crate) fn json_content(
         // (covers removal and rename, which is delete-old + add-new).
         let retain: HashSet<&str> = servers.iter().map(|s| s.name.as_str()).collect();
         server_map.retain(|name, _| retain.contains(name.as_str()));
-        for server in servers {
+        for server in &servers {
             let existing = server_map
                 .entry(server.name.clone())
                 .or_insert_with(|| Value::Object(Map::new()));
@@ -255,7 +256,10 @@ fn json_item(value: &Value) -> Result<Item, CoreError> {
         )),
     }
 }
-fn merge_toml_like(table: &mut dyn TableLike, patch: &Map<String, Value>) -> Result<(), CoreError> {
+pub(crate) fn merge_toml_like(
+    table: &mut dyn TableLike,
+    patch: &Map<String, Value>,
+) -> Result<(), CoreError> {
     for (key, v) in patch {
         // `null` is written via `json_item`, which rejects it for TOML with
         // a clear error; deletion is explicit via `settings_remove`.

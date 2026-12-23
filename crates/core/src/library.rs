@@ -1,4 +1,4 @@
-use crate::{config::detect_secrets, domain::*, error::CoreError, structured};
+use crate::{config::detect_secrets, domain::*, error::CoreError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -7,6 +7,10 @@ use std::{
     io::Write,
     path::{Component, Path, PathBuf},
 };
+
+mod mcp_translate;
+mod proposed;
+pub use proposed::compute_proposed_content;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1307,53 +1311,6 @@ fn resolve_sync_strategy(category: ConfigCategory, copy: bool, is_ssh: bool) -> 
                 SyncStrategy::Symlink
             }
         }
-    }
-}
-pub fn compute_proposed_content(
-    category: ConfigCategory,
-    source_content: &str,
-    format: ConfigFormat,
-    target_path: &str,
-    current_content: Option<&str>,
-) -> Result<String, CoreError> {
-    if !matches!(category, ConfigCategory::Mcps | ConfigCategory::Settings) {
-        return Ok(source_content.to_owned());
-    }
-    let mut patch: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(source_content).map_err(|e| CoreError::SyntaxError {
-            message: format!("Library item: {e}"),
-        })?;
-    if category == ConfigCategory::Mcps
-        && format == ConfigFormat::Toml
-        && let Some(servers) = patch.remove("mcpServers")
-    {
-        patch.insert("mcp_servers".into(), servers);
-    }
-    let req = StructuredSaveRequest {
-        path: target_path.to_owned(),
-        expected_sha256: String::new(),
-        mcp_servers: None,
-        settings_patch: Some(patch),
-        settings_remove: Vec::new(),
-        force_overwrite: None,
-    };
-    let annotate_syntax = |err: CoreError| match err {
-        CoreError::SyntaxError { message } => CoreError::SyntaxError {
-            message: format!("{target_path}: {message}"),
-        },
-        other => other,
-    };
-    match format {
-        ConfigFormat::Json => {
-            let base = current_content
-                .filter(|content| !content.trim().is_empty())
-                .unwrap_or("{}");
-            structured::json_content(base, &req, None).map_err(annotate_syntax)
-        }
-        ConfigFormat::Toml => {
-            structured::toml_content(current_content.unwrap_or(""), &req).map_err(annotate_syntax)
-        }
-        ConfigFormat::Markdown => Err(io("unsupported merge format")),
     }
 }
 pub fn detect_item_secrets(
