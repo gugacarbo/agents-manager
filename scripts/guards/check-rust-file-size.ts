@@ -12,8 +12,8 @@ export const MAX_RUST_FILE_LINES = 600;
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/core/src/library.rs": 3275,
 	"src-tauri/src/tray.rs": 1863,
-	"crates/remote/src/remote_config.rs": 1373,
-	"src-tauri/src/commands/library.rs": 1943,
+	"crates/remote/src/remote_config.rs": 1221,
+	"src-tauri/src/commands/library.rs": 1927,
 	"src-tauri/src/codex_accounts.rs": 1625,
 	"src-tauri/src/openrouter_accounts.rs": 1639,
 	"src-tauri/src/tray_icon.rs": 1333,
@@ -27,7 +27,7 @@ export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/adapters/src/lib.rs": 1272,
 	"crates/core/src/domain.rs": 653,
 	"crates/core/src/projects.rs": 799,
-	"crates/remote/src/ssh.rs": 1025,
+	"crates/remote/src/ssh.rs": 809,
 	"src-tauri/src/commands/preferences.rs": 637,
 	"src-tauri/src/remote_state.rs": 942,
 };
