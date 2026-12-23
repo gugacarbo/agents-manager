@@ -185,6 +185,8 @@ export function useConfigEditorActions(args: {
 			}
 			baseRef.current = current;
 			setBase(current);
+			// What was written may hold changes made elsewhere in the file.
+			setDraft(current.content);
 			setEditorSpans(current.secretSpans);
 			setMaskedDraft(maskContent(current.content, current.secretSpans));
 			setConflict(false);

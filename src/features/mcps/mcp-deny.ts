@@ -1,3 +1,4 @@
+import { stripJsonComments } from "@/lib/utils/jsonc";
 import type { Server } from "@/lib/utils/structured";
 
 /**
@@ -25,7 +26,8 @@ export function parseDenyFile(
 	content: string,
 	sha256: string,
 ): McpDenyFile | undefined {
-	const root: unknown = content.trim() === "" ? {} : JSON.parse(content);
+	const root: unknown =
+		content.trim() === "" ? {} : JSON.parse(stripJsonComments(content));
 	if (typeof root !== "object" || root === null || Array.isArray(root)) {
 		return undefined;
 	}
