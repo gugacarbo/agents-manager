@@ -218,6 +218,24 @@ fn corrupt_index_is_quarantined_and_library_still_lists() {
 }
 
 #[test]
+fn import_stage_leftovers_are_not_listed_as_items() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    let leftover = dir.join("skills").join(".import-stage-abc123");
+    fs::create_dir_all(&leftover).unwrap();
+    fs::write(leftover.join("SKILL.md"), "partial").unwrap();
+
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed
+            .iter()
+            .all(|item| !item.source_path.contains(".import-stage-"))
+    );
+}
+
+#[test]
 fn name_freed_by_rename_can_be_reused() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path().join("library");

@@ -145,6 +145,14 @@ fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
     entries.sort_by_key(std::fs::DirEntry::file_name);
     Ok(entries)
 }
+/// Entries of a library category folder. Hidden entries are skipped:
+/// leftovers such as `.import-stage-*` from an interrupted import are not items.
+fn scan_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
+    Ok(sorted_dir_entries(dir)?
+        .into_iter()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .collect())
+}
 fn push_disk_file_meta(
     out: &mut BTreeMap<String, ItemMeta>,
     path: &Path,
@@ -174,21 +182,21 @@ fn push_disk_file_meta(
 }
 fn scan_disk_items(source_dir: &Path) -> Result<BTreeMap<String, ItemMeta>, CoreError> {
     let mut discovered = BTreeMap::new();
-    for entry in sorted_dir_entries(&source_dir.join("mcps"))? {
+    for entry in scan_entries(&source_dir.join("mcps"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if !ty.is_symlink() && ty.is_file() && is_ext(&path, "json") {
             push_disk_file_meta(&mut discovered, &path, ConfigCategory::Mcps, None);
         }
     }
-    for entry in sorted_dir_entries(&source_dir.join("rules"))? {
+    for entry in scan_entries(&source_dir.join("rules"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if !ty.is_symlink() && ty.is_file() && is_ext(&path, "md") {
             push_disk_file_meta(&mut discovered, &path, ConfigCategory::Rules, None);
         }
     }
-    for entry in sorted_dir_entries(&source_dir.join("skills"))? {
+    for entry in scan_entries(&source_dir.join("skills"))? {
         let ty = entry.file_type()?;
         let dir = entry.path();
         if ty.is_symlink() || !ty.is_dir() {
@@ -211,7 +219,7 @@ fn scan_disk_items(source_dir: &Path) -> Result<BTreeMap<String, ItemMeta>, Core
             source_path: skill_md.to_string_lossy().into_owned(),
         });
     }
-    for entry in sorted_dir_entries(&source_dir.join("settings"))? {
+    for entry in scan_entries(&source_dir.join("settings"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if ty.is_symlink() {
