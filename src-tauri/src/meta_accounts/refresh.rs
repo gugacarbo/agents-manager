@@ -33,6 +33,83 @@ fn write_if_current(
     })
 }
 
+/// Tokens returned by a renewal. The server may already have rotated the old
+/// refresh token, so these are the only copy until the keyring accepts them.
+#[derive(Clone)]
+struct RenewedTokens {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_at: Option<String>,
+}
+
+/// Renewed tokens that could not be saved, per account, with the sign-in they
+/// belong to. Memory only: they are lost if the app closes first.
+fn unsaved_tokens() -> &'static Mutex<HashMap<String, (u64, RenewedTokens)>> {
+    static UNSAVED: std::sync::OnceLock<Mutex<HashMap<String, (u64, RenewedTokens)>>> =
+        std::sync::OnceLock::new();
+    UNSAVED.get_or_init(Default::default)
+}
+
+/// Saves renewed tokens, keeping them for the next refresh when that fails.
+/// Returns `false` when the refresh was superseded.
+fn save_tokens(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+    generation: u64,
+    tokens: &RenewedTokens,
+) -> Result<bool, String> {
+    let saved = write_if_current(env, state, account_id, generation, |registry| {
+        // The refresh token is saved first; the expiry only moves once both are.
+        if let Some(refresh_token) = tokens.refresh_token.as_deref() {
+            env.secrets.store(
+                &refresh_secret_key(account_id),
+                "Meta refresh token",
+                refresh_token,
+            )?;
+        }
+        env.secrets
+            .store(account_id, "Meta API key", &tokens.access_token)?;
+        if let Some(stored) = registry
+            .accounts
+            .iter_mut()
+            .find(|item| item.id == account_id)
+        {
+            stored.oauth_expires_at = tokens.expires_at.clone();
+        }
+        Ok(())
+    });
+    saved.map_err(|error| {
+        if let Ok(mut unsaved) = unsaved_tokens().lock() {
+            unsaved.insert(account_id.to_owned(), (generation, tokens.clone()));
+        }
+        format!("The renewed Meta sign-in could not be saved. {error}")
+    })
+}
+
+/// Retries a save that failed earlier, unless a newer sign-in replaced it.
+fn save_pending_tokens(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+    generation: u64,
+) -> Result<(), String> {
+    let pending = unsaved_tokens()
+        .lock()
+        .ok()
+        .and_then(|mut unsaved| unsaved.remove(account_id));
+    let Some((_, tokens)) = pending.filter(|(sign_in, _)| *sign_in == generation) else {
+        return Ok(());
+    };
+    save_tokens(env, state, account_id, generation, &tokens)?;
+    // The failure replayed by the call interval no longer applies.
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.last_key_call.remove(account_id);
+        inner.last_key_error.remove(account_id);
+    }
+    Ok(())
+}
+
 pub(super) fn refresh_with(
     env: &MetaEnv<'_>,
     state: &MetaAccountsState,
@@ -46,6 +123,7 @@ pub(super) fn refresh_with(
     // Read before the credential: a sign-in committed after this point makes
     // every write below of this refresh stale, so it is discarded.
     let generation = state.sign_in_generation(account_id);
+    let pending_saved = save_pending_tokens(env, state, account_id, generation);
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
     let fail = |message: String| -> Result<MetaAccount, String> {
@@ -92,6 +170,9 @@ pub(super) fn refresh_with(
         })
     };
 
+    if let Err(message) = pending_saved {
+        return fail(message);
+    }
     let credential = match env.credential_for(&account) {
         Ok(credential) => credential,
         Err(message) => return fail(message),
@@ -143,35 +224,15 @@ pub(super) fn refresh_with(
                         refresh_token: new_refresh,
                         expires_in,
                     }) => {
-                        let expires_at = oauth_expiry(expires_in);
-                        // The server may have rotated the refresh token, so it
-                        // is saved first; the expiry only moves once both are.
-                        let saved =
-                            write_if_current(env, state, account_id, generation, |registry| {
-                                if let Some(new_refresh) = new_refresh.as_deref() {
-                                    env.secrets.store(
-                                        &refresh_secret_key(account_id),
-                                        "Meta refresh token",
-                                        new_refresh,
-                                    )?;
-                                }
-                                env.secrets
-                                    .store(account_id, "Meta API key", &access_token)?;
-                                if let Some(stored) = registry
-                                    .accounts
-                                    .iter_mut()
-                                    .find(|item| item.id == account_id)
-                                {
-                                    stored.oauth_expires_at = expires_at;
-                                }
-                                Ok(())
-                            });
-                        match saved {
-                            Ok(true) => access_token,
+                        let tokens = RenewedTokens {
+                            access_token,
+                            refresh_token: new_refresh,
+                            expires_at: oauth_expiry(expires_in),
+                        };
+                        match save_tokens(env, state, account_id, generation, &tokens) {
+                            Ok(true) => tokens.access_token,
                             Ok(false) => return env.find(account_id),
-                            Err(error) => {
-                                let message =
-                                    format!("The renewed Meta sign-in could not be saved. {error}");
+                            Err(message) => {
                                 if let Ok(mut inner) = state.inner.lock() {
                                     inner.last_key_success.remove(account_id);
                                     inner

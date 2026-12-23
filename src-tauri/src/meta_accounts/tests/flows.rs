@@ -381,3 +381,29 @@ fn a_refused_refresh_token_leaves_no_secret_of_an_unsaved_account() {
     assert!(secrets.0.lock().unwrap().is_empty());
     assert!(env.list().unwrap().is_empty());
 }
+
+#[test]
+fn renewed_tokens_the_keyring_refused_are_saved_by_the_next_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+    env.update(|registry| {
+        registry.accounts[0].oauth_expires_at = Some("2000-01-01T00:00:00Z".into());
+        Ok(())
+    })
+    .unwrap();
+    *secrets.1.lock().unwrap() = true;
+    let failed = refresh_with(&env, &state, &account.id, true).unwrap();
+    assert!(failed.error.is_some());
+
+    *secrets.1.lock().unwrap() = false;
+    let recovered = refresh_with(&env, &state, &account.id, true).unwrap();
+
+    assert!(recovered.error.is_none(), "{:?}", recovered.error);
+    let stored = secrets.0.lock().unwrap();
+    assert_eq!(stored[&refresh_secret_key(&account.id)], "new-refresh");
+    assert_eq!(stored[&account.id], "new-access");
+}
