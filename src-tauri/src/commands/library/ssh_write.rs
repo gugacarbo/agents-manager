@@ -88,6 +88,29 @@ pub(super) fn mark_item_executables(
     mark_executable(dir, executables)
 }
 
+/// Refuses to sync or delete a skill the listing did not read whole: the files
+/// left out would be removed without ever having been copied.
+pub(super) fn require_complete(
+    entries: &[RemoteSourceEntry],
+    item_id: &str,
+) -> Result<(), CoreError> {
+    if entries.iter().any(|e| e.id_hint == item_id && e.incomplete) {
+        return Err(io_err(
+            "The skill has files that could not be read from the SSH library. Nothing was changed.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn backup_before_delete(
+    backups_dir: &Path,
+    env_id: &str,
+    entry: &RemoteSourceEntry,
+) -> Result<(), CoreError> {
+    require_complete(std::slice::from_ref(entry), &entry.id_hint)?;
+    backup_remote_entry(backups_dir, env_id, entry)
+}
+
 /// Backs up a listed remote item before it is replaced or deleted.
 pub(super) fn backup_remote_entry(
     backups_dir: &Path,
@@ -312,7 +335,6 @@ pub(super) fn backup_remote_skill_tree(
     let target_hash = remote_backup_bucket_hash(env_id, target_path);
     let bucket = backups_dir.join(format!("ssh-sync-{target_hash}-{nanos:039}-skill"));
     std::fs::create_dir_all(&bucket)?;
-    prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     if let Some(content) = skill_md {
         std::fs::write(bucket.join("SKILL.md"), content)?;
     }
@@ -335,5 +357,7 @@ pub(super) fn backup_remote_skill_tree(
         }
         std::fs::write(&dest, &aux.bytes)?;
     }
+    // Only a complete backup may evict an older one.
+    prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     Ok(bucket.to_string_lossy().into_owned())
 }

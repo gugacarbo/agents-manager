@@ -519,7 +519,7 @@ pub async fn delete_library_item(item_id: String) -> Result<(), CoreError> {
                 let expected = seen_digest(&env.id, &remote_path, &item_id).unwrap_or_else(|| {
                     agents_manager_core::library::content_sha256(entry.content.as_bytes())
                 });
-                ssh_write::backup_remote_entry(&data_dir()?.join("backups"), &env.id, &entry)?;
+                ssh_write::backup_before_delete(&data_dir()?.join("backups"), &env.id, &entry)?;
                 delete_remote_library_item(
                     &transport,
                     &draft,
@@ -780,6 +780,7 @@ pub async fn preview_sync(
                 state_dir,
             } => {
                 let temp = fetch_and_stage_remote(&transport, &env, &remote_path)?;
+                ssh_write::require_complete(&temp.entries, &request.item_id)?;
                 let dir = temp.dir.path().to_path_buf();
                 (Some(temp), dir, state_dir, true)
             }
@@ -857,7 +858,6 @@ pub async fn preview_sync(
             return Err(CoreError::ExternalConflict);
         }
         drop(staged);
-
         let apply = build_apply_request(&request.item_id, &plans, &previews);
         let paths = preview_keys(&plans);
         Ok((apply, fingerprint, paths, previews, aux_snapshots))

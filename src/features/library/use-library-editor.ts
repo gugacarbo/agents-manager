@@ -39,7 +39,9 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	const itemQuery = useQuery({
 		queryKey: libraryItemContentQueryKey(item?.id ?? ""),
 		queryFn: () => library.read(item?.id ?? ""),
-		enabled: item !== null,
+		// A refetch also tells the backend this content was seen, which would hide
+		// a conflict from a draft that was written over the older content.
+		enabled: item !== null && draftContent === null,
 		staleTime: 30_000,
 		// Saving overwrites the file, so never edit a cached copy.
 		refetchOnMount: "always",

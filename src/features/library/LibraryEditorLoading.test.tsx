@@ -1,5 +1,6 @@
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LibraryItem } from "@/lib/ipc/library";
 import { LibraryEditor } from "./LibraryEditor";
@@ -22,15 +23,15 @@ const item: LibraryItem = {
 };
 
 function renderEditor() {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
+		<QueryClientProvider client={client}>
 			<LibraryEditor item={item} onClose={() => {}} onSaved={async () => {}} />
 		</QueryClientProvider>,
 	);
+	return client;
 }
 
 describe("LibraryEditor before the content arrives", () => {
@@ -54,5 +55,26 @@ describe("LibraryEditor before the content arrives", () => {
 		await waitFor(() =>
 			expect(screen.getByLabelText("Name")).not.toBeDisabled(),
 		);
+	});
+});
+
+describe("LibraryEditor with a draft", () => {
+	it("does not reread the item behind the draft", async () => {
+		read.mockReset();
+		read.mockResolvedValue({ content: "hello", secretSpans: [] });
+		const client = renderEditor();
+		await waitFor(() =>
+			expect(screen.getByLabelText("Name")).not.toBeDisabled(),
+		);
+		const editor = screen
+			.getByLabelText("Library item content")
+			.closest(".cm-editor") as HTMLElement;
+		const view = EditorView.findFromDOM(editor);
+		act(() => view?.dispatch({ changes: { from: 0, insert: "mine " } }));
+		await act(() =>
+			client.invalidateQueries({ queryKey: ["library-item", item.id] }),
+		);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(screen.getByLabelText("Name")).not.toBeDisabled();
 	});
 });

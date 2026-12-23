@@ -697,6 +697,8 @@ pub struct RemoteSourceEntry {
     pub content: String,
     pub aux_files: Vec<ImportSkillFile>,
     pub executables: Vec<String>,
+    /// The listing left files of this skill out of `aux_files`.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,15 +723,14 @@ struct RawRemoteSourceItem {
     content: String,
     #[serde(default)]
     aux_files: Vec<RawRemoteAuxFile>,
+    #[serde(default)]
+    incomplete: bool,
 }
 
 #[derive(Deserialize)]
 struct RawLibrarySourceListResponse {
     root: String,
     items: Vec<RawRemoteSourceItem>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    index: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -747,9 +748,6 @@ struct RawSyncTargetSnapshotResponse {
 struct RawSyncTargetWriteResponse {
     path: String,
     sha256: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    fingerprint: Option<String>,
 }
 
 fn agent_str(agent: AgentKind) -> &'static str {
@@ -1076,6 +1074,7 @@ fn parse_library_source_list_response(
             content: item.content,
             executables: executables(&item.aux_files),
             aux_files: decode_safe_aux_files(item.aux_files)?,
+            incomplete: item.incomplete,
         });
     }
     Ok(out)
