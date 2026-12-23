@@ -151,3 +151,24 @@ fn listing_is_not_blocked_while_a_new_key_is_being_validated() {
         adding.join().unwrap().unwrap();
     });
 }
+
+#[test]
+fn signing_in_again_discards_the_cached_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+    *api.mint_error.lock().unwrap() =
+        Some("Meta rejected this sign-in. Start sign-in again.".into());
+    let rejected = refresh_with(&env, &state, &account.id, true).unwrap();
+    assert_eq!(rejected.status, MetaAccountStatus::LoginRequired);
+
+    *api.mint_error.lock().unwrap() = None;
+    assert_eq!(sign_in(&env, &state).id, account.id);
+    let refreshed = refresh_with(&env, &state, &account.id, false).unwrap();
+
+    assert_eq!(refreshed.status, MetaAccountStatus::Ready);
+    assert_eq!(refreshed.error, None);
+}

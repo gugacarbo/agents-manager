@@ -33,6 +33,7 @@ impl MetaAccountsState {
         // The registry lock is held until the write so the claim and the commit
         // cannot be separated by another registry change.
         let mut created = false;
+        let mut signed_in_again = None;
         let committed = env.update(|registry| {
             {
                 let mut inner = self
@@ -66,6 +67,7 @@ impl MetaAccountsState {
                     )?;
                 }
                 let existing = &mut registry.accounts[position];
+                signed_in_again = Some(existing_id.clone());
                 existing.status = MetaAccountStatus::Ready;
                 existing.oauth_expires_at = oauth_expires_at.clone();
                 let account = existing.clone();
@@ -123,6 +125,22 @@ impl MetaAccountsState {
             let _ = env.secrets.remove(&id);
             let _ = env.secrets.remove(&refresh_secret_key(&id));
         }
+        // A rejection cached for the previous session must not be replayed
+        // over the new one.
+        if let Some(account_id) = signed_in_again
+            && committed.is_ok()
+        {
+            self.forget_key_calls(&account_id);
+        }
         committed
+    }
+
+    fn forget_key_calls(&self, account_id: &str) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.last_key_call.remove(account_id);
+            inner.last_key_error.remove(account_id);
+            inner.last_key_success.remove(account_id);
+        }
+        crate::quota_freshness::invalidate(&format!("meta:{account_id}"));
     }
 }
