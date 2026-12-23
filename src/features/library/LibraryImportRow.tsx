@@ -21,6 +21,7 @@ import type {
 	ImportConflictAction,
 	LibraryImportCandidate,
 } from "@/lib/ipc/library";
+import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
 import {
 	type CandidateDraft,
 	formatAgentLabel,
@@ -44,6 +45,14 @@ export function LibraryImportRow({
 	const { t } = useTranslation();
 	const id = useId();
 	const [showPreview, setShowPreview] = useState(false);
+	const [revealSecrets, setRevealSecrets] = useState(false);
+	const previewText =
+		candidate.hasLiteralSecrets && !revealSecrets
+			? maskedConfig(
+					candidate.previewContent,
+					detectSecretSpans(candidate.previewContent),
+				)
+			: candidate.previewContent;
 	const showConflictControls =
 		candidate.conflictStatus === "existing" || isDuplicate || draft.selected;
 	const sourceLabel = getImportSourceLabel(candidate);
@@ -170,9 +179,21 @@ export function LibraryImportRow({
 					</div>
 				)}
 
-				<CollapsibleContent>
-					<pre className="ml-7 max-h-56 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs text-foreground">
-						{candidate.previewContent}
+				<CollapsibleContent className="ml-7 space-y-2">
+					{candidate.hasLiteralSecrets && (
+						<Button
+							size="sm"
+							variant="outline"
+							aria-pressed={revealSecrets}
+							onClick={() => setRevealSecrets((value) => !value)}
+						>
+							{revealSecrets
+								? t("configs.hidevalues")
+								: t("configs.revealvalues")}
+						</Button>
+					)}
+					<pre className="max-h-56 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs text-foreground">
+						{previewText}
 					</pre>
 				</CollapsibleContent>
 			</Collapsible>
