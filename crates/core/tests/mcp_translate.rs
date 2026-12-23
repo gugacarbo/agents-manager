@@ -103,6 +103,7 @@ fn antigravity_server_url_stays_http_when_saved() {
         }]),
         settings_patch: None,
         settings_remove: vec![],
+        settings_remove_paths: Vec::new(),
         force_overwrite: None,
     };
     let out = agents_manager_core::structured::preview_structured(entry, &request, None).unwrap();

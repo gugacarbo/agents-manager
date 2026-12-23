@@ -47,6 +47,7 @@ pub fn compute_proposed_content(
         mcp_servers: None,
         settings_patch: Some(patch),
         settings_remove: Vec::new(),
+        settings_remove_paths: Vec::new(),
         force_overwrite: None,
     };
     let annotate_syntax = |err: CoreError| match err {
