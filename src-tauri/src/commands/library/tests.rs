@@ -182,6 +182,39 @@ fn remote_skill_aux_backup_writes_tree_and_rejects_traversal() {
 }
 
 #[test]
+fn remote_skill_tree_backups_keep_only_the_ten_newest() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups = dir.path().join("backups");
+    let target = "/home/u/.claude/skills/demo/SKILL.md";
+    let other = "/home/u/.claude/skills/other/SKILL.md";
+    for n in 0..12 {
+        backup_remote_skill_tree(&backups, "env-1", target, Some(&format!("v{n}")), &[]).unwrap();
+    }
+    backup_remote_skill_tree(&backups, "env-1", other, Some("other"), &[]).unwrap();
+    let kept = |prefix: &str| {
+        let mut names: Vec<String> = std::fs::read_dir(&backups)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(prefix))
+            .collect();
+        names.sort();
+        names
+    };
+    let target_prefix = format!("ssh-sync-{}-", remote_backup_bucket_hash("env-1", target));
+    let kept_target = kept(&target_prefix);
+    assert_eq!(kept_target.len(), 10);
+    let newest = std::fs::read_to_string(
+        Path::new(&backups)
+            .join(kept_target.last().unwrap())
+            .join("SKILL.md"),
+    )
+    .unwrap();
+    assert_eq!(newest, "v11");
+    let other_prefix = format!("ssh-sync-{}-", remote_backup_bucket_hash("env-1", other));
+    assert_eq!(kept(&other_prefix).len(), 1);
+}
+
+#[test]
 fn apply_request_is_built_from_deduped_plans_not_raw_request() {
     // Global + a project rooted at home resolve to the same path: the
     // second plan is deduped away, so the stored apply request must hold

@@ -274,6 +274,29 @@ pub(super) fn backup_remote_content(
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Skill tree backups kept per remote target, newest first (the local skill
+/// backups rotate the same way).
+const MAX_REMOTE_SKILL_BACKUPS: usize = 10;
+
+/// Removes the oldest skill tree backups of one target, keeping the newest.
+/// Names embed a zero-padded timestamp, so lexical order is chronological.
+fn prune_remote_skill_backups(backups_dir: &Path, prefix: &str) -> Result<(), CoreError> {
+    let mut all = std::fs::read_dir(backups_dir)?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with(prefix) && name.ends_with("-skill") && entry.path().is_dir()
+        })
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    all.sort();
+    let excess = all.len().saturating_sub(MAX_REMOTE_SKILL_BACKUPS);
+    for old in all.into_iter().take(excess) {
+        std::fs::remove_dir_all(old)?;
+    }
+    Ok(())
+}
+
 pub(super) fn backup_remote_skill_tree(
     backups_dir: &Path,
     env_id: &str,
@@ -289,6 +312,7 @@ pub(super) fn backup_remote_skill_tree(
     let target_hash = remote_backup_bucket_hash(env_id, target_path);
     let bucket = backups_dir.join(format!("ssh-sync-{target_hash}-{nanos:039}-skill"));
     std::fs::create_dir_all(&bucket)?;
+    prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     if let Some(content) = skill_md {
         std::fs::write(bucket.join("SKILL.md"), content)?;
     }
