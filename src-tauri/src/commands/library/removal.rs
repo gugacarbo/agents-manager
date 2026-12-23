@@ -64,6 +64,13 @@ pub async fn delete_library_item(
                     let _guard = registry_lock()?;
                     remove_rule_blocks(&state_dir, &env.id, &item_id)?;
                 }
+                // A skill is deleted only while it is still the tree backed up here.
+                let expected_tree = (entry.category == ConfigCategory::Skills).then(|| {
+                    agents_manager_core::library::skill_payload_fingerprint(
+                        &entry.content,
+                        &entry.aux_files,
+                    )
+                });
                 ssh_write::backup_before_delete(&data_dir()?.join("backups"), &env.id, &entry)?;
                 delete_remote_library_item(
                     &transport,
@@ -71,6 +78,7 @@ pub async fn delete_library_item(
                     &remote_path,
                     &entry.rel_path,
                     &expected,
+                    expected_tree.as_deref(),
                 )?;
                 forget_seen(&env.id, &remote_path, &item_id);
                 let _guard = registry_lock()?;

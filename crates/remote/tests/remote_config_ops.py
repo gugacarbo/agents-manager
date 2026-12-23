@@ -253,5 +253,171 @@ class SyncTarget(Base):
         self.assertEqual(os.listdir(os.path.dirname(self.target)), ["foo"])
 
 
+class RemoteWriteSafety(Base):
+    def library_skill(self):
+        put(os.path.join(self.skill, "SKILL.md"), b"old")
+        put(os.path.join(self.skill, "sub", "a"), b"1")
+        return digest(b"SKILL.md" + b"old" + b"sub" + b"a" + b"1")
+
+    def leftovers(self, path):
+        return sorted(n for n in os.listdir(path) if n.startswith(".agents-manager-"))
+
+    def patched(self, name, replacement):
+        real = getattr(rc, name)
+        setattr(rc, name, replacement(real))
+        self.addCleanup(setattr, rc, name, real)
+
+    def test_delete_refuses_a_skill_whose_auxiliaries_changed(self):
+        seen = self.library_skill()
+        put(os.path.join(self.skill, "sub", "from-another-host"), b"2")
+        before = tree(self.skill)
+        result = rc.library_source_delete(self.lib, "skills/foo/SKILL.md", digest(b"old"), seen)
+        self.assertEqual(result, {"error": "conflict"})
+        self.assertEqual(tree(self.skill), before)
+        self.assertEqual(self.leftovers(os.path.dirname(self.skill)), [])
+
+    def test_delete_removes_an_unchanged_skill(self):
+        seen = self.library_skill()
+        result = rc.library_source_delete(self.lib, "skills/foo/SKILL.md", digest(b"old"), seen)
+        self.assertEqual(result, {"deleted": True})
+        self.assertEqual(os.listdir(os.path.dirname(self.skill)), [])
+
+    def test_delete_that_fails_halfway_is_unconfirmed_and_not_listed(self):
+        self.library_skill()
+
+        def failing(real):
+            def remove(*args):
+                raise OSError(5, "io")
+            return remove
+
+        self.patched("remove_dir_tree_at", failing)
+        with self.assertRaises(rc.UnconfirmedError):
+            rc.library_source_delete(self.lib, "skills/foo/SKILL.md", digest(b"old"))
+        self.assertFalse(os.path.exists(self.skill))
+
+    def test_index_failure_after_the_write_is_unconfirmed(self):
+        entry = {"id": "skills--foo", "category": "skills", "agent": None, "name": "n"}
+
+        def failing(real):
+            def store(*args):
+                raise OSError(28, "disk full")
+            return store
+
+        self.patched("store_index", failing)
+        with self.assertRaises(rc.UnconfirmedError):
+            rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", None, None, entry)
+        self.assertEqual(read(os.path.join(self.skill, "SKILL.md")), b"new")
+
+    def test_index_entry_added_during_the_write_survives(self):
+        other = {"id": "rules--x", "category": "rules", "agent": None, "name": "other"}
+        entry = {"id": "skills--foo", "category": "skills", "agent": None, "name": "n"}
+
+        def concurrent(real):
+            def write(*args, **kwargs):
+                if args[1] == "SKILL.md":
+                    put(os.path.join(self.lib, "index.json"), json.dumps([other]).encode())
+                return real(*args, **kwargs)
+            return write
+
+        self.patched("atomic_write_at", concurrent)
+        rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", None, None, entry)
+        stored = json.loads(read(os.path.join(self.lib, "index.json")))
+        self.assertEqual([e["id"] for e in stored], ["rules--x", "skills--foo"])
+
+    def test_failure_after_a_sync_swap_is_unconfirmed(self):
+        def failing(real):
+            def fingerprint(*args):
+                if os.path.exists(os.path.join(self.target, "SKILL.md")) \
+                        and read(os.path.join(self.target, "SKILL.md")) == b"new":
+                    raise OSError(5, "io")
+                return real(*args)
+            return fingerprint
+
+        self.patched("fingerprint_dir", failing)
+        with self.assertRaises(rc.UnconfirmedError):
+            rc.write_sync_target("claude-code", "skills", "foo", None, "new", [])
+
+    def test_replace_keeps_directory_modes(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        put(os.path.join(self.target, "private", "a"), b"1")
+        os.chmod(os.path.join(self.target, "private"), 0o700)
+        os.chmod(self.target, 0o700)
+        current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+        rc.write_sync_target("claude-code", "skills", "foo", current, "new",
+                             [aux("private/a", b"2"), aux("added/b", b"3")])
+        for name in ("", "private", "added"):
+            mode = os.stat(os.path.join(self.target, name)).st_mode & 0o777
+            self.assertEqual(mode, 0o700, name)
+
+    def test_change_made_while_staging_is_a_conflict(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+
+        def concurrent(real):
+            def write(*args):
+                put(os.path.join(self.target, "theirs"), b"keep")
+                return real(*args)
+            return write
+
+        self.patched("write_new_file_at", concurrent)
+        result = rc.write_sync_target("claude-code", "skills", "foo", current, "new", [])
+        self.assertEqual(result, {"error": "conflict"})
+        self.assertEqual(tree(self.target), {"SKILL.md": b"old", "theirs": b"keep"})
+        self.assertEqual(os.listdir(os.path.dirname(self.target)), ["foo"])
+
+    def test_empty_directories_do_not_change_the_fingerprint(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        os.makedirs(os.path.join(self.target, "empty", "nested"))
+        found = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+        self.assertEqual(found, digest(b"SKILL.md" + b"old"))
+
+    def test_double_rename_failure_is_unconfirmed_and_keeps_the_previous_tree(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+        real = os.rename
+        calls = []
+
+        def failing(*args, **kwargs):
+            calls.append(args)
+            if len(calls) > 1:
+                raise OSError(5, "io")
+            real(*args, **kwargs)
+
+        rc.os.rename = failing
+        try:
+            with self.assertRaises(rc.UnconfirmedError):
+                rc.write_sync_target("claude-code", "skills", "foo", current, "new", [])
+        finally:
+            rc.os.rename = real
+        parent = os.path.dirname(self.target)
+        [kept] = self.leftovers(parent)
+        self.assertEqual(read(os.path.join(parent, kept, "SKILL.md")), b"old")
+
+    def test_stale_temporary_trees_are_swept_but_previous_trees_are_kept(self):
+        put(os.path.join(self.target, "SKILL.md"), b"old")
+        parent = os.path.dirname(self.target)
+        old = time.time() - 7200
+        for name in ("stage-a", "del-b", "old-c"):
+            path = os.path.join(parent, ".agents-manager-" + name)
+            put(os.path.join(path, "SKILL.md"))
+            os.utime(path, (old, old))
+        put(os.path.join(parent, ".agents-manager-stage-fresh", "SKILL.md"))
+        current = rc.read_sync_target("claude-code", "skills", "foo")["fingerprint"]
+        rc.write_sync_target("claude-code", "skills", "foo", current, "new", [])
+        self.assertEqual(self.leftovers(parent),
+                         [".agents-manager-old-c", ".agents-manager-stage-fresh"])
+
+    def test_refused_write_creates_no_directories(self):
+        self.assertEqual(
+            rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", [], digest(b"gone")),
+            {"error": "conflict"})
+        self.assertFalse(os.path.exists(self.lib))
+        put(os.path.join(self.lib, "index.json"), b"{broken")
+        entry = {"id": "skills--foo", "category": "skills", "name": "n"}
+        with self.assertRaises(ValueError):
+            rc.library_source_write(self.lib, "skills/foo/SKILL.md", "new", None, None, entry)
+        self.assertEqual(os.listdir(self.lib), ["index.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

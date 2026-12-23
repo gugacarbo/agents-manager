@@ -46,7 +46,6 @@ struct WriteResponse {
 
 #[derive(Deserialize)]
 struct DeleteResponse {
-    #[allow(dead_code)]
     deleted: bool,
 }
 
@@ -101,13 +100,15 @@ pub fn write_remote_library_item(
 }
 
 /// Deletes an item, refusing when its main file no longer matches
-/// `expected_sha256`.
+/// `expected_sha256` or, for a skill, when its tree no longer matches
+/// `expected_tree_sha256` (the fingerprint of what the caller backed up).
 pub fn delete_remote_library_item(
     transport: &SshTransport,
     draft: &SshEnvironmentDraft,
     remote_path: &str,
     rel_path: &str,
     expected_sha256: &str,
+    expected_tree_sha256: Option<&str>,
 ) -> Result<(), CoreError> {
     validate_remote_root_path(remote_path)?;
     validate_library_rel_path(rel_path)?;
@@ -118,10 +119,16 @@ pub fn delete_remote_library_item(
             "root_path": remote_path,
             "rel_path": rel_path,
             "expected_sha256": expected_sha256,
+            "expected_tree_sha256": expected_tree_sha256,
         }),
         true,
     )?;
-    let _parsed: DeleteResponse =
+    let parsed: DeleteResponse =
         serde_json::from_value(value).map_err(|_| CoreError::RemoteUnconfirmed)?;
+    if !parsed.deleted {
+        return Err(CoreError::NotFound {
+            target: rel_path.to_owned(),
+        });
+    }
     Ok(())
 }

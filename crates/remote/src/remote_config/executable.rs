@@ -47,8 +47,25 @@ pub fn mark_executable(skill_dir: &Path, relative_paths: &[String]) -> Result<()
                 path: relative.clone(),
             });
         }
-        let path = skill_dir.join(relative);
-        let mode = std::fs::metadata(&path)?.permissions().mode();
+        // A symlink anywhere on the way would change a file outside the skill.
+        let mut path = skill_dir.to_path_buf();
+        let mut metadata = None;
+        for component in Path::new(relative).components() {
+            path.push(component);
+            let found = std::fs::symlink_metadata(&path)?;
+            if found.file_type().is_symlink() {
+                return Err(CoreError::PathNotAllowed {
+                    path: relative.clone(),
+                });
+            }
+            metadata = Some(found);
+        }
+        let Some(metadata) = metadata.filter(std::fs::Metadata::is_file) else {
+            return Err(CoreError::PathNotAllowed {
+                path: relative.clone(),
+            });
+        };
+        let mode = metadata.permissions().mode();
         let executable = mode | 0o100 | ((mode & 0o444) >> 2);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(executable))?;
     }

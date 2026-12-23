@@ -31,6 +31,10 @@ def utf8_names(fd):
     return names
 
 STAGE_PREFIX = '.agents-manager-'
+# `stage-` (a tree being built) and `del-` (a tree already confirmed as disposable)
+# are swept when stale. `old-` (a previous tree moved aside and not yet confirmed)
+# can be the only copy after an interrupted swap, so it is never swept.
+SWEPT_TREE_PREFIXES = (STAGE_PREFIX + 'stage-', STAGE_PREFIX + 'del-')
 ALLOWED_CATEGORIES = ("mcps", "settings", "rules", "skills")
 SLUG_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 # Agents and global config locations, from the Rust manifest. Rust binds MANIFEST_JSON ahead of
@@ -69,12 +73,16 @@ def sweep_orphans(dir_fd):
         return
     now = time.time()
     for name in names:
-        if not name.startswith('.agents-manager-'): continue
+        if not name.startswith(STAGE_PREFIX): continue
         try:
             st = os.lstat(name, dir_fd=dir_fd)
-            if stat.S_ISREG(st.st_mode) and now - st.st_mtime > ORPHAN_MAX_AGE_SECONDS:
+            if now - st.st_mtime <= ORPHAN_MAX_AGE_SECONDS:
+                continue
+            if stat.S_ISREG(st.st_mode):
                 os.unlink(name, dir_fd=dir_fd)
-        except OSError:
+            elif stat.S_ISDIR(st.st_mode) and name.startswith(SWEPT_TREE_PREFIXES):
+                remove_dir_tree_at(dir_fd, name)
+        except (OSError, ValueError, UnconfirmedError):
             pass
 
 def open_dir_chain(parts):
@@ -305,6 +313,10 @@ class IncompleteError(Exception):
     pass
 
 
+class ConflictError(Exception):
+    """The tree changed between being checked and being moved aside."""
+
+
 def is_valid_slug(value):
     return isinstance(value, str) and bool(SLUG_RE.match(value))
 
@@ -445,22 +457,91 @@ def atomic_write_at(dir_fd, filename, data, limit=LIMIT):
                 pass
 
 
+def holds_files(dir_fd):
+    for name in os.listdir(dir_fd):
+        if not stat.S_ISDIR(os.lstat(name, dir_fd=dir_fd).st_mode):
+            return True
+        child_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        try:
+            if holds_files(child_fd):
+                return True
+        finally:
+            os.close(child_fd)
+    return False
+
+
 def fingerprint_dir(dir_fd, hasher):
+    # Files only, matching the client's fingerprint: empty directories are not
+    # transferred, so they cannot be part of what is compared.
     for name in sorted(os.listdir(dir_fd)):
         st = os.lstat(name, dir_fd=dir_fd)
         if stat.S_ISLNK(st.st_mode):
             raise OSError(errno.ELOOP, 'symlink')
-        hasher.update(name.encode('utf-8'))
         if stat.S_ISDIR(st.st_mode):
             child_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
             try:
-                fingerprint_dir(child_fd, hasher)
+                if holds_files(child_fd):
+                    hasher.update(name.encode('utf-8'))
+                    fingerprint_dir(child_fd, hasher)
             finally:
                 os.close(child_fd)
         elif stat.S_ISREG(st.st_mode):
+            hasher.update(name.encode('utf-8'))
             hasher.update(read_bytes_at(dir_fd, name, LIMIT))
         else:
             raise ValueError('unsupported')
+
+
+def tree_digest(parent_fd, name):
+    """Fingerprint of the whole skill directory `name`, which must be complete."""
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    try:
+        require_complete_tree(fd)
+        digest = hashlib.sha256()
+        fingerprint_dir(fd, digest)
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def restore_tree(parent_fd, aside, name):
+    try:
+        os.rename(aside, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    except OSError:
+        # The previous tree is left under its `old-` name.
+        raise UnconfirmedError()
+
+
+def discard_tree(parent_fd, aside, token):
+    """Removes a tree that was moved aside and is now known to be disposable."""
+    doomed = STAGE_PREFIX + 'del-' + token
+    os.rename(aside, doomed, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    # Renaming keeps the old mtime, which would make it look stale to a sweep.
+    os.utime(doomed, dir_fd=parent_fd)
+    remove_dir_tree_at(parent_fd, doomed)
+
+
+def mirror_dir_modes(new_fd, old_fd, inherited):
+    """Gives each rebuilt directory the mode of the one it replaces; a directory
+    with no counterpart takes its parent's."""
+    mode = inherited if old_fd is None else stat.S_IMODE(os.fstat(old_fd).st_mode) | 0o700
+    for name in os.listdir(new_fd):
+        if not stat.S_ISDIR(os.lstat(name, dir_fd=new_fd).st_mode):
+            continue
+        child_new = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=new_fd)
+        child_old = None
+        try:
+            if old_fd is not None:
+                try:
+                    child_old = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=old_fd)
+                except OSError:
+                    pass
+            mirror_dir_modes(child_new, child_old, mode)
+        finally:
+            os.close(child_new)
+            if child_old is not None:
+                os.close(child_old)
+    os.fchmod(new_fd, mode)
 
 
 def validate_aux_files(aux_files):
@@ -543,6 +624,7 @@ def write_new_file_at(dir_fd, name, data, mode):
 def replace_skill_tree(skills_fd, name, content, validated_aux):
     """Builds the new tree beside the old one and swaps them by rename, so a
     failure at any point leaves the previous tree in place."""
+    sweep_orphans(skills_fd)
     old_fd = None
     try:
         old_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
@@ -551,9 +633,10 @@ def replace_skill_tree(skills_fd, name, content, validated_aux):
     token = os.urandom(16).hex()
     staged, trash = STAGE_PREFIX + 'stage-' + token, STAGE_PREFIX + 'old-' + token
     try:
+        before = None
         if old_fd is not None:
-            require_complete_tree(old_fd)
-        os.mkdir(staged, 0o755, dir_fd=skills_fd)
+            before = tree_digest(skills_fd, name)
+        os.mkdir(staged, 0o755 if old_fd is None else 0o700, dir_fd=skills_fd)
         stage_fd = None
         try:
             stage_fd = os.open(staged, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
@@ -569,15 +652,21 @@ def replace_skill_tree(skills_fd, name, content, validated_aux):
                     os.fsync(parent_fd)
                 finally:
                     os.close(parent_fd)
-            os.fsync(stage_fd)
             if old_fd is not None:
-                os.rename(name, trash, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
-            try:
+                mirror_dir_modes(stage_fd, old_fd, 0o700)
+            os.fsync(stage_fd)
+            if old_fd is None:
                 os.rename(staged, name, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
-            except OSError:
-                if old_fd is not None:
-                    os.rename(trash, name, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
-                raise
+            else:
+                os.rename(name, trash, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+                try:
+                    # Checked again once nobody can reach it by its path.
+                    if tree_digest(skills_fd, trash) != before:
+                        raise ConflictError()
+                    os.rename(staged, name, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+                except BaseException:
+                    restore_tree(skills_fd, trash, name)
+                    raise
         except BaseException:
             try:
                 remove_dir_tree_at(skills_fd, staged)
@@ -592,7 +681,7 @@ def replace_skill_tree(skills_fd, name, content, validated_aux):
             os.close(old_fd)
     try:
         if old_fd is not None:
-            remove_dir_tree_at(skills_fd, trash)
+            discard_tree(skills_fd, trash, token)
         os.fsync(skills_fd)
     except OSError:
         raise UnconfirmedError()
@@ -831,23 +920,6 @@ def library_source_list(root_path):
         os.close(root_fd)
 
 
-def payload_fingerprint(dir_fd, hasher):
-    # Files only, matching the client's fingerprint of a transferred skill.
-    for name in sorted(os.listdir(dir_fd)):
-        st = os.lstat(name, dir_fd=dir_fd)
-        if stat.S_ISDIR(st.st_mode):
-            child_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
-            try:
-                if any(files for _, _, files, _ in os.fwalk(dir_fd=child_fd)):
-                    hasher.update(name.encode('utf-8'))
-                    payload_fingerprint(child_fd, hasher)
-            finally:
-                os.close(child_fd)
-        else:
-            hasher.update(name.encode('utf-8'))
-            hasher.update(read_bytes_at(dir_fd, name, LIMIT))
-
-
 def current_digest(parent_fd, filename, whole_tree):
     """Digest of what a library write would replace, or None when nothing is there."""
     if whole_tree:
@@ -855,7 +927,7 @@ def current_digest(parent_fd, filename, whole_tree):
             return None
         require_complete_tree(parent_fd)
         digest = hashlib.sha256()
-        payload_fingerprint(parent_fd, digest)
+        fingerprint_dir(parent_fd, digest)
         return digest.hexdigest()
     try:
         return hashlib.sha256(read_bytes_at(parent_fd, filename, LIMIT)).hexdigest()
@@ -888,6 +960,22 @@ def store_index(root_fd, entries):
     atomic_write_at(root_fd, 'index.json', json.dumps(entries, indent=2).encode('utf-8'))
 
 
+def record_index_entry(base_dir, root_parts, entry, rel_path, path):
+    # Read again right before storing, so an entry added meanwhile survives.
+    root_fd = open_dir_chain_abs(base_dir, root_parts)
+    try:
+        index = read_index_for_update(root_fd)
+        matches = [item for item in index if index_matches(item, entry['id'], rel_path)]
+        if matches:
+            for item in matches:
+                item['name'] = entry['name']
+        else:
+            index.append(dict(entry, sourcePath=path))
+        store_index(root_fd, index)
+    finally:
+        os.close(root_fd)
+
+
 def validate_index_entry(value):
     if value is None:
         return None
@@ -918,23 +1006,48 @@ def library_source_write(root_path, rel_path, content, aux_files=None, expected_
         validated_aux = validate_aux_files(aux_files)
     entry = validate_index_entry(index_entry)
     whole_tree = category == 'skills' and aux_files is not None
-    parent_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-1], create=True)
-    try:
+    parent_parts = root_parts + rel_parts[:-1]
+
+    def refused(parent_fd):
         current = current_digest(parent_fd, rel_parts[-1], whole_tree)
         # A new main file must not adopt a directory that already holds others.
         occupied = (category == 'skills' and current is None and expected_sha256 is None
                     and os.listdir(parent_fd))
-        if current != expected_sha256 or occupied:
+        return current != expected_sha256 or bool(occupied)
+
+    # Everything that can refuse the write runs before any directory is created.
+    try:
+        probe_fd = open_dir_chain_abs(base_dir, parent_parts)
+    except FileNotFoundError:
+        if expected_sha256 is not None:
             return {"error": "conflict"}
-        root_fd = open_dir_chain_abs(base_dir, root_parts)
+    else:
         try:
-            index = None if entry is None else read_index_for_update(root_fd)
+            if refused(probe_fd):
+                return {"error": "conflict"}
         finally:
-            os.close(root_fd)
+            os.close(probe_fd)
+    if entry is not None:
+        try:
+            root_fd = open_dir_chain_abs(base_dir, root_parts)
+        except FileNotFoundError:
+            pass
+        else:
+            try:
+                read_index_for_update(root_fd)
+            finally:
+                os.close(root_fd)
+
+    parent_fd = open_dir_chain_abs(base_dir, parent_parts, create=True)
+    try:
+        if refused(parent_fd):
+            return {"error": "conflict"}
         if whole_tree:
             skills_fd = open_dir_chain_abs(base_dir, root_parts + rel_parts[:-2])
             try:
                 replace_skill_tree(skills_fd, rel_parts[-2], data, validated_aux)
+            except ConflictError:
+                return {"error": "conflict"}
             finally:
                 os.close(skills_fd)
             sha = hashlib.sha256(data).hexdigest()
@@ -943,17 +1056,11 @@ def library_source_write(root_path, rel_path, content, aux_files=None, expected_
             sha = atomic_write_at(parent_fd, rel_parts[-1], data)
         path = os.path.join(resolved_root, *rel_parts)
         if entry is not None:
-            matches = [item for item in index if index_matches(item, entry['id'], rel_path)]
-            if matches:
-                for item in matches:
-                    item['name'] = entry['name']
-            else:
-                index.append(dict(entry, sourcePath=path))
-            root_fd = open_dir_chain_abs(base_dir, root_parts)
             try:
-                store_index(root_fd, index)
-            finally:
-                os.close(root_fd)
+                record_index_entry(base_dir, root_parts, entry, rel_path, path)
+            except (OSError, ValueError):
+                # The content is already in place.
+                raise UnconfirmedError()
         return {"path": path, "sha256": sha}
     finally:
         os.close(parent_fd)
@@ -984,7 +1091,30 @@ def remove_dir_tree_at(parent_fd, name):
         raise UnconfirmedError()
 
 
-def library_source_delete(root_path, rel_path, expected_sha256=None):
+def delete_skill_tree(skills_fd, slug, expected_tree_sha256):
+    """Moves the skill aside, checks what was moved and only then removes it."""
+    sweep_orphans(skills_fd)
+    token = os.urandom(16).hex()
+    aside = STAGE_PREFIX + 'old-' + token
+    try:
+        os.rename(slug, aside, src_dir_fd=skills_fd, dst_dir_fd=skills_fd)
+    except FileNotFoundError:
+        return {"deleted": False}
+    try:
+        current = tree_digest(skills_fd, aside)
+        if expected_tree_sha256 is not None and current != expected_tree_sha256:
+            raise ConflictError()
+    except BaseException:
+        restore_tree(skills_fd, aside, slug)
+        raise
+    try:
+        discard_tree(skills_fd, aside, token)
+    except OSError:
+        raise UnconfirmedError()
+    return {"deleted": True}
+
+
+def library_source_delete(root_path, rel_path, expected_sha256=None, expected_tree_sha256=None):
     base_dir, root_parts = resolve_remote_root_parts(root_path)
     category, _, slug, rel_parts = validate_library_rel_path(rel_path)
     try:
@@ -1009,16 +1139,9 @@ def library_source_delete(root_path, rel_path, expected_sha256=None):
             except FileNotFoundError:
                 return {"deleted": False}
             try:
-                try:
-                    skill_fd = os.open(slug, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=skills_fd)
-                    try:
-                        require_complete_tree(skill_fd)
-                    finally:
-                        os.close(skill_fd)
-                    remove_dir_tree_at(skills_fd, slug)
-                    return {"deleted": True}
-                except FileNotFoundError:
-                    return {"deleted": False}
+                return delete_skill_tree(skills_fd, slug, expected_tree_sha256)
+            except ConflictError:
+                return {"error": "conflict"}
             finally:
                 os.close(skills_fd)
         else:
@@ -1212,16 +1335,21 @@ def write_sync_target(agent, category, slug, expected_sha256, content, aux_files
             skills_fd = open_dir_chain_abs(home, parts[:-2])
             try:
                 replace_skill_tree(skills_fd, parts[-2], data, validated_aux)
+            except ConflictError:
+                return {"error": "conflict"}
             finally:
                 os.close(skills_fd)
-            # The directory was swapped: reopen it before fingerprinting.
-            os.close(parent_fd)
-            parent_fd = None
-            parent_fd = open_dir_chain_abs(home, parts[:-1])
             new_sha = hashlib.sha256(data).hexdigest()
-            digest = hashlib.sha256()
-            fingerprint_dir(parent_fd, digest)
-            new_fp = digest.hexdigest()
+            try:
+                # The directory was swapped: reopen it before fingerprinting.
+                os.close(parent_fd)
+                parent_fd = None
+                parent_fd = open_dir_chain_abs(home, parts[:-1])
+                digest = hashlib.sha256()
+                fingerprint_dir(parent_fd, digest)
+                new_fp = digest.hexdigest()
+            except (OSError, ValueError):
+                raise UnconfirmedError()
         else:
             new_sha = atomic_write_at(parent_fd, parts[-1], data)
             new_fp = new_sha
@@ -1244,7 +1372,7 @@ if __name__ == '__main__':
             elif op=='read_library_skill': reply(read_library_skill(request['relative_path']))
             elif op=='library_source_list': reply(library_source_list(request['root_path']))
             elif op=='library_source_write': reply(library_source_write(request['root_path'],request['rel_path'],request['content'],request.get('aux_files'),request.get('expected_sha256'),request.get('index_entry')))
-            elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path'],request.get('expected_sha256')))
+            elif op=='library_source_delete': reply(library_source_delete(request['root_path'],request['rel_path'],request.get('expected_sha256'),request.get('expected_tree_sha256')))
             elif op=='read_sync_target': reply(read_sync_target(request['agent'],request['category'],request.get('slug')))
             elif op=='write_sync_target': reply(write_sync_target(request['agent'],request['category'],request.get('slug'),request.get('expected_sha256'),request['content'],request.get('aux_files')))
             else: raise ValueError('unsupported')
