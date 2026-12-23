@@ -738,6 +738,26 @@ pub fn read_item_with_state(
 pub fn read_item(dir: &Path, id: &str) -> Result<LibraryItemContent, CoreError> {
     read_item_with_state(dir, dir, id)
 }
+/// First slug (`base`, then `base-2`, ...) whose id and file are unused.
+fn free_item_slug(
+    merged: &[ItemMeta],
+    dir: &Path,
+    category: ConfigCategory,
+    agent: Option<AgentKind>,
+    base: &str,
+) -> String {
+    let taken = |candidate: &str| {
+        let id = item_id_for(category, agent, candidate);
+        merged.iter().any(|m| m.id == id) || path_for(dir, category, agent, candidate).exists()
+    };
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| base.to_owned())
+}
 fn path_for(dir: &Path, c: ConfigCategory, agent: Option<AgentKind>, s: &str) -> PathBuf {
     match (c, agent) {
         (ConfigCategory::Skills, _) => dir.join("skills").join(s).join("SKILL.md"),
@@ -818,11 +838,24 @@ pub fn save_item_with_state(
         } else {
             None
         };
-        let item_slug = slug(&request.name)?;
-        let id = item_id_for(request.category, effective_agent, &item_slug);
-        if merged.iter().any(|m| m.id == id) {
+        let base_slug = slug(&request.name)?;
+        // A name is taken only by an item with that name. A renamed item keeps
+        // its id and file, so its old slug can still be in use: pick a free one.
+        if merged.iter().any(|m| {
+            m.category == request.category
+                && m.agent == effective_agent
+                && slug(&m.name).is_ok_and(|existing| existing == base_slug)
+        }) {
             return Err(io("library item already exists"));
         }
+        let item_slug = free_item_slug(
+            &merged,
+            source_dir,
+            request.category,
+            effective_agent,
+            &base_slug,
+        );
+        let id = item_id_for(request.category, effective_agent, &item_slug);
         ItemMeta {
             id,
             category: request.category,

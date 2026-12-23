@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used)]
 use agents_manager_core::{
     domain::{
-        AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope, LibrarySourceConfig,
-        LibrarySourceKind, ResolvedSyncTarget, SaveLibraryItemRequest, SyncStrategy,
-        SyncTargetStatus,
+        AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope, LibraryItem,
+        LibrarySourceConfig, LibrarySourceKind, ResolvedSyncTarget, SaveLibraryItemRequest,
+        SyncStrategy, SyncTargetStatus,
     },
     error::CoreError,
     library::{self, ExternalLibraryItem, ImportSkillFile},
@@ -177,6 +177,67 @@ fn create(
         },
     )
     .unwrap()
+}
+
+fn save_named(dir: &std::path::Path, item_id: Option<String>, name: &str) -> LibraryItem {
+    library::save_item(
+        dir,
+        &SaveLibraryItemRequest {
+            item_id,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: name.into(),
+            content: "body".into(),
+            confirm_literal_secrets: Some(true),
+            expected_sha256: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn name_freed_by_rename_can_be_reused() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    let first = save_named(&dir, None, "Foo");
+    save_named(&dir, Some(first.id.clone()), "Bar");
+
+    // "Foo" is free again: creating it must not collide with the renamed item's id/file.
+    let reused = save_named(&dir, None, "Foo");
+    assert_ne!(reused.id, first.id);
+    assert_ne!(reused.source_path, first.source_path);
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(
+        listed
+            .iter()
+            .any(|item| item.name == "Bar" && item.id == first.id)
+    );
+    assert!(
+        listed
+            .iter()
+            .any(|item| item.name == "Foo" && item.id == reused.id)
+    );
+}
+
+#[test]
+fn duplicate_name_is_still_rejected() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    let result = library::save_item(
+        &dir,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "foo".into(),
+            content: "body".into(),
+            confirm_literal_secrets: Some(true),
+            expected_sha256: None,
+        },
+    );
+    assert!(result.is_err());
 }
 
 #[test]
