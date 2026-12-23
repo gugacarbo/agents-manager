@@ -1,7 +1,4 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
-import { MergeView } from "@codemirror/merge";
 import {
 	Annotation,
 	Compartment,
@@ -11,23 +8,23 @@ import {
 } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { toDocumentSpans, toDocumentText } from "@/lib/utils/document-text";
+import {
+	type EditorLanguage,
+	languageExtension,
+} from "@/lib/utils/editor-language";
 import {
 	redactSecrets,
 	type SecretSpan,
 	secretField,
+	setSecretSpans,
 	setSecretsVisible,
 } from "@/lib/utils/editor-secrets";
 import { editorHighlighting, editorTheme } from "@/lib/utils/editor-theme";
 import { cn } from "@/lib/utils/utils";
 
-export type EditorLanguage = "json" | "toml" | "markdown";
 const EMPTY_SPANS: SecretSpan[] = [];
 const externalUpdate = Annotation.define<boolean>();
-
-function languageExtension(language: EditorLanguage): Extension {
-	return language === "json" ? json() : markdown();
-}
 
 interface CodeEditorProps {
 	value: string;
@@ -54,6 +51,7 @@ export function CodeEditor({
 	const viewRef = useRef<EditorView | null>(null);
 	const onChangeRef = useRef(onChange);
 	const valueRef = useRef(value);
+	const spansRef = useRef(secretSpans);
 	const revealRef = useRef(revealSecrets);
 	const readOnlyRef = useRef(readOnly);
 	const [readOnlyCompartment] = useState(() => new Compartment());
@@ -71,9 +69,10 @@ export function CodeEditor({
 			return;
 		}
 
+		const doc = toDocumentText(valueRef.current);
 		const secrets = secretField(
-			valueRef.current,
-			secretSpans,
+			doc,
+			toDocumentSpans(valueRef.current, spansRef.current),
 			revealRef.current,
 		);
 		const extensions: Extension[] = [
@@ -94,17 +93,22 @@ export function CodeEditor({
 					)
 				) {
 					const content = update.state.doc.toString();
-					onChangeRef.current?.(
+					const masked = redactSecrets(
 						content,
-						redactSecrets(content, update.state.field(secrets).ranges),
+						update.state.field(secrets).ranges,
 					);
+					// Give back the separator the file already uses.
+					const restore = valueRef.current.includes("\r\n")
+						? (text: string) => text.replaceAll("\n", "\r\n")
+						: (text: string) => text;
+					onChangeRef.current?.(restore(content), restore(masked));
 				}
 			}),
 		];
 
 		const view = new EditorView({
 			state: EditorState.create({
-				doc: valueRef.current,
+				doc,
 				extensions,
 			}),
 			parent,
@@ -117,7 +121,7 @@ export function CodeEditor({
 			view.destroy();
 			viewRef.current = null;
 		};
-	}, [ariaLabel, readOnlyCompartment, language, secretSpans]);
+	}, [ariaLabel, readOnlyCompartment, language]);
 
 	useEffect(() => {
 		viewRef.current?.dispatch({
@@ -133,9 +137,10 @@ export function CodeEditor({
 
 	useEffect(() => {
 		const view = viewRef.current;
-		if (view && view.state.doc.toString() !== value) {
+		const next = toDocumentText(value);
+		if (view && view.state.doc.toString() !== next) {
 			view.dispatch({
-				changes: { from: 0, to: view.state.doc.length, insert: value },
+				changes: { from: 0, to: view.state.doc.length, insert: next },
 				annotations: [
 					externalUpdate.of(true),
 					Transaction.addToHistory.of(false),
@@ -143,6 +148,16 @@ export function CodeEditor({
 			});
 		}
 	}, [value]);
+
+	// Declared after the value effect: new spans describe the new content.
+	useEffect(() => {
+		spansRef.current = secretSpans;
+		viewRef.current?.dispatch({
+			effects: setSecretSpans.of(
+				toDocumentSpans(valueRef.current, secretSpans),
+			),
+		});
+	}, [secretSpans]);
 
 	return (
 		<div
@@ -155,65 +170,5 @@ export function CodeEditor({
 	);
 }
 
-interface DiffViewerProps {
-	original: string;
-	modified: string;
-	language?: EditorLanguage;
-	className?: string;
-}
-
-export function DiffViewer({
-	original,
-	modified,
-	language = "json",
-	className,
-}: DiffViewerProps) {
-	const { t } = useTranslation();
-	const containerRef = useRef<HTMLDivElement | null>(null);
-
-	useEffect(() => {
-		const parent = containerRef.current;
-		if (!parent) {
-			return;
-		}
-
-		const sharedExtensions: Extension[] = [
-			lineNumbers(),
-			editorHighlighting,
-			languageExtension(language),
-			editorTheme,
-			EditorState.readOnly.of(true),
-		];
-
-		const mergeView = new MergeView({
-			a: {
-				doc: original,
-				extensions: sharedExtensions,
-			},
-			b: {
-				doc: modified,
-				extensions: sharedExtensions,
-			},
-			parent,
-			highlightChanges: true,
-			gutter: true,
-		});
-		mergeView.a.scrollDOM.tabIndex = 0;
-		mergeView.b.scrollDOM.tabIndex = 0;
-
-		return () => {
-			mergeView.destroy();
-		};
-	}, [language, modified, original]);
-
-	return (
-		<section
-			ref={containerRef}
-			aria-label={t("widgets.configurationdiffviewer")}
-			className={cn(
-				"min-h-64 overflow-hidden rounded-lg border border-border bg-card",
-				className,
-			)}
-		/>
-	);
-}
+export { DiffViewer } from "./DiffViewer";
+export type { EditorLanguage };

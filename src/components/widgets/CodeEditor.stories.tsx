@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { CodeEditor, DiffViewer } from "./CodeEditor";
+import { CodeEditor } from "./CodeEditor";
 
 const meta: Meta<typeof CodeEditor> = {
 	title: "Components/CodeEditor",
@@ -14,16 +14,6 @@ export const JsonConfig: Story = {
 		language: "json",
 		value: '{\n  "mcpServers": {\n    "github": { "command": "npx" }\n  }\n}',
 	},
-};
-
-export const ConfigDiff: StoryObj<typeof DiffViewer> = {
-	render: () => (
-		<DiffViewer
-			language="json"
-			original='{\n  "model": "sonnet"\n}'
-			modified='{\n  "model": "sonnet",\n  "sandbox": true\n}'
-		/>
-	),
 };
 
 export const MaskedSecret: Story = {

@@ -6,7 +6,7 @@ import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
 import { type ConfigDocument, configs } from "@/lib/ipc/configs";
 import { validateConfig } from "@/lib/utils/config-validation";
-import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { maskContent } from "@/lib/utils/editor-secrets";
 import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
 import type { StructuredPatch } from "./StructuredEditor";
@@ -24,7 +24,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 	const [editorSpans, setEditorSpans] = useState(initial.secretSpans);
 	const [draft, setDraft] = useState(initial.content);
 	const [maskedDraft, setMaskedDraft] = useState(() =>
-		maskedConfig(initial.content, initial.secretSpans),
+		maskContent(initial.content, initial.secretSpans),
 	);
 	const [reveal, setReveal] = useState(false);
 	const [conflict, setConflict] = useState(false);

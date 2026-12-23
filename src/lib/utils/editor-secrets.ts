@@ -1,84 +1,58 @@
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { findSecrets } from "./secret-detect";
 
 export type SecretSpan = { startByte: number; endByte: number; kind: string };
 
-const SENSITIVE_KEYS = [
-	"token",
-	"secret",
-	"password",
-	"passwd",
-	"api_key",
-	"api-key",
-	"apikey",
-	"authorization",
-	"credential",
-	"cookie",
-	"session",
-	"dsn",
-	"private_key",
-	"access_key",
-];
-
-function byteOffset(encoder: TextEncoder, content: string, index: number) {
-	return encoder.encode(content.slice(0, index)).length;
+function utf8Length(code: number) {
+	if (code < 0x80) return 1;
+	if (code < 0x800) return 2;
+	return code < 0x10000 ? 3 : 4;
 }
 
 /**
- * Local mirror of the Rust secret detector (`crates/core/src/config.rs`):
- * quoted or bare values under sensitive keys, plus every value inside
- * `env`/`headers` objects or `[*.env]`/`[*.headers]` sections.
- * Re-run on the live draft so secrets typed during editing are masked
- * immediately, not only those present when the file was loaded.
+ * Converts ascending offsets between string indices and UTF-8 bytes in a
+ * single pass over the content.
+ */
+function convertOffsets(
+	content: string,
+	offsets: number[],
+	from: "index" | "byte",
+) {
+	const result = new Map<number, number>();
+	let index = 0;
+	let byte = 0;
+	for (const offset of [...offsets].sort((a, b) => a - b)) {
+		while (
+			index < content.length &&
+			(from === "index" ? index : byte) < offset
+		) {
+			const code = content.codePointAt(index) as number;
+			index += code > 0xffff ? 2 : 1;
+			byte += utf8Length(code);
+		}
+		result.set(offset, from === "index" ? byte : index);
+	}
+	return result;
+}
+
+/**
+ * Local counterpart of the Rust secret detector. Re-run on the live draft so
+ * secrets typed during editing are masked immediately, not only those present
+ * when the file was loaded.
  */
 export function detectSecretSpans(content: string): SecretSpan[] {
-	const encoder = new TextEncoder();
-	const ranges: Array<[number, number]> = [];
-	const objects = /["']?(?:env|headers)["']?\s*[:=]\s*\{([^{}]*)\}/dgi;
-	for (const m of content.matchAll(objects)) {
-		const innerRange = m.indices?.[1];
-		if (innerRange) {
-			ranges.push([innerRange[0], innerRange[1]]);
-		}
-	}
-	const sections = /^\s*\[(?:[^\]\r\n]*[.])?(?:env|headers)\]\s*$/gim;
-	const anySection = /^\s*\[[^\]\r\n]+\]\s*$/gm;
-	for (const m of content.matchAll(sections)) {
-		const start = m.index + m[0].length;
-		anySection.lastIndex = start;
-		const next = anySection.exec(content);
-		ranges.push([start, next ? next.index : content.length]);
-	}
-	const assignments =
-		/["']?([a-z0-9_.-]+)["']?\s*[:=]\s*(?:"((?:\\.|[^"\\\r\n])*)"|'([^'\r\n]*)'|([^\s#"'[{,\]]+))/dgi;
-	const spans: SecretSpan[] = [];
-	for (const m of content.matchAll(assignments)) {
-		const key = (m[1] ?? "").toLowerCase();
-		const value = m[2] ?? m[3] ?? m[4] ?? "";
-		// Capture indices (`d` flag): `indexOf(value)` would find the key
-		// itself when value === key (e.g. password="password") and mask
-		// the key instead of the secret.
-		const valueGroup = m[2] !== undefined ? 2 : m[3] !== undefined ? 3 : 4;
-		const indices = m.indices?.[valueGroup];
-		const start = indices ? indices[0] : m.index;
-		const end = indices ? indices[1] : start + value.length;
-		const sensitive =
-			SENSITIVE_KEYS.some((needle) => key.includes(needle)) ||
-			ranges.some(([s, e]) => start >= s && end <= e);
-		if (
-			!sensitive ||
-			value.length === 0 ||
-			(value.startsWith("${") && value.endsWith("}"))
-		) {
-			continue;
-		}
-		spans.push({
-			startByte: byteOffset(encoder, content, start),
-			endByte: byteOffset(encoder, content, end),
-			kind: key,
-		});
-	}
-	return spans;
+	const ranges = findSecrets(content);
+	const bytes = convertOffsets(
+		content,
+		ranges.flatMap(({ start, end }) => [start, end]),
+		"index",
+	);
+	return ranges.map(({ start, end, kind }) => ({
+		startByte: bytes.get(start) as number,
+		endByte: bytes.get(end) as number,
+		kind,
+	}));
 }
 
 class SecretWidget extends WidgetType {
@@ -101,18 +75,20 @@ export function normalizeSecretSpans(
 	content: string,
 	spans: SecretSpan[],
 ): Array<[number, number]> {
-	const encoder = new TextEncoder();
-	const decoder = new TextDecoder();
-	const bytes = encoder.encode(content);
-	const clampByte = (offset: number) =>
-		Math.min(Math.max(0, Math.trunc(offset) || 0), bytes.length);
+	const clamp = (offset: number) => Math.max(0, Math.trunc(offset) || 0);
+	const index = convertOffsets(
+		content,
+		spans.flatMap(({ startByte, endByte }) => [
+			clamp(startByte),
+			clamp(endByte),
+		]),
+		"byte",
+	);
 	const intervals: Array<[number, number]> = spans.flatMap(
 		({ startByte, endByte }) => {
-			const from = decoder.decode(bytes.slice(0, clampByte(startByte))).length;
-			const to = decoder.decode(bytes.slice(0, clampByte(endByte))).length;
-			return from < to && to <= content.length
-				? [[from, to] as [number, number]]
-				: [];
+			const from = index.get(clamp(startByte)) as number;
+			const to = index.get(clamp(endByte)) as number;
+			return from < to ? [[from, to] as [number, number]] : [];
 		},
 	);
 	intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -158,7 +134,13 @@ export function maskedConfig(content: string, spans: SecretSpan[]) {
 	return redactSecrets(content, secretDecorations(content, spans));
 }
 
+/** Masks what the caller already knows about plus what is detected now. */
+export function maskContent(content: string, spans: SecretSpan[] = []) {
+	return maskedConfig(content, [...spans, ...detectSecretSpans(content)]);
+}
+
 export const setSecretsVisible = StateEffect.define<boolean>();
+export const setSecretSpans = StateEffect.define<SecretSpan[]>();
 
 type SecretState = {
 	ranges: ReturnType<typeof secretDecorations>;
@@ -192,6 +174,10 @@ function mergeRanges(
 	);
 }
 
+function detectedRanges(content: string, spans: SecretSpan[] = []) {
+	return secretDecorations(content, [...spans, ...detectSecretSpans(content)]);
+}
+
 export function secretField(
 	content: string,
 	spans: SecretSpan[],
@@ -199,20 +185,26 @@ export function secretField(
 ) {
 	return StateField.define<SecretState>({
 		create: () => ({
-			ranges: secretDecorations(content, spans),
+			ranges: detectedRanges(content, spans),
 			visible: visible,
 		}),
 		update: (state, transaction) => {
-			const mapped = state.ranges.map(transaction.changes);
-			// Re-detect on every change so newly typed secrets are masked too.
-			const detected = secretDecorations(
-				transaction.state.doc.toString(),
-				detectSecretSpans(transaction.state.doc.toString()),
+			let ranges = state.ranges;
+			const reset = transaction.effects.find((effect) =>
+				effect.is(setSecretSpans),
 			);
+			if (reset) {
+				ranges = detectedRanges(transaction.state.doc.toString(), reset.value);
+			} else if (transaction.docChanged) {
+				// Re-detect on every change so newly typed secrets are masked too.
+				ranges = mergeRanges(
+					ranges.map(transaction.changes),
+					detectedRanges(transaction.state.doc.toString()),
+					transaction.state.doc.length,
+				);
+			}
 			return {
-				ranges: transaction.docChanged
-					? mergeRanges(mapped, detected, transaction.state.doc.length)
-					: mapped,
+				ranges,
 				visible: transaction.effects.reduce(
 					(current, effect) =>
 						effect.is(setSecretsVisible) ? effect.value : current,
