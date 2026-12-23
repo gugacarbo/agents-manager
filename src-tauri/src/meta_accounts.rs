@@ -198,6 +198,7 @@ struct MetaStateInner {
     last_key_call: HashMap<String, Instant>,
     last_key_error: HashMap<String, String>,
     last_key_success: HashMap<String, Instant>,
+    sign_in_generations: HashMap<String, u64>,
 }
 
 pub struct MetaAccountsState {

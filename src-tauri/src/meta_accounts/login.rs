@@ -66,6 +66,7 @@ impl MetaAccountsState {
                         refresh,
                     )?;
                 }
+                self.bump_sign_in_generation(&existing_id);
                 let existing = &mut registry.accounts[position];
                 signed_in_again = Some(existing_id.clone());
                 existing.status = MetaAccountStatus::Ready;
@@ -133,6 +134,25 @@ impl MetaAccountsState {
             self.forget_key_calls(&account_id);
         }
         committed
+    }
+
+    /// Counts sign-ins per account so a refresh that started before one
+    /// does not write its older tokens over the new session.
+    pub(super) fn sign_in_generation(&self, account_id: &str) -> u64 {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|inner| inner.sign_in_generations.get(account_id).copied())
+            .unwrap_or(0)
+    }
+
+    fn bump_sign_in_generation(&self, account_id: &str) {
+        if let Ok(mut inner) = self.inner.lock() {
+            *inner
+                .sign_in_generations
+                .entry(account_id.to_owned())
+                .or_default() += 1;
+        }
     }
 
     fn forget_key_calls(&self, account_id: &str) {

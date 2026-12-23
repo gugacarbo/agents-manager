@@ -80,20 +80,6 @@ impl<'a> MetaEnv<'a> {
             .ok_or_else(|| "Meta account was not found.".to_owned())
     }
 
-    /// Persists an account status so list/tray views agree after a refresh.
-    pub(super) fn persist_status(&self, account_id: &str, status: MetaAccountStatus) {
-        let _ = self.update(|registry| {
-            if let Some(stored) = registry
-                .accounts
-                .iter_mut()
-                .find(|item| item.id == account_id)
-            {
-                stored.status = status;
-            }
-            Ok(())
-        });
-    }
-
     pub(super) fn lookup_secret(&self, key: &str) -> Result<String, String> {
         self.secrets.lookup_optional(key)?.ok_or_else(|| {
             "System keyring does not contain this key. Add the account again.".to_owned()

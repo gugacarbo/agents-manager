@@ -13,6 +13,26 @@ pub(super) fn refresh_account_inner(
     refresh_with(&MetaEnv::production(&api)?, state, account_id, force)
 }
 
+/// Runs `write` under the registry lock only while the account still exists
+/// and has not been signed in again since `generation` was read. Returns
+/// `false` when the refresh was superseded, in which case nothing was written.
+fn write_if_current(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+    generation: u64,
+    write: impl FnOnce(&mut Registry) -> Result<(), String>,
+) -> Result<bool, String> {
+    env.update(|registry| {
+        let exists = registry.accounts.iter().any(|item| item.id == account_id);
+        if !exists || state.sign_in_generation(account_id) != generation {
+            return Ok(false);
+        }
+        write(registry)?;
+        Ok(true)
+    })
+}
+
 pub(super) fn refresh_with(
     env: &MetaEnv<'_>,
     state: &MetaAccountsState,
@@ -23,22 +43,40 @@ pub(super) fn refresh_with(
     if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
         return env.find(account_id);
     }
+    // Read before the credential: a sign-in committed after this point makes
+    // every write below of this refresh stale, so it is discarded.
+    let generation = state.sign_in_generation(account_id);
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
     let fail = |message: String| -> Result<MetaAccount, String> {
         let stale = previous.usage.is_some();
-        let _ = save_session(
-            account_id,
-            SessionAccount {
-                usage: previous.usage.clone(),
-                stale,
-                error: Some(message.clone()),
-            },
-        );
+        let login_required = is_login_required_error(&message);
+        let current = write_if_current(env, state, account_id, generation, |registry| {
+            let _ = save_session(
+                account_id,
+                SessionAccount {
+                    usage: previous.usage.clone(),
+                    stale,
+                    error: Some(message.clone()),
+                },
+            );
+            if login_required
+                && let Some(stored) = registry
+                    .accounts
+                    .iter_mut()
+                    .find(|item| item.id == account_id)
+            {
+                stored.status = MetaAccountStatus::LoginRequired;
+            }
+            Ok(())
+        })
+        .unwrap_or(true);
+        if !current {
+            return env.find(account_id);
+        }
         let mut account = account.clone();
-        if is_login_required_error(&message) {
+        if login_required {
             account.status = MetaAccountStatus::LoginRequired;
-            env.persist_status(account_id, MetaAccountStatus::LoginRequired);
         }
         Ok(MetaAccount {
             id: account.id,
@@ -103,44 +141,44 @@ pub(super) fn refresh_with(
                         refresh_token: new_refresh,
                         expires_in,
                     }) => {
+                        let expires_at = oauth_expiry(expires_in);
                         // The server may have rotated the refresh token, so it
                         // is saved first; the expiry only moves once both are.
-                        let saved = new_refresh
-                            .as_deref()
-                            .map_or(Ok(()), |new_refresh| {
-                                env.secrets.store(
-                                    &refresh_secret_key(account_id),
-                                    "Meta refresh token",
-                                    new_refresh,
-                                )
-                            })
-                            .and_then(|()| {
-                                env.secrets.store(account_id, "Meta API key", &access_token)
-                            })
-                            .and_then(|()| {
-                                env.update(|registry| {
-                                    if let Some(stored) = registry
-                                        .accounts
-                                        .iter_mut()
-                                        .find(|item| item.id == account_id)
-                                    {
-                                        stored.oauth_expires_at = oauth_expiry(expires_in);
-                                    }
-                                    Ok(())
-                                })
+                        let saved =
+                            write_if_current(env, state, account_id, generation, |registry| {
+                                if let Some(new_refresh) = new_refresh.as_deref() {
+                                    env.secrets.store(
+                                        &refresh_secret_key(account_id),
+                                        "Meta refresh token",
+                                        new_refresh,
+                                    )?;
+                                }
+                                env.secrets
+                                    .store(account_id, "Meta API key", &access_token)?;
+                                if let Some(stored) = registry
+                                    .accounts
+                                    .iter_mut()
+                                    .find(|item| item.id == account_id)
+                                {
+                                    stored.oauth_expires_at = expires_at;
+                                }
+                                Ok(())
                             });
-                        if let Err(error) = saved {
-                            let message =
-                                format!("The renewed Meta sign-in could not be saved. {error}");
-                            if let Ok(mut inner) = state.inner.lock() {
-                                inner.last_key_success.remove(account_id);
-                                inner
-                                    .last_key_error
-                                    .insert(account_id.to_owned(), message.clone());
+                        match saved {
+                            Ok(true) => access_token,
+                            Ok(false) => return env.find(account_id),
+                            Err(error) => {
+                                let message =
+                                    format!("The renewed Meta sign-in could not be saved. {error}");
+                                if let Ok(mut inner) = state.inner.lock() {
+                                    inner.last_key_success.remove(account_id);
+                                    inner
+                                        .last_key_error
+                                        .insert(account_id.to_owned(), message.clone());
+                                }
+                                return fail(message);
                             }
-                            return fail(message);
                         }
-                        access_token
                     }
                     _ => credential.clone(),
                 }
@@ -149,45 +187,52 @@ pub(super) fn refresh_with(
             };
             match env.api.mint_key(&credential).map(|(_key, usage)| usage) {
                 Ok(usage) => {
-                    if let Ok(mut inner) = state.inner.lock() {
-                        inner.last_key_error.remove(account_id);
-                        inner
-                            .last_key_success
-                            .insert(account_id.to_owned(), Instant::now());
-                    }
                     let email = usage.email.clone();
-                    let _ = save_session(
-                        account_id,
-                        SessionAccount {
-                            usage: Some(usage),
-                            stale: false,
-                            ..SessionAccount::default()
-                        },
-                    );
+                    let current =
+                        write_if_current(env, state, account_id, generation, |registry| {
+                            if let Ok(mut inner) = state.inner.lock() {
+                                inner.last_key_error.remove(account_id);
+                                inner
+                                    .last_key_success
+                                    .insert(account_id.to_owned(), Instant::now());
+                            }
+                            let _ = save_session(
+                                account_id,
+                                SessionAccount {
+                                    usage: Some(usage),
+                                    stale: false,
+                                    ..SessionAccount::default()
+                                },
+                            );
+                            if let Some(stored) = registry
+                                .accounts
+                                .iter_mut()
+                                .find(|item| item.id == account_id)
+                            {
+                                stored.email = email;
+                                stored.status = MetaAccountStatus::Ready;
+                            }
+                            Ok(())
+                        })?;
+                    if !current {
+                        return env.find(account_id);
+                    }
                     crate::quota_freshness::record_success(&freshness_key);
-                    env.update(|registry| {
-                        if let Some(stored) = registry
-                            .accounts
-                            .iter_mut()
-                            .find(|item| item.id == account_id)
-                        {
-                            stored.email = email;
-                            stored.status = MetaAccountStatus::Ready;
-                        }
-                        Ok(())
-                    })?;
                     env.find(account_id)
                 }
                 Err(message) => {
-                    {
-                        let mut inner = match state.inner.lock() {
-                            Ok(inner) => inner,
-                            Err(_) => return fail(message),
-                        };
-                        inner.last_key_success.remove(account_id);
-                        inner
-                            .last_key_error
-                            .insert(account_id.to_owned(), message.clone());
+                    let current = write_if_current(env, state, account_id, generation, |_| {
+                        if let Ok(mut inner) = state.inner.lock() {
+                            inner.last_key_success.remove(account_id);
+                            inner
+                                .last_key_error
+                                .insert(account_id.to_owned(), message.clone());
+                        }
+                        Ok(())
+                    })
+                    .unwrap_or(true);
+                    if !current {
+                        return env.find(account_id);
                     }
                     fail(message)
                 }
@@ -196,26 +241,40 @@ pub(super) fn refresh_with(
         MetaCredentialSource::Environment | MetaCredentialSource::SecretService => {
             match env.api.validate_api_key(&credential) {
                 Ok(()) => {
-                    if let Ok(mut inner) = state.inner.lock() {
-                        inner.last_key_error.remove(account_id);
-                        inner
-                            .last_key_success
-                            .insert(account_id.to_owned(), Instant::now());
-                    }
-                    env.persist_status(account_id, MetaAccountStatus::Ready);
                     let usage = previous
                         .usage
                         .clone()
                         .filter(|usage| usage.billing_kind == "payAsYouGo")
                         .unwrap_or_else(payg_usage);
-                    let _ = save_session(
-                        account_id,
-                        SessionAccount {
-                            usage: Some(usage),
-                            stale: false,
-                            ..SessionAccount::default()
-                        },
-                    );
+                    let current =
+                        write_if_current(env, state, account_id, generation, |registry| {
+                            if let Ok(mut inner) = state.inner.lock() {
+                                inner.last_key_error.remove(account_id);
+                                inner
+                                    .last_key_success
+                                    .insert(account_id.to_owned(), Instant::now());
+                            }
+                            if let Some(stored) = registry
+                                .accounts
+                                .iter_mut()
+                                .find(|item| item.id == account_id)
+                            {
+                                stored.status = MetaAccountStatus::Ready;
+                            }
+                            let _ = save_session(
+                                account_id,
+                                SessionAccount {
+                                    usage: Some(usage),
+                                    stale: false,
+                                    ..SessionAccount::default()
+                                },
+                            );
+                            Ok(())
+                        })
+                        .unwrap_or(true);
+                    if !current {
+                        return env.find(account_id);
+                    }
                     crate::quota_freshness::record_success(&freshness_key);
                     env.find(account_id)
                 }

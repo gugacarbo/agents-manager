@@ -13,6 +13,7 @@ type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 struct FakeApi {
     mint_error: Mutex<Option<String>>,
     validate_gate: Mutex<Option<Gate>>,
+    renew_gate: Mutex<Option<Gate>>,
 }
 
 impl MetaApi for FakeApi {
@@ -30,6 +31,10 @@ impl MetaApi for FakeApi {
         Err("unused".into())
     }
     fn refresh_access_token(&self, _: &str) -> Result<DevicePoll, String> {
+        if let Some((entered, release)) = self.renew_gate.lock().unwrap().take() {
+            entered.send(()).unwrap();
+            release.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
         Ok(DevicePoll::Approved {
             access_token: "new-access".into(),
             refresh_token: Some("new-refresh".into()),
@@ -75,6 +80,15 @@ fn env<'a>(dir: &Path, api: &'a FakeApi, secrets: &'a MemorySecrets) -> MetaEnv<
 }
 
 fn sign_in(env: &MetaEnv<'_>, state: &MetaAccountsState) -> MetaAccount {
+    sign_in_with(env, state, "access", "refresh")
+}
+
+fn sign_in_with(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    access: &str,
+    refresh: &str,
+) -> MetaAccount {
     let attempt = uuid::Uuid::new_v4().to_string();
     state.inner.lock().unwrap().attempts.insert(
         attempt.clone(),
@@ -86,7 +100,7 @@ fn sign_in(env: &MetaEnv<'_>, state: &MetaAccountsState) -> MetaAccount {
         },
     );
     let completion = state
-        .commit_login(env, &attempt, "access".into(), Some("refresh".into()), None)
+        .commit_login(env, &attempt, access.into(), Some(refresh.into()), None)
         .unwrap();
     match completion {
         MetaLoginCompletion::Completed { account } => *account,
@@ -200,5 +214,44 @@ fn renewed_tokens_that_cannot_be_saved_are_reported_and_keep_the_expiry() {
     assert_eq!(
         registry.accounts[0].oauth_expires_at.as_deref(),
         Some(expired)
+    );
+}
+
+#[test]
+fn renewal_in_flight_does_not_overwrite_a_newer_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeApi::default();
+    let secrets = MemorySecrets::default();
+    let env = env(dir.path(), &api, &secrets);
+    let state = MetaAccountsState::default();
+    let account = sign_in(&env, &state);
+    // An expired access token makes the refresh renew it through the API.
+    env.update(|registry| {
+        registry.accounts[0].oauth_expires_at = Some("2000-01-01T00:00:00+00:00".into());
+        Ok(())
+    })
+    .unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *api.renew_gate.lock().unwrap() = Some((entered_tx, release_rx));
+    std::thread::scope(|scope| {
+        let refresh = scope.spawn(|| refresh_with(&env, &state, &account.id, true));
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("refresh did not reach the renewal call");
+        sign_in_with(&env, &state, "fresh-access", "fresh-refresh");
+        release_tx.send(()).unwrap();
+        refresh.join().unwrap().unwrap();
+    });
+    let stored = secrets.0.lock().unwrap();
+    assert_eq!(
+        stored.get(&account.id).map(String::as_str),
+        Some("fresh-access")
+    );
+    assert_eq!(
+        stored
+            .get(&refresh_secret_key(&account.id))
+            .map(String::as_str),
+        Some("fresh-refresh")
     );
 }
