@@ -19,7 +19,7 @@ export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"src-tauri/src/tray_icon.rs": 1333,
 	"src-tauri/src/meta_accounts.rs": 1557,
 	"src-tauri/src/platon_accounts.rs": 1190,
-	"crates/claude-accounts/src/switcher.rs": 1001,
+	"crates/claude-accounts/src/switcher.rs": 1000,
 	"crates/claude-accounts/src/ssh_import.rs": 925,
 	"src-tauri/src/tray_accounts.rs": 662,
 	"src-tauri/src/secret_store.rs": 607,
