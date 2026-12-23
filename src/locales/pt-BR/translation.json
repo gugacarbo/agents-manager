@@ -718,6 +718,8 @@
 		"projectconfiguration": "{{path}} · Configuração do projeto",
 		"inspectnativeconfiguration": "Inspecione e edite os arquivos de configuração nativos.",
 		"projectunavailable": "Projeto indisponível",
+		"projectnotfound": "Projeto não encontrado",
+		"retry": "Tentar novamente",
 		"projectunavailabledescription": "Este projeto está indisponível — a pasta dele pode ter sido movida ou excluída.",
 		"loadingconfigurationfiles": "Carregando arquivos de configuração…",
 		"structuredunsupported": "Alguns valores estão fora do modelo estruturado ({{items}}). Use o modo Raw para editá-los com segurança.",

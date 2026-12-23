@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { invalidateProjects } from "@/features/configs/invalidate-agent-state";
 import { i18n } from "@/lib/i18n";
 import { errorCode } from "@/lib/ipc/ipc-errors";
 import { type Project, projects, projectsQueryKey } from "@/lib/ipc/projects";
@@ -45,7 +46,7 @@ export function useProjectsPage(preview: boolean, onRegistered: () => void) {
 				? (err as { duplicateId?: unknown }).duplicateId
 				: undefined;
 		const duplicateRootPath = duplicateRootPathOf(err);
-		await queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+		await invalidateProjects(queryClient);
 		const current = queryClient.getQueryData<Project[]>(projectsQueryKey) ?? [];
 		const existing =
 			(duplicateRootPath !== null
@@ -79,7 +80,7 @@ export function useProjectsPage(preview: boolean, onRegistered: () => void) {
 				...old.filter((project) => project.id !== item.id),
 				item,
 			]);
-			void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+			void invalidateProjects(queryClient);
 			setHighlightedId(item.id);
 			onRegistered();
 			setPath("");
@@ -129,7 +130,7 @@ export function useProjectsPage(preview: boolean, onRegistered: () => void) {
 		},
 		onSettled: () => {
 			pendingRef.current = false;
-			void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+			void invalidateProjects(queryClient);
 		},
 	});
 

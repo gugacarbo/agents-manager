@@ -718,6 +718,8 @@
 		"projectconfiguration": "{{path}} · Project configuration",
 		"inspectnativeconfiguration": "Inspect and edit native configuration files.",
 		"projectunavailable": "Project unavailable",
+		"projectnotfound": "Project not found",
+		"retry": "Try again",
 		"projectunavailabledescription": "This project is unavailable — its folder may have been moved or deleted.",
 		"loadingconfigurationfiles": "Loading configuration files…",
 		"structuredunsupported": "Some values are outside the structured model ({{items}}). Use Raw mode to edit them safely.",

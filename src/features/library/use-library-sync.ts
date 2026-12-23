@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { invalidateLibraryLinks } from "@/features/configs/invalidate-agent-state";
 import { i18n } from "@/lib/i18n";
 import {
 	environments,
@@ -203,7 +204,7 @@ export function useLibrarySync({
 			void onRefresh();
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+			void invalidateLibraryLinks(queryClient);
 		},
 	});
 
@@ -249,7 +250,7 @@ export function useLibrarySync({
 			await onRefresh();
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: libraryItemsQueryKey });
+			void invalidateLibraryLinks(queryClient);
 		},
 	});
 

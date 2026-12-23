@@ -48,6 +48,8 @@ export function AgentConfigsPage({
 		entries,
 		doc,
 		error,
+		loadFailed,
+		retry,
 		loading,
 		open,
 		removeProject,
@@ -72,6 +74,13 @@ export function AgentConfigsPage({
 				<ErrorState
 					title={t("configs.couldnotopenconfiguration")}
 					message={error}
+					action={
+						loadFailed ? (
+							<Button variant="outline" onClick={retry}>
+								{t("configs.retry")}
+							</Button>
+						) : undefined
+					}
 				/>
 			)}
 			{projectId && project && !project.available && (
@@ -100,7 +109,7 @@ export function AgentConfigsPage({
 			)}
 			{loading ? (
 				<LoadingState message={t("configs.loadingconfigurationfiles")} />
-			) : (
+			) : loadFailed ? null : (
 				<div className="grid gap-4 sm:grid-cols-2">
 					{categories.map((category) => {
 						const Icon = categoryIcons[category];
