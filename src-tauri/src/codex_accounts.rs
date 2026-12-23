@@ -7,7 +7,7 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Condvar, Mutex, Weak, mpsc},
@@ -38,8 +38,10 @@ mod identity;
 mod login;
 mod orphans;
 mod removal;
+mod stdout;
 use identity::{IdentityMatch, compare_identity};
 use removal::retire_profile;
+use stdout::forward_json_lines;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -171,16 +173,7 @@ impl RpcClient {
             .take()
             .ok_or_else(|| "Could not start the Codex account service.".to_owned())?;
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let message = serde_json::from_str(&line).ok();
-                if sender.send(message).is_err() {
-                    return;
-                }
-            }
-            let _ = sender.send(None);
-        });
+        thread::spawn(move || forward_json_lines(BufReader::new(stdout), &sender));
         Ok(Self {
             child,
             stdin,
