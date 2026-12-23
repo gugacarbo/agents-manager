@@ -25,9 +25,13 @@ curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/insta
 # update may prompt for administrator privileges via pkexec)
 curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --format deb
 
-# Uninstall
+# Uninstall (a .deb package is removed with: sudo apt-get remove agents-manager)
 curl -fsSL https://raw.githubusercontent.com/gugacarbo/agents-manager/main/install.sh | bash -s -- --uninstall
 ```
+
+Downloads are checked against the release signature when
+[minisign](https://jedisct1.github.io/minisign/) is installed; without it the script only warns. Set
+`AGENTS_MANAGER_REQUIRE_SIGNATURE=1` to abort instead.
 
 You can also download installers manually from
 [GitHub Releases](https://github.com/gugacarbo/agents-manager/releases).
@@ -40,8 +44,8 @@ You can also download installers manually from
   `AgentSummary`) and typed errors (`CoreError`).
 - **Agent Adapters (`crates/adapters/`)**: Extensible `AgentAdapter` trait with isolated
   implementations for `claude_code`, `codex`, and `antigravity`.
-- **Frontend (`src/`)**: React 19, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack (Router, Query,
-  Form, Table), Zod v4, CodeMirror 6, and Storybook.
+- **Frontend (`src/`)**: React 19, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack (Router, Query),
+  Zod v4, CodeMirror 6, and Storybook.
 - **E2E Tests (`tests/e2e/`)**: Playwright tests running against the Vite dev server.
 
 ## Prerequisites
@@ -94,4 +98,4 @@ bun run validate           # Full local validation suite
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

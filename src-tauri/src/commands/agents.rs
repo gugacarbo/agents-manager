@@ -8,7 +8,7 @@ use agents_manager_core::error::CoreError;
 pub fn list_agents() -> Result<Vec<AgentSummary>, CoreError> {
     Ok(agents_manager_adapters::detect_all_with_config_dirs(
         &home()?,
-        Some(&claude_config_dir()?),
+        claude_config_dir()?.as_deref(),
         Some(&codex_home()?),
     ))
 }
@@ -20,7 +20,7 @@ pub fn list_agent_configs(kind: AgentKind) -> Result<Vec<ConfigFileEntry>, CoreE
         agents_manager_adapters::list_agent_configs_with_config_dirs(
             kind,
             &home()?,
-            Some(&claude_config_dir()?),
+            claude_config_dir()?.as_deref(),
             Some(&codex_home()?),
         ),
     )

@@ -8,8 +8,18 @@ import {
 } from "@/components/ui/tooltip";
 import { SidebarAccountUsage } from "@/components/widgets/SidebarAccountUsage";
 import { useCodexAccounts } from "@/features/codex-accounts";
+import { favoriteSidebarEntries } from "@/features/favorite-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
-import { displayQuota, useQuotaDisplay } from "@/lib/hooks/quota-display";
+import {
+	metaAccountsQueryOptions,
+	openRouterAccountsQueryOptions,
+	platonAccountsQueryOptions,
+} from "@/lib/hooks/provider-account-queries";
+import {
+	displayQuota,
+	quotaMeaning,
+	useQuotaDisplay,
+} from "@/lib/hooks/quota-display";
 import {
 	getCustomGaugeColors,
 	useQuotaGaugeColors,
@@ -19,21 +29,8 @@ import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
-import {
-	metaAccountsQueryKey,
-	refreshAllMetaAccounts,
-} from "@/lib/ipc/meta-accounts";
-import {
-	openRouterAccountsQueryKey,
-	refreshAllOpenRouterAccounts,
-} from "@/lib/ipc/openrouter-accounts-api";
-import {
-	platonAccountsQueryKey,
-	refreshAllPlatonAccounts,
-} from "@/lib/ipc/platon-accounts";
 import { quotaWindowTone, summarizeQuotaWindows } from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
-import { favoriteSidebarEntries } from "./favorite-tray-accounts-utils";
 
 export function FavoriteSidebarAccounts({
 	compact = false,
@@ -53,28 +50,16 @@ export function FavoriteSidebarAccounts({
 		favorites.some((id) => id.startsWith("codex:")),
 	);
 	const platon = useQuery({
-		queryKey: platonAccountsQueryKey,
-		queryFn: () => refreshAllPlatonAccounts(),
+		...platonAccountsQueryOptions(refetchInterval),
 		enabled: favorites.some((id) => id.startsWith("platon:")),
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
 	});
 	const meta = useQuery({
-		queryKey: metaAccountsQueryKey,
-		queryFn: () => refreshAllMetaAccounts(),
+		...metaAccountsQueryOptions(refetchInterval),
 		enabled: favorites.some((id) => id.startsWith("meta:")),
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
 	});
 	const openRouter = useQuery({
-		queryKey: openRouterAccountsQueryKey,
-		queryFn: () => refreshAllOpenRouterAccounts(),
+		...openRouterAccountsQueryOptions(refetchInterval),
 		enabled: favorites.some((id) => id.startsWith("openrouter:")),
-		staleTime: 30_000,
-		refetchInterval,
-		retry: false,
 	});
 	const entries = favoriteSidebarEntries(
 		codex.accounts,
@@ -144,8 +129,7 @@ export function FavoriteSidebarAccounts({
 								);
 								const showsRemaining =
 									windows.length > 0 &&
-									displayQuota(null, preference, entry.provider).label ===
-										"remaining";
+									quotaMeaning(preference, entry.provider) === "remaining";
 								const summary = descriptions.length
 									? descriptions.join(" · ")
 									: t("codingPlans.quotaunavailable");

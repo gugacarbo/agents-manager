@@ -1,4 +1,5 @@
 import { Pin } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -84,6 +85,16 @@ export function TrayAccountItem({
 	const showSwitch = showSwitchAction && switchProps !== undefined;
 	const isConfirmingSwitch = switchProps?.isConfirmingSwitch ?? false;
 	const preference = useQuotaDisplay();
+	const cardRef = useRef<HTMLDivElement>(null);
+	const switchRef = useRef<HTMLButtonElement>(null);
+	const wasConfirmingRef = useRef(isConfirmingSwitch);
+	useEffect(() => {
+		if (wasConfirmingRef.current && !isConfirmingSwitch) {
+			const button = switchRef.current;
+			(button && !button.disabled ? button : cardRef.current)?.focus();
+		}
+		wasConfirmingRef.current = isConfirmingSwitch;
+	}, [isConfirmingSwitch]);
 	const emailText = email?.trim() ?? "";
 	const pinLabel = isPinnedPrimary
 		? t("widgets.unpinfromtray", { label })
@@ -93,6 +104,8 @@ export function TrayAccountItem({
 
 	return (
 		<div
+			ref={cardRef}
+			tabIndex={-1}
 			data-account-id={data.id}
 			data-hovered={isHovered ? "true" : undefined}
 			className={cn(
@@ -108,7 +121,7 @@ export function TrayAccountItem({
 			)}
 		>
 			<div className="flex items-center justify-between gap-2">
-				<div className="flex min-w-0 items-center gap-2">
+				<div className="flex min-w-0 flex-1 items-center gap-2">
 					{data.plan !== undefined && (
 						<AccountPlanBadge
 							plan={data.plan}
@@ -129,8 +142,10 @@ export function TrayAccountItem({
 						</span>
 					) : showSwitch ? (
 						<Button
+							ref={switchRef}
 							type="button"
 							variant="ghost"
+							title={label}
 							disabled={isBusy}
 							aria-disabled={isBusy || data.active}
 							onClick={() => {
@@ -143,7 +158,7 @@ export function TrayAccountItem({
 									: t("widgets.switchtoaccount", { label })
 							}
 							className={cn(
-								"static h-auto min-w-0 justify-start rounded-none p-0 text-left text-xs leading-4 font-semibold text-foreground hover:bg-transparent focus-visible:ring-0 after:absolute after:inset-0 after:rounded-lg",
+								"static h-auto min-w-0 shrink justify-start rounded-none p-0 text-left text-xs leading-4 font-semibold text-foreground hover:bg-transparent focus-visible:ring-0 after:absolute after:inset-0 after:rounded-lg",
 								data.active
 									? "cursor-default aria-disabled:opacity-100"
 									: "cursor-pointer",
@@ -193,7 +208,7 @@ export function TrayAccountItem({
 								onSelectPrimaryTray();
 							}}
 							className={cn(
-								"relative z-10 size-5 shrink-0 p-0",
+								"relative z-10 size-6 shrink-0 p-0",
 								isPrimaryTray
 									? "text-primary hover:bg-primary/10 hover:text-primary"
 									: "text-muted-foreground/60 opacity-60 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",

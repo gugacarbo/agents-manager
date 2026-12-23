@@ -5,12 +5,13 @@ import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { FavoriteTrayAccounts } from "@/features/coding-plans";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { FavoriteTrayAccounts } from "@/features/favorite-accounts";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
 import { openMainWindow, quitApp } from "@/lib/ipc/tray";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
 import { TrayMenuHeader } from "./TrayMenuHeader";
-import { TraySystemMonitorIcons } from "./TraySystemMonitorIcons";
+import { ProtectedTraySystemMonitorIcons } from "./TraySystemMonitorIcons";
 import { useClaudeAccounts } from "./use-claude-accounts";
 import { useTrayIconState } from "./use-tray-icon-state";
 import { useTrayWindowLifecycle } from "./use-tray-window";
@@ -44,6 +45,14 @@ export function TrayMenuView() {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
 	const mainContentRef = useRef<HTMLDivElement>(null);
+	const quitRef = useRef<HTMLButtonElement>(null);
+	const cancelQuitRef = useRef<HTMLButtonElement>(null);
+	const wasConfirmingQuitRef = useRef(false);
+	useEffect(() => {
+		if (isConfirmingQuit) cancelQuitRef.current?.focus();
+		else if (wasConfirmingQuitRef.current) quitRef.current?.focus();
+		wasConfirmingQuitRef.current = isConfirmingQuit;
+	}, [isConfirmingQuit]);
 
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	useEffect(() => {
@@ -102,129 +111,135 @@ export function TrayMenuView() {
 
 	return (
 		<ThemeProvider>
-			{/* biome-ignore lint/a11y/noStaticElementInteractions: tracks active pointer location to clear hover when WebKitGTK drops fast exit crossing events. */}
-			<div
-				ref={containerRef}
-				data-pointer-inside={isPointerInside ? "true" : undefined}
-				onMouseMove={(event) => syncHoveredTarget(event.target)}
-				onPointerMove={(event) => syncHoveredTarget(event.target)}
-				onMouseLeave={clearPointerHover}
-				onPointerLeave={clearPointerHover}
-				className="group/tray flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground select-none"
-			>
-				<TrayMenuHeader
-					isBusy={isBusy}
-					isRefreshing={isRefreshing}
-					extrasExpanded={trayIconState.extrasExpanded}
-					monitorIconsExpanded={trayIconState.monitorIconsExpanded}
-					onOpenMainWindow={() => void openMainWindow()}
-					onToggleExtras={toggleExtras}
-					onToggleMonitorIcons={toggleMonitorIcons}
-					onRefresh={() => {
-						refreshQuotas(null);
-						setRefreshKey((key) => key + 1);
-					}}
-				/>
-				{trayIconState.monitorIconsExpanded ? <TraySystemMonitorIcons /> : null}
-
-				{errorMessage ? (
-					<Alert
-						variant="destructive"
-						className="rounded-none border-x-0 border-t-0 bg-destructive/10 px-3 py-1.5 text-xs"
-					>
-						<AlertDescription className="text-xs text-destructive">
-							{errorMessage}
-						</AlertDescription>
-					</Alert>
-				) : null}
-
-				<main
-					ref={mainRef}
-					className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2"
+			<TooltipProvider>
+				{/* biome-ignore lint/a11y/noStaticElementInteractions: tracks active pointer location to clear hover when WebKitGTK drops fast exit crossing events. */}
+				<div
+					ref={containerRef}
+					data-pointer-inside={isPointerInside ? "true" : undefined}
+					onMouseMove={(event) => syncHoveredTarget(event.target)}
+					onPointerMove={(event) => syncHoveredTarget(event.target)}
+					onMouseLeave={clearPointerHover}
+					onPointerLeave={clearPointerHover}
+					className="group/tray flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground select-none"
 				>
-					<div ref={mainContentRef}>
-						{isLoading ? (
-							<div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-								<Spinner className="size-3.5" aria-hidden="true" />
-								{t("accounts.claude.tray.loading")}
-							</div>
-						) : accounts.length === 0 && favorites.length === 0 ? (
-							<div className="flex items-center justify-center px-3 py-4 text-center text-xs text-muted-foreground">
-								{t("accounts.claude.tray.noFavorites")}
-							</div>
-						) : (
-							<TrayClaudeAccounts
-								accounts={accounts}
+					<TrayMenuHeader
+						isBusy={isBusy}
+						isRefreshing={isRefreshing}
+						extrasExpanded={trayIconState.extrasExpanded}
+						monitorIconsExpanded={trayIconState.monitorIconsExpanded}
+						onOpenMainWindow={() => void openMainWindow()}
+						onToggleExtras={toggleExtras}
+						onToggleMonitorIcons={toggleMonitorIcons}
+						onRefresh={() => {
+							refreshQuotas(null);
+							setRefreshKey((key) => key + 1);
+						}}
+					/>
+					{trayIconState.monitorIconsExpanded ? (
+						<ProtectedTraySystemMonitorIcons />
+					) : null}
+
+					{errorMessage ? (
+						<Alert
+							variant="destructive"
+							className="rounded-none border-x-0 border-t-0 bg-destructive/10 px-3 py-1.5 text-xs"
+						>
+							<AlertDescription className="text-xs text-destructive">
+								{errorMessage}
+							</AlertDescription>
+						</Alert>
+					) : null}
+
+					<main
+						ref={mainRef}
+						className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2"
+					>
+						<div ref={mainContentRef}>
+							{isLoading ? (
+								<div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+									<Spinner className="size-3.5" aria-hidden="true" />
+									{t("accounts.claude.tray.loading")}
+								</div>
+							) : accounts.length === 0 && favorites.length === 0 ? (
+								<div className="flex items-center justify-center px-3 py-4 text-center text-xs text-muted-foreground">
+									{t("accounts.claude.tray.noFavorites")}
+								</div>
+							) : (
+								<TrayClaudeAccounts
+									accounts={accounts}
+									nowMs={nowMs}
+									isBusy={isBusy}
+									isPointerInside={isPointerInside}
+									hoveredAccountId={hoveredAccountId}
+									confirmingSwitchId={confirmingSwitchId}
+									primaryAccountKey={trayIconState.primaryAccountKey}
+									effectivePrimaryAccountKey={
+										trayIconState.effectivePrimaryAccountKey
+									}
+									onSelectPrimaryAccount={selectPrimaryAccount}
+									isSwitchingAccount={(accountId) =>
+										pendingAction?.kind === "switch" &&
+										pendingAction.accountId === accountId
+									}
+									onSwitch={handleSwitchRequest}
+									onConfirmSwitch={handleConfirmSwitch}
+									onCancelSwitch={() => setConfirmingSwitchId(null)}
+								/>
+							)}
+							<FavoriteTrayAccounts
+								refreshKey={refreshKey}
 								nowMs={nowMs}
-								isBusy={isBusy}
-								isPointerInside={isPointerInside}
-								hoveredAccountId={hoveredAccountId}
-								confirmingSwitchId={confirmingSwitchId}
 								primaryAccountKey={trayIconState.primaryAccountKey}
 								effectivePrimaryAccountKey={
 									trayIconState.effectivePrimaryAccountKey
 								}
 								onSelectPrimaryAccount={selectPrimaryAccount}
-								isSwitchingAccount={(accountId) =>
-									pendingAction?.kind === "switch" &&
-									pendingAction.accountId === accountId
-								}
-								onSwitch={handleSwitchRequest}
-								onConfirmSwitch={handleConfirmSwitch}
-								onCancelSwitch={() => setConfirmingSwitchId(null)}
+								className={accounts.length ? "mt-2" : undefined}
 							/>
-						)}
-						<FavoriteTrayAccounts
-							refreshKey={refreshKey}
-							nowMs={nowMs}
-							primaryAccountKey={trayIconState.primaryAccountKey}
-							effectivePrimaryAccountKey={
-								trayIconState.effectivePrimaryAccountKey
-							}
-							onSelectPrimaryAccount={selectPrimaryAccount}
-							className={accounts.length ? "mt-2" : undefined}
-						/>
-					</div>
-				</main>
+						</div>
+					</main>
 
-				<footer className="flex flex-col gap-0.5 border-t border-border px-1.5 py-1.25">
-					{isConfirmingQuit ? (
-						<div className="grid grid-cols-2 gap-1">
+					<footer className="flex flex-col gap-0.5 border-t border-border px-1.5 py-1.25">
+						{isConfirmingQuit ? (
+							<div className="grid grid-cols-2 gap-1">
+								<Button
+									ref={cancelQuitRef}
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => setIsConfirmingQuit(false)}
+									className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
+								>
+									<X className="size-3.5 shrink-0" aria-hidden="true" />
+									{t("accounts.common.cancel")}
+								</Button>
+								<Button
+									type="button"
+									variant="destructive"
+									size="sm"
+									onClick={() => void quitApp()}
+									className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
+								>
+									<Power className="size-3.5 shrink-0" aria-hidden="true" />
+									{t("accounts.claude.tray.confirmQuit")}
+								</Button>
+							</div>
+						) : (
 							<Button
+								ref={quitRef}
 								type="button"
-								variant="outline"
+								variant="ghost"
 								size="sm"
-								onClick={() => setIsConfirmingQuit(false)}
-								className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
-							>
-								<X className="size-3.5 shrink-0" aria-hidden="true" />
-								{t("accounts.common.cancel")}
-							</Button>
-							<Button
-								type="button"
-								variant="destructive"
-								size="sm"
-								onClick={() => void quitApp()}
-								className="text-2xs h-7 gap-1.5 px-2.5 py-1.5 font-medium"
+								onClick={() => setIsConfirmingQuit(true)}
+								className="text-2xs h-7 w-full justify-start gap-2 px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground group-data-[pointer-inside=true]/tray:hover:bg-destructive/10 group-data-[pointer-inside=true]/tray:hover:text-destructive focus-visible:text-destructive"
 							>
 								<Power className="size-3.5 shrink-0" aria-hidden="true" />
-								{t("accounts.claude.tray.confirmQuit")}
+								{t("accounts.claude.tray.quit")}
 							</Button>
-						</div>
-					) : (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							onClick={() => setIsConfirmingQuit(true)}
-							className="text-2xs h-7 w-full justify-start gap-2 px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground group-data-[pointer-inside=true]/tray:hover:bg-destructive/10 group-data-[pointer-inside=true]/tray:hover:text-destructive focus-visible:text-destructive"
-						>
-							<Power className="size-3.5 shrink-0" aria-hidden="true" />
-							{t("accounts.claude.tray.quit")}
-						</Button>
-					)}
-				</footer>
-			</div>
+						)}
+					</footer>
+				</div>
+			</TooltipProvider>
 		</ThemeProvider>
 	);
 }

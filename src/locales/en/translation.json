@@ -230,7 +230,9 @@
 			"noAccounts": "No accounts yet",
 			"quotaNotChecked": "Quota has not been checked yet.",
 			"activeSuffix": "(Active)",
-			"refreshaccountfor": "Refresh {{account}}"
+			"refreshaccountfor": "Refresh {{account}}",
+			"addAccount": "Add account",
+			"staleData": "Refresh failed. Showing the last reading."
 		},
 		"status": {
 			"ready": "Ready",
@@ -240,7 +242,26 @@
 		"quota": {
 			"shortFiveHour": "5h",
 			"shortSevenDay": "7d",
-			"week": "week"
+			"week": "week",
+			"used": "used",
+			"remaining": "remaining",
+			"shown": "Showing quota {{meaning}}",
+			"notAvailable": "N/A",
+			"now": "now",
+			"hoverReset": "{{label}} {{percent}} - reset {{clock}}",
+			"windowQuota": "{{duration}} quota",
+			"weekly": "Weekly",
+			"weeklyQuota": "Weekly quota",
+			"generic": "Quota",
+			"limit": "Limit",
+			"limitWithPeriod": "Limit ({{period}})",
+			"period": {
+				"daily": "daily",
+				"weekly": "weekly",
+				"monthly": "monthly"
+			},
+			"named": "Named",
+			"auto": "Auto"
 		},
 		"claude": {
 			"title": "Claude",
@@ -268,7 +289,7 @@
 			},
 			"remove": {
 				"title": "Remove account?",
-				"description": "Remove this saved Claude account?"
+				"description": "Remove {{account}} from the saved Claude accounts?"
 			},
 			"switch": {
 				"title": "Switch Claude Desktop account?",
@@ -294,6 +315,7 @@
 				"confirmPrompt": "Close Claude Desktop and switch to {{account}}?",
 				"loading": "Loading accounts...",
 				"noFavorites": "No favorite accounts yet.",
+				"noFavoritesHint": "Use the star on an account to add it to favorites. They appear here and in the tray.",
 				"confirmQuit": "Confirm quit",
 				"quit": "Quit"
 			},
@@ -307,6 +329,25 @@
 				"noMonitorIcons": "No system monitor sensors are enabled",
 				"sensorReading": "{{sensor}}: {{value}}",
 				"refreshQuotas": "Refresh quotas"
+			},
+			"errors": {
+				"add": "Could not add a Claude Desktop account.",
+				"switch": "Could not switch Claude Desktop account.",
+				"refresh": "Could not refresh Claude Desktop quotas.",
+				"importChats": "Could not import Claude Desktop chats.",
+				"sshImport": "Could not update SSH chat import preference.",
+				"remove": "Could not remove Claude Desktop account.",
+				"load": "Could not load Claude Desktop accounts."
+			},
+			"closeDesktop": {
+				"title": "Close Claude Desktop?",
+				"add": "Claude Desktop is open. It will be closed so you can sign in with another account.",
+				"importChats": "Claude Desktop is open. It will be closed while chats are imported.",
+				"confirm": "Close and continue"
+			},
+			"problems": {
+				"signedOut": "Signed out. Add this account again.",
+				"quotaTokenExpired": "The saved token expired, so the quota could not be read. Open Claude Desktop with this account to renew it."
 			}
 		},
 		"codex": {
@@ -360,11 +401,19 @@
 				"finishSignIn": "Could not finish Codex sign-in.",
 				"confirmAccount": "Could not confirm this Codex account.",
 				"refreshAll": "Could not refresh Codex account quotas.",
-				"refreshOne": "Could not refresh this Codex account."
+				"refreshOne": "Could not refresh this Codex account.",
+				"remove": "Could not remove this Codex account."
 			},
 			"toasts": {
 				"added": "Codex account added.",
-				"reconnected": "Codex account reconnected."
+				"reconnected": "Codex account reconnected.",
+				"removed": "Codex account removed."
+			},
+			"account": "Codex account",
+			"remove": {
+				"title": "Remove Codex account?",
+				"description": "Remove {{name}} from this app? The Codex sign-in saved on this computer is deleted.",
+				"confirm": "Remove account"
 			}
 		},
 		"meta": {
@@ -399,7 +448,15 @@
 			"payasyougo": "Pay as you go",
 			"subscription": "Subscription",
 			"removeaccount": "Remove account",
-			"removeaccountdescription": "Remove {{name}} from this app? This does not revoke the credential at Meta."
+			"removeaccountdescription": "Remove {{name}} from this app? This does not revoke the credential at Meta.",
+			"errors": {
+				"load": "Could not load Meta accounts.",
+				"add": "Could not add this Meta account.",
+				"remove": "Could not remove this Meta account.",
+				"refresh": "Could not refresh this Meta account.",
+				"startSignIn": "Could not start Meta sign-in.",
+				"checkSignIn": "Meta sign-in could not be checked."
+			}
 		},
 		"openrouter": {
 			"usagenotavailable": "Usage not available.",
@@ -430,10 +487,17 @@
 			"couldnotloadopenrouteraccounts": "Could not load OpenRouter accounts.",
 			"disconnect": "Disconnect",
 			"disconnectaccount": "Disconnect {{account}}",
-			"disconnectdescription": "Removes the key from this app. It does not revoke the key on OpenRouter."
+			"disconnectdescription": "Removes the key from this app. It does not revoke the key on OpenRouter.",
+			"errors": {
+				"add": "Could not add the OpenRouter account.",
+				"cancel": "Could not cancel OpenRouter authorization.",
+				"refresh": "Could not refresh usage."
+			}
 		},
 		"platon": {
 			"blocked": "Blocked",
+			"removeaccount": "Remove account",
+			"removeaccountdescription": "Remove {{name}} from this app? This does not revoke the key at Platon.",
 			"removeplatonaccount": "Remove Platon account?",
 			"addplatonaccount": "Add Platon account",
 			"verifyusagewithanenvironment": "Verify usage with an environment variable or a key stored in the system keyring.",
@@ -477,12 +541,21 @@
 			"remainingbalance": "{{value}} remaining",
 			"limitvalue": "{{value}} limit",
 			"noquotawindowsavailable": "No quota windows are available.",
-			"testratelimitsfor": "Test rate limits for {{account}}"
+			"testratelimitsfor": "Test rate limits for {{account}}",
+			"errors": {
+				"load": "Could not load Platon accounts.",
+				"add": "Could not add this Platon account.",
+				"remove": "Could not remove this Platon account.",
+				"refresh": "Could not refresh this Platon account.",
+				"testRateLimits": "Could not test rate limits."
+			}
 		}
 	},
 	"patterns": {
+		"unsaveddescription": "Your changes have not been saved yet.",
 		"reset": "Reset",
 		"reset2": "Reset:",
+		"confirm": "Confirm",
 		"somethingwentwrong": "Something went wrong",
 		"lastchecked": "Last checked: {{value}}",
 		"hidesecrets": "Hide secrets",
@@ -539,6 +612,11 @@
 			"title": "Usage",
 			"collapse": "Collapse usage",
 			"expand": "Expand usage"
+		},
+		"hotkeys": {
+			"openPalette": "Open command palette",
+			"openSettings": "Open settings",
+			"toggleSidebar": "Toggle sidebar"
 		}
 	},
 	"ui": {
@@ -574,6 +652,7 @@
 		"outofdate": "Out of date",
 		"attention": "Attention",
 		"quotaunavailable": "Quota unavailable",
+		"quotabar": "{{label}} quota",
 		"activeaccount": "{{label}} (Active)",
 		"switchtoaccount": "Switch to {{label}}",
 		"unpinfromtray": "Unpin {{label}} from tray icon",
@@ -636,6 +715,7 @@
 		"providerremaining": "{{provider}} · remaining"
 	},
 	"configs": {
+		"nestedremovalunsupported": "Nested keys cannot be removed here. Remove them in Raw: {{items}}",
 		"couldnotopenconfiguration": "Could not open configuration",
 		"nofilesfound": "No files found.",
 		"notfound": "Not found",
@@ -718,6 +798,8 @@
 		"projectconfiguration": "{{path}} · Project configuration",
 		"inspectnativeconfiguration": "Inspect and edit native configuration files.",
 		"projectunavailable": "Project unavailable",
+		"projectnotfound": "Project not found",
+		"retry": "Try again",
 		"projectunavailabledescription": "This project is unavailable — its folder may have been moved or deleted.",
 		"loadingconfigurationfiles": "Loading configuration files…",
 		"structuredunsupported": "Some values are outside the structured model ({{items}}). Use Raw mode to edit them safely.",
@@ -730,7 +812,12 @@
 		"serverenvkeyunique": "Server \"{{name}}\": env keys must be unique.",
 		"structuredjsonnote": "Note: structured JSON saves preserve unknown keys, key order and detected indentation.",
 		"previewchanges": "Preview changes",
-		"switchtoraw": "Switch to Raw"
+		"switchtoraw": "Switch to Raw",
+		"jsonrootnotobject": "JSON root must be an object.",
+		"remotesaveconfirmed": "Remote save confirmed. Reopen the file to edit again.",
+		"remotematchesdraft": "The current remote content matches the draft. The previous save result was not confirmed.",
+		"remotedifferssdraft": "The current remote content differs from the draft. Review again before saving.",
+		"remoteloadedpreserved": "Loaded the current remote version; your draft is preserved."
 	},
 	"diff": {
 		"changesfromoriginal": "Changes from original",
@@ -768,7 +855,16 @@
 		"somesshaliasesmaybemissing": "Some SSH aliases may be missing: {{warnings}}",
 		"editsshenvironment": "Edit SSH environment",
 		"sshenvironment": "SSH environment",
-		"agentdetectionstatus": "{{name}}: {{status}}"
+		"agentdetectionstatus": "{{name}}: {{status}}",
+		"validation": {
+			"displayname": "Enter a display name.",
+			"alias": "Enter a valid alias without whitespace or a leading hyphen.",
+			"hostuser": "Enter a valid host and user without whitespace or a leading hyphen.",
+			"port": "Enter a port between 1 and 65535.",
+			"sshconnect": "Could not connect to the SSH environment."
+		},
+		"removeconfirmdescription": "Remove {{name}} from this app? The server will not be changed.",
+		"confirmremoval": "Confirm removal"
 	},
 	"library": {
 		"confirmdeletion": "Confirm deletion",
@@ -801,7 +897,7 @@
 		"clearselection": "Clear selection",
 		"refreshscan": "Refresh scan",
 		"importfromagents": "Import from agents",
-		"copyconfigurationsfromlocalagents": "Copy configurations from local agents, registered projects, and connected SSH environments into your shared library without linking source files.",
+		"copyconfigurationsfromlocalagents": "Copy configurations from local agents, registered projects, and registered SSH environments into your shared library without linking source files.",
 		"close": "Close",
 		"noconfigurationsdiscovered": "No configurations discovered",
 		"nomatchingconfigurations": "No matching configurations",
@@ -826,7 +922,7 @@
 		"clearfilters": "Clear filters",
 		"selectanitem": "Select an item",
 		"library": "Library",
-		"pullfromagents": "Pull from agents",
+		"pullfromagents": "Import from agents",
 		"newitem": "New item",
 		"couldnotloadlibrary": "Could not load library",
 		"tryagain": "Try again",
@@ -901,7 +997,7 @@
 		"syncfailed": "Sync failed for {{count}} destination(s).",
 		"syncapplied": "Applied sync to {{count}} destination(s).",
 		"missingsourcedescription": "This item's source file is missing. It is excluded from sync and preview; delete it to remove the stale entry.",
-		"noimportableconfigurationsdescription": "No importable agent configurations were found across global scopes, registered projects, or connected SSH environments.",
+		"noimportableconfigurationsdescription": "No importable agent configurations were found across global scopes, registered projects, or registered SSH environments.",
 		"nomatchingconfigurationsdescription": "Try adjusting the category, agent, source, or search filters to see available items.",
 		"selectanitemdescription": "Choose a library item to inspect linked targets or sync across agents.",
 		"nolibraryitemsyetdescription": "Create a shared item or pull existing configurations from your agents.",
@@ -914,6 +1010,7 @@
 		"previewmismatch": "The preview did not match the selected destinations. Please try again.",
 		"targetstatusinsync": "In sync",
 		"targetstatusdrifted": "Drifted",
+		"targetstatusoutdated": "Outdated",
 		"targetstatusnotlinked": "Not linked",
 		"targetstatusbrokensymlink": "Broken symlink",
 		"targetstatusnotverified": "Not verified",
@@ -924,12 +1021,15 @@
 		"syncresultapplied": "{{path}}: Applied ({{strategy}})",
 		"syncresultfailed": "{{path}}: Failed: {{error}}",
 		"openitem": "Open {{name}}",
+		"open": "Open",
 		"selectansshenvironmentrequired": "Select an SSH environment.",
 		"enteraremotedirectorypath": "Enter a remote directory path.",
 		"savesource": "Save source",
 		"libraryfilters": "Library filters"
 	},
 	"mcps": {
+		"staledraft": "This server changed on disk. Saving replaces it with your draft.",
+		"loadfromdisk": "Load from disk",
 		"title": "MCPs",
 		"addserver": "Add server",
 		"scopelabel": "Scopes",
@@ -968,6 +1068,7 @@
 		"blockeddestination": "Editing {{path}} is blocked because the file has fields this form cannot preserve ({{items}}). Edit that file directly instead.",
 		"blockedtitle": "Editing unavailable",
 		"readerror": "Could not read this file: {{message}}",
+		"denyfileinvalid": "{{path}} has an unexpected shape, so its denied servers are unknown.",
 		"sampledata": "Sample data",
 		"noinstalledagentshint": "Install an agent or open the desktop app to save MCP servers.",
 		"nameinvalid": "Enter a server name.",
@@ -1080,7 +1181,53 @@
 		"aiModels": "AI Models"
 	},
 	"ipc": {
-		"invaliddata": "Invalid data received from the app backend."
+		"invaliddata": "Invalid data received from the app backend.",
+		"sshhints": {
+			"host-key": "Verify and approve the host key using OpenSSH outside this app.",
+			"authentication": "Configure non-interactive authentication in OpenSSH outside this app.",
+			"client-unavailable": "Install the OpenSSH client and ensure ssh is in PATH.",
+			"timeout": "Check connectivity and the OpenSSH configuration, then try again.",
+			"connection": "Check the host, port, and OpenSSH configuration, then try again."
+		},
+		"core": {
+			"ExternalConflict": "File changed externally.",
+			"SecretConfirmationRequired": "Literal secret confirmation required.",
+			"ProtectedField": "Project settings in this shared file cannot be changed remotely.",
+			"RemoteDestinationChanged": "The authenticated destination changed. Open the file again.",
+			"RemoteUnconfirmed": "The remote save could not be confirmed."
+		},
+		"switcher": {
+			"storageUnavailable": "Local account storage is unavailable. Check access to the app data directory.",
+			"keyringUnavailable": "Could not access the system keyring. Unlock it and try again.",
+			"operationInProgress": "Another Claude Desktop account operation is already in progress. Try again shortly.",
+			"accountNotFound": "This account is no longer saved. Refresh the list and try again.",
+			"cannotRemoveActiveAccount": "Cannot remove the currently active account. Switch to another account first.",
+			"profileSnapshotMissing": "Saved sign-in snapshot is missing for this account. Remove it and add it again.",
+			"unauthenticated": "No valid Claude Desktop sign-in was found. Sign in to Claude Desktop and try again.",
+			"rateLimited": "Anthropic API rate limit reached. Wait a few minutes before refreshing again.",
+			"apiUnavailable": "Anthropic API is currently unavailable. Check your connection and try again.",
+			"desktopNotFound": "Could not find the Claude Desktop application.",
+			"desktopQuitFailed": "Claude Desktop did not close in time. Close it manually and try again.",
+			"desktopLaunchFailed": "Could not launch Claude Desktop. Check your installation and try again.",
+			"invalidConfig": "Claude Desktop configuration is unreadable or invalid.",
+			"sshImportFailed": "Could not import SSH chats. Check your SSH hosts and try again.",
+			"rollbackFailed": "The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again.",
+			"desktopUnrecognized": "Claude Desktop seems to be open but could not be closed automatically. Close it and try again."
+		},
+		"prefixed": {
+			"io": "I/O error: {{detail}}",
+			"serialization": "Serialization error: {{detail}}",
+			"invalidpath": "Invalid path: {{detail}}",
+			"notfound": "Not found: {{detail}}",
+			"permissiondenied": "Permission denied: {{detail}}",
+			"pathnotallowed": "Path not allowed: {{detail}}",
+			"syntax": "Syntax error: {{detail}}",
+			"duplicateproject": "Project already registered: {{detail}}"
+		},
+		"fallback": {
+			"ssh": "SSH error",
+			"unknown": "Unknown IPC error"
+		}
 	},
 	"systemMonitor": {
 		"title": "System monitor",

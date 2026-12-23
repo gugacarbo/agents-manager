@@ -99,7 +99,7 @@ export function SystemMonitorHistoryPreview({
 			<div className="p-4">
 				{isLoading && !data ? (
 					<LoadingState message={t("systemMonitor.page.loading")} />
-				) : isError ? (
+				) : isError && !data ? (
 					<ErrorState
 						title={t("systemMonitor.page.errorTitle")}
 						message={error instanceof Error ? error.message : String(error)}

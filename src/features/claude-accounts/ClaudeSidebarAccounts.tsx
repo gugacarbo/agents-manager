@@ -104,7 +104,9 @@ function SidebarAccountRow({
 						})}
 					</p>
 					{account.problem ? (
-						<p className="text-destructive">{account.problem}</p>
+						<p className="text-destructive">
+							{t(`accounts.claude.problems.${account.problem}`)}
+						</p>
 					) : null}
 				</TooltipContent>
 			</Tooltip>

@@ -17,11 +17,10 @@ const ROUTES = [
 	},
 ] as const;
 
-// Intentionally excluded: /accounts, /accounts/claude, /accounts/codex and
-// /system-monitor are desktop-only — `requireDesktop` in src/router.tsx
-// redirects them to "/" in the web (non-Tauri) harness, so they never render
-// here (only the redirected agents page would be scanned). /library has no
-// such guard and renders in the web harness, so it stays in the sweep.
+// /accounts, /accounts/claude, /accounts/codex, /system-monitor and the tray
+// are desktop-only: `requireDesktop` in src/router.tsx redirects them in the
+// web harness. They are covered by desktop-a11y.spec.ts with an IPC stub.
+// /library has no such guard and renders here, so it stays in the sweep.
 
 const THEMES = ["light", "dark"] as const;
 

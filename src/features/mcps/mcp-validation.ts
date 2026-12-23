@@ -50,7 +50,7 @@ function normalizeServer(server: Server): Server {
 	};
 }
 
-export function serverSignature(server: Server): string {
+function serverSignature(server: Server): string {
 	const normalized = normalizeServer(server);
 	return JSON.stringify({
 		name: normalized.name,
@@ -63,14 +63,18 @@ export function serverSignature(server: Server): string {
 	});
 }
 
+/** Signature that ignores the order a file happens to keep variables in. */
+export function unorderedSignature(server: Server): string {
+	const env = [...server.env].sort((x, y) => (x.key < y.key ? -1 : 1));
+	return serverSignature({ ...server, env });
+}
+
 /** Same definition, ignoring variable order and the on/off state. */
 export function sameDefinition(a: Server, b: Server): boolean {
-	const sorted = (server: Server): Server => ({
-		...server,
-		enabled: true,
-		env: [...server.env].sort((x, y) => (x.key < y.key ? -1 : 1)),
-	});
-	return serverSignature(sorted(a)) === serverSignature(sorted(b));
+	return (
+		unorderedSignature({ ...a, enabled: true }) ===
+		unorderedSignature({ ...b, enabled: true })
+	);
 }
 
 export function validateServer(
@@ -202,4 +206,18 @@ export function upsertServer(
 
 export function removeServer(existing: Server[], name: string): Server[] {
 	return existing.filter((server) => server.name !== name);
+}
+
+/** On where the server is active; a new server starts on everywhere. */
+export function initialEnabled(
+	destinations: McpDestination[],
+	name: string | undefined,
+): Record<string, boolean> {
+	return Object.fromEntries(
+		destinations.map((destination) => [
+			destination.id,
+			name === undefined ||
+				destination.servers.some((item) => item.name === name && item.enabled),
+		]),
+	);
 }

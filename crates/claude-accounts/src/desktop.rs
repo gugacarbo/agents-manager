@@ -169,6 +169,8 @@ pub enum ProcessError {
     NotFound,
     QuitTimeout,
     LaunchFailed,
+    /// The process list could not be read, so nothing proves Desktop is closed.
+    ScanFailed,
 }
 
 impl fmt::Display for ProcessError {
@@ -177,6 +179,7 @@ impl fmt::Display for ProcessError {
             Self::NotFound => write!(f, "could not find the Claude Desktop executable"),
             Self::QuitTimeout => write!(f, "Claude Desktop did not quit in time"),
             Self::LaunchFailed => write!(f, "failed to launch Claude Desktop"),
+            Self::ScanFailed => write!(f, "could not check whether Claude Desktop is running"),
         }
     }
 }
@@ -431,12 +434,32 @@ pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes a rename durable. Best effort: not every filesystem allows it.
+fn sync_dir(dir: &Path) {
+    if let Ok(handle) = fs::File::open(dir) {
+        let _ = handle.sync_all();
+    }
+}
+
+/// The file to replace so that a symlink at `path` survives, and whether it is one.
+fn resolve_link(path: &Path) -> (PathBuf, bool) {
+    let linked = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
+    match fs::canonicalize(path) {
+        Ok(target) => (target, linked),
+        Err(_) => (path.to_path_buf(), false),
+    }
+}
+
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let (path, linked) = resolve_link(path);
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
-    create_private_dir_all(parent)?;
+    // The folder a link points into is the user's: keep its permissions.
+    if !linked {
+        create_private_dir_all(parent)?;
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     #[cfg(unix)]
     {
@@ -446,7 +469,8 @@ pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     tmp.write_all(data)?;
     tmp.flush()?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|err| err.error)?;
+    tmp.persist(&path).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 
@@ -463,10 +487,13 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
         Err(err) => return Err(err),
     };
     let mtime = input.metadata().and_then(|m| m.modified()).ok();
+    let (dst, linked) = resolve_link(dst);
     let parent = dst
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "dst has no parent"))?;
-    create_private_dir_all(parent)?;
+    if !linked {
+        create_private_dir_all(parent)?;
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     #[cfg(unix)]
     {
@@ -479,7 +506,8 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     if let Some(mtime) = mtime {
         let _ = tmp.as_file().set_modified(mtime);
     }
-    tmp.persist(dst).map_err(|err| err.error)?;
+    tmp.persist(&dst).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 

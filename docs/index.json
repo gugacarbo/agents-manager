@@ -450,7 +450,10 @@
       "ADR-0006"
     ],
     "superseded-by": null,
-    "implemented-by": [],
+    "implemented-by": [
+      "crates/remote/src/remote_config.rs",
+      "src-tauri/src/commands/library.rs"
+    ],
     "design-ref": "docs/UI-PLAN.md"
   },
   {
@@ -564,7 +567,10 @@
       "ADR-0020"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src/components/shell/SidebarUsagePanel.tsx",
+      "src/lib/ipc/system-monitor.ts"
+    ]
   },
   {
     "id": "SPEC-0022",
@@ -578,6 +584,9 @@
       "ADR-0021"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "src-tauri/src/system_monitor",
+      "src/features/system-monitor"
+    ]
   }
 ]

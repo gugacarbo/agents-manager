@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { i18n } from "@/lib/i18n";
 import { errorCode } from "@/lib/ipc/ipc-errors";
 import {
 	assertRemoteEntry,
@@ -140,7 +141,7 @@ export function useRemoteConfigEditor(
 			remoteConfigs.save(reviewId),
 		onSuccess: (_result, { token }) => {
 			if (token !== sequence.current) return;
-			setNotice("Remote save confirmed. Reopen the file to edit again.");
+			setNotice(i18n.t("configs.remotesaveconfirmed"));
 			setState("destination-changed");
 		},
 		onError: (err, { token }) => {
@@ -176,9 +177,9 @@ export function useRemoteConfigEditor(
 			setNotice(
 				oldState === "unconfirmed"
 					? current.content === draftContent
-						? "The current remote content matches the draft. The previous save result was not confirmed."
-						: "The current remote content differs from the draft. Review again before saving."
-					: "Loaded the current remote version; your draft is preserved.",
+						? i18n.t("configs.remotematchesdraft")
+						: i18n.t("configs.remotedifferssdraft")
+					: i18n.t("configs.remoteloadedpreserved"),
 			);
 		},
 		onError: (err, { oldState, token }) => {

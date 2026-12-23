@@ -22,7 +22,7 @@ export function quotaWindowTone(
 	usedPercent: number | null,
 	thresholds: QuotaThresholds,
 ): UsageTone {
-	return /^\d+[hm]$/.test(label)
+	return /^\d+[hm]$/.test(shortWindowLabel(label))
 		? usageTone(
 				usedPercent,
 				thresholds.ringWarningPct,

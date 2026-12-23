@@ -66,7 +66,7 @@ export function MetaQuotaWindows({ account }: { account: MetaAccount }) {
 			{usage.fiveHour && (
 				<QuotaRow
 					window={usage.fiveHour}
-					label="5-hour quota"
+					label={t("accounts.claude.quota.fiveHour")}
 					shortLabel="5h"
 					includeDate={false}
 				/>
@@ -74,8 +74,8 @@ export function MetaQuotaWindows({ account }: { account: MetaAccount }) {
 			{usage.weekly && (
 				<QuotaRow
 					window={usage.weekly}
-					label="Weekly quota"
-					shortLabel="Weekly"
+					label={t("accounts.quota.weeklyQuota")}
+					shortLabel={t("accounts.quota.weekly")}
 					includeDate
 				/>
 			)}

@@ -34,7 +34,7 @@ export function SidebarUsagePanel({
 		<div
 			data-testid="sidebar-usage"
 			data-compact={collapsed}
-			className="group/usage hidden shrink-0 border-t border-border px-2 pt-1 pb-2 has-data-[usage=metrics]:block md:has-[section]:block"
+			className="group/usage hidden min-h-0 shrink overflow-y-auto border-t border-border px-2 pt-1 pb-2 md:min-h-24 has-data-[usage=metrics]:block md:has-[section]:block"
 		>
 			<div className="flex h-7 items-center justify-between pl-2 group-data-[state=collapsed]/sidebar:md:hidden">
 				<span className="text-xs font-medium text-muted-foreground">

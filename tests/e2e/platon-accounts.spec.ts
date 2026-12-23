@@ -222,6 +222,17 @@ test("summarizes Platon in All providers and retains detailed account actions", 
 		"data-platon-rate-tests",
 		"1",
 	);
+	// A toast fading out behind a newer one has a transient, low contrast.
+	await page.waitForFunction(() =>
+		document
+			.getAnimations()
+			.every(
+				(animation) =>
+					animation.playState !== "running" ||
+					animation.effect?.getComputedTiming().endTime ===
+						Number.POSITIVE_INFINITY,
+			),
+	);
 	const { violations } = await new AxeBuilder({ page })
 		.withTags(["wcag2a", "wcag2aa"])
 		.analyze();

@@ -1,8 +1,8 @@
+pub use crate::secrets::detect_secrets;
 use crate::{
-    domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult, SecretSpan},
+    domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult},
     error::CoreError,
 };
-use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -38,75 +38,6 @@ pub fn read_config(entry: ConfigFileEntry) -> Result<ConfigDocument, CoreError> 
     })
 }
 
-pub fn detect_secrets(content: &str) -> Vec<SecretSpan> {
-    // Quoted values (JSON/TOML strings) plus bare TOML values (group 4) so
-    // unquoted secrets under sensitive keys are still masked; prose/values
-    // without an assignment shape are out of scope for this detector.
-    let Ok(assignments) = Regex::new(
-        r#"(?i)["']?([a-z0-9_.-]+)["']?\s*[:=]\s*(?:"((?:\\.|[^"\\\r\n])*)"|'([^'\r\n]*)'|([^\s#"'\[\{,\]]+))"#,
-    ) else {
-        return vec![];
-    };
-    let Ok(objects) = Regex::new(r#"(?i)["']?(?:env|headers)["']?\s*[:=]\s*\{([^{}]*)\}"#) else {
-        return vec![];
-    };
-    let Ok(sections) = Regex::new(r"(?im)^\s*\[(?:[^\]\r\n]*[.])?(?:env|headers)\]\s*$") else {
-        return vec![];
-    };
-    let mut ranges: Vec<(usize, usize)> = objects
-        .captures_iter(content)
-        .filter_map(|c| c.get(1).map(|m| (m.start(), m.end())))
-        .collect();
-    let Ok(any_section) = Regex::new(r"(?m)^\s*\[[^\]\r\n]+\]\s*$") else {
-        return vec![];
-    };
-    for section in sections.find_iter(content) {
-        let end = any_section
-            .find_at(content, section.end())
-            .map_or(content.len(), |m| m.start());
-        ranges.push((section.end(), end));
-    }
-    assignments
-        .captures_iter(content)
-        .filter_map(|capture| {
-            let key = capture.get(1)?.as_str().to_lowercase();
-            let value = capture
-                .get(2)
-                .or_else(|| capture.get(3))
-                .or_else(|| capture.get(4))?;
-            let sensitive = [
-                "token",
-                "secret",
-                "password",
-                "passwd",
-                "api_key",
-                "api-key",
-                "apikey",
-                "authorization",
-                "credential",
-                "cookie",
-                "session",
-                "dsn",
-                "private_key",
-                "access_key",
-            ]
-            .iter()
-            .any(|needle| key.contains(needle))
-                || ranges
-                    .iter()
-                    .any(|(start, end)| value.start() >= *start && value.end() <= *end);
-            if !sensitive || (value.as_str().starts_with("${") && value.as_str().ends_with('}')) {
-                return None;
-            }
-            Some(SecretSpan {
-                start_byte: u32::try_from(value.start()).ok()?,
-                end_byte: u32::try_from(value.end()).ok()?,
-                kind: key,
-            })
-        })
-        .collect()
-}
-
 fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
     match extension.to_ascii_lowercase().as_str() {
@@ -131,6 +62,17 @@ fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
 
 /// Hash sentinel indicating "the file did not exist when read": either the
 /// empty string or the SHA-256 of empty content.
+/// Mode for a newly created config file. Structured files can hold `env`
+/// values (MCP servers, settings), so only Markdown rules stay world-readable.
+#[cfg(unix)]
+fn new_file_mode(path: &Path) -> u32 {
+    let is_markdown = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if is_markdown { 0o644 } else { 0o600 }
+}
+
 pub fn indicates_absent(expected_sha256: &str) -> bool {
     expected_sha256.is_empty() || expected_sha256 == hash(b"")
 }
@@ -275,7 +217,7 @@ pub fn save_config(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::Permissions::from_mode(0o644)
+                std::fs::Permissions::from_mode(new_file_mode(path))
             }
             #[cfg(not(unix))]
             {
@@ -355,6 +297,32 @@ pub fn save_config(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn new_structured_config_is_created_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        for (name, content, expected) in [
+            ("settings.json", "{\"env\":{\"A\":\"1\"}}", 0o600),
+            ("CLAUDE.md", "# rules\n", 0o644),
+        ] {
+            let path = dir.path().join(name);
+            save_config(
+                &SaveConfigRequest {
+                    path: path.to_string_lossy().into_owned(),
+                    content: content.into(),
+                    expected_sha256: String::new(),
+                    force_overwrite: None,
+                },
+                &backups,
+            )
+            .unwrap();
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, expected, "{name}");
+        }
+    }
 
     #[test]
     fn sync_dir_surfaces_missing_directory_as_error() {

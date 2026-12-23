@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-12-15
 builds-on: [ADR-0001, ADR-0020, ADR-0021]
-implemented-by: []
+implemented-by: [src-tauri/src/system_monitor, src/features/system-monitor]
 ---
 
 # Histórico em SQLite e visualização em gráficos do System Monitor

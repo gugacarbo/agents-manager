@@ -5,6 +5,22 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
+import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
+
+/**
+ * Composite values (JSON objects) can hold secrets, e.g. `env` in
+ * settings.json. Mask them with the same detector the editor uses so the
+ * hidden state covers them too, not only plain scalar inputs.
+ */
+function maskedComposite(name: string, value: string) {
+	// A real object, so the detector sees `env` and `headers` as containers.
+	const prefix = `{${JSON.stringify(name)}: `;
+	const source = `${prefix}${value}}`;
+	const masked = maskedConfig(source, detectSecretSpans(source));
+	return masked.startsWith(prefix)
+		? masked.slice(prefix.length).replace(/\}$/, "")
+		: "••••••";
+}
 
 function isComposite(value: string) {
 	try {
@@ -33,6 +49,15 @@ export function SettingsForm({
 	const [localReveal, setLocalReveal] = useState(false);
 	const reveal = revealProp ?? localReveal;
 	const setReveal = onRevealChange ?? setLocalReveal;
+	// Decided once: a half-typed object must not turn into another control.
+	const [composite] = useState(
+		() =>
+			new Set(
+				Object.keys(settings).filter((name) =>
+					isComposite(settings[name] ?? ""),
+				),
+			),
+	);
 	return (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between">
@@ -52,12 +77,13 @@ export function SettingsForm({
 			{Object.entries(settings).map(([name, value]) => (
 				<Field key={name} className="gap-1.5">
 					<FieldLabel htmlFor={`${id}-setting-${name}`}>{name}</FieldLabel>
-					{isComposite(value) ? (
+					{composite.has(name) ? (
 						<Textarea
 							id={`${id}-setting-${name}`}
 							className="font-mono"
 							rows={4}
-							value={value}
+							readOnly={!reveal}
+							value={reveal ? value : maskedComposite(name, value)}
 							onChange={(event) =>
 								onChange({ ...settings, [name]: event.target.value })
 							}

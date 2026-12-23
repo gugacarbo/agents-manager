@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
 	type ConfigDocument,
-	configDocumentQueryKey,
 	configs,
 	isExternalConflict,
 	type StructuredRequest,
 	structuredConfigs,
 } from "@/lib/ipc/configs";
-import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { maskContent } from "@/lib/utils/editor-secrets";
+import { invalidateAgentFiles } from "./invalidate-agent-state";
 import type { StructuredPatch } from "./StructuredEditor";
 
 type StructuredState = {
@@ -93,7 +93,7 @@ export function useConfigEditorActions(args: {
 			await queryClient.cancelQueries({ queryKey: ["configs"] });
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+			void invalidateAgentFiles(queryClient);
 		},
 	});
 
@@ -109,7 +109,7 @@ export function useConfigEditorActions(args: {
 			await queryClient.cancelQueries({ queryKey: ["configs"] });
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+			void invalidateAgentFiles(queryClient);
 		},
 	});
 
@@ -123,27 +123,19 @@ export function useConfigEditorActions(args: {
 		}) => structuredConfigs.preview(request, draftContent),
 	});
 
-	function syncCachedDocument(document: ConfigDocument) {
-		const key = configDocumentQueryKey(document.entry.path);
-		if (queryClient.getQueryData(key) !== undefined) {
-			queryClient.setQueryData(key, document);
-		}
-	}
-
 	async function reload(review: boolean) {
 		setBusy(true);
 		try {
 			const current = await reloadMutation.mutateAsync();
 			baseRef.current = current;
 			setBase(current);
-			syncCachedDocument(current);
 			if (!review) {
 				setStructured(null);
 				setStructuredDirty(false);
 				setMode("raw");
 				setDraft(current.content);
 				setEditorSpans(current.secretSpans);
-				setMaskedDraft(maskedConfig(current.content, current.secretSpans));
+				setMaskedDraft(maskContent(current.content, current.secretSpans));
 			}
 			setConflict(false);
 			setNeedsReview(review);
@@ -193,9 +185,8 @@ export function useConfigEditorActions(args: {
 			}
 			baseRef.current = current;
 			setBase(current);
-			syncCachedDocument(current);
 			setEditorSpans(current.secretSpans);
-			setMaskedDraft(maskedConfig(current.content, current.secretSpans));
+			setMaskedDraft(maskContent(current.content, current.secretSpans));
 			setConflict(false);
 			setNeedsReview(false);
 			setReviewing(false);
@@ -232,7 +223,7 @@ export function useConfigEditorActions(args: {
 			});
 			setDraft(result.content);
 			setEditorSpans(result.secretSpans);
-			setMaskedDraft(maskedConfig(result.content, result.secretSpans));
+			setMaskedDraft(maskContent(result.content, result.secretSpans));
 			setStructured({ patch, source });
 			setStructuredDirty(false);
 			setTab("diff");

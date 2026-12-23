@@ -7,7 +7,9 @@ import {
 	type MetaQuotaWindow_Serialize,
 	type MetaUsageSnapshot_Serialize,
 } from "@/bindings/tauri";
+import { i18n } from "@/lib/i18n";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
+import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
 const quotaWindowSchema = z.object({
 	usedPercent: z.number().nullable(),
@@ -34,6 +36,7 @@ const accountSchema = z.object({
 	usage: usageSchema.nullable(),
 	stale: z.boolean(),
 	error: z.string().nullable(),
+	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<MetaAccount_Serialize>;
 
 const loginAttemptSchema = z.object({
@@ -139,7 +142,7 @@ export async function refreshAllMetaAccounts(
 			} catch (error) {
 				return metaRefreshError(
 					account,
-					"Could not refresh this Meta account.",
+					i18n.t("accounts.meta.errors.refresh"),
 					error,
 				);
 			}

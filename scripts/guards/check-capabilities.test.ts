@@ -112,3 +112,15 @@ describe("checkCapabilityWindowSplit", () => {
 		expect(violations.length).toBeGreaterThanOrEqual(2);
 	});
 });
+
+describe("wildcard windows", () => {
+	it('rejects "windows": ["*"] so the tray gets no main-window permissions', () => {
+		const violations = checkCapabilityWindowSplit([
+			{
+				relPath: "src-tauri/capabilities/main.json",
+				capability: { identifier: "main", windows: ["*"] },
+			},
+		]);
+		expect(violations.join("\n")).toMatch(/window pattern "\*" is forbidden/);
+	});
+});

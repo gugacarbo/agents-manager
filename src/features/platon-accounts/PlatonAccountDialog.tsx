@@ -139,7 +139,7 @@ export function PlatonAccountDialog({
 							}
 						>
 							{isPending && <Spinner aria-hidden="true" />}
-							Add account
+							{t("accounts.common.addAccount")}
 						</Button>
 					</DialogFooter>
 				</form>

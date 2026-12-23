@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -28,14 +30,18 @@ export function ConfirmDialog({
 	onOpenChange,
 	title,
 	description,
-	confirmLabel = "Confirm",
-	cancelLabel = "Cancel",
+	confirmLabel,
+	cancelLabel,
 	variant = "default",
 	pending = false,
 	keepOpenOnConfirm = false,
 	error,
 	onConfirm,
 }: ConfirmDialogProps) {
+	const { t } = useTranslation();
+	// The dialog is controlled without a trigger, so it has to remember itself
+	// which element to give the focus back to.
+	const originRef = useRef<HTMLElement | null>(null);
 	return (
 		<AlertDialog
 			open={open}
@@ -45,7 +51,20 @@ export function ConfirmDialog({
 				}
 			}}
 		>
-			<AlertDialogContent>
+			<AlertDialogContent
+				onOpenAutoFocus={() => {
+					originRef.current = document.activeElement as HTMLElement | null;
+				}}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					const origin = originRef.current;
+					if (origin?.isConnected && !origin.matches(":disabled")) {
+						origin.focus();
+					} else {
+						document.getElementById("main-content")?.focus();
+					}
+				}}
+			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
@@ -57,7 +76,7 @@ export function ConfirmDialog({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel disabled={pending}>
-						{cancelLabel}
+						{cancelLabel ?? t("accounts.common.cancel")}
 					</AlertDialogCancel>
 					<AlertDialogAction
 						variant={variant}
@@ -67,7 +86,7 @@ export function ConfirmDialog({
 							onConfirm();
 						}}
 					>
-						{confirmLabel}
+						{confirmLabel ?? t("patterns.confirm")}
 					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>

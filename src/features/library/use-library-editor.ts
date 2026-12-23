@@ -14,6 +14,9 @@ import {
 	libraryItemsQueryKey,
 } from "@/lib/ipc/library";
 
+// Stable reference: a fresh [] per render re-creates the editor view on every keystroke.
+const EMPTY_SPANS: never[] = [];
+
 interface UseLibraryEditorArgs {
 	item: LibraryItem | null;
 	onSaved: () => Promise<void>;
@@ -28,6 +31,8 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	const [category, setCategory] = useState<Category>(item?.category ?? "mcps");
 	const [agent, setAgent] = useState<AgentKind | "">(item?.agent ?? "");
 	const [draftContent, setDraftContent] = useState<string | null>(null);
+	// The stored content the draft started from, even if a refetch replaces it.
+	const [draftBase, setDraftBase] = useState<string>();
 	const [reveal, setReveal] = useState(false);
 	const [confirmed, setConfirmed] = useState(false);
 	const [needsConfirmation, setNeedsConfirmation] = useState(false);
@@ -36,12 +41,16 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	const itemQuery = useQuery({
 		queryKey: libraryItemContentQueryKey(item?.id ?? ""),
 		queryFn: () => library.read(item?.id ?? ""),
-		enabled: item !== null,
+		// A refetch also tells the backend this content was seen, which would hide
+		// a conflict from a draft that was written over the older content.
+		enabled: item !== null && draftContent === null,
 		staleTime: 30_000,
+		// Saving overwrites the file, so never edit a cached copy.
+		refetchOnMount: "always",
 	});
 
 	const content = draftContent ?? itemQuery.data?.content ?? "";
-	const spans = itemQuery.data?.secretSpans ?? [];
+	const spans = itemQuery.data?.secretSpans ?? EMPTY_SPANS;
 	const displayError =
 		error || (itemQuery.error ? library.message(itemQuery.error) : "");
 
@@ -92,6 +101,17 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		},
 	});
 
+	// An existing item is editable only once its current content has arrived.
+	const loaded =
+		item === null ||
+		(itemQuery.isFetchedAfterMount &&
+			!itemQuery.isError &&
+			itemQuery.data !== undefined);
+
+	const dirty =
+		name !== (item?.name ?? "") ||
+		(draftContent !== null && draftContent !== (itemQuery.data?.content ?? ""));
+
 	function save() {
 		setError("");
 		saveMutation.mutate({
@@ -101,10 +121,13 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 			name,
 			content,
 			confirmLiteralSecrets: confirmed,
+			baseContent: item ? (draftBase ?? itemQuery.data?.content) : undefined,
 		});
 	}
 
 	return {
+		loaded,
+		dirty,
 		name,
 		setName,
 		category,
@@ -113,7 +136,10 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		setAgent,
 		content,
 		spans,
-		setDraftContent,
+		setDraftContent: (value: string) => {
+			setDraftBase((current) => current ?? itemQuery.data?.content);
+			setDraftContent(value);
+		},
 		reveal,
 		setReveal,
 		confirmed,

@@ -6,6 +6,7 @@ import {
 	type SshEnvironmentDraft,
 	type SshInventory as SshInventoryBinding,
 } from "@/bindings/tauri";
+import { i18n } from "@/lib/i18n";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import { formatCoreErrorMessage, ipcCall } from "@/lib/ipc/ipc-errors";
 
@@ -75,7 +76,7 @@ export const environments = {
 		if (typeof error === "string") return error;
 		return (
 			formatCoreErrorMessage(error) ??
-			"Could not connect to the SSH environment."
+			i18n.t("environments.validation.sshconnect")
 		);
 	},
 };
@@ -107,21 +108,21 @@ export function validateEnvironment(value: EnvironmentDraft): string | null {
 		value.name.length > 255 ||
 		hasControlChar(value.name)
 	)
-		return "Enter a display name.";
+		return i18n.t("environments.validation.displayname");
 	if (value.connection.mode === "alias")
 		return validAliasOrUser(value.connection.alias)
 			? null
-			: "Enter a valid alias without whitespace or a leading hyphen.";
+			: i18n.t("environments.validation.alias");
 	if (
 		!validHost(value.connection.host) ||
 		!validAliasOrUser(value.connection.user)
 	)
-		return "Enter a valid host and user without whitespace or a leading hyphen.";
+		return i18n.t("environments.validation.hostuser");
 	if (
 		!Number.isInteger(value.connection.port) ||
 		value.connection.port < 1 ||
 		value.connection.port > 65535
 	)
-		return "Enter a port between 1 and 65535.";
+		return i18n.t("environments.validation.port");
 	return null;
 }

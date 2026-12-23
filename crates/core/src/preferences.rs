@@ -244,16 +244,23 @@ pub fn save_preferences(
 ) -> Result<AppPreferences, CoreError> {
     preferences.tray_shortcut = normalize_tray_shortcut(preferences.tray_shortcut.as_deref())?;
     preferences.normalize_quota_refresh_interval();
+    write_atomic(path, &serde_json::to_vec_pretty(&preferences)?)?;
+    Ok(preferences)
+}
+
+/// Replaces the preferences file with `bytes` through a same-directory temp
+/// file and a rename, so a crash or failure never leaves a partial file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
     let parent = path.parent().ok_or_else(|| CoreError::InvalidPath {
         path: path.display().to_string(),
     })?;
     fs::create_dir_all(parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    temp.write_all(&serde_json::to_vec_pretty(&preferences)?)?;
+    temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     temp.persist(path)
         .map_err(|err| CoreError::from(err.error))?;
-    Ok(preferences)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -261,6 +268,22 @@ pub fn save_preferences(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn write_atomic_replaces_contents_and_leaves_no_temp_file() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("preferences.json");
+        fs::write(&path, b"old").unwrap();
+
+        write_atomic(&path, b"{\"restored\":true}").unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"{\"restored\":true}");
+        let entries: Vec<_> = fs::read_dir(temp.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries.len(), 1, "{entries:?}");
+    }
 
     #[test]
     fn missing_preferences_file_returns_default_enabled() {

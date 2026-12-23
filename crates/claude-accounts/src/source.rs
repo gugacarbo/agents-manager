@@ -28,8 +28,12 @@ pub struct QuotaWindows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceError {
     Unauthenticated,
+    /// A sign-in exists but its access token has expired; it is not refreshed here.
+    TokenExpired,
     KeyringUnavailable,
-    RateLimited { retry_after_secs: Option<u64> },
+    RateLimited {
+        retry_after_secs: Option<u64>,
+    },
     Unavailable,
     Incompatible,
 }
@@ -38,6 +42,7 @@ impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unauthenticated => write!(f, "sign-in expired or missing"),
+            Self::TokenExpired => write!(f, "access token expired"),
             Self::KeyringUnavailable => write!(f, "desktop keyring unavailable"),
             Self::RateLimited { .. } => write!(f, "rate limited"),
             Self::Unavailable => write!(f, "source unavailable"),
@@ -66,18 +71,27 @@ pub fn select_token(data: &[u8], account: &str, now_ms: i64) -> Result<String, S
     let entries: HashMap<String, TokenEntry> =
         serde_json::from_slice(data).map_err(|_| SourceError::Incompatible)?;
     let prefix = format!("acct:{account}|");
-    entries
-        .into_iter()
-        .filter(|(k, v)| {
-            k.starts_with(&prefix)
-                && k.split(':').any(|part| part == "user")
-                && k.contains("user:profile")
-                && v.expires_at > now_ms
-                && !v.token.is_empty()
-        })
-        .max_by_key(|(_, v)| v.expires_at)
-        .map(|(_, v)| v.token)
-        .ok_or(SourceError::Unauthenticated)
+    let mut expired = false;
+    let mut best: Option<TokenEntry> = None;
+    for (k, v) in entries {
+        if !(k.starts_with(&prefix)
+            && k.split(':').any(|part| part == "user")
+            && k.contains("user:profile")
+            && !v.token.is_empty())
+        {
+            continue;
+        }
+        if v.expires_at <= now_ms {
+            expired = true;
+        } else if best.as_ref().is_none_or(|b| v.expires_at > b.expires_at) {
+            best = Some(v);
+        }
+    }
+    match best {
+        Some(entry) => Ok(entry.token),
+        None if expired => Err(SourceError::TokenExpired),
+        None => Err(SourceError::Unauthenticated),
+    }
 }
 
 #[derive(Deserialize)]
@@ -481,7 +495,7 @@ mod tests {
         );
         assert_eq!(
             select_token(cache, "active", 2000),
-            Err(SourceError::Unauthenticated)
+            Err(SourceError::TokenExpired)
         );
         assert_eq!(
             select_token(cache, "missing", 1000),

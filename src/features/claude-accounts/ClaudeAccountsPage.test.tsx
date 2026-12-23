@@ -203,7 +203,7 @@ describe("ClaudeAccountsPage", () => {
 			plan: "",
 			active: false,
 			usage: null,
-			problem: "signed out, add it again",
+			problem: "signedOut",
 		});
 
 		mockIPC((command) => {
@@ -255,7 +255,7 @@ describe("ClaudeAccountsPage", () => {
 		);
 		expect(workCard.queryByLabelText(/, Active$/)).not.toBeInTheDocument();
 		expect(workCard.getByRole("alert")).toHaveTextContent(
-			"signed out, add it again",
+			"Signed out. Add this account again.",
 		);
 		expect(workCard.getByText("Quota has not been checked yet.")).toBeVisible();
 		expect(
@@ -400,6 +400,9 @@ describe("ClaudeAccountsPage", () => {
 
 		// Import chats
 		fireEvent.click(screen.getByRole("button", { name: "Import chats" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() =>
 			expect(
 				calls.some((call) => call.command === "import_claude_desktop_chats"),
@@ -408,6 +411,9 @@ describe("ClaudeAccountsPage", () => {
 
 		// Add account clears activeAccountId, disabling Import chats
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		expect(await screen.findByRole("article", { name: "Extra" })).toBeVisible();
 		expect(screen.getByRole("button", { name: "Import chats" })).toBeDisabled();
 
@@ -813,6 +819,9 @@ describe("ClaudeAccountsPage", () => {
 		expect(screen.getByRole("article", { name: "One" })).toBeVisible();
 
 		fireEvent.click(screen.getByRole("button", { name: "Import chats" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
 				/Could not import SSH chats/i,
@@ -866,8 +875,8 @@ describe("ClaudeAccountsPage", () => {
 			await screen.findByRole("article", { name: "acct-uuid-only" }),
 		);
 		expect(uuidCard.getByText("acct-uuid-only")).toBeVisible();
-		expect(uuidCard.getByText("42.4%")).toBeVisible();
-		expect(uuidCard.getByText("15.9%")).toBeVisible();
+		expect(uuidCard.getByText("42%")).toBeVisible();
+		expect(uuidCard.getByText("16%")).toBeVisible();
 
 		const sameEmailCard = within(
 			screen.getByRole("article", { name: "same@example.com" }),
@@ -915,6 +924,9 @@ describe("ClaudeAccountsPage", () => {
 		await screen.findByRole("article", { name: "Personal" });
 
 		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Close and continue" }),
+		);
 		await waitFor(() => expect(calls).toContain("add_claude_desktop_account"));
 
 		currentState = makeState({

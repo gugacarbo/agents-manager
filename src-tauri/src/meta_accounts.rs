@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -36,23 +37,23 @@ const MIN_KEY_CALL_INTERVAL: Duration = Duration::from_secs(300);
 static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
 static ATTEMPTS_LOCK: Mutex<()> = Mutex::new(());
 
-fn validate_verification_url(url: &str) -> Result<(), String> {
-    let parsed =
-        url::Url::parse(url).map_err(|_| "Meta returned an invalid sign-in address.".to_owned())?;
-    if parsed.scheme() != "https"
-        || parsed.host_str() != Some("auth.meta.com")
-        || parsed.port_or_known_default() != Some(443)
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-    {
-        return Err("Meta returned an invalid sign-in address.".into());
-    }
-    Ok(())
-}
+mod add;
+mod browser;
+mod env;
+mod login;
+mod quota_icon;
+mod refresh;
+mod remove;
+use browser::{open_browser, validate_verification_url};
+use env::MetaEnv;
+use remove::remove_with;
 
-fn open_browser(url: &str) -> Result<(), String> {
-    validate_verification_url(url)?;
-    crate::open_url::open_external_url(url)
+pub(crate) fn add_account(
+    name: Option<String>,
+    credential_input: MetaCredentialInput,
+) -> Result<MetaAccount, String> {
+    let api = HttpMetaApi::new()?;
+    add::add_with(&MetaEnv::production(&api)?, name, credential_input)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -113,6 +114,8 @@ pub struct MetaAccount {
     pub usage: Option<MetaUsageSnapshot>,
     pub stale: bool,
     pub error: Option<String>,
+    #[serde(default)]
+    pub quota_icon: QuotaIconPlan,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -155,6 +158,7 @@ impl From<StoredAccount> for MetaAccount {
             usage: None,
             stale: true,
             error: None,
+            quota_icon: QuotaIconPlan::offline(),
         }
     }
 }
@@ -184,6 +188,7 @@ struct MetaStateInner {
     last_key_call: HashMap<String, Instant>,
     last_key_error: HashMap<String, String>,
     last_key_success: HashMap<String, Instant>,
+    sign_in_generations: HashMap<String, u64>,
 }
 
 pub struct MetaAccountsState {
@@ -616,23 +621,18 @@ fn set_private_permissions(path: &Path, directory: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn read_registry() -> Result<Registry, String> {
-    let store = private_store()?;
-    fs::create_dir_all(&store).map_err(|_| "Could not open the Meta account store.".to_owned())?;
-    set_private_permissions(&store, true)?;
-    let path = store.join(REGISTRY_FILE);
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|_| "The Meta account store is unreadable.".to_owned()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
-        Err(_) => Err("Could not open the Meta account store.".to_owned()),
-    }
+fn read_registry_at(store: &Path) -> Result<Registry, String> {
+    fs::create_dir_all(store).map_err(|_| "Could not open the Meta account store.".to_owned())?;
+    set_private_permissions(store, true)?;
+    crate::account_store::read_registry_file(
+        &store.join(REGISTRY_FILE),
+        "Could not open the Meta account store.",
+    )
 }
 
-fn write_registry(registry: &Registry) -> Result<(), String> {
-    let store = private_store()?;
-    fs::create_dir_all(&store).map_err(|_| "Could not save Meta accounts.".to_owned())?;
-    set_private_permissions(&store, true)?;
+fn write_registry_at(store: &Path, registry: &Registry) -> Result<(), String> {
+    fs::create_dir_all(store).map_err(|_| "Could not save Meta accounts.".to_owned())?;
+    set_private_permissions(store, true)?;
     let path = store.join(REGISTRY_FILE);
     let temporary = store.join(format!("accounts-{}.tmp", uuid::Uuid::new_v4()));
     let bytes =
@@ -663,45 +663,8 @@ fn write_registry(registry: &Registry) -> Result<(), String> {
     Ok(())
 }
 
-fn lock_registry() -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    REGISTRY_LOCK
-        .lock()
-        .map_err(|_| "Meta account store is unavailable.".to_owned())
-}
-
-fn lookup_secret(account_id: &str) -> Result<String, String> {
-    crate::secret_store::lookup(SECRET_APPLICATION, account_id)
-}
-
-fn store_secret(account_id: &str, secret: &str) -> Result<(), String> {
-    crate::secret_store::store(SECRET_APPLICATION, account_id, "Meta API key", secret)
-}
-
-fn remove_secret(account_id: &str) -> Result<(), String> {
-    crate::secret_store::remove(SECRET_APPLICATION, account_id)
-}
-
-fn discard_secret(account_id: &str) {
-    let _ = remove_secret(account_id);
-}
-
 fn refresh_secret_key(account_id: &str) -> String {
     format!("{account_id}-refresh")
-}
-
-fn store_refresh_secret(account_id: &str, secret: &str) -> Result<(), String> {
-    crate::secret_store::store(
-        SECRET_APPLICATION,
-        &refresh_secret_key(account_id),
-        "Meta refresh token",
-        secret,
-    )
-}
-
-fn lookup_refresh_secret(account_id: &str) -> Option<String> {
-    crate::secret_store::lookup_optional(SECRET_APPLICATION, &refresh_secret_key(account_id))
-        .ok()
-        .flatten()
 }
 
 /// Whether a refresh failure means the credential itself was rejected
@@ -711,26 +674,6 @@ fn lookup_refresh_secret(account_id: &str) -> Option<String> {
 /// the 429 mint message mentions "sign-in" but is not a login failure.
 fn is_login_required_error(message: &str) -> bool {
     message.starts_with("Meta rejected")
-}
-
-/// Persists an account status so list/tray views agree after a refresh
-/// failure (or success) instead of showing the stale stored status.
-fn persist_status(account_id: &str, status: MetaAccountStatus) {
-    let _guard = match lock_registry() {
-        Ok(guard) => guard,
-        Err(_) => return,
-    };
-    let Ok(mut registry) = read_registry() else {
-        return;
-    };
-    if let Some(stored) = registry
-        .accounts
-        .iter_mut()
-        .find(|item| item.id == account_id)
-    {
-        stored.status = status;
-        let _ = write_registry(&registry);
-    }
 }
 
 fn oauth_expiry(expires_in: Option<u64>) -> Option<String> {
@@ -749,25 +692,6 @@ fn oauth_token_expired(account: &StoredAccount) -> bool {
         return false;
     };
     chrono::Utc::now() >= expiry.with_timezone(&chrono::Utc)
-}
-
-fn credential_for(account: &StoredAccount) -> Result<String, String> {
-    match account.credential_source {
-        MetaCredentialSource::Environment => {
-            let name = account
-                .environment_name
-                .as_deref()
-                .unwrap_or(DEFAULT_ENVIRONMENT_NAME);
-            validate_environment_name(name)?;
-            crate::shell_env::var(name).ok_or_else(|| {
-                format!(
-                    "Environment variable {name} is unavailable. Set it and refresh this account."
-                )
-            })
-        }
-        MetaCredentialSource::SecretService => lookup_secret(&account.id),
-        MetaCredentialSource::OAuth => lookup_secret(&account.id),
-    }
 }
 
 fn get_account(registry: &Registry, account_id: &str) -> Result<StoredAccount, String> {
@@ -789,20 +713,13 @@ fn view_account(account: StoredAccount, session: Option<&SessionAccount>) -> Met
             result.email = usage.email.clone().or(result.email);
         }
     }
+    result.quota_icon = quota_icon::view_plan(result.usage.as_ref());
     result
 }
 
 pub(crate) fn list_accounts() -> Result<Vec<MetaAccount>, String> {
-    let _guard = lock_registry()?;
-    let registry = read_registry()?;
-    let cache = session_cache()
-        .lock()
-        .map_err(|_| "Meta account data is unavailable.".to_owned())?;
-    Ok(registry
-        .accounts
-        .into_iter()
-        .map(|account| view_account(account.clone(), cache.get(&account.id)))
-        .collect())
+    let api = HttpMetaApi::new()?;
+    MetaEnv::production(&api)?.list()
 }
 
 fn save_session(id: &str, session: SessionAccount) -> Result<(), String> {
@@ -839,108 +756,11 @@ fn payg_usage() -> MetaUsageSnapshot {
     }
 }
 
-pub(crate) fn add_account(
-    name: Option<String>,
-    credential_input: MetaCredentialInput,
-) -> Result<MetaAccount, String> {
-    let _guard = lock_registry()?;
-    let mut registry = read_registry()?;
-    let id = uuid::Uuid::new_v4().to_string();
-    let (credential_source, environment_name, credential) = match credential_input {
-        MetaCredentialInput::Environment { variable_name } => {
-            let variable_name =
-                variable_name.unwrap_or_else(|| DEFAULT_ENVIRONMENT_NAME.to_owned());
-            validate_environment_name(&variable_name)?;
-            let credential = crate::shell_env::var(&variable_name)
-                .ok_or_else(|| format!("Environment variable {variable_name} is unavailable."))?;
-            (
-                MetaCredentialSource::Environment,
-                Some(variable_name),
-                credential,
-            )
-        }
-        MetaCredentialInput::Pasted { credential } => {
-            if credential.trim().is_empty() || credential.contains(['\r', '\n']) {
-                return Err("Enter a valid Meta key.".into());
-            }
-            (
-                MetaCredentialSource::SecretService,
-                None,
-                credential.trim().to_owned(),
-            )
-        }
-    };
-    let api = HttpMetaApi::new()?;
-    api.validate_api_key(&credential)?;
-    // Re-adding the same env var/key reuses the existing registration
-    // instead of creating duplicates with independent caches.
-    if let Some(existing) = registry.accounts.iter().find(|saved| {
-        match (&saved.credential_source, &credential_source) {
-            (MetaCredentialSource::Environment, MetaCredentialSource::Environment) => {
-                saved.environment_name == environment_name
-            }
-            (MetaCredentialSource::SecretService, MetaCredentialSource::SecretService) => {
-                lookup_secret(&saved.id).is_ok_and(|secret| secret.trim() == credential.trim())
-            }
-            _ => false,
-        }
-    }) {
-        let existing = existing.clone();
-        let existing_id = existing.id.clone();
-        let session = session_cache()
-            .lock()
-            .map_err(|_| "Meta account data is unavailable.".to_owned())?;
-        return Ok(view_account(existing, session.get(&existing_id)));
-    }
-    let safe_name = sanitize_label(name, &credential);
-    let name = safe_name
-        .or_else(|| environment_name.clone())
-        .unwrap_or_else(|| "Meta".to_owned());
-    let account = StoredAccount {
-        id: id.clone(),
-        name,
-        credential_source,
-        environment_name,
-        email: None,
-        status: MetaAccountStatus::Ready,
-        oauth_expires_at: None,
-    };
-    let mut secret_stored = false;
-    if account.credential_source == MetaCredentialSource::SecretService {
-        store_secret(&id, &credential)?;
-        secret_stored = true;
-    }
-    registry.accounts.push(account.clone());
-    if let Err(error) = write_registry(&registry) {
-        if secret_stored {
-            discard_secret(&id);
-        }
-        return Err(error);
-    }
-    save_session(
-        &id,
-        SessionAccount {
-            usage: Some(payg_usage()),
-            stale: false,
-            ..SessionAccount::default()
-        },
-    )?;
-    let session = session_cache()
-        .lock()
-        .map_err(|_| "Meta account data is unavailable.".to_owned())?;
-    Ok(view_account(account, session.get(&id)))
-}
-
-fn fetch_oauth_usage(api: &HttpMetaApi, access_token: &str) -> Result<MetaUsageSnapshot, String> {
-    let (_key, usage) = api.mint_key(access_token)?;
-    Ok(usage)
-}
-
 pub(crate) fn refresh_account(
     state: &MetaAccountsState,
     account_id: &str,
 ) -> Result<MetaAccount, String> {
-    refresh_account_inner(state, account_id, false)
+    refresh::refresh_account_inner(state, account_id, false)
 }
 
 /// Refreshes one account; `force` bypasses the automatic freshness window.
@@ -948,235 +768,13 @@ pub(crate) fn refresh_account_forced(
     state: &MetaAccountsState,
     account_id: &str,
 ) -> Result<MetaAccount, String> {
-    refresh_account_inner(state, account_id, true)
-}
-
-fn refresh_account_inner(
-    state: &MetaAccountsState,
-    account_id: &str,
-    force: bool,
-) -> Result<MetaAccount, String> {
-    let freshness_key = format!("meta:{account_id}");
-    if !force && !crate::quota_freshness::claim_automatic(&freshness_key) {
-        return list_accounts()?
-            .into_iter()
-            .find(|item| item.id == account_id)
-            .ok_or_else(|| "Meta account was not found.".to_owned());
-    }
-    let (account, previous) = {
-        let _guard = lock_registry()?;
-        let registry = read_registry()?;
-        (
-            get_account(&registry, account_id)?,
-            previous_session(account_id),
-        )
-    };
-    let fail = |message: String| -> Result<MetaAccount, String> {
-        let stale = previous.usage.is_some();
-        let _ = save_session(
-            account_id,
-            SessionAccount {
-                usage: previous.usage.clone(),
-                stale,
-                error: Some(message.clone()),
-            },
-        );
-        let mut account = account.clone();
-        if is_login_required_error(&message) {
-            account.status = MetaAccountStatus::LoginRequired;
-            persist_status(account_id, MetaAccountStatus::LoginRequired);
-        }
-        Ok(MetaAccount {
-            id: account.id,
-            name: account.name,
-            credential_source: account.credential_source,
-            status: account.status,
-            email: account.email,
-            usage: previous.usage.clone(),
-            stale,
-            error: Some(message),
-        })
-    };
-
-    let credential = match credential_for(&account) {
-        Ok(credential) => credential,
-        Err(message) => return fail(message),
-    };
-    let api = match HttpMetaApi::new() {
-        Ok(api) => api,
-        Err(message) => return fail(message),
-    };
-
-    match account.credential_source {
-        MetaCredentialSource::OAuth => {
-            {
-                let mut inner = match state.inner.lock() {
-                    Ok(inner) => inner,
-                    Err(_) => return fail("Meta account data is unavailable.".into()),
-                };
-                if let Some(last) = inner.last_key_call.get(account_id)
-                    && last.elapsed() < MIN_KEY_CALL_INTERVAL
-                {
-                    // A cache hit after a successful call is not an error:
-                    // return the current snapshot. Only a recorded failure
-                    // is replayed as one.
-                    let last_error = inner.last_key_error.get(account_id).cloned();
-                    let last_success_fresh = inner
-                        .last_key_success
-                        .get(account_id)
-                        .is_some_and(|at| at.elapsed() < MIN_KEY_CALL_INTERVAL);
-                    drop(inner);
-                    if last_success_fresh && last_error.is_none() {
-                        return list_accounts()?
-                            .into_iter()
-                            .find(|item| item.id == account_id)
-                            .ok_or_else(|| "Meta account was not found.".to_owned());
-                    }
-                    return fail(
-                        last_error
-                            .unwrap_or_else(|| "Meta usage was refreshed recently.".to_owned()),
-                    );
-                }
-                inner
-                    .last_key_call
-                    .insert(account_id.to_owned(), Instant::now());
-            }
-            // Expired access token with a stored refresh token: renew it
-            // first; on any failure fall back to the stored access token
-            // so the mint surfaces the real error (e.g. loginRequired).
-            let credential = if oauth_token_expired(&account)
-                && let Some(refresh_token) = lookup_refresh_secret(account_id)
-            {
-                match api.refresh_access_token(&refresh_token) {
-                    Ok(DevicePoll::Approved {
-                        access_token,
-                        refresh_token: new_refresh,
-                        expires_in,
-                    }) => {
-                        let _ = store_secret(account_id, &access_token);
-                        if let Some(new_refresh) = &new_refresh {
-                            let _ = store_refresh_secret(account_id, new_refresh);
-                        }
-                        if let Ok(_guard) = lock_registry()
-                            && let Ok(mut registry) = read_registry()
-                            && let Some(stored) = registry
-                                .accounts
-                                .iter_mut()
-                                .find(|item| item.id == account_id)
-                        {
-                            stored.oauth_expires_at = oauth_expiry(expires_in);
-                            let _ = write_registry(&registry);
-                        }
-                        access_token
-                    }
-                    _ => credential.clone(),
-                }
-            } else {
-                credential.clone()
-            };
-            match fetch_oauth_usage(&api, &credential) {
-                Ok(usage) => {
-                    if let Ok(mut inner) = state.inner.lock() {
-                        inner.last_key_error.remove(account_id);
-                        inner
-                            .last_key_success
-                            .insert(account_id.to_owned(), Instant::now());
-                    }
-                    let email = usage.email.clone();
-                    let _ = save_session(
-                        account_id,
-                        SessionAccount {
-                            usage: Some(usage),
-                            stale: false,
-                            ..SessionAccount::default()
-                        },
-                    );
-                    crate::quota_freshness::record_success(&freshness_key);
-                    let _guard = lock_registry()?;
-                    let mut registry = read_registry()?;
-                    if let Some(stored) = registry
-                        .accounts
-                        .iter_mut()
-                        .find(|item| item.id == account_id)
-                    {
-                        stored.email = email;
-                        stored.status = MetaAccountStatus::Ready;
-                        let _ = write_registry(&registry);
-                    }
-                    list_accounts()?
-                        .into_iter()
-                        .find(|item| item.id == account_id)
-                        .ok_or_else(|| "Meta account was not found.".to_owned())
-                }
-                Err(message) => {
-                    {
-                        let mut inner = match state.inner.lock() {
-                            Ok(inner) => inner,
-                            Err(_) => return fail(message),
-                        };
-                        inner.last_key_success.remove(account_id);
-                        inner
-                            .last_key_error
-                            .insert(account_id.to_owned(), message.clone());
-                    }
-                    fail(message)
-                }
-            }
-        }
-        MetaCredentialSource::Environment | MetaCredentialSource::SecretService => {
-            match api.validate_api_key(&credential) {
-                Ok(()) => {
-                    if let Ok(mut inner) = state.inner.lock() {
-                        inner.last_key_error.remove(account_id);
-                        inner
-                            .last_key_success
-                            .insert(account_id.to_owned(), Instant::now());
-                    }
-                    persist_status(account_id, MetaAccountStatus::Ready);
-                    let usage = previous
-                        .usage
-                        .clone()
-                        .filter(|usage| usage.billing_kind == "payAsYouGo")
-                        .unwrap_or_else(payg_usage);
-                    let _ = save_session(
-                        account_id,
-                        SessionAccount {
-                            usage: Some(usage),
-                            stale: false,
-                            ..SessionAccount::default()
-                        },
-                    );
-                    crate::quota_freshness::record_success(&freshness_key);
-                    list_accounts()?
-                        .into_iter()
-                        .find(|item| item.id == account_id)
-                        .ok_or_else(|| "Meta account was not found.".to_owned())
-                }
-                Err(message) => fail(message),
-            }
-        }
-    }
+    refresh::refresh_account_inner(state, account_id, true)
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    let _guard = lock_registry()?;
-    let mut registry = read_registry()?;
-    let Some(position) = registry
-        .accounts
-        .iter()
-        .position(|account| account.id == account_id)
-    else {
-        return Err("Meta account was not found.".into());
-    };
-    let account = registry.accounts[position].clone();
-    // Registry first, secret second (inverse of registration): if writing
-    // the registry fails, the secret is still stored and the account intact.
-    registry.accounts.remove(position);
-    write_registry(&registry)?;
-    if account.credential_source != MetaCredentialSource::Environment {
-        remove_secret(account_id)?;
-    }
-    let _ = crate::secret_store::remove(SECRET_APPLICATION, &refresh_secret_key(account_id));
+    let api = HttpMetaApi::new()?;
+    let env = MetaEnv::production(&api)?;
+    remove_with(&env, account_id)?;
     if let Ok(mut cache) = session_cache().lock() {
         cache.remove(account_id);
     }
@@ -1256,6 +854,7 @@ impl MetaAccountsState {
         }
 
         let api = HttpMetaApi::new()?;
+        let env = MetaEnv::production(&api)?;
         match api.poll_device_token(&device_code)? {
             DevicePoll::Pending { slow_down } => {
                 let mut inner = self
@@ -1281,112 +880,7 @@ impl MetaAccountsState {
                 access_token,
                 refresh_token,
                 expires_in,
-            } => {
-                // Keep the attempt registered across the mint: a cancel
-                // landing during mint_key removes it, and the claim below
-                // (remove-under-inner-lock, while holding the registry lock)
-                // then fails, so a cancelled sign-in never creates an account.
-                // Residual window: the remove below is the commit point — a
-                // cancel landing after it (before store_secret/write_registry)
-                // finds no attempt to drop, still answers Ok, and the account
-                // is created anyway; cancel only reliably blocks pre-claim.
-                let (_minted_key, usage) = match api.mint_key(&access_token) {
-                    Ok(pair) => pair,
-                    Err(message) => {
-                        self.drop_attempt(attempt_id);
-                        return Ok(MetaLoginCompletion::Failed { message });
-                    }
-                };
-                let email = usage.email.clone();
-                let oauth_expires_at = oauth_expiry(expires_in);
-                let id = uuid::Uuid::new_v4().to_string();
-                let secret = access_token.clone();
-                let _guard = lock_registry()?;
-                let mut registry = read_registry()?;
-                {
-                    let mut inner = self
-                        .inner
-                        .lock()
-                        .map_err(|_| "Meta sign-in service is unavailable.".to_owned())?;
-                    if inner.attempts.remove(attempt_id).is_none() {
-                        return Ok(MetaLoginCompletion::Failed {
-                            message: "Sign-in was cancelled. Start again to retry.".into(),
-                        });
-                    }
-                }
-                // Signing in again with the same Meta account reuses its
-                // registration (refreshing secret/expiry/status) instead of
-                // creating a duplicate.
-                let existing_position = registry.accounts.iter().position(|saved| {
-                    saved.credential_source == MetaCredentialSource::OAuth
-                        && email.is_some()
-                        && saved.email.as_deref().is_some_and(|saved_email| {
-                            saved_email.eq_ignore_ascii_case(email.as_deref().unwrap_or(""))
-                        })
-                });
-                if let Some(position) = existing_position {
-                    let existing_id = registry.accounts[position].id.clone();
-                    store_secret(&existing_id, &secret)?;
-                    if let Some(refresh) = refresh_token.as_deref() {
-                        store_refresh_secret(&existing_id, refresh)?;
-                    }
-                    let existing = &mut registry.accounts[position];
-                    existing.status = MetaAccountStatus::Ready;
-                    existing.oauth_expires_at = oauth_expires_at.clone();
-                    let account = existing.clone();
-                    write_registry(&registry)?;
-                    save_session(
-                        &existing_id,
-                        SessionAccount {
-                            usage: Some(usage),
-                            stale: false,
-                            ..SessionAccount::default()
-                        },
-                    )?;
-                    let session = session_cache()
-                        .lock()
-                        .map_err(|_| "Meta account data is unavailable.".to_owned())?;
-                    return Ok(MetaLoginCompletion::Completed {
-                        account: Box::new(view_account(account, session.get(&existing_id))),
-                    });
-                }
-                let name = email
-                    .clone()
-                    .filter(|value| sanitize_label(Some(value.clone()), &access_token).is_some())
-                    .unwrap_or_else(|| "Meta".to_owned());
-                let account = StoredAccount {
-                    id: id.clone(),
-                    name,
-                    credential_source: MetaCredentialSource::OAuth,
-                    environment_name: None,
-                    email: email.clone(),
-                    status: MetaAccountStatus::Ready,
-                    oauth_expires_at: oauth_expires_at.clone(),
-                };
-                store_secret(&id, &secret)?;
-                if let Some(refresh) = refresh_token.as_deref() {
-                    store_refresh_secret(&id, refresh)?;
-                }
-                registry.accounts.push(account.clone());
-                if let Err(error) = write_registry(&registry) {
-                    discard_secret(&id);
-                    return Err(error);
-                }
-                save_session(
-                    &id,
-                    SessionAccount {
-                        usage: Some(usage),
-                        stale: false,
-                        ..SessionAccount::default()
-                    },
-                )?;
-                let session = session_cache()
-                    .lock()
-                    .map_err(|_| "Meta account data is unavailable.".to_owned())?;
-                Ok(MetaLoginCompletion::Completed {
-                    account: Box::new(view_account(account, session.get(&id))),
-                })
-            }
+            } => self.commit_login(&env, attempt_id, access_token, refresh_token, expires_in),
         }
     }
 
@@ -1404,154 +898,4 @@ impl MetaAccountsState {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn verification_url_is_limited_to_meta_oauth_host() {
-        assert!(validate_verification_url("https://auth.meta.com/device?code=ABCD-1234").is_ok());
-        assert!(validate_verification_url("http://auth.meta.com/device").is_err());
-        assert!(validate_verification_url("https://example.com/device").is_err());
-        assert!(validate_verification_url("https://auth.meta.com.evil.com/device").is_err());
-        assert!(validate_verification_url("https://user@auth.meta.com/device").is_err());
-    }
-
-    #[test]
-    fn environment_references_are_limited_to_meta_names() {
-        assert!(validate_environment_name("META_API_KEY").is_ok());
-        assert!(validate_environment_name("MODEL_API_KEY").is_ok());
-        assert!(validate_environment_name("PLATON_LLM_KEY").is_err());
-        assert!(validate_environment_name("META_").is_err());
-        assert!(validate_environment_name("META_KEY-1").is_err());
-    }
-
-    #[test]
-    fn mint_response_parses_subscription_windows() {
-        let value = json!({
-            "api_key": "LLM|example",
-            "user_email": "person@example.com",
-            "subs_tier_name": "Muse Code Power Usage",
-            "is_subs_active": true,
-            "subs_usage": {
-                "window": {"used_percent": 12, "resets_at": 1788431188, "window_duration_mins": 300},
-                "weekly": {"used_percent": 34.5, "resets_at": 1788739200}
-            }
-        });
-        let mint = parse_mint_response(&value).unwrap();
-        assert_eq!(mint.email.as_deref(), Some("person@example.com"));
-        assert_eq!(mint.plan.as_deref(), Some("Power Usage"));
-        assert!(mint.subscription_active);
-        let five_hour = mint.five_hour.expect("five hour window");
-        assert_eq!(five_hour.used_percent, Some(12.0));
-        assert_eq!(five_hour.window_duration_mins, Some(300.0));
-        assert!(five_hour.reset_at.is_some());
-        let weekly = mint.weekly.expect("weekly window");
-        assert_eq!(weekly.used_percent, Some(34.5));
-    }
-
-    #[test]
-    fn quota_window_percent_is_clamped_to_0_100() {
-        let over = parse_quota_window(Some(&json!({"used_percent": 150}))).expect("window");
-        assert_eq!(over.used_percent, Some(100.0));
-        let under = parse_quota_window(Some(&json!({"percentUsed": -5}))).expect("window");
-        assert_eq!(under.used_percent, Some(0.0));
-    }
-
-    #[test]
-    fn mint_response_tolerates_missing_subscription_usage() {
-        let value = json!({
-            "api_key": "LLM|example",
-            "user_email": "person@example.com",
-            "subs_tier_name": "Muse Code Power Usage",
-            "is_subs_active": true
-        });
-        let mint = parse_mint_response(&value).unwrap();
-        assert!(mint.subscription_active);
-        assert!(mint.five_hour.is_none());
-        assert!(mint.weekly.is_none());
-    }
-
-    #[test]
-    fn login_required_classification_ignores_rate_limit_sign_in_messages() {
-        assert!(is_login_required_error(
-            "Meta rejected this key. Check the key and try again."
-        ));
-        assert!(is_login_required_error(
-            "Meta rejected this sign-in. Start sign-in again."
-        ));
-        assert!(!is_login_required_error(
-            "Meta is rate limiting sign-in checks. Try again later."
-        ));
-        assert!(!is_login_required_error(
-            "Meta is rate limiting this key. Try again later."
-        ));
-    }
-
-    #[test]
-    fn device_poll_treats_throttle_and_5xx_as_pending_and_captures_refresh() {
-        let throttled = parse_device_poll(
-            reqwest::StatusCode::TOO_MANY_REQUESTS,
-            &json!({"error": "slow_down"}),
-        )
-        .expect("poll parses");
-        assert!(matches!(throttled, DevicePoll::Pending { slow_down: true }));
-
-        let approved = parse_device_poll(
-            reqwest::StatusCode::OK,
-            &json!({"access_token": "tok", "refresh_token": "ref", "expires_in": 3600}),
-        )
-        .expect("poll parses");
-        match approved {
-            DevicePoll::Approved {
-                refresh_token,
-                expires_in,
-                ..
-            } => {
-                assert_eq!(refresh_token.as_deref(), Some("ref"));
-                assert_eq!(expires_in, Some(3600));
-            }
-            _ => panic!("expected Approved"),
-        }
-    }
-
-    #[test]
-    fn resets_at_in_milliseconds_is_normalized_instead_of_dropped() {
-        let window = parse_quota_window(Some(&json!({
-            "used_percent": 10,
-            "resets_at": 1_788_431_188_000u64
-        })))
-        .expect("window");
-        assert_eq!(
-            window.reset_at.as_deref(),
-            Some("2026-09-03T10:26:28+00:00")
-        );
-        // Seconds keep working, and absurd values still become None.
-        let seconds = parse_quota_window(Some(&json!({
-            "used_percent": 10,
-            "resets_at": 1_788_431_188u64
-        })))
-        .expect("window");
-        assert_eq!(seconds.reset_at, window.reset_at);
-        let absurd = parse_quota_window(Some(&json!({
-            "used_percent": 10,
-            "resets_at": 9_999_999_999_999_999u64
-        })))
-        .expect("window");
-        assert_eq!(absurd.reset_at, None);
-    }
-
-    #[test]
-    fn models_response_requires_a_data_array_shape() {
-        assert!(models_response_acceptable(
-            &json!({"object": "list", "data": [{"id": "muse"}]})
-        ));
-        assert!(!models_response_acceptable(&json!({"object": "list"})));
-        assert!(!models_response_acceptable(&json!({"data": "muse"})));
-        assert!(!models_response_acceptable(&Value::Null));
-    }
-
-    #[test]
-    fn mint_response_rejects_incompatible_payload() {
-        assert!(parse_mint_response(&json!({"unexpected": true})).is_err());
-    }
-}
+mod tests;

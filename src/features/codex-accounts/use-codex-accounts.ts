@@ -17,12 +17,14 @@ import {
 	refreshCodexAccountQuotas,
 	startCodexLogin,
 } from "@/lib/ipc/codex-accounts";
+import { useCodexRemoval } from "./use-codex-removal";
 
 export type CodexPendingAction =
 	| { kind: "add" }
 	| { kind: "reconnect"; accountId: string }
 	| { kind: "refresh-all" }
-	| { kind: "refresh"; accountId: string };
+	| { kind: "refresh"; accountId: string }
+	| { kind: "remove"; accountId: string };
 
 interface LoginAttemptState {
 	attemptId: string;
@@ -186,6 +188,17 @@ export function useCodexAccounts(enabled = true) {
 			),
 		onError: (err) =>
 			setActionError(errorMessage(err, t("accounts.codex.errors.refreshOne"))),
+		onSettled: clearPending,
+	});
+
+	const removeAccount = useCodexRemoval({
+		acquireBusy,
+		beginRemoval: (accountId) =>
+			beginUserMutation({ kind: "remove", accountId }),
+		onRemoved: (id) =>
+			writeAccounts((list) => list.filter((account) => account.id !== id)),
+		onFailed: (error) =>
+			setActionError(errorMessage(error, t("accounts.codex.errors.remove"))),
 		onSettled: clearPending,
 	});
 
@@ -377,6 +390,7 @@ export function useCodexAccounts(enabled = true) {
 		beginLogin,
 		refreshAll: runRefreshAll,
 		refreshOne: runRefreshOne,
+		removeAccount,
 		cancelLogin,
 		confirmLoginIdentity,
 	};

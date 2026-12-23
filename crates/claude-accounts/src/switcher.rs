@@ -2,9 +2,13 @@ use crate::desktop::{
     COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
     ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
 };
+use crate::problem::AccountProblem;
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
-use crate::snapshots::{backup, clear_sign_in, restore_backup, restore_profile, save_profile};
+use crate::snapshots::{
+    backup, clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
+    snapshot_account,
+};
 use crate::source::{
     AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
 };
@@ -16,7 +20,15 @@ use crate::ssh_import::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::HashMap;
+mod closed;
+mod discovery;
+mod journal;
+mod quotas;
+mod removal;
+mod rollback;
+
+use rollback::{MutationSnapshot, prune_quarantine_buckets};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, TryLockError};
 use std::io;
@@ -25,9 +37,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const SIGNED_OUT_PROBLEM: &str = "signed out, add it again";
 const BASE_BACKOFF: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(1800);
+/// Long enough to sit out a state merge, short enough to report a real switch.
+const ACTION_LOCK_WAIT: Duration = Duration::from_secs(2);
 const SSH_SWITCH_WAIT: Duration = Duration::from_secs(20);
 const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
 /// Automatic refreshes reuse a usage snapshot checked within this window.
@@ -93,7 +106,7 @@ pub struct SwitcherAccount {
     pub plan: String,
     pub active: bool,
     pub usage: Option<AccountUsage>,
-    pub problem: Option<String>,
+    pub problem: Option<AccountProblem>,
     pub quota_icon: QuotaIconPlan,
 }
 
@@ -126,6 +139,7 @@ pub enum SwitcherError {
     InvalidConfig,
     SshImportFailed,
     RollbackFailed,
+    DesktopUnrecognized,
 }
 
 impl fmt::Display for SwitcherError {
@@ -145,6 +159,12 @@ impl fmt::Display for SwitcherError {
             Self::DesktopLaunchFailed => write!(f, "could not launch Claude Desktop"),
             Self::InvalidConfig => write!(f, "Claude Desktop config is unreadable or invalid"),
             Self::SshImportFailed => write!(f, "SSH chat import failed"),
+            Self::DesktopUnrecognized => {
+                write!(
+                    f,
+                    "Claude Desktop seems to be open but cannot be controlled"
+                )
+            }
             Self::RollbackFailed => {
                 write!(f, "could not roll back the previous sign-in state")
             }
@@ -160,6 +180,7 @@ impl From<ProcessError> for SwitcherError {
             ProcessError::NotFound => Self::DesktopNotFound,
             ProcessError::QuitTimeout => Self::DesktopQuitFailed,
             ProcessError::LaunchFailed => Self::DesktopLaunchFailed,
+            ProcessError::ScanFailed => Self::DesktopUnrecognized,
         }
     }
 }
@@ -173,7 +194,8 @@ struct PersistedAccount {
     email: String,
     plan: String,
     usage: Option<AccountUsage>,
-    problem: Option<String>,
+    #[serde(default, deserialize_with = "crate::problem::lenient")]
+    problem: Option<AccountProblem>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -205,6 +227,8 @@ pub struct ClaudeDesktopSwitcher {
     ssh: Arc<dyn SshRunner>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     tracking: Mutex<RuntimeTracking>,
+    /// Accounts whose usage is being fetched right now.
+    in_flight: Mutex<HashSet<String>>,
     weekly_bottleneck_enabled: std::sync::atomic::AtomicBool,
     gauge_thresholds: std::sync::Mutex<QuotaThresholds>,
 }
@@ -225,6 +249,7 @@ impl ClaudeDesktopSwitcher {
             ssh,
             clock: Arc::new(SystemTime::now),
             tracking: Mutex::new(RuntimeTracking::default()),
+            in_flight: Mutex::new(HashSet::new()),
             weekly_bottleneck_enabled: std::sync::atomic::AtomicBool::new(true),
             gauge_thresholds: Mutex::new(QuotaThresholds::default()),
         }
@@ -325,8 +350,20 @@ impl ClaudeDesktopSwitcher {
     }
 
     fn acquire_operation_lock(&self) -> Result<File, SwitcherError> {
-        self.try_operation_lock()?
-            .ok_or(SwitcherError::OperationInProgress)
+        self.lock_within(ACTION_LOCK_WAIT)
+    }
+
+    fn lock_within(&self, wait: Duration) -> Result<File, SwitcherError> {
+        let start = Instant::now();
+        loop {
+            if let Some(file) = self.try_operation_lock()? {
+                return Ok(file);
+            }
+            if start.elapsed() >= wait {
+                return Err(SwitcherError::OperationInProgress);
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
     }
 
     fn load_state(&self) -> Result<PersistedState, SwitcherError> {
@@ -447,7 +484,7 @@ impl ClaudeDesktopSwitcher {
                     plan: acct.plan.clone(),
                     active: active == Some(acct.uuid.as_str()),
                     usage,
-                    problem: acct.problem.clone(),
+                    problem: acct.problem,
                     quota_icon,
                 }
             })
@@ -457,47 +494,9 @@ impl ClaudeDesktopSwitcher {
             active_account_id: active.map(ToOwned::to_owned),
             ssh_import: state.ssh_import,
             last_switch_at: state.last_switch_at.clone(),
-            desktop_running: self.process.is_running(),
+            desktop_running: self.desktop_running(),
             persist_failed: false,
         }
-    }
-
-    fn is_rate_limited(&self, state: &PersistedState, uuid: &str, now_ms: i64) -> bool {
-        state
-            .backoff_until_ms
-            .get(uuid)
-            .is_some_and(|&until_ms| now_ms < until_ms)
-    }
-
-    fn record_rate_limit(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        retry_after_secs: Option<u64>,
-        now_ms: i64,
-    ) {
-        let strikes = state.strikes.entry(uuid.to_owned()).or_insert(0);
-        *strikes = strikes.saturating_add(1);
-        let wait = match retry_after_secs {
-            Some(secs) if secs > 0 => Duration::from_secs(secs),
-            _ => {
-                let shift = (*strikes - 1).min(10);
-                let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
-                BASE_BACKOFF
-                    .checked_mul(factor)
-                    .unwrap_or(MAX_BACKOFF)
-                    .min(MAX_BACKOFF)
-            }
-        };
-        let wait_ms = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
-        state
-            .backoff_until_ms
-            .insert(uuid.to_owned(), now_ms.saturating_add(wait_ms));
-    }
-
-    fn clear_rate_limit(&self, state: &mut PersistedState, uuid: &str) {
-        state.strikes.remove(uuid);
-        state.backoff_until_ms.remove(uuid);
     }
 
     fn token_for(&self, uuid: &str, active: Option<&str>) -> Result<String, SourceError> {
@@ -510,63 +509,6 @@ impl ClaudeDesktopSwitcher {
         access_token_from_config(&config_path, uuid, now_ms)
     }
 
-    fn auto_discover_active(
-        &self,
-        state: &mut PersistedState,
-        active_uuid: &str,
-    ) -> Result<bool, SwitcherError> {
-        if !is_valid_account_id(active_uuid) || state.accounts.iter().any(|a| a.uuid == active_uuid)
-        {
-            return Ok(false);
-        }
-        let now_ms = self.now_ms()?;
-        if self.is_rate_limited(state, active_uuid, now_ms) {
-            return Ok(false);
-        }
-        let Ok(token) = self.token_for(active_uuid, Some(active_uuid)) else {
-            return Ok(false);
-        };
-        let profile = match self.api.fetch_profile(&token) {
-            Ok(profile) => profile,
-            Err(SourceError::RateLimited { retry_after_secs }) => {
-                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
-                return Ok(true);
-            }
-            Err(_) => return Ok(false),
-        };
-        if profile.uuid != active_uuid || !is_valid_account_id(&profile.org_uuid) {
-            return Ok(false);
-        }
-
-        let mut usage = None;
-        let mut problem = None;
-        match self.api.fetch_usage(&token) {
-            Ok(windows) => {
-                usage = Some(AccountUsage::from_windows(windows, self.now()));
-                self.clear_rate_limit(state, active_uuid);
-            }
-            Err(SourceError::RateLimited { retry_after_secs }) => {
-                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
-            }
-            Err(SourceError::Unauthenticated) => {
-                problem = Some(SIGNED_OUT_PROBLEM.to_owned());
-            }
-            Err(_) => {}
-        }
-
-        // Copying cookies while Desktop is still flushing a fresh sign-in
-        // can capture a torn snapshot; wait for the commit like switches do.
-        self.settle_sign_in();
-        if save_profile(&self.desktop, &self.profile_dir(active_uuid)).is_err() {
-            return Err(SwitcherError::StorageUnavailable);
-        }
-
-        state
-            .accounts
-            .push(account_from_profile(profile, usage, problem));
-        Ok(true)
-    }
-
     /// Reads current switcher state and active Desktop account; auto-discovers any newly
     /// signed-in account via `/api/oauth/profile`, saves its initial snapshot, and fetches usage.
     pub fn get_state(&self) -> Result<SwitcherStateView, SwitcherError> {
@@ -574,16 +516,19 @@ impl ClaudeDesktopSwitcher {
         let now = self.now();
         self.notice_sign_in(active.as_deref(), now);
 
-        let mut state = self.load_state()?;
-        if let Some(ref uuid) = active
-            && !state.accounts.iter().any(|a| a.uuid == *uuid)
+        if self.has_pending_journal()
+            && !self.desktop_running()
             && let Some(_lock) = self.try_operation_lock()?
         {
-            state = self.load_state()?;
-            if self.auto_discover_active(&mut state, uuid)? {
-                self.save_state(&state)?;
-            }
+            // Operations retry and report a failed recovery.
+            let _ = self.recover_interrupted();
         }
+        let active = self.read_active_account()?;
+
+        if let Some(ref uuid) = active {
+            self.register_active(uuid, Duration::ZERO)?;
+        }
+        let state = self.load_state()?;
         Ok(self.build_view(&state, active.as_deref()))
     }
 
@@ -667,16 +612,6 @@ impl ClaudeDesktopSwitcher {
         Ok(())
     }
 
-    /// Re-checks Desktop is really closed right before mutating files; if it
-    /// was reopened externally between quit() and the mutation, quit again
-    /// (or fail, which triggers rollback) instead of racing Electron.
-    fn ensure_desktop_quit(&self) -> Result<(), SwitcherError> {
-        if self.process.is_running() {
-            self.process.quit()?;
-        }
-        Ok(())
-    }
-
     /// Captures the session/space files a switch or import may overwrite, so
     /// a failed mutation can undo those side effects along with the backup.
     fn snapshot_mutation_side_effects(
@@ -708,9 +643,7 @@ impl ClaudeDesktopSwitcher {
         }
         for root in [self.desktop.sessions_dir(), self.desktop.spaces_dir()] {
             let dir = root.join(&account.uuid).join(&account.org_uuid);
-            let mut files = HashMap::new();
-            collect_snapshot_files(&dir, &mut files);
-            snapshot.dirs.push((dir, files));
+            snapshot.capture_dir(dir);
         }
         let seen = self.spaces_seen_path();
         snapshot.files.insert(seen.clone(), fs::read(&seen).ok());
@@ -727,11 +660,14 @@ impl ClaudeDesktopSwitcher {
         fallback_exe: Option<&Path>,
         snapshot: Option<&MutationSnapshot>,
     ) -> Result<(), SwitcherError> {
+        // Never restore over an open Desktop; the journal recovers once it closes.
+        let closed = self.ensure_desktop_quit();
+        closed.map_err(|_| SwitcherError::RollbackFailed)?;
         let restored = restore_backup(&self.desktop, backup_dir);
-        let side_restored = match snapshot {
-            Some(snapshot) => snapshot.restore(),
-            None => Ok(()),
-        };
+        let side_restored = snapshot.map_or(Ok(()), MutationSnapshot::restore);
+        if restored.is_ok() {
+            let _ = self.clear_journal();
+        }
         // Relaunch even when the restore failed so Desktop is not stranded.
         let _ = self.restart_desktop(launch, fallback_exe);
         if restored.is_err() || side_restored.is_err() {
@@ -743,13 +679,11 @@ impl ClaudeDesktopSwitcher {
     /// Saves the currently signed-in account snapshot, clears Desktop sign-in, and relaunches Desktop.
     pub fn add_account(&self) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         let mut state = self.load_state()?;
 
-        if let Some(uuid) = self.read_active_account()?
-            && !state.accounts.iter().any(|a| a.uuid == uuid)
-            && self.auto_discover_active(&mut state, &uuid)?
-        {
-            self.save_state(&state)?;
+        if let Some(uuid) = self.read_active_account()? {
+            self.require_registered(&mut state, &uuid)?;
         }
 
         self.settle_sign_in();
@@ -759,24 +693,26 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self.read_active_account()?;
             if let Some(ref uuid) = active {
-                if !is_valid_account_id(uuid) {
+                if !is_registered(&state, uuid) {
                     return Err(SwitcherError::InvalidConfig);
                 }
-                save_profile(&self.desktop, &self.profile_dir(uuid))
+                save_profile_for(&self.desktop, &self.profile_dir(uuid), uuid)
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
             }
+            self.begin_journal(&bk, None)?;
             clear_sign_in(&self.desktop).map_err(|_| SwitcherError::StorageUnavailable)?;
-            Ok(())
+            self.commit_journal()
         })();
 
         if let Err(err) = mutation {
@@ -796,7 +732,8 @@ impl ClaudeDesktopSwitcher {
 
     /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
     pub fn switch_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
+        let lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         if !is_valid_account_id(account_id) {
             return Err(SwitcherError::AccountNotFound);
         }
@@ -812,8 +749,19 @@ impl ClaudeDesktopSwitcher {
         if current_active.as_deref() == Some(account_id) {
             return Ok(self.build_view(&state, current_active.as_deref()));
         }
+        heal_profile(&self.profile_dir(account_id))
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
         if !self.profile_dir(account_id).join("config.json").is_file() {
             return Err(SwitcherError::ProfileSnapshotMissing);
+        }
+        if let Ok(owner) = snapshot_account(&self.profile_dir(account_id))
+            && owner.as_deref() != Some(account_id)
+        {
+            return Err(SwitcherError::ProfileSnapshotMissing);
+        }
+
+        if let Some(ref uuid) = current_active {
+            self.require_registered(&mut state, uuid)?;
         }
 
         self.settle_sign_in();
@@ -827,30 +775,33 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
-        let snapshot = self.snapshot_mutation_side_effects(&target)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
+        let snapshot = self.snapshot_mutation_side_effects(&target);
+        let snapshot = self.relaunch_on_err(&launch, state.app_exe.as_deref(), snapshot)?;
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self.read_active_account()?;
             if active.as_deref() != Some(account_id) {
                 if let Some(ref prev) = active {
-                    if !is_valid_account_id(prev) {
+                    if !is_registered(&state, prev) {
                         return Err(SwitcherError::InvalidConfig);
                     }
-                    save_profile(&self.desktop, &self.profile_dir(prev))
+                    save_profile_for(&self.desktop, &self.profile_dir(prev), prev)
                         .map_err(|_| SwitcherError::StorageUnavailable)?;
                 }
+                self.begin_journal(&bk, Some(account_id))?;
                 restore_profile(&self.desktop, &self.profile_dir(account_id))
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
                 self.sync_target_chats(&target)?;
                 self.import_ssh_and_tidy(state.ssh_import, &target)?;
             }
-            Ok(())
+            self.commit_journal()
         })();
 
         if let Err(err) = mutation {
@@ -882,11 +833,16 @@ impl ClaudeDesktopSwitcher {
             let _ = self.save_state(&state);
         }
         let _ = restart_result;
-        let _ = self.refresh_account_in_state(&mut state, account_id, Some(account_id), false);
-        // The post-relaunch persist outcome: only this failed save (after
-        // the relaunch retry above) marks the returned view.
         let persist_failed = self.save_state(&state).is_err();
 
+        let active = self.read_active_account()?;
+        self.record_active_without_sign_in(active.as_deref());
+        drop(lock);
+        if !persist_failed {
+            // Best effort: the switch is done whatever the quota answer is.
+            let _ = self.refresh_quotas_inner(Some(account_id), true);
+            state = self.load_state()?;
+        }
         let active = self.read_active_account()?;
         self.record_active_without_sign_in(active.as_deref());
         let mut view = self.build_view(&state, active.as_deref());
@@ -894,144 +850,10 @@ impl ClaudeDesktopSwitcher {
         Ok(view)
     }
 
-    fn map_source_error(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        now_ms: i64,
-        err: SourceError,
-    ) -> Result<Option<SwitcherError>, SwitcherError> {
-        match err {
-            SourceError::Unauthenticated => {
-                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
-                    acct.problem = Some(SIGNED_OUT_PROBLEM.to_owned());
-                }
-                Ok(None)
-            }
-            SourceError::KeyringUnavailable => Err(SwitcherError::KeyringUnavailable),
-            SourceError::RateLimited { retry_after_secs } => {
-                self.record_rate_limit(state, uuid, retry_after_secs, now_ms);
-                Ok(Some(SwitcherError::RateLimited))
-            }
-            SourceError::Unavailable => Ok(Some(SwitcherError::ApiUnavailable)),
-            SourceError::Incompatible => Ok(Some(SwitcherError::InvalidConfig)),
-        }
-    }
-
-    fn refresh_account_in_state(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        active: Option<&str>,
-        force: bool,
-    ) -> Result<Option<SwitcherError>, SwitcherError> {
-        let now_ms = self.now_ms()?;
-        if self.is_rate_limited(state, uuid, now_ms) {
-            return Ok(Some(SwitcherError::RateLimited));
-        }
-        if !force && usage_is_fresh(state, uuid, self.now()) {
-            return Ok(None);
-        }
-        let token = match self.token_for(uuid, active) {
-            Ok(token) => token,
-            Err(err) => return self.map_source_error(state, uuid, now_ms, err),
-        };
-
-        match self.api.fetch_usage(&token) {
-            Ok(windows) => {
-                self.clear_rate_limit(state, uuid);
-                let usage = AccountUsage::from_windows(windows, self.now());
-                // Keep the switch's trailing refresh from refetching a just-fetched snapshot.
-                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
-                    acct.usage = Some(usage);
-                    acct.problem = None;
-                }
-                Ok(None)
-            }
-            Err(err) => self.map_source_error(state, uuid, now_ms, err),
-        }
-    }
-
-    /// Refreshes usage quotas for `account_id` (or all saved accounts when `None`) without
-    /// requiring Claude Desktop to be closed. Automatic callers should use
-    /// [`Self::refresh_quotas_automatic`]; `force` bypasses the freshness window.
-    pub fn refresh_quotas(
-        &self,
-        account_id: Option<&str>,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        self.refresh_quotas_inner(account_id, false)
-    }
-
-    /// Refreshes quotas honoring the automatic freshness window: accounts
-    /// checked within [`AUTO_REFRESH_FRESH_TTL`] keep their cached snapshot
-    /// instead of fetching upstream again.
-    pub fn refresh_quotas_automatic(
-        &self,
-        account_id: Option<&str>,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        self.refresh_quotas_inner(account_id, true)
-    }
-
-    fn refresh_quotas_inner(
-        &self,
-        account_id: Option<&str>,
-        automatic: bool,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        let active = self.read_active_account()?;
-        self.notice_sign_in(active.as_deref(), self.now());
-        let mut state = self.load_state()?;
-
-        let mut discovered_uuid: Option<String> = None;
-        if let Some(ref uuid) = active
-            && self.auto_discover_active(&mut state, uuid)?
-        {
-            discovered_uuid = Some(uuid.clone());
-        }
-
-        let target_ids: Vec<String> = match account_id {
-            Some(id) => {
-                if !state.accounts.iter().any(|a| a.uuid == id) {
-                    if discovered_uuid.is_some() {
-                        self.save_state(&state)?;
-                    }
-                    return Err(SwitcherError::AccountNotFound);
-                }
-                vec![id.to_owned()]
-            }
-            None => state
-                .accounts
-                .iter()
-                .filter(|a| discovered_uuid.as_deref() != Some(a.uuid.as_str()))
-                .map(|a| a.uuid.clone())
-                .collect(),
-        };
-
-        let mut single_error: Option<SwitcherError> = None;
-        for uuid in target_ids {
-            match self.refresh_account_in_state(&mut state, &uuid, active.as_deref(), !automatic) {
-                Ok(None) => {}
-                Ok(Some(err)) => {
-                    if account_id.is_some() && single_error.is_none() {
-                        single_error = Some(err);
-                    }
-                }
-                Err(err) => {
-                    self.save_state(&state)?;
-                    return Err(err);
-                }
-            }
-        }
-        self.save_state(&state)?;
-        if let Some(err) = single_error {
-            return Err(err);
-        }
-        Ok(self.build_view(&state, active.as_deref()))
-    }
-
     /// Syncs sessions, spaces, and optional SSH chats into the currently signed-in account.
     pub fn import_chats(&self) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         let mut state = self.load_state()?;
 
         self.settle_sign_in();
@@ -1045,11 +867,12 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
         let snapshot = self
             .read_active_account()
             .ok()
@@ -1063,8 +886,8 @@ impl ClaudeDesktopSwitcher {
             })
             .and_then(|acct| self.snapshot_mutation_side_effects(&acct).ok());
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self
                 .read_active_account()?
                 .ok_or(SwitcherError::Unauthenticated)?;
@@ -1080,7 +903,7 @@ impl ClaudeDesktopSwitcher {
             if !is_valid_account_id(&acct.uuid) || !is_valid_account_id(&acct.org_uuid) {
                 return Err(SwitcherError::InvalidConfig);
             }
-            save_profile(&self.desktop, &self.profile_dir(&active))
+            save_profile_for(&self.desktop, &self.profile_dir(&active), &active)
                 .map_err(|_| SwitcherError::StorageUnavailable)?;
             self.sync_target_chats(&acct)?;
             self.import_ssh_and_tidy(state.ssh_import, &acct)?;
@@ -1114,487 +937,12 @@ impl ClaudeDesktopSwitcher {
         self.save_state(&state)?;
         Ok(self.build_view(&state, active.as_deref()))
     }
-
-    /// Deletes a saved account snapshot and removes it from `state.json`.
-    /// Rejects removing the currently active account.
-    pub fn remove_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        if !is_valid_account_id(account_id) {
-            return Err(SwitcherError::AccountNotFound);
-        }
-        let active = self.read_active_account()?;
-        if active.as_deref() == Some(account_id) {
-            return Err(SwitcherError::CannotRemoveActiveAccount);
-        }
-        let mut state = self.load_state()?;
-        let prev_len = state.accounts.len();
-        state.accounts.retain(|a| a.uuid != account_id);
-        if state.accounts.len() == prev_len {
-            return Err(SwitcherError::AccountNotFound);
-        }
-        self.clear_rate_limit(&mut state, account_id);
-
-        // Persist state before deleting the snapshot: if saving fails,
-        // nothing is removed and state.json never points at a missing dir.
-        self.save_state(&state)?;
-        let dir = self.profile_dir(account_id);
-        match fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return Err(SwitcherError::StorageUnavailable),
-        }
-        Ok(self.build_view(&state, active.as_deref()))
-    }
-}
-
-/// Pre-mutation contents of the session/space files a switch may touch.
-///
-/// Rollback never deletes files that were not captured: a file created by
-/// the mutation (or by the user) while the mutation ran is moved to a
-/// dated quarantine bucket under the store backups dir, so its bytes stay
-/// recoverable instead of being silently lost.
-struct MutationSnapshot {
-    dirs: Vec<(PathBuf, HashMap<PathBuf, Vec<u8>>)>,
-    files: HashMap<PathBuf, Option<Vec<u8>>>,
-    captured_at: SystemTime,
-    quarantine_dir: Option<PathBuf>,
-}
-
-impl Default for MutationSnapshot {
-    fn default() -> Self {
-        Self {
-            dirs: Vec::new(),
-            files: HashMap::new(),
-            captured_at: UNIX_EPOCH,
-            quarantine_dir: None,
-        }
-    }
-}
-
-impl MutationSnapshot {
-    fn quarantine_root(&self) -> PathBuf {
-        if let Some(dir) = &self.quarantine_dir {
-            return dir.clone();
-        }
-        // Manually built snapshots (unit tests) have no store dir; quarantine
-        // next to the captured tree instead of deleting anything.
-        let captured_ms = self
-            .captured_at
-            .duration_since(UNIX_EPOCH)
-            .map(|age| age.as_millis())
-            .unwrap_or_default();
-        let stamp = format!("rollback-quarantine-{captured_ms}-{}", std::process::id());
-        if let Some((dir, _)) = self.dirs.first()
-            && let Some(root) = dir.parent().and_then(Path::parent)
-        {
-            return root.join(stamp);
-        }
-        if let Some(path) = self.files.keys().next()
-            && let Some(parent) = path.parent()
-        {
-            return parent.join(stamp);
-        }
-        PathBuf::from(stamp)
-    }
-
-    fn quarantine_file(&self, dest: &Path, source: &Path) -> io::Result<()> {
-        if let Some(parent) = dest.parent() {
-            create_private_dir_all(parent)?;
-        }
-        match fs::rename(source, dest) {
-            Ok(()) => Ok(()),
-            Err(err) if is_cross_device(&err) => self.quarantine_copy_fallback(dest, source),
-            Err(err) => Err(err),
-        }
-    }
-
-    /// Cross-filesystem fallback (store and `~/.config/claude` on distinct
-    /// mounts): copy, verify size + FNV-1a hash, and only then remove the
-    /// origin — a failed copy/verify never loses the only bytes.
-    fn quarantine_copy_fallback(&self, dest: &Path, source: &Path) -> io::Result<()> {
-        if let Some(parent) = dest.parent() {
-            create_private_dir_all(parent)?;
-        }
-        let metadata = fs::symlink_metadata(source)?;
-        if metadata.is_dir() {
-            // Empty dir (swept as residue): recreating it is enough —
-            // `fs::copy` on a dir would fail spuriously on EXDEV.
-            fs::create_dir_all(dest)?;
-            return fs::remove_dir(source);
-        }
-        if metadata.file_type().is_symlink() {
-            let target = fs::read_link(source)?;
-            #[cfg(unix)]
-            {
-                std::os::unix::fs::symlink(&target, dest)?;
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = target;
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "cross-device symlink quarantine requires unix",
-                ));
-            }
-            // Verify the recreated link points where the origin did.
-            if fs::read_link(dest)? != target {
-                let _ = fs::remove_file(dest);
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "quarantine symlink verification failed",
-                ));
-            }
-            return fs::remove_file(source);
-        }
-        fs::copy(source, dest)?;
-        let (src_size, src_hash) = file_size_and_hash(source)?;
-        let (dst_size, dst_hash) = file_size_and_hash(dest)?;
-        if src_size != dst_size || src_hash != dst_hash {
-            let _ = fs::remove_file(dest);
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "quarantine copy verification failed",
-            ));
-        }
-        fs::remove_file(source)
-    }
-
-    /// Copy (never rename/remove) the current contents of a captured path
-    /// to quarantine when they differ from the captured bytes: the path is
-    /// about to be rewritten with the captured content, so without this
-    /// copy whatever the user wrote during the mutation would be lost
-    /// same-path. The origin stays in place for the atomic rewrite.
-    fn preserve_current_if_different(
-        &self,
-        dest: &Path,
-        source: &Path,
-        captured: &[u8],
-    ) -> io::Result<()> {
-        let current = match fs::read(source) {
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(err) => return Err(err),
-        };
-        if current == captured {
-            return Ok(());
-        }
-        if let Some(parent) = dest.parent() {
-            create_private_dir_all(parent)?;
-        }
-        fs::copy(source, dest)?;
-        let (src_size, src_hash) = file_size_and_hash(source)?;
-        let (dst_size, dst_hash) = file_size_and_hash(dest)?;
-        if src_size != dst_size || src_hash != dst_hash {
-            let _ = fs::remove_file(dest);
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "quarantine copy verification failed",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Best-effort restore: captured content is written back first, then
-    /// uncaptured entries created during the mutation are quarantined.
-    /// Errors are accumulated (`Vec`) instead of aborting at the first one,
-    /// so a single failing rename never hides the captured content already
-    /// restored — and never loses sight of what remains. Any accumulated
-    /// error is returned after all steps were attempted.
-    fn restore(&self) -> io::Result<()> {
-        let quarantine = self.quarantine_root();
-        let mut errors: Vec<io::Error> = Vec::new();
-        // 1. Captured content first. Before rewriting a captured path,
-        // preserve its current (differing) contents in quarantine —
-        // write_file_atomic would otherwise destroy them same-path.
-        for (index, (dir, files)) in self.dirs.iter().enumerate() {
-            if let Err(err) = create_private_dir_all(dir) {
-                errors.push(err);
-            }
-            for (path, bytes) in files {
-                let relative = path.strip_prefix(dir).unwrap_or_else(|_| {
-                    path.file_name()
-                        .map_or_else(|| Path::new("file"), Path::new)
-                });
-                let dest = quarantine
-                    .join(index.to_string())
-                    .join(".overwritten")
-                    .join(relative);
-                if let Err(err) = self.preserve_current_if_different(&dest, path, bytes) {
-                    // Never overwrite the live path when preserving its
-                    // diverged contents failed: rewriting it would destroy
-                    // the only copy. Keep the error and move on.
-                    errors.push(err);
-                    continue;
-                }
-                if let Err(err) = write_file_atomic(path, bytes) {
-                    errors.push(err);
-                }
-            }
-        }
-        for (index, (path, bytes)) in self.files.iter().enumerate() {
-            if let Some(bytes) = bytes {
-                let name = path.file_name().map_or_else(
-                    || "file".to_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                let dest = quarantine
-                    .join("files")
-                    .join(".overwritten")
-                    .join(format!("{index}-{name}"));
-                if let Err(err) = self.preserve_current_if_different(&dest, path, bytes) {
-                    // Same guard as the dirs lane: do not overwrite the
-                    // live path without a preserved copy of its contents.
-                    errors.push(err);
-                    continue;
-                }
-                if let Err(err) = write_file_atomic(path, bytes) {
-                    errors.push(err);
-                }
-            }
-        }
-        // 2. Quarantine whatever was not captured (never delete it).
-        for (index, (dir, files)) in self.dirs.iter().enumerate() {
-            let mut current = HashMap::new();
-            collect_snapshot_files(dir, &mut current);
-            for path in current.keys() {
-                if files.contains_key(path) {
-                    continue;
-                }
-                let relative = path.strip_prefix(dir).unwrap_or_else(|_| {
-                    path.file_name()
-                        .map_or_else(|| Path::new("file"), Path::new)
-                });
-                let dest = quarantine.join(index.to_string()).join(relative);
-                if let Err(err) = self.quarantine_file(&dest, path) {
-                    errors.push(err);
-                }
-            }
-            // Symlinks created during the mutation (mtime at/after capture,
-            // so pre-existing links are left alone) are quarantined too:
-            // the recursive file sweep above does not follow/register them.
-            for path in collect_snapshot_symlinks(dir) {
-                if modified_at_or_after_capture(&path, self.captured_at)
-                    && let Err(err) = self.quarantine_file(
-                        &quarantine
-                            .join(index.to_string())
-                            .join(".symlinks")
-                            .join(path.strip_prefix(dir).unwrap_or(Path::new("link"))),
-                        &path,
-                    )
-                {
-                    errors.push(err);
-                }
-            }
-            // Empty dirs created during the mutation: quarantine them
-            // (deepest first) instead of leaving rollback residue behind.
-            let mut subdirs = collect_snapshot_dirs(dir);
-            subdirs.sort_by_key(|a| std::cmp::Reverse(a.components().count()));
-            for path in subdirs {
-                if modified_at_or_after_capture(&path, self.captured_at)
-                    && fs::read_dir(&path).is_ok_and(|mut read| read.next().is_none())
-                    && let Err(err) = self.quarantine_file(
-                        &quarantine
-                            .join(index.to_string())
-                            .join(".dirs")
-                            .join(path.strip_prefix(dir).unwrap_or(Path::new("dir"))),
-                        &path,
-                    )
-                {
-                    errors.push(err);
-                }
-            }
-        }
-        for (index, (path, bytes)) in self.files.iter().enumerate() {
-            if bytes.is_none() && fs::symlink_metadata(path).is_ok() {
-                // Absent at capture: created after the snapshot. Quarantine
-                // instead of deleting it (symlink_metadata also sees broken
-                // symlinks, unlike Path::exists).
-                let name = path.file_name().map_or_else(
-                    || "file".to_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                let dest = quarantine.join("files").join(format!("{index}-{name}"));
-                if let Err(err) = self.quarantine_file(&dest, path) {
-                    errors.push(err);
-                }
-            }
-        }
-        match errors.len() {
-            0 => Ok(()),
-            1 => Err(errors
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| io::Error::other("rollback restore failed"))),
-            _ => {
-                let detail = errors
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                Err(io::Error::other(format!(
-                    "rollback restore failed with {} errors: {detail}",
-                    errors.len()
-                )))
-            }
-        }
-    }
-}
-
-/// Drops all but the `keep` most recently modified quarantine buckets
-/// under `root` (bucket mtime, name as tie-break). Older buckets are
-/// removed wholesale — including any user rescue file inside them.
-fn prune_quarantine_buckets(root: &Path, keep: usize) -> io::Result<()> {
-    let Ok(entries) = fs::read_dir(root) else {
-        return Ok(());
-    };
-    let mut buckets: Vec<(SystemTime, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_dir() {
-            buckets.push((
-                entry
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(UNIX_EPOCH),
-                entry.path(),
-            ));
-        }
-    }
-    buckets.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    let mut first_error: Option<io::Error> = None;
-    for (_, path) in buckets.into_iter().skip(keep) {
-        if let Err(err) = fs::remove_dir_all(&path)
-            && first_error.is_none()
-        {
-            first_error = Some(err);
-        }
-    }
-    match first_error {
-        Some(err) => Err(err),
-        None => Ok(()),
-    }
-}
-
-fn is_cross_device(err: &io::Error) -> bool {
-    // EXDEV (18 on Linux/macOS) when source and quarantine live on
-    // different filesystems; ErrorKind::CrossesDevices where available.
-    err.kind() == io::ErrorKind::CrossesDevices || err.raw_os_error() == Some(18)
-}
-
-fn file_size_and_hash(path: &Path) -> io::Result<(u64, u64)> {
-    use std::io::Read as _;
-    let mut file = File::open(path)?;
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut size: u64 = 0;
-    let mut buffer = [0u8; 8192];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        size += read as u64;
-        for byte in &buffer[..read] {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-    Ok((size, hash))
-}
-
-/// Whether `path` was modified at/after capture, compared at second
-/// granularity: some filesystems truncate mtimes, which would otherwise
-/// hide entries created in the same second as the capture.
-fn modified_at_or_after_capture(path: &Path, captured_at: SystemTime) -> bool {
-    let modified_secs = path_modified_at(path)
-        .duration_since(UNIX_EPOCH)
-        .map(|age| age.as_secs())
-        .unwrap_or_default();
-    let captured_secs = captured_at
-        .duration_since(UNIX_EPOCH)
-        .map(|age| age.as_secs())
-        .unwrap_or_default();
-    modified_secs >= captured_secs
-}
-
-fn path_modified_at(path: &Path) -> SystemTime {
-    fs::symlink_metadata(path)
-        .and_then(|m| m.modified())
-        .unwrap_or(UNIX_EPOCH)
-}
-
-/// Recursively collects symlink paths under `dir` (never followed).
-fn collect_snapshot_symlinks(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                out.push(entry.path());
-            } else if file_type.is_dir() {
-                stack.push(entry.path());
-            }
-        }
-    }
-    out
-}
-
-/// Recursively collects real subdirectories under `dir` (root excluded,
-/// symlinked dirs not followed).
-fn collect_snapshot_dirs(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                out.push(entry.path());
-                stack.push(entry.path());
-            }
-        }
-    }
-    out
-}
-
-/// Recursively collects regular files under `dir` (symlinks are not followed).
-fn collect_snapshot_files(dir: &Path, out: &mut HashMap<PathBuf, Vec<u8>>) {
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                stack.push(path);
-            } else if file_type.is_file()
-                && let Ok(bytes) = fs::read(&path)
-            {
-                out.insert(path, bytes);
-            }
-        }
-    }
 }
 
 fn account_from_profile(
     profile: AccountProfile,
     usage: Option<AccountUsage>,
-    problem: Option<String>,
+    problem: Option<AccountProblem>,
 ) -> PersistedAccount {
     PersistedAccount {
         uuid: profile.uuid,
@@ -1605,6 +953,10 @@ fn account_from_profile(
         usage,
         problem,
     }
+}
+
+fn is_registered(state: &PersistedState, uuid: &str) -> bool {
+    state.accounts.iter().any(|a| a.uuid == uuid)
 }
 
 fn is_valid_account_id(id: &str) -> bool {
@@ -1642,318 +994,4 @@ fn format_rfc3339(time: SystemTime) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mutation_snapshot_restore_undoes_new_and_overwritten_files() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("acct/org");
-        fs::create_dir_all(&dir).expect("dir");
-        let existing = dir.join("local_a.json");
-        fs::write(&existing, b"original").expect("seed");
-        let seen = root.path().join("spaces-seen.json");
-
-        let mut snapshot = MutationSnapshot::default();
-        snapshot.dirs.push((
-            dir.clone(),
-            HashMap::from([(existing.clone(), b"original".to_vec())]),
-        ));
-        snapshot.files.insert(seen.clone(), None);
-
-        // Simulate a failed switch: overwritten file, new session, new seen.
-        fs::write(&existing, b"overwritten").expect("overwrite");
-        fs::write(dir.join("local_b.json"), b"new").expect("new file");
-        fs::write(&seen, b"{}").expect("seen");
-
-        snapshot.restore().expect("restore");
-
-        assert_eq!(fs::read(&existing).expect("read"), b"original");
-        assert!(!dir.join("local_b.json").exists());
-        assert!(!seen.exists());
-    }
-
-    #[test]
-    fn mutation_snapshot_quarantines_files_created_during_mutation() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("acct/org");
-        let subdir = dir.join("nested");
-        fs::create_dir_all(&subdir).expect("dir");
-        let existing = dir.join("local_a.json");
-        let nested_existing = subdir.join("local_nested.json");
-        fs::write(&existing, b"original").expect("seed");
-        fs::write(&nested_existing, b"nested-original").expect("seed nested");
-        let seen = root.path().join("spaces-seen.json");
-        let spaces = root.path().join("spaces.json");
-        let quarantine = root.path().join("quarantine-bucket");
-
-        let snapshot = MutationSnapshot {
-            captured_at: SystemTime::now(),
-            quarantine_dir: Some(quarantine.clone()),
-            dirs: vec![(
-                dir.clone(),
-                HashMap::from([
-                    (existing.clone(), b"original".to_vec()),
-                    (nested_existing.clone(), b"nested-original".to_vec()),
-                ]),
-            )],
-            files: HashMap::from([
-                (seen.clone(), None),
-                (spaces.clone(), Some(b"spaces-original".to_vec())),
-            ]),
-        };
-
-        // During the mutation: an overwrite, a mutation-created session, a
-        // file the user created concurrently, and a new spaces-seen file.
-        fs::write(&existing, b"overwritten").expect("overwrite");
-        fs::write(&spaces, b"spaces-overwritten").expect("overwrite spaces");
-        fs::write(dir.join("local_b.json"), b"mutation-created").expect("mutation file");
-        let user_file = dir.join("local_user.json");
-        fs::write(&user_file, b"user-work").expect("user file");
-        let nested_user = subdir.join("local_user_nested.json");
-        fs::write(&nested_user, b"nested-user-work").expect("nested user file");
-        fs::write(&seen, b"seen-during").expect("seen");
-
-        snapshot.restore().expect("restore");
-
-        // Captured content is restored in place.
-        assert_eq!(fs::read(&existing).expect("read"), b"original");
-        assert_eq!(
-            fs::read(&nested_existing).expect("read nested"),
-            b"nested-original"
-        );
-        assert_eq!(fs::read(&spaces).expect("read spaces"), b"spaces-original");
-        // Same-path overwrites during the mutation survive in quarantine:
-        // the current contents were copied aside before being rewritten.
-        assert_eq!(
-            fs::read(quarantine.join("0/.overwritten/local_a.json"))
-                .expect("quarantined overwritten file"),
-            b"overwritten"
-        );
-        let quarantined_spaces = quarantine
-            .join("files/.overwritten")
-            .read_dir()
-            .expect("quarantine overwritten files dir")
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| path.to_string_lossy().ends_with("spaces.json"))
-            .expect("quarantined overwritten spaces file");
-        assert_eq!(
-            fs::read(quarantined_spaces).expect("overwritten spaces bytes"),
-            b"spaces-overwritten"
-        );
-        // Nothing created during the mutation survives in the live tree,
-        // and nothing is deleted: user/mutation files are recoverable from
-        // the quarantine bucket with their bytes intact.
-        assert!(!dir.join("local_b.json").exists());
-        assert!(!user_file.exists());
-        assert!(!nested_user.exists());
-        assert!(!seen.exists());
-        assert_eq!(
-            fs::read(quarantine.join("0/local_user.json")).expect("quarantined user file"),
-            b"user-work"
-        );
-        assert_eq!(
-            fs::read(quarantine.join("0/local_b.json")).expect("quarantined mutation file"),
-            b"mutation-created"
-        );
-        assert_eq!(
-            fs::read(quarantine.join("0/nested/local_user_nested.json"))
-                .expect("quarantined nested user file"),
-            b"nested-user-work"
-        );
-        let quarantined_seen = quarantine
-            .join("files")
-            .read_dir()
-            .expect("quarantine files dir")
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| path.to_string_lossy().ends_with("spaces-seen.json"))
-            .expect("quarantined seen file");
-        assert_eq!(
-            fs::read(quarantined_seen).expect("seen bytes"),
-            b"seen-during"
-        );
-    }
-
-    #[test]
-    fn prune_quarantine_keeps_ten_most_recent_buckets() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let quarantine_root = root.path().join("rollback-quarantine");
-        fs::create_dir_all(&quarantine_root).expect("quarantine root");
-        for index in 0..12 {
-            let bucket = quarantine_root.join(format!("bucket-{index:02}"));
-            fs::create_dir_all(&bucket).expect("bucket");
-            fs::write(bucket.join("rescue.txt"), b"rescue").expect("rescue");
-            #[cfg(unix)]
-            std::process::Command::new("touch")
-                .args(["-d", &format!("@{}", 1_700_000_000 + index * 60)])
-                .arg(&bucket)
-                .status()
-                .expect("touch bucket mtime");
-        }
-
-        prune_quarantine_buckets(&quarantine_root, QUARANTINE_KEEP_BUCKETS).expect("prune");
-
-        let remaining: Vec<String> = quarantine_root
-            .read_dir()
-            .expect("read quarantine")
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(remaining.len(), 10);
-        assert!(!quarantine_root.join("bucket-00").exists());
-        assert!(!quarantine_root.join("bucket-01").exists());
-        assert!(quarantine_root.join("bucket-11").exists());
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn mutation_snapshot_quarantines_symlinks_and_empty_dirs_created_during_mutation() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("acct/org");
-        fs::create_dir_all(&dir).expect("dir");
-        let existing = dir.join("local_a.json");
-        fs::write(&existing, b"original").expect("seed");
-        let quarantine = root.path().join("quarantine-bucket");
-        let snapshot = MutationSnapshot {
-            captured_at: SystemTime::now(),
-            quarantine_dir: Some(quarantine.clone()),
-            dirs: vec![(
-                dir.clone(),
-                HashMap::from([(existing.clone(), b"original".to_vec())]),
-            )],
-            files: HashMap::new(),
-        };
-        std::os::unix::fs::symlink("local_a.json", dir.join("link-during")).expect("symlink");
-        fs::create_dir_all(dir.join("empty-during")).expect("empty dir");
-
-        snapshot.restore().expect("restore");
-
-        assert_eq!(fs::read(&existing).expect("read"), b"original");
-        assert!(fs::symlink_metadata(dir.join("link-during")).is_err());
-        assert!(fs::symlink_metadata(quarantine.join("0/.symlinks/link-during")).is_ok());
-        assert!(!dir.join("empty-during").exists());
-    }
-
-    #[test]
-    fn mutation_snapshot_restore_is_best_effort_when_one_quarantine_fails() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("acct/org");
-        fs::create_dir_all(&dir).expect("dir");
-        let existing = dir.join("local_a.json");
-        fs::write(&existing, b"original").expect("seed");
-        let quarantine = root.path().join("quarantine-bucket");
-        // Block one quarantine dest with a non-empty dir: rename onto it fails.
-        fs::create_dir_all(quarantine.join("0/local_blocked.json/sub")).expect("blocking dir");
-        let snapshot = MutationSnapshot {
-            captured_at: SystemTime::now(),
-            quarantine_dir: Some(quarantine.clone()),
-            dirs: vec![(
-                dir.clone(),
-                HashMap::from([(existing.clone(), b"original".to_vec())]),
-            )],
-            files: HashMap::new(),
-        };
-        fs::write(&existing, b"overwritten").expect("overwrite");
-        fs::write(dir.join("local_blocked.json"), b"blocked").expect("blocked file");
-        fs::write(dir.join("local_free.json"), b"free").expect("free file");
-
-        let result = snapshot.restore();
-
-        assert!(result.is_err());
-        // Captured content was still written back first.
-        assert_eq!(fs::read(&existing).expect("read"), b"original");
-        // The blocked file stays visible in place (never deleted/lost),
-        // while the free one was still quarantined.
-        assert_eq!(
-            fs::read(dir.join("local_blocked.json")).expect("blocked still there"),
-            b"blocked"
-        );
-        assert_eq!(
-            fs::read(quarantine.join("0/local_free.json")).expect("free quarantined"),
-            b"free"
-        );
-    }
-
-    #[test]
-    fn mutation_snapshot_restore_skips_overwrite_when_preserve_fails() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("acct/org");
-        fs::create_dir_all(&dir).expect("dir");
-        let existing = dir.join("local_a.json");
-        let free_captured = dir.join("local_free.json");
-        fs::write(&existing, b"original").expect("seed");
-        fs::write(&free_captured, b"free-original").expect("seed free");
-        let spaces = root.path().join("spaces.json");
-        fs::write(&spaces, b"spaces-original").expect("seed spaces");
-        let quarantine = root.path().join("quarantine-bucket");
-        // Block both preserve destinations (dirs lane and files lane) with
-        // a directory in place of the file: the quarantine copy fails.
-        fs::create_dir_all(quarantine.join("0/.overwritten/local_a.json")).expect("blocking dir");
-        fs::create_dir_all(quarantine.join("files/.overwritten/0-spaces.json"))
-            .expect("blocking files dir");
-        let snapshot = MutationSnapshot {
-            captured_at: SystemTime::now(),
-            quarantine_dir: Some(quarantine.clone()),
-            dirs: vec![(
-                dir.clone(),
-                HashMap::from([
-                    (existing.clone(), b"original".to_vec()),
-                    (free_captured.clone(), b"free-original".to_vec()),
-                ]),
-            )],
-            files: HashMap::from([(spaces.clone(), Some(b"spaces-original".to_vec()))]),
-        };
-        fs::write(&existing, b"overwritten").expect("overwrite");
-        fs::write(&free_captured, b"free-overwritten").expect("overwrite free");
-        fs::write(&spaces, b"spaces-overwritten").expect("overwrite spaces");
-
-        let result = snapshot.restore();
-
-        assert!(result.is_err());
-        // Blocked preserves: live paths keep their diverged contents —
-        // the captured bytes must not overwrite the only copy.
-        assert_eq!(fs::read(&existing).expect("read"), b"overwritten");
-        assert_eq!(
-            fs::read(&spaces).expect("read spaces"),
-            b"spaces-overwritten"
-        );
-        // Other captured paths are still restored despite the failures.
-        assert_eq!(
-            fs::read(&free_captured).expect("read free"),
-            b"free-original"
-        );
-    }
-
-    #[test]
-    fn quarantine_copy_fallback_copies_verifies_and_removes_origin() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let other = tempfile::tempdir().expect("other tempdir");
-        let source = root.path().join("payload.bin");
-        fs::write(&source, b"cross-device payload").expect("seed");
-        let dest = other.path().join("nested/payload.bin");
-        let snapshot = MutationSnapshot::default();
-
-        snapshot
-            .quarantine_copy_fallback(&dest, &source)
-            .expect("copy fallback");
-
-        assert!(!source.exists());
-        assert_eq!(
-            fs::read(&dest).expect("dest bytes"),
-            b"cross-device payload"
-        );
-    }
-
-    #[test]
-    fn rollback_failed_error_is_distinct() {
-        assert_eq!(
-            SwitcherError::RollbackFailed.to_string(),
-            "could not roll back the previous sign-in state"
-        );
-        let wire = serde_json::to_string(&SwitcherError::RollbackFailed).expect("serialize");
-        assert_eq!(wire, "\"rollbackFailed\"");
-    }
-}
+mod tests;

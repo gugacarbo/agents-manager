@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog, ErrorState } from "@/components/patterns";
+import { ErrorState } from "@/components/patterns";
 import {
 	Dialog,
 	DialogContent,
@@ -8,12 +8,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
 import type { Server } from "@/lib/utils/structured";
 import { type McpChange, McpChangeReview } from "./McpChangeReview";
 import { McpGlobalSection } from "./McpGlobalSection";
 import type { McpCatalogEntry, McpDestination } from "./mcp-data";
 import { writeStatus } from "./mcp-validation";
-import { useDirtyGuard } from "./use-dirty-guard";
 import type { useMcps } from "./use-mcps";
 
 type SaveInput = {
@@ -117,18 +118,7 @@ export function ProjectMcpEditor({
 					onConfirm={(copy) => void save(review.input, copy)}
 				/>
 			)}
-			<ConfirmDialog
-				open={guard.discardOpen}
-				onOpenChange={(open) => {
-					if (!open) guard.cancelDiscard();
-				}}
-				title={t("mcps.discardtitle")}
-				description={t("mcps.discarddescription")}
-				confirmLabel={t("mcps.discard")}
-				cancelLabel={t("mcps.cancel")}
-				variant="destructive"
-				onConfirm={guard.confirmDiscard}
-			/>
+			<UnsavedGuard guard={guard} description={t("mcps.discarddescription")} />
 		</>
 	);
 }

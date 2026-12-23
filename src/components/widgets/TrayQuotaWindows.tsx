@@ -1,25 +1,42 @@
+import { useTranslation } from "react-i18next";
 import { Progress } from "@/components/ui/progress";
 import {
 	displayQuota,
 	type QuotaDisplay,
 	useQuotaDisplay,
 } from "@/lib/hooks/quota-display";
+import { useQuotaGaugeThresholds } from "@/lib/hooks/quota-gauge-thresholds";
 import {
 	formatHoverQuotaSegment,
 	formatPercentText,
 	formatTrayReset,
 } from "@/lib/utils/quota-reset";
+import {
+	quotaWindowTone,
+	shortWindowLabel,
+	type UsageTone,
+} from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
 import type { TrayQuotaWindow } from "./TrayAccountItem";
 
 type TrayService = "claude" | "codex" | "platon" | "meta" | "openrouter";
 
+const TONE_TEXT_CLASS: Record<UsageTone, string> = {
+	normal: "",
+	warning: "font-semibold text-primary",
+	critical: "font-semibold text-destructive",
+};
+
 function QuotaProgressBar({
 	used,
+	name,
+	tone,
 	hasProblem,
 	service,
 }: {
 	used: number | null;
+	name: string;
+	tone: UsageTone;
 	hasProblem: boolean;
 	service: TrayService;
 }) {
@@ -36,10 +53,11 @@ function QuotaProgressBar({
 	return (
 		<Progress
 			role="progressbar"
+			aria-label={name}
 			value={pct}
 			className={cn(
 				"h-1.5 flex-1 bg-foreground/15",
-				(hasProblem || (used !== null && used >= 85)) &&
+				(hasProblem || tone === "critical") &&
 					"*:data-[slot=progress-indicator]:bg-destructive",
 			)}
 		/>
@@ -59,7 +77,18 @@ function QuotaWindowRow({
 	service: TrayService;
 	hasProblem: boolean;
 }) {
-	const shown = displayQuota(window.used, preference, service);
+	const { t } = useTranslation();
+	const thresholds = useQuotaGaugeThresholds();
+	const tone = quotaWindowTone(
+		shortWindowLabel(window.label),
+		window.used,
+		thresholds,
+	);
+	const quota = displayQuota(window.used, preference, service);
+	const shown = {
+		...quota,
+		value: quota.value === null ? null : Math.round(quota.value),
+	};
 	const reset = formatTrayReset(window.resetAt, nowMs);
 	const hover = formatHoverQuotaSegment(
 		window.hoverLabel ?? window.label,
@@ -70,16 +99,21 @@ function QuotaWindowRow({
 	return (
 		<div className="col-span-4 grid">
 			<div className="text-2xs col-start-1 row-start-1 flex h-4 items-center gap-1.5 text-muted-foreground transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
-				<span className="w-16 shrink-0 truncate font-medium text-muted-foreground/80">
+				<span className="w-16 shrink-0 truncate font-medium">
 					{window.label}
 				</span>
 				<QuotaProgressBar
 					used={window.used}
+					name={t("widgets.quotabar", { label: window.label })}
+					tone={tone}
 					hasProblem={hasProblem}
 					service={service}
 				/>
 				<span
-					className="w-9 shrink-0 text-right tabular-nums"
+					className={cn(
+						"w-9 shrink-0 text-right tabular-nums",
+						TONE_TEXT_CLASS[tone],
+					)}
 					title={shown.label}
 				>
 					{formatPercentText(shown.value)}

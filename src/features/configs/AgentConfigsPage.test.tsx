@@ -1,19 +1,46 @@
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentConfigsPage } from "./AgentConfigsPage";
 
-const { projectMocks } = vi.hoisted(() => ({
+const { projectMocks, configMocks, layout } = vi.hoisted(() => ({
+	layout: { wide: false },
 	projectMocks: {
 		list: vi.fn(),
 		remove: vi.fn(),
 	},
+	configMocks: { listForScope: vi.fn(), read: vi.fn(), save: vi.fn() },
+}));
+
+const discoveredEntries = [
+	{
+		agent: "codex",
+		category: "settings",
+		label: "Config",
+		path: "/config.toml",
+		format: "toml",
+		exists: true,
+	},
+	{
+		agent: "codex",
+		category: "rules",
+		label: "Rules",
+		path: "/AGENTS.md",
+		format: "markdown",
+		exists: false,
+	},
+];
+
+vi.mock("@/hooks/use-wide-layout", () => ({
+	useIsWideLayout: () => layout.wide,
 }));
 
 vi.mock("@/lib/ipc/projects", async (original) => ({
@@ -29,46 +56,29 @@ vi.mock("@/lib/ipc/projects", async (original) => ({
 vi.mock("@/lib/ipc/configs", async (original) => ({
 	...(await original<typeof import("@/lib/ipc/configs")>()),
 	configs: {
-		listForScope: async () => [
-			{
-				agent: "codex",
-				category: "settings",
-				label: "Config",
-				path: "/config.toml",
-				format: "toml",
-				exists: true,
-			},
-			{
-				agent: "codex",
-				category: "rules",
-				label: "Rules",
-				path: "/AGENTS.md",
-				format: "markdown",
-				exists: false,
-			},
-		],
-		read: async () => ({
-			entry: {
-				agent: "codex",
-				category: "settings",
-				label: "Config",
-				path: "/config.toml",
-				format: "toml",
-				exists: true,
-			},
-			content: 'a = "ok"',
-			sha256: "old",
-			secretSpans: [],
-		}),
+		listForScope: configMocks.listForScope,
+		read: configMocks.read,
 		watch: async () => () => {},
-		save: vi.fn(),
-		message: () => "Error",
+		save: configMocks.save,
+		message: (error: unknown) =>
+			error instanceof Error ? error.message : String(error),
 	},
 }));
+
+beforeEach(() => {
+	configMocks.listForScope.mockResolvedValue(discoveredEntries);
+	configMocks.read.mockImplementation(async (path: string) => ({
+		entry: discoveredEntries.find((entry) => entry.path === path),
+		content: "",
+		sha256: "sha",
+		secretSpans: [],
+	}));
+});
 
 afterEach(() => {
 	cleanup();
 	vi.clearAllMocks();
+	layout.wide = false;
 });
 
 function renderPage(ui: React.ReactElement) {
@@ -94,6 +104,45 @@ describe("global configuration", () => {
 			await screen.findByRole("textbox", { name: "Configuration editor" }),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+	});
+
+	it("keeps the saved content when the layout changes after a save", async () => {
+		let disk = { content: "a = 1", sha256: "sha1" };
+		configMocks.read.mockImplementation(async () => ({
+			entry: discoveredEntries[0],
+			...disk,
+			secretSpans: [],
+		}));
+		configMocks.save.mockImplementation(async (_path, content: string) => {
+			disk = { content, sha256: "sha2" };
+			return { sha256: "sha2" };
+		});
+		const queryClient = new QueryClient();
+		const page = () => (
+			<QueryClientProvider client={queryClient}>
+				<AgentConfigsPage agentKind="codex" />
+			</QueryClientProvider>
+		);
+		const view = () =>
+			EditorView.findFromDOM(
+				screen.getByRole("textbox", { name: "Configuration editor" }),
+			) as EditorView;
+		const { rerender } = render(page());
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Config.*\/config.toml/ }),
+		);
+		await screen.findByRole("textbox", { name: "Configuration editor" });
+		act(() => view().dispatch({ changes: { from: 4, to: 5, insert: "2" } }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Save" })).toBeDisabled(),
+		);
+		await waitFor(() => expect(configMocks.read).toHaveBeenCalledTimes(2));
+
+		layout.wide = true;
+		rerender(page());
+
+		await waitFor(() => expect(view().state.doc.toString()).toBe("a = 2"));
 	});
 
 	it("optimistically removes an unavailable project and rolls back on failure", async () => {
@@ -129,5 +178,62 @@ describe("global configuration", () => {
 			await screen.findByRole("button", { name: "Remove from list" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("Removal failed")).toBeInTheDocument();
+	});
+
+	it("keeps the latest opened file when an earlier read resolves last", async () => {
+		let resolveFirst: (value: unknown) => void = () => {};
+		configMocks.read.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveFirst = resolve;
+				}),
+		);
+		renderPage(<AgentConfigsPage agentKind="codex" />);
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Config.*\/config.toml/ }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: /Rules.*AGENTS/ }));
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: /Rules.*AGENTS/ }),
+			).toHaveAttribute("aria-current", "true");
+		});
+
+		resolveFirst({
+			entry: discoveredEntries[0],
+			content: "",
+			sha256: "sha",
+			secretSpans: [],
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(
+			screen.getByRole("button", { name: /Rules.*AGENTS/ }),
+		).toHaveAttribute("aria-current", "true");
+		expect(
+			screen.getByRole("button", { name: /Config.*\/config.toml/ }),
+		).not.toHaveAttribute("aria-current");
+	});
+
+	it("shows the read error with a retry instead of empty categories", async () => {
+		configMocks.listForScope.mockRejectedValueOnce(new Error("Read failed"));
+		renderPage(<AgentConfigsPage agentKind="codex" />);
+
+		expect(await screen.findByText("Read failed")).toBeInTheDocument();
+		expect(screen.queryByText("No files found.")).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+		expect(
+			await screen.findByRole("button", { name: /Config.*\/config.toml/ }),
+		).toBeInTheDocument();
+	});
+});
+
+describe("unknown project", () => {
+	it("reports the missing project instead of empty categories", async () => {
+		projectMocks.list.mockResolvedValue([]);
+		renderPage(<AgentConfigsPage agentKind="codex" projectId="ghost" />);
+
+		expect(await screen.findByText("Project not found")).toBeInTheDocument();
+		expect(screen.queryByText("No files found.")).not.toBeInTheDocument();
 	});
 });

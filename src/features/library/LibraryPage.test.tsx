@@ -74,7 +74,7 @@ describe("LibraryPage", () => {
 			screen.getByRole("button", { name: "New item" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByRole("button", { name: "Pull from agents" }),
+			screen.getByRole("button", { name: "Import from agents" }),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Source" })).toBeInTheDocument();
 		expect(

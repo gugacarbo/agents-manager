@@ -10,6 +10,7 @@ import {
 	type PlatonRateLimitValues_Serialize,
 	type PlatonUsageSnapshot_Serialize,
 } from "@/bindings/tauri";
+import { i18n } from "@/lib/i18n";
 import { formatCoreError } from "@/lib/ipc/ipc-errors";
 import { quotaIconPlanSchema } from "@/lib/ipc/quota-icon-plan";
 
@@ -179,7 +180,7 @@ export async function refreshAllPlatonAccounts(
 			} catch (error) {
 				return platonRefreshError(
 					account,
-					"Could not refresh this Platon account.",
+					i18n.t("accounts.platon.errors.refresh"),
 					error,
 				);
 			}

@@ -23,13 +23,20 @@ const actions = vi.hoisted(() => ({
 	refreshMeta: vi.fn(),
 }));
 
+const claudeState = vi.hoisted(() => ({
+	loaded: true,
+	desktopRunning: false,
+}));
+
 const codexState = vi.hoisted(() => ({
 	accounts: [] as unknown[],
 }));
 
 vi.mock("@/features/claude-accounts", () => ({
 	useClaudeAccounts: () => ({
-		state: { accounts: [] },
+		state: claudeState.loaded
+			? { accounts: [], desktopRunning: claudeState.desktopRunning }
+			: null,
 		isLoading: false,
 		isError: false,
 		isBusy: false,
@@ -121,11 +128,9 @@ const openRouterFixture = {
 	error: null,
 };
 
-function render(page: React.ReactElement) {
+function render(page: React.ReactElement, client = new QueryClient()) {
 	return renderWithTestingLibrary(
-		<QueryClientProvider client={new QueryClient()}>
-			{page}
-		</QueryClientProvider>,
+		<QueryClientProvider client={client}>{page}</QueryClientProvider>,
 	);
 }
 
@@ -135,6 +140,8 @@ describe("CodingPlansPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		codexState.accounts = [];
+		claudeState.loaded = true;
+		claudeState.desktopRunning = false;
 		localStorage.removeItem("coding-plans-favorite-accounts");
 	});
 
@@ -315,6 +322,48 @@ describe("CodingPlansPage", () => {
 		await waitFor(() => {
 			expect(localStorage.getItem("coding-plans-favorite-accounts")).toBe("[]");
 		});
+	});
+
+	it("keeps a favorite while its account removal is unconfirmed", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["meta:m1"]),
+		);
+		const client = new QueryClient();
+		void client
+			.getMutationCache()
+			.build(client, {
+				mutationKey: ["remove-account", "meta"],
+				mutationFn: () => new Promise<void>(() => {}),
+			})
+			.execute(undefined);
+		render(<CodingPlansPage initialProvider="all" />, client);
+		expect(localStorage.getItem("coding-plans-favorite-accounts")).toBe(
+			'["meta:m1"]',
+		);
+	});
+
+	it("confirms before adding an account closes Claude Desktop", () => {
+		claudeState.desktopRunning = true;
+		render(<CodingPlansPage initialProvider="claude" />);
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		expect(actions.addClaude).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Close and continue" }));
+		expect(actions.addClaude).toHaveBeenCalledOnce();
+	});
+
+	it("confirms before an overview add of Claude runs while its state has not loaded", () => {
+		claudeState.loaded = false;
+		render(<CodingPlansPage initialProvider="all" />);
+		fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+		fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", {
+				name: "Claude",
+			}),
+		);
+		expect(actions.addClaude).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Close and continue" }));
+		expect(actions.addClaude).toHaveBeenCalledOnce();
 	});
 
 	it("starts Meta registration directly when its filter is selected", () => {

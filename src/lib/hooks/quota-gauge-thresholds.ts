@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { readStoredValue, writeStoredValue } from "@/lib/hooks/stored-value";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
 	DEFAULT_QUOTA_THRESHOLDS,
@@ -107,12 +108,7 @@ export function isCustomGaugeThresholds(thresholds: GaugeThresholds): boolean {
 }
 
 function readQuotaGaugeThresholds(): GaugeThresholds {
-	let raw: string | null;
-	try {
-		raw = localStorage.getItem(key);
-	} catch {
-		raw = null;
-	}
+	const raw = readStoredValue(key);
 	if (raw !== cacheRaw) {
 		cacheRaw = raw;
 		cacheValue = parseQuotaGaugeThresholds(raw);
@@ -139,11 +135,7 @@ function subscribe(callback: () => void) {
 }
 
 function persist(thresholds: GaugeThresholds) {
-	try {
-		localStorage.setItem(key, JSON.stringify(thresholds));
-	} catch {
-		/* Storage unavailable (private mode, quota) — keep in-memory state only. */
-	}
+	writeStoredValue(key, JSON.stringify(thresholds));
 	window.dispatchEvent(new Event(eventName));
 }
 

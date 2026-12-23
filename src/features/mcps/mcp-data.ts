@@ -1,3 +1,4 @@
+import { i18n } from "@/lib/i18n";
 import { isTauriRuntime, listAgents } from "@/lib/ipc/agents";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import { configs } from "@/lib/ipc/configs";
@@ -29,6 +30,8 @@ export interface McpDestination {
 	error: string;
 	/** Claude Code only: settings file whose deny list turns servers off. */
 	denyFile?: McpDenyFile;
+	/** Project `settings.local.json`, which can deny servers too. */
+	localDenyFile?: McpDenyFile;
 }
 
 interface McpLocation {
@@ -82,15 +85,25 @@ function entryScore(entry: ConfigEntry): number {
 	return score;
 }
 
+/**
+ * An unreadable or malformed deny file leaves the enabled state of every
+ * server unknown. It must surface as an error, not as "no servers denied".
+ */
 async function readDenyFile(
 	entry: ConfigEntry | undefined,
-): Promise<McpDenyFile | undefined> {
-	if (!entry) return undefined;
+): Promise<{ file?: McpDenyFile; error?: string }> {
+	if (!entry) return {};
 	try {
 		const doc = await configs.read(entry.path, entry);
-		return parseDenyFile(entry.path, doc.content, doc.sha256);
-	} catch {
-		return undefined;
+		const file = parseDenyFile(entry.path, doc.content, doc.sha256);
+		if (!file) {
+			return {
+				error: i18n.t("mcps.denyfileinvalid", { path: entry.path }),
+			};
+		}
+		return { file };
+	} catch (err) {
+		return { error: configs.message(err) };
 	}
 }
 
@@ -98,6 +111,7 @@ async function readDestination(
 	plan: DestinationPlan,
 	entry: ConfigEntry,
 	settingsEntry?: ConfigEntry,
+	localEntry?: ConfigEntry,
 ): Promise<McpDestination> {
 	const base: McpDestination = {
 		id: destinationId(plan),
@@ -115,11 +129,26 @@ async function readDestination(
 		unsupported: [],
 		error: "",
 	};
+	let denyError = "";
 	if (plan.agent.kind === "claude-code") {
-		base.denyFile = await readDenyFile(settingsEntry);
+		const [deny, local] = await Promise.all([
+			readDenyFile(settingsEntry),
+			readDenyFile(localEntry),
+		]);
+		base.denyFile = deny.file;
+		base.localDenyFile = local.file;
+		denyError = deny.error ?? local.error ?? "";
 	}
 	try {
 		const doc = await configs.read(entry.path, entry);
+		if (denyError) {
+			return {
+				...base,
+				content: doc.content,
+				sha256: doc.sha256,
+				error: i18n.t("mcps.readerror", { message: denyError }),
+			};
+		}
 		if (doc.content.trim() === "") {
 			return { ...base, content: doc.content, sha256: doc.sha256 };
 		}
@@ -130,7 +159,7 @@ async function readDestination(
 			sha256: doc.sha256,
 			servers:
 				base.agent === "claude-code"
-					? applyDenied(parsed.servers, base.denyFile)
+					? applyDenied(parsed.servers, base.denyFile, base.localDenyFile)
 					: parsed.servers,
 			unsupported: parsed.unsupported,
 		};
@@ -175,11 +204,19 @@ export async function loadMcpSnapshot(): Promise<McpSnapshot> {
 				(entry) => entry.category === "mcps" && entry.format !== "markdown",
 			);
 			const entry = chooseEntry(candidates);
-			const settings = entries.find(
-				(item) =>
-					item.category === "settings" && item.path.endsWith("/settings.json"),
-			);
-			return entry ? readDestination(plan, entry, settings) : null;
+			const settingsNamed = (name: string) =>
+				entries.find(
+					(item) =>
+						item.category === "settings" && item.path.endsWith(`/${name}`),
+				);
+			return entry
+				? readDestination(
+						plan,
+						entry,
+						settingsNamed("settings.json"),
+						settingsNamed("settings.local.json"),
+					)
+				: null;
 		}),
 	);
 	return {

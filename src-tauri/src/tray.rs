@@ -6,24 +6,36 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(any(target_os = "linux", all(test, unix)))]
 use std::collections::HashMap;
 #[cfg(unix)]
-use std::sync::{Arc, OnceLock, atomic::AtomicU64, atomic::AtomicUsize};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU64, AtomicUsize},
+};
 
 use tauri::{Manager, image::Image};
 
 #[cfg(not(target_os = "linux"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-#[cfg(all(test, unix))]
-use agents_manager_claude_accounts::switcher::SwitcherAccount;
 #[cfg(unix)]
 use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
 use crate::preferences_state::PreferencesState;
 
+#[cfg(target_os = "linux")]
+mod legacy_entries;
+mod position_save;
+#[cfg(unix)]
+mod provider_sync;
+mod quota_schedule;
 mod sync;
+mod window_events;
+#[cfg(target_os = "linux")]
+use legacy_entries::*;
+#[cfg(unix)]
+use provider_sync::refresh_all_non_claude_accounts;
+pub use window_events::handle_window_event;
 
 #[cfg(all(unix, not(target_os = "linux")))]
 use crate::tray_icon::{
@@ -60,6 +72,7 @@ const TOP_BAR_MARGIN: i32 = 36;
 const SCREEN_EDGE_MARGIN: i32 = 12;
 const POPOVER_ANCHOR_GAP: i32 = 6;
 const TRAY_POSITION_FILE: &str = "tray-position.json";
+const TRAY_POS_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 const BLUR_REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(400);
 const PROGRAMMATIC_HIDE_BLUR_GUARD: Duration = Duration::from_millis(150);
@@ -157,9 +170,23 @@ fn save_pinned_tray_pos(pos: (i32, i32)) {
         false
     };
 
-    if changed && let Some(path) = tray_position_path() {
+    if changed {
+        TRAY_POS_SAVE.schedule(TRAY_POS_SAVE_DEBOUNCE, write_pinned_tray_pos);
+    }
+}
+
+static TRAY_POS_SAVE: position_save::Debounced = position_save::Debounced::new();
+
+fn write_pinned_tray_pos() {
+    let latest = PINNED_TRAY_POS.lock().ok().and_then(|guard| *guard);
+    if let (Some(pos), Some(path)) = (latest, tray_position_path()) {
         let _ = save_tray_pos_to(&path, pos);
     }
+}
+
+/// Writes a position still waiting for its debounce; call before the process exits.
+pub fn flush_pinned_tray_pos() {
+    TRAY_POS_SAVE.flush(write_pinned_tray_pos);
 }
 
 fn record_tray_blur_hide() {
@@ -688,6 +715,7 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             Arc::clone(&toggle_cb),
             Arc::clone(&open_main_cb),
         );
+        window_events::track_primary_tray(handle.clone());
         if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
             *guard = Some(TrayController::new(
                 PrimaryTrayTarget(handle.clone()),
@@ -699,8 +727,13 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
 
+    // Off the main thread: gsettings can be slow on GNOME and would delay the first paint.
     let initial_shortcut = app.state::<PreferencesState>().tray_shortcut();
-    let _ = crate::tray_shortcut::sync_tray_shortcut(initial_shortcut.as_deref());
+    let _ = std::thread::Builder::new()
+        .name("tray-shortcut-sync".to_owned())
+        .spawn(move || {
+            let _ = crate::tray_shortcut::sync_tray_shortcut(initial_shortcut.as_deref());
+        });
 
     #[cfg(not(target_os = "linux"))]
     {
@@ -769,72 +802,6 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Prefix of legacy sign-in `.desktop` handlers.
-#[cfg(target_os = "linux")]
-const LEGACY_LOGIN_ENTRY_PREFIX: &str = "agents-manager-claude-login-";
-
-/// Removes legacy sign-in handlers and stale `mimeapps.list` defaults.
-#[cfg(target_os = "linux")]
-fn cleanup_legacy_desktop_entries() {
-    let Some(base_dirs) = directories::BaseDirs::new() else {
-        return;
-    };
-    let apps_dir = base_dirs.data_local_dir().join("applications");
-    remove_legacy_login_entries_in(&apps_dir);
-    for mimeapps in [
-        base_dirs.config_dir().join("mimeapps.list"),
-        apps_dir.join("mimeapps.list"),
-    ] {
-        let _ = strip_legacy_login_associations(&mimeapps);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn remove_legacy_login_entries_in(apps_dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(apps_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(LEGACY_LOGIN_ENTRY_PREFIX) && name.ends_with(".desktop") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn strip_legacy_login_associations(mimeapps: &std::path::Path) -> std::io::Result<()> {
-    let content = match std::fs::read_to_string(mimeapps) {
-        Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    if !content.contains(LEGACY_LOGIN_ENTRY_PREFIX) {
-        return Ok(());
-    }
-    let mut kept = String::with_capacity(content.len());
-    for line in content.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            kept.push_str(line);
-            kept.push('\n');
-            continue;
-        };
-        let handlers: Vec<&str> = value
-            .split(';')
-            .filter(|handler| !handler.trim().starts_with(LEGACY_LOGIN_ENTRY_PREFIX))
-            .collect();
-        if handlers.iter().all(|handler| handler.trim().is_empty()) {
-            continue;
-        }
-        kept.push_str(key);
-        kept.push('=');
-        kept.push_str(&handlers.join(";"));
-        kept.push('\n');
-    }
-    std::fs::write(mimeapps, kept)
-}
-
 #[cfg(target_os = "linux")]
 type TrayFrame = Vec<crate::sni_tray::ArgbIcon>;
 
@@ -894,11 +861,17 @@ struct TauriTraySink<R: tauri::Runtime> {
 #[cfg(all(unix, not(target_os = "linux")))]
 impl<R: tauri::Runtime> NativeTraySink for TauriTraySink<R> {
     fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str) {
-        if let Some(tray) = self.app.tray_by_id(TRAY_ID) {
-            let image = Image::new_owned(rgba, ICON_SIZE, ICON_SIZE);
-            let _ = tray.set_icon(Some(image));
-            let _ = tray.set_tooltip(Some(tooltip));
-        }
+        // Queue instead of waiting: callers hold `TRAY_CONTROLLER`, which the main
+        // thread also locks, so blocking on it here would deadlock.
+        let app = self.app.clone();
+        let tooltip = tooltip.to_owned();
+        let _ = self.app.run_on_main_thread(move || {
+            if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                let image = Image::new_owned(rgba, ICON_SIZE, ICON_SIZE);
+                let _ = tray.set_icon(Some(image));
+                let _ = tray.set_tooltip(Some(tooltip));
+            }
+        });
     }
 
     fn is_closed(&self) -> bool {
@@ -950,12 +923,15 @@ pub(super) struct TrayController {
     primary_weekly_bottleneck: bool,
     store: crate::tray_accounts::MultiProviderTrayStore,
     config: crate::tray_accounts::PersistedTrayIconsConfig,
-    gauge_palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+    gauge_palettes: HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
     gauge_thresholds: Option<crate::tray_accounts::ProviderGaugeThresholds>,
     #[cfg(target_os = "linux")]
     extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
     extra_weekly_bottlenecks: HashMap<String, bool>,
+    /// Fingerprint of the inputs last rendered for each extra icon; unchanged icons are not redrawn.
+    #[cfg(target_os = "linux")]
+    extra_fingerprints: HashMap<String, u64>,
     #[cfg(target_os = "linux")]
     monitor_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
     #[cfg(target_os = "linux")]
@@ -998,6 +974,7 @@ impl TrayController {
             gauge_thresholds: load_tray_icons_config().gauge_thresholds,
             extra_handles: Vec::new(),
             extra_weekly_bottlenecks: HashMap::new(),
+            extra_fingerprints: HashMap::new(),
             monitor_handles: Vec::new(),
             monitor_snapshot: crate::system_monitor::SystemMetricsSnapshot::default(),
             toggle_cb,
@@ -1054,7 +1031,7 @@ impl TrayController {
 
     fn set_gauge_palettes(
         &mut self,
-        palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+        palettes: HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
     ) {
         let normalized = crate::tray_accounts::normalize_gauge_palettes(palettes);
         if self.gauge_palettes != normalized {
@@ -1218,6 +1195,7 @@ impl TrayController {
                 handle.shutdown();
             }
             self.extra_weekly_bottlenecks.clear();
+            self.extra_fingerprints.clear();
             return;
         }
 
@@ -1241,30 +1219,49 @@ impl TrayController {
             next_bottlenecks.insert(entry.key.clone(), bottleneck);
             let palette =
                 crate::tray_accounts::palette_for_key(&self.gauge_palettes, &entry.key).cloned();
-            let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
+            let fingerprint = fingerprint_of(&(
                 &entry.snapshot,
                 bottleneck,
                 palette.as_ref(),
-                self.quota_thresholds(),
+                self.gauge_thresholds.as_ref(),
+                &entry.tooltip,
             ));
+            let unchanged = self.extra_fingerprints.get(&entry.key) == Some(&fingerprint);
             if let Some(handle) = existing.remove(&entry.key) {
-                handle.update(icons, entry.tooltip);
-                self.extra_handles.push((entry.key, handle));
+                if !unchanged {
+                    let icons = render_extra_icons(
+                        &entry.snapshot,
+                        bottleneck,
+                        palette.as_ref(),
+                        self.quota_thresholds(),
+                    );
+                    handle.update(icons, entry.tooltip.clone());
+                }
+                self.extra_handles.push((entry.key.clone(), handle));
             } else {
+                let icons = render_extra_icons(
+                    &entry.snapshot,
+                    bottleneck,
+                    palette.as_ref(),
+                    self.quota_thresholds(),
+                );
                 let seq = NEXT_SNI_BUS_SEQ.fetch_add(1, Ordering::Relaxed);
                 let handle = crate::sni_tray::SniTrayHandle::spawn_named(
                     crate::tray_accounts::sni_id_for_account_key(&entry.key),
                     format!("Agents Manager — {}", entry.label),
                     seq.to_string(),
                     icons,
-                    entry.tooltip,
+                    entry.tooltip.clone(),
                     Arc::clone(&self.toggle_cb),
                     Arc::clone(&self.open_main_cb),
                 );
-                self.extra_handles.push((entry.key, handle));
+                self.extra_handles.push((entry.key.clone(), handle));
             }
+            self.extra_fingerprints.insert(entry.key, fingerprint);
         }
         self.extra_weekly_bottlenecks = next_bottlenecks;
+        self.extra_fingerprints
+            .retain(|key, _| self.extra_weekly_bottlenecks.contains_key(key));
 
         for (_, stale) in existing {
             stale.shutdown();
@@ -1308,6 +1305,26 @@ impl TrayController {
             stale.shutdown();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn render_extra_icons(
+    snapshot: &TrayUsageSnapshot,
+    bottleneck: bool,
+    palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+    thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
+) -> Vec<crate::sni_tray::ArgbIcon> {
+    crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
+        snapshot, bottleneck, palette, thresholds,
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn fingerprint_of<T: std::fmt::Debug>(value: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{value:?}").hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(unix)]
@@ -1566,102 +1583,6 @@ pub fn notify_system_monitor_snapshot(snapshot: &crate::system_monitor::SystemMe
 #[cfg(not(target_os = "linux"))]
 pub fn notify_system_monitor_snapshot(_snapshot: &crate::system_monitor::SystemMetricsSnapshot) {}
 
-#[cfg(all(test, unix))]
-fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {
-    state.accounts.iter().find(|a| a.active).or_else(|| {
-        state
-            .active_account_id
-            .as_deref()
-            .and_then(|id| state.accounts.iter().find(|a| a.uuid == id))
-    })
-}
-
-#[cfg(all(test, unix))]
-fn base_account_label(account: &SwitcherAccount) -> String {
-    let display_name = account.display_name.trim();
-    let email = account.email.trim();
-    if !display_name.is_empty() {
-        display_name.to_owned()
-    } else if !email.is_empty() {
-        email.to_owned()
-    } else {
-        account.uuid.clone()
-    }
-}
-
-#[cfg(all(test, unix))]
-fn count_base_labels(accounts: &[SwitcherAccount]) -> HashMap<String, usize> {
-    let mut counts = HashMap::new();
-    for account in accounts {
-        *counts.entry(base_account_label(account)).or_insert(0) += 1;
-    }
-    counts
-}
-
-#[cfg(all(test, unix))]
-fn disambiguated_account_label(
-    account: &SwitcherAccount,
-    label_counts: &HashMap<String, usize>,
-) -> String {
-    let base = base_account_label(account);
-    let email = account.email.trim();
-    if label_counts.get(&base).copied().unwrap_or(0) > 1 && !email.is_empty() && email != base {
-        format!("{base} ({email})")
-    } else {
-        base
-    }
-}
-
-#[cfg(all(test, unix))]
-fn snapshot_from_account(account: &SwitcherAccount, account_label: String) -> TrayUsageSnapshot {
-    let Some(usage) = account.usage.as_ref() else {
-        return TrayUsageSnapshot::Offline;
-    };
-    if usage.session.is_none() && usage.weekly.is_none() {
-        return TrayUsageSnapshot::Offline;
-    }
-    TrayUsageSnapshot::claude(account_label, usage.session, usage.weekly)
-}
-
-#[cfg(all(test, target_os = "linux"))]
-fn tooltip_for_account(label: &str, snapshot: &TrayUsageSnapshot) -> String {
-    match snapshot {
-        TrayUsageSnapshot::Offline => format!("Agents Manager — {label}"),
-        TrayUsageSnapshot::Active { .. } => format_tray_tooltip(snapshot),
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-fn build_extra_account_icons(
-    state: &SwitcherStateView,
-) -> Vec<(String, String, TrayUsageSnapshot, String)> {
-    let active_uuid = find_active_account(state).map(|a| a.uuid.as_str());
-    let counts = count_base_labels(&state.accounts);
-
-    state
-        .accounts
-        .iter()
-        .filter(|account| Some(account.uuid.as_str()) != active_uuid)
-        .map(|account| {
-            let label = disambiguated_account_label(account, &counts);
-            let snapshot = snapshot_from_account(account, label.clone());
-            let tooltip = tooltip_for_account(&label, &snapshot);
-            (account.uuid.clone(), label, snapshot, tooltip)
-        })
-        .collect()
-}
-
-/// Converts a Claude switcher state view into a tray usage snapshot.
-#[cfg(all(test, unix))]
-pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
-    let Some(account) = find_active_account(state) else {
-        return TrayUsageSnapshot::Offline;
-    };
-    let counts = count_base_labels(&state.accounts);
-    let label = disambiguated_account_label(account, &counts);
-    snapshot_from_account(account, label)
-}
-
 #[cfg(unix)]
 fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(codex_state) = app.try_state::<crate::codex_accounts::CodexAccountsState>()
@@ -1677,44 +1598,6 @@ fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
     if let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
         notify_openrouter_accounts(&accounts);
-    }
-}
-
-#[cfg(unix)]
-fn refresh_all_non_claude_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    // Every saved account, not only the tray-visible ones: the automatic
-    // freshness window in each provider coalesces with the window queries,
-    // so a tick right after a manual/query refresh reuses cached snapshots.
-    if let Some(state) = app.try_state::<crate::codex_accounts::CodexAccountsState>()
-        && let Ok(accounts) = state.refresh_all()
-    {
-        notify_codex_accounts(&accounts);
-    }
-    if let Ok(current) = crate::platon_accounts::list_accounts() {
-        for account in &current {
-            let _ = crate::platon_accounts::refresh_account(&account.id);
-        }
-        if let Ok(accounts) = crate::platon_accounts::list_accounts() {
-            notify_platon_accounts(&accounts);
-        }
-    }
-    if let Some(state) = app.try_state::<Arc<crate::meta_accounts::MetaAccountsState>>()
-        && let Ok(current) = crate::meta_accounts::list_accounts()
-    {
-        for account in &current {
-            let _ = crate::meta_accounts::refresh_account(&state, &account.id);
-        }
-        if let Ok(accounts) = crate::meta_accounts::list_accounts() {
-            notify_meta_accounts(&accounts);
-        }
-    }
-    if let Ok(current) = crate::openrouter_accounts::list_accounts() {
-        for account in &current {
-            let _ = crate::openrouter_accounts::refresh_account(&account.id);
-        }
-        if let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
-            notify_openrouter_accounts(&accounts);
-        }
     }
 }
 
@@ -1737,24 +1620,30 @@ fn spawn_tray_usage_sync<R: tauri::Runtime>(
                 }
             }
 
-            // One sync tick: configured interval (secs), or None when disabled.
-            fn tick<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<u64> {
-                let mins = app
-                    .try_state::<PreferencesState>()?
-                    .quota_refresh_interval_mins()?;
+            // One sync tick; returns the configured interval, or None when disabled.
+            fn tick<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<u32> {
+                let mins = quota_schedule::configured_interval_mins(app)?;
                 let _refresh_loading = begin_loading();
                 if let Ok(state) = refresh_all_accounts_quota().or_else(|_| read_current_state()) {
                     publish_switcher_state(app, &state);
                 }
                 refresh_all_non_claude_accounts(app);
-                Some(u64::from(mins) * 60)
+                Some(mins)
             }
             loop {
                 if is_closed() {
                     break;
                 }
-                let secs = tick(&app).unwrap_or(60);
-                std::thread::sleep(Duration::from_secs(secs));
+                let mins = tick(&app);
+                let started = Instant::now();
+                let secs = mins.map_or(60, |m| u64::from(m) * 60);
+                quota_schedule::sleep_until_next_tick(
+                    started,
+                    secs,
+                    mins,
+                    || quota_schedule::configured_interval_mins(&app),
+                    &is_closed,
+                );
             }
         });
 }
@@ -1809,53 +1698,6 @@ fn write_dev_desktop_entry_in(
         std::fs::write(&desktop_path, desktop_content)?;
     }
     Ok(())
-}
-
-/// Intercepts `main` close requests to hide to tray and auto-hides `tray-menu` on blur.
-pub fn handle_window_event<R: tauri::Runtime>(
-    window: &tauri::Window<R>,
-    event: &tauri::WindowEvent,
-) {
-    if window.label() == "main"
-        && let tauri::WindowEvent::CloseRequested { api, .. } = event
-    {
-        if window.state::<PreferencesState>().minimize_to_tray() {
-            api.prevent_close();
-            let _ = window.hide();
-        } else {
-            // Without minimize-to-tray, closing the main window must exit:
-            // destroy the (always prevent-close) tray popover so no window
-            // keeps the process alive with only a tray icon.
-            use tauri::Manager as _;
-            if let Some(tray_window) = window.app_handle().get_webview_window(TRAY_MENU_LABEL) {
-                let _ = tray_window.destroy();
-            }
-        }
-        return;
-    }
-
-    if window.label() == TRAY_MENU_LABEL {
-        match event {
-            tauri::WindowEvent::Moved(pos) => {
-                if !recently_programmatically_moved() && window.is_visible().unwrap_or(false) {
-                    save_pinned_tray_pos((pos.x, pos.y));
-                }
-            }
-            tauri::WindowEvent::Focused(false) => {
-                use tauri::Emitter;
-
-                record_tray_blur_hide();
-                let _ = window.emit("tray-menu-pointer-leave", ());
-                let _ = window.hide();
-            }
-            tauri::WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                record_tray_blur_hide();
-                let _ = window.hide();
-            }
-            _ => {}
-        }
-    }
 }
 
 #[cfg(test)]

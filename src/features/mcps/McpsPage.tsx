@@ -1,16 +1,17 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog, ErrorState, PageShell } from "@/components/patterns";
+import { ErrorState, PageShell } from "@/components/patterns";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { AgentSummary } from "@/lib/ipc/schemas";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { McpCatalog } from "./McpCatalog";
 import { McpDetail } from "./McpDetail";
 import { McpHeaderActions, type McpScopeAgent } from "./McpHeaderActions";
 import { McpWorkspace } from "./McpWorkspace";
 import { buildCatalog, filterCatalog } from "./mcp-data";
-import { useDirtyGuard } from "./use-dirty-guard";
 import { useMcps } from "./use-mcps";
 
 type EditorMode =
@@ -21,9 +22,10 @@ type ScopeTab = "global" | AgentSummary["kind"];
 
 export function McpsPage() {
 	const { t } = useTranslation();
-	const isWide = useIsWideLayout();
+	const wideViewport = useIsWideLayout();
 	const mcps = useMcps();
 	const guard = useDirtyGuard();
+	const isWide = useGuardedLayout(wideViewport, guard);
 	const detailRef = useRef<HTMLDivElement>(null);
 	const [search, setSearch] = useState("");
 	const [mode, setMode] = useState<EditorMode>(null);
@@ -80,6 +82,14 @@ export function McpsPage() {
 	const showWorkspace =
 		Boolean(mcps.snapshot) &&
 		(entries.length > 0 || catalog.length > 0 || mode?.kind === "new");
+
+	// Pin the default selection: a refresh that adds a server sorting first
+	// must not swap the editor, and its draft, for another one.
+	useEffect(() => {
+		if (mode === null && selectedName !== null) {
+			setMode({ kind: "server", name: selectedName });
+		}
+	}, [mode, selectedName]);
 
 	function startNew() {
 		guard.requestAction(() => {
@@ -180,6 +190,16 @@ export function McpsPage() {
 				}
 			>
 				<TabsContent value={activeScope} className="space-y-4">
+					{mcps.libraryError ? (
+						<ErrorState
+							message={mcps.libraryError}
+							action={
+								<Button variant="outline" onClick={mcps.retryLibrary}>
+									{t("mcps.tryagain")}
+								</Button>
+							}
+						/>
+					) : null}
 					{mcps.actionError ? (
 						<ErrorState
 							message={mcps.actionError}
@@ -204,17 +224,9 @@ export function McpsPage() {
 						catalog={catalogPane}
 						detail={detailPane}
 					/>
-					<ConfirmDialog
-						open={guard.discardOpen}
-						onOpenChange={(open) => {
-							if (!open) guard.cancelDiscard();
-						}}
-						title={t("mcps.discardtitle")}
+					<UnsavedGuard
+						guard={guard}
 						description={t("mcps.discarddescription")}
-						confirmLabel={t("mcps.discard")}
-						cancelLabel={t("mcps.cancel")}
-						variant="destructive"
-						onConfirm={guard.confirmDiscard}
 					/>
 				</TabsContent>
 			</PageShell>

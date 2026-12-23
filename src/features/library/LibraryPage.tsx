@@ -15,6 +15,8 @@ import {
 	libraryItemsQueryKey,
 	librarySourceQueryKey,
 } from "@/lib/ipc/library";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { LibraryEditor } from "./LibraryEditor";
 import { LibraryImportPanel } from "./LibraryImportPanel";
 import { LibraryItemList } from "./LibraryItemList";
@@ -24,7 +26,8 @@ import { LibraryToolbar } from "./LibraryToolbar";
 import {
 	type CategoryFilter,
 	filterLibraryItems,
-	getSourceBadge,
+	formatSourceBadge,
+	getSourceKey,
 	useIsDesktopWorkspace,
 } from "./library-utils";
 
@@ -37,7 +40,10 @@ export function LibraryPage() {
 	const [sourceOpen, setSourceOpen] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-	const isDesktop = useIsDesktopWorkspace();
+	const wideViewport = useIsDesktopWorkspace();
+	const guard = useDirtyGuard();
+	const isDesktop = useGuardedLayout(wideViewport, guard);
+	const [newDraft, setNewDraft] = useState(0);
 
 	const itemsQuery = useQuery({
 		queryKey: libraryItemsQueryKey,
@@ -84,20 +90,8 @@ export function LibraryPage() {
 		[items, categoryFilter, searchQuery],
 	);
 	const hasFilters = searchQuery.trim().length > 0 || categoryFilter !== "all";
-	const sourceBadgeData = getSourceBadge(source, sshEnvs);
-	const sourceBadge = sourceBadgeData
-		? sourceBadgeData.labelKey === "library.sshsourcebadge"
-			? t(sourceBadgeData.labelKey, {
-					name: sourceBadgeData.name,
-					path: sourceBadgeData.path,
-				})
-			: sourceBadgeData.labelKey === "library.localsourcebadge"
-				? t(sourceBadgeData.labelKey, { path: sourceBadgeData.path })
-				: t(sourceBadgeData.labelKey)
-		: null;
-	const sourceKey = source
-		? `${source.kind}:${source.localPath ?? ""}:${source.sshEnvId ?? ""}:${source.remotePath ?? ""}`
-		: "unknown";
+	const sourceBadge = formatSourceBadge(t, source, sshEnvs);
+	const sourceKey = getSourceKey(source);
 
 	const primaryPane = (
 		<LibraryItemList
@@ -105,11 +99,13 @@ export function LibraryPage() {
 			selectedId={selected?.id ?? null}
 			hasFilters={hasFilters}
 			embedded={isDesktop}
-			onSelect={(item) => {
-				setSelectedId(item.id);
-				setEditing(false);
-				setImporting(false);
-			}}
+			onSelect={(item) =>
+				guard.requestAction(() => {
+					setSelectedId(item.id);
+					setEditing(false);
+					setImporting(false);
+				})
+			}
 			onClearFilters={() => {
 				setSearchQuery("");
 				setCategoryFilter("all");
@@ -125,10 +121,11 @@ export function LibraryPage() {
 		/>
 	) : editing ? (
 		<LibraryEditor
-			key={`${sourceKey}:${selected?.id ?? "new"}`}
+			key={`${sourceKey}:${selected?.id ?? `new-${newDraft}`}`}
 			item={selected}
 			sourceConfig={source}
-			onClose={() => setEditing(false)}
+			onClose={() => guard.requestAction(() => setEditing(false))}
+			onDirtyChange={guard.setDirty}
 			onSaved={async () => {
 				setEditing(false);
 			}}
@@ -163,28 +160,33 @@ export function LibraryPage() {
 					<Button
 						variant="outline"
 						size="sm"
-						onClick={() => setSourceOpen(true)}
+						onClick={() => guard.requestAction(() => setSourceOpen(true))}
 					>
 						{t("library.source")}
 					</Button>
 					<Button
 						variant="outline"
 						size="sm"
-						onClick={() => {
-							setSelectedId(null);
-							setEditing(false);
-							setImporting(true);
-						}}
+						onClick={() =>
+							guard.requestAction(() => {
+								setSelectedId(null);
+								setEditing(false);
+								setImporting(true);
+							})
+						}
 					>
 						{t("library.pullfromagents")}
 					</Button>
 					<Button
 						size="sm"
-						onClick={() => {
-							setSelectedId(null);
-							setImporting(false);
-							setEditing(true);
-						}}
+						onClick={() =>
+							guard.requestAction(() => {
+								setSelectedId(null);
+								setImporting(false);
+								setEditing(true);
+								setNewDraft((draft) => draft + 1);
+							})
+						}
 					>
 						{t("library.newitem")}
 					</Button>
@@ -234,6 +236,7 @@ export function LibraryPage() {
 					{secondaryPane}
 				</div>
 			)}
+			<UnsavedGuard guard={guard} />
 			<LibrarySourceDialog
 				open={sourceOpen}
 				onOpenChange={setSourceOpen}

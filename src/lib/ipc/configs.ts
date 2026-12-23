@@ -38,8 +38,6 @@ export const configsScopeQueryKey = (
 	projectId: string | undefined,
 	kind: z.infer<typeof agentKindSchema>,
 ) => ["configs", projectId ?? "global", kind] as const;
-export const configDocumentQueryKey = (path: string) =>
-	["config-document", path] as const;
 
 /** Payload of the `config-file-changed` event (Rust `ConfigFileChanged`). */
 const configFileChangedSchema = z.object({
@@ -86,7 +84,11 @@ export const configs = {
 			unlisten();
 			throw formatCoreError(error);
 		}
-		return unlisten;
+		return () => {
+			unlisten();
+			// Release the backend watcher; a leftover one only costs memory.
+			void ipcCall(() => commands.unwatchConfigFile(path)).catch(() => {});
+		};
 	},
 	message: (error: unknown) => formatCoreError(error).message,
 };

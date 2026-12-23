@@ -187,3 +187,29 @@ fn clears_history_and_resets_sample_count() {
     let history = storage.query_history(now_ms, 900, 100).unwrap();
     assert!(history.points.is_empty());
 }
+
+#[test]
+fn clearing_history_shrinks_the_database_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let db_path = temp.path().join("system-monitor.db");
+    let storage = SystemMonitorStorage::open(&db_path).unwrap();
+    let now_ms = 1_700_000_000_000;
+    storage
+        .set_retention_days(30, now_ms)
+        .expect("30-day retention");
+    for offset in 0..3_000_i64 {
+        storage
+            .insert_snapshot(now_ms - offset * 5_000, &sample_snapshot(20.0, 40.0, true))
+            .unwrap();
+    }
+    let before = std::fs::metadata(&db_path).unwrap().len();
+
+    let cleared = storage.clear_history().unwrap();
+
+    let after = std::fs::metadata(&db_path).unwrap().len();
+    assert_eq!(cleared.sample_count, 0);
+    assert!(
+        after < before / 2,
+        "expected the file to shrink after clearing: before={before} after={after}"
+    );
+}

@@ -5,6 +5,7 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
+	reportSmokeReady: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("report_smoke_ready", undefined, options),
 	/**  Lists all supported coding agents and their detection status under the user's home directory. */
 	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary[]>("list_agents", undefined, options),
 	fetchAiModels: (options?: InvokeOptions) => __TAURI_INVOKE<string>("fetch_ai_models", undefined, options),
@@ -20,6 +21,12 @@ export const commands = {
 	 *  dropped by `WatchState::unwatch` when its editor closes it.
 	 */
 	watchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("watch_config_file", { path }, options),
+	/**
+	 *  Releases one watch reference for a config file when its editor closes it.
+	 *  Only paths already being watched are affected, so a file whose project was
+	 *  removed meanwhile is released too.
+	 */
+	unwatchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("unwatch_config_file", { path }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("list_projects", undefined, options),
 	registerProject: (rootPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary>("register_project", { rootPath }, options),
 	removeProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { projectId }, options),
@@ -122,6 +129,7 @@ export const commands = {
 	startCodexLogin: (reconnectAccountId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginAttempt>("start_codex_login", { reconnectAccountId }, options),
 	completeCodexLogin: (attemptId: string, confirmIdentity: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CodexLoginCompletion_Serialize>("complete_codex_login", { attemptId, confirmIdentity }, options),
 	cancelCodexLogin: (attemptId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_codex_login", { attemptId }, options),
+	removeCodexAccount: (accountId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_codex_account", { accountId }, options),
 	refreshCodexAccountQuotas: (accountId: string, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize>("refresh_codex_account_quotas", { accountId, force }, options),
 	refreshAllCodexAccountQuotas: (force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CodexAccount_Serialize[]>("refresh_all_codex_account_quotas", { force }, options),
 	getPlatonAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<PlatonAccount_Serialize[]>("get_platon_accounts", undefined, options),
@@ -145,6 +153,12 @@ export const commands = {
 };
 
 /* Types */
+export type AccountProblem =
+/**  The server rejected the saved sign-in (401/403): add the account again. */
+"signedOut" |
+/**  The saved access token expired. Switching still works and Claude Desktop can renew it. */
+"quotaTokenExpired";
+
 export type AccountUsage = AccountUsage_Serialize | AccountUsage_Deserialize;
 
 export type AccountUsage_Deserialize = {
@@ -651,6 +665,7 @@ export type MetaAccount_Deserialize = {
 	usage?: MetaUsageSnapshot_Deserialize | null,
 	stale: boolean,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type MetaAccount_Serialize = {
@@ -662,6 +677,7 @@ export type MetaAccount_Serialize = {
 	usage: MetaUsageSnapshot_Serialize | null,
 	stale: boolean,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type MetaCredentialInput = MetaCredentialInput_Serialize | MetaCredentialInput_Deserialize;
@@ -741,6 +757,7 @@ export type OpenRouterAccount_Deserialize = {
 	usage?: OpenRouterUsage_Deserialize | null,
 	lastCheckedAt?: string | null,
 	error?: string | null,
+	quotaIcon?: QuotaIconPlan,
 };
 
 export type OpenRouterAccount_Serialize = {
@@ -750,6 +767,7 @@ export type OpenRouterAccount_Serialize = {
 	usage: OpenRouterUsage_Serialize | null,
 	lastCheckedAt: string | null,
 	error: string | null,
+	quotaIcon: QuotaIconPlan,
 };
 
 export type OpenRouterCredentialSource = "api_key" | "oauth";
@@ -1098,6 +1116,8 @@ export type SaveLibraryItemRequest_Deserialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets?: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256?: string | null,
 };
 
 export type SaveLibraryItemRequest_Serialize = {
@@ -1107,6 +1127,8 @@ export type SaveLibraryItemRequest_Serialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256: string | null,
 };
 
 export type SecretSpan = {
@@ -1208,7 +1230,7 @@ export type SwitcherAccount_Deserialize = {
 	plan: string,
 	active: boolean,
 	usage?: AccountUsage_Deserialize | null,
-	problem?: string | null,
+	problem?: AccountProblem | null,
 	quotaIcon: QuotaIconPlan,
 };
 
@@ -1220,11 +1242,11 @@ export type SwitcherAccount_Serialize = {
 	plan: string,
 	active: boolean,
 	usage: AccountUsage_Serialize | null,
-	problem: string | null,
+	problem: AccountProblem | null,
 	quotaIcon: QuotaIconPlan,
 };
 
-export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed" | "rollbackFailed";
+export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed" | "rollbackFailed" | "desktopUnrecognized";
 
 export type SwitcherStateView = SwitcherStateView_Serialize | SwitcherStateView_Deserialize;
 
@@ -1376,7 +1398,7 @@ export type SyncStrategy = "symlink" | "copy" | "merge";
 
 export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 
-export type SyncTargetStatus = "in-sync" | "drifted" | "not-linked" | "broken-symlink" | "unknown";
+export type SyncTargetStatus = "in-sync" | "drifted" | "outdated" | "not-linked" | "broken-symlink" | "unknown";
 
 export type SyncTarget_Deserialize = {
 	agent: AgentKind,

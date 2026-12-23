@@ -92,8 +92,10 @@ pub fn sync_spaces(root: &Path, account: &str, org: &str, seen_path: &Path) -> i
         write_file_atomic(&target_path, &data)?;
     }
 
-    let ids: Vec<String> = spaces.iter().map(space_id).collect();
-    seen.insert(key, ids);
+    // Keep every id ever synced so a deleted space is not re-created later.
+    let mut ids = had;
+    ids.extend(spaces.iter().map(space_id));
+    seen.insert(key, ids.into_iter().collect());
     write_seen(seen_path, &seen)?;
     Ok(written)
 }

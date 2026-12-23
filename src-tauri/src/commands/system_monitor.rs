@@ -8,48 +8,64 @@ use crate::system_monitor::{
     SystemMonitorStorageInfo,
 };
 
+/// Runs blocking work off the main thread, which also drives the UI.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|err| format!("system monitor task failed: {err}"))
+}
+
 /// Returns a point-in-time snapshot of local host system telemetry.
 #[tauri::command]
 #[specta::specta]
-pub fn get_system_metrics(state: State<'_, Arc<SystemMonitorState>>) -> SystemMetricsSnapshot {
-    state.snapshot()
+pub async fn get_system_metrics(
+    state: State<'_, Arc<SystemMonitorState>>,
+) -> Result<SystemMetricsSnapshot, String> {
+    let state = Arc::clone(&state);
+    blocking(move || state.read()).await
 }
 
 /// Returns historical system telemetry samples within `range_secs`, downsampled to `max_points`.
 #[tauri::command]
 #[specta::specta]
-pub fn get_system_metrics_history(
+pub async fn get_system_metrics_history(
     range_secs: u32,
     max_points: u32,
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMetricsHistoryResponse, String> {
-    storage.query_history(now_ms(), range_secs, max_points)
+    let storage = Arc::clone(&storage);
+    blocking(move || storage.query_history(now_ms(), range_secs, max_points)).await?
 }
 
 /// Returns SQLite storage summary information for the system monitor history.
 #[tauri::command]
 #[specta::specta]
-pub fn get_system_monitor_storage_info(
+pub async fn get_system_monitor_storage_info(
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMonitorStorageInfo, String> {
-    storage.storage_info()
+    let storage = Arc::clone(&storage);
+    blocking(move || storage.storage_info()).await?
 }
 
 /// Updates the telemetry history retention period (1, 7, or 30 days) and prunes expired samples.
 #[tauri::command]
 #[specta::specta]
-pub fn set_system_monitor_retention(
+pub async fn set_system_monitor_retention(
     retention_days: u32,
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMonitorStorageInfo, String> {
-    storage.set_retention_days(retention_days, now_ms())
+    let storage = Arc::clone(&storage);
+    blocking(move || storage.set_retention_days(retention_days, now_ms())).await?
 }
 
 /// Clears all recorded system monitor telemetry samples and compacts the SQLite database.
 #[tauri::command]
 #[specta::specta]
-pub fn clear_system_monitor_history(
+pub async fn clear_system_monitor_history(
     storage: State<'_, Arc<SystemMonitorStorage>>,
 ) -> Result<SystemMonitorStorageInfo, String> {
-    storage.clear_history()
+    let storage = Arc::clone(&storage);
+    blocking(move || storage.clear_history()).await?
 }

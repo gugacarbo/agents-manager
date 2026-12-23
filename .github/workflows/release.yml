@@ -11,8 +11,8 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
-permissions:
-  contents: write
+# Each job declares only what it needs.
+permissions: {}
 
 env:
   # Pin every job to the exact commit that triggered this run (the CI-green
@@ -23,9 +23,19 @@ env:
 jobs:
   # Cheap CASA gate required before anything is bumped/tagged: the release
   # must never proceed from a tree failing docs-check, even though CI (which
-  # release waits for) also runs it. Runs on every release trigger.
+  # release waits for) also runs it.
+  #
+  # Every job repeats the same trust condition: only a green CI run of a push
+  # to this repository's main, or a manual dispatch from main.
   docs-check:
     name: Docs check
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -43,29 +53,43 @@ jobs:
     name: Prepare release
     needs: docs-check
     if: >-
-      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      should_release: ${{ steps.compute.outputs.should_release }}
+      should_release: ${{ steps.release.outputs.should_release }}
       version: ${{ steps.compute.outputs.version }}
+      notes: ${{ steps.release.outputs.notes }}
       tag: ${{ steps.compute.outputs.tag }}
       updater_pubkey: ${{ steps.verify-pubkey.outputs.updater_pubkey }}
     steps:
-      # This job pushes the bump commit + tag, so checkout credentials are
-      # intentionally persisted here (and only here).
+      # Credentials are not persisted: only the push step below gets the token.
       - name: Checkout release SHA
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the release SHA to be on main
+        run: |
+          if ! git merge-base --is-ancestor "$RELEASE_SHA" origin/main; then
+            echo "::error::$RELEASE_SHA is not part of origin/main; refusing to release it."
+            exit 1
+          fi
 
       - name: Require green CI for manual dispatch
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          run_id=$(gh run list --workflow CI --commit "$RELEASE_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          run_id=$(gh run list --workflow CI --commit "$RELEASE_SHA" --event push --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
             echo "::error::No successful CI run found for $RELEASE_SHA; refusing to release an untested commit."
             exit 1
@@ -84,9 +108,19 @@ jobs:
             --github-output "$GITHUB_OUTPUT" \
             --notes-file /tmp/release-notes.md
 
+      # A full re-run starts again from the pre-release SHA: resume the release
+      # already tagged for it instead of failing on the existing tag.
+      - name: Resolve release state
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHOULD_RELEASE: ${{ steps.compute.outputs.should_release }}
+          TAG: ${{ steps.compute.outputs.tag }}
+        run: bash scripts/release/resolve-release.sh /tmp/release-notes.md
+
       - name: Verify updater signing key pair
         id: verify-pubkey
-        if: steps.compute.outputs.should_release == 'true'
+        if: steps.release.outputs.should_release == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -99,18 +133,28 @@ jobs:
         run: bun scripts/release/updater-pubkey.ts --github-output "$GITHUB_OUTPUT"
 
       - name: Bump version, commit, and tag
-        if: steps.compute.outputs.should_release == 'true'
+        if: steps.release.outputs.mode == 'new'
+        env:
+          TAG: ${{ steps.compute.outputs.tag }}
         run: |
           bun scripts/release/compute-release.ts --apply
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json Cargo.toml Cargo.lock src-tauri/tauri.conf.json
-          git commit -m "chore(release): ${{ steps.compute.outputs.tag }} [skip ci]"
-          git tag "${{ steps.compute.outputs.tag }}"
-          git push --atomic origin HEAD:main "${{ steps.compute.outputs.tag }}"
+          git commit -m "chore(release): $TAG [skip ci]"
+          git tag "$TAG"
+
+      - name: Push release commit and tag
+        if: steps.release.outputs.mode == 'new'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.compute.outputs.tag }}
+        run: |
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --atomic origin HEAD:main "$TAG"
 
       - name: Create draft GitHub Release
-        if: steps.compute.outputs.should_release == 'true'
+        if: steps.release.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -126,8 +170,8 @@ jobs:
 
       # Manual retry (round-2 R4): no step deletes a release automatically.
       # If prepare/build fails after the draft was created, re-running this
-      # workflow reuses the existing draft (see "Create draft GitHub
-      # Release" above) and the tag is kept. NEVER delete a public release
+      # workflow resumes the tagged release (scripts/release/resolve-release.sh),
+      # reuses the existing draft and keeps the tag. NEVER delete a public release
       # from automation; deleting a stale draft is a manual decision.
 
   # Manual smoke checklist after the granular-capabilities split (recorded
@@ -138,7 +182,14 @@ jobs:
   build:
     name: Build (${{ matrix.label }})
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: >-
+      needs.prepare.outputs.should_release == 'true' && ((github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -174,10 +225,8 @@ jobs:
         with:
           targets: ${{ matrix.rust_target }}
 
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: ". -> target"
+      # No build cache here: release binaries are compiled from scratch so
+      # nothing written by another workflow run can end up in a signed package.
 
       - name: Install Linux system dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -241,7 +290,14 @@ jobs:
             console.log("Embedded updater pubkey matches the pubkey verified in prepare.");
           '
 
-      - name: Build and upload Tauri release artifacts
+      # Frontend build, build scripts and proc macros all run here, in a step
+      # that never receives the signing key.
+      - name: Compile without signing keys
+        run: bunx tauri build --ci --no-bundle ${{ matrix.args }} -- --locked
+
+      # tauriScript turns the action's `tauri build` into `tauri bundle`, which
+      # packages and signs the binary compiled above without rebuilding it.
+      - name: Bundle, sign, and upload release artifacts
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -252,14 +308,22 @@ jobs:
           releaseName: "Agents Manager ${{ needs.prepare.outputs.tag }}"
           releaseDraft: true
           prerelease: false
-          # `-- --locked` forwards --locked to cargo (tauri CLI runner args),
-          # so the release build fails if Cargo.lock drifts from the manifests.
-          args: ${{ matrix.args }} -- --locked
+          # Becomes the `notes` shown by the in-app updater (latest.json).
+          releaseBody: ${{ needs.prepare.outputs.notes }}
+          tauriScript: bash scripts/release/tauri-bundle-only.sh
+          args: ${{ matrix.args }}
 
   publish:
     name: Publish GitHub Release
     needs: [prepare, build]
-    if: needs.prepare.outputs.should_release == 'true'
+    if: >-
+      needs.prepare.outputs.should_release == 'true' && ((github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -282,6 +346,10 @@ jobs:
             const expectedVersion = tag.replace(/^v/, "");
             if (latest.version !== expectedVersion) {
               console.error(`::error::latest.json version ${latest.version} != ${expectedVersion}.`);
+              process.exit(1);
+            }
+            if (!latest.notes?.trim()) {
+              console.error("::error::latest.json has empty release notes.");
               process.exit(1);
             }
             const required = ["linux-x86_64", "darwin-aarch64", "darwin-x86_64"];

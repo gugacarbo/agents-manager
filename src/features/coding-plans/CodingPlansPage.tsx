@@ -18,6 +18,8 @@ import {
 	OpenRouterAddDialog,
 } from "@/features/openrouter-accounts";
 import { PlatonAccountsSection } from "@/features/platon-accounts";
+import { DesktopCloseDialog } from "./DesktopCloseDialog";
+import { QuotaMeaningCaption } from "./QuotaMeaningCaption";
 import {
 	type Provider,
 	type ProviderId,
@@ -38,6 +40,9 @@ export function CodingPlansPage({
 		favorites,
 		visible,
 		claude,
+		desktopClose,
+		cancelDesktopClose,
+		confirmDesktopClose,
 		codex,
 		platon,
 		meta,
@@ -102,9 +107,13 @@ export function CodingPlansPage({
 			}
 		>
 			{provider === "favorites" && favorites.length === 0 && (
-				<EmptyState title={t("accounts.claude.tray.noFavorites")} />
+				<EmptyState
+					title={t("accounts.claude.tray.noFavorites")}
+					description={t("accounts.claude.tray.noFavoritesHint")}
+				/>
 			)}
 			<div hidden={!visible("claude")}>
+				<QuotaMeaningCaption provider="claude" />
 				<ClaudeAccountsSection
 					accountState={claude}
 					overview={overview}
@@ -112,6 +121,7 @@ export function CodingPlansPage({
 				/>
 			</div>
 			<div hidden={!visible("codex")}>
+				<QuotaMeaningCaption provider="codex" />
 				<CodexAccountsSection
 					accountState={codex}
 					overview={overview}
@@ -119,6 +129,7 @@ export function CodingPlansPage({
 				/>
 			</div>
 			<div hidden={!visible("platon")}>
+				<QuotaMeaningCaption provider="platon" />
 				<PlatonAccountsSection
 					accountState={platon}
 					favoritesOnly={provider === "favorites"}
@@ -128,6 +139,7 @@ export function CodingPlansPage({
 				/>
 			</div>
 			<div hidden={!visible("meta")}>
+				<QuotaMeaningCaption provider="meta" />
 				<MetaAccountsSection
 					accountState={meta}
 					favoritesOnly={provider === "favorites"}
@@ -143,6 +155,11 @@ export function CodingPlansPage({
 					favoritesOnly={provider === "favorites"}
 				/>
 			)}
+			<DesktopCloseDialog
+				action={desktopClose}
+				onCancel={cancelDesktopClose}
+				onConfirm={confirmDesktopClose}
+			/>
 			<OpenRouterAddDialog
 				open={openRouterDialogOpen}
 				onOpenChange={setOpenRouterDialogOpen}

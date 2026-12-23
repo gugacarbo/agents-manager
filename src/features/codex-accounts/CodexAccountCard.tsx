@@ -1,6 +1,8 @@
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountQuotaRow } from "@/components/patterns/AccountQuotaLayout";
+import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
 import { Spinner } from "@/components/ui/spinner";
 import {
 	type ProviderAccountAction,
@@ -101,6 +103,7 @@ interface CodexAccountCardProps {
 	isReconnecting: boolean;
 	onRefresh: (id: string) => void;
 	onReconnect: (id: string) => void;
+	onRemove: (id: string) => void;
 }
 
 /** Presents one isolated Codex login and the quota windows returned for it. */
@@ -113,8 +116,10 @@ export function CodexAccountCard({
 	isReconnecting,
 	onRefresh,
 	onReconnect,
+	onRemove,
 }: CodexAccountCardProps) {
 	const { t, i18n } = useTranslation();
+	const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
 	const title = account.email?.trim() || fallbackTitle;
 	const statusLabel =
 		account.status === "ready"
@@ -168,6 +173,16 @@ export function CodexAccountCard({
 			onClick: () => onReconnect(account.id),
 		});
 	}
+	if (!overview) {
+		actions.push({
+			id: "remove",
+			label: t("accounts.common.remove"),
+			ariaLabel: t("accounts.common.removeAccountName", { account: title }),
+			icon: <Trash2 aria-hidden="true" />,
+			disabled: isBusy,
+			onClick: () => setRemoveDialogOpen(true),
+		});
+	}
 
 	return (
 		<ProviderAccountCard
@@ -188,6 +203,23 @@ export function CodexAccountCard({
 					!overview && account.quota && groups.length > 0
 						? formatCodexTimestamp(account.quota.fetchedAt, i18n.language)
 						: null,
+				footer: (
+					<ConfirmDialog
+						open={removeDialogOpen}
+						onOpenChange={setRemoveDialogOpen}
+						title={t("accounts.codex.remove.title")}
+						description={t("accounts.codex.remove.description", {
+							name: title,
+						})}
+						confirmLabel={t("accounts.codex.remove.confirm")}
+						variant="destructive"
+						pending={isBusy}
+						onConfirm={() => {
+							setRemoveDialogOpen(false);
+							onRemove(account.id);
+						}}
+					/>
+				),
 			}}
 		/>
 	);

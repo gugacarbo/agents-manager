@@ -15,6 +15,7 @@ import {
 	quotaRefetchInterval,
 	useQuotaRefreshInterval,
 } from "@/lib/hooks/quota-refresh";
+import { i18n } from "@/lib/i18n";
 import {
 	addClaudeDesktopAccount,
 	claudeSwitcherQueryKey,
@@ -210,7 +211,7 @@ export function useClaudeAccounts(enabled = true) {
 		{
 			mutationFn: () => addClaudeDesktopAccount(),
 			describe: () => ({ kind: "add" }),
-			fallback: "Could not add a Claude Desktop account.",
+			fallback: i18n.t("accounts.claude.errors.add"),
 			// Add prepares external sign-in in Claude Desktop; mark stale so returning focus reloads it.
 			onAfterSuccess: () => {
 				void queryClient.invalidateQueries({
@@ -229,7 +230,7 @@ export function useClaudeAccounts(enabled = true) {
 		{
 			mutationFn: (accountId) => switchClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "switch", accountId }),
-			fallback: "Could not switch Claude Desktop account.",
+			fallback: i18n.t("accounts.claude.errors.switch"),
 			optimisticUpdate: (prev, accountId) => ({
 				...prev,
 				activeAccountId: accountId,
@@ -252,7 +253,7 @@ export function useClaudeAccounts(enabled = true) {
 				accountId === null
 					? { kind: "refresh-all" }
 					: { kind: "refresh", accountId },
-			fallback: "Could not refresh Claude Desktop quotas.",
+			fallback: i18n.t("accounts.claude.errors.refresh"),
 		},
 	);
 
@@ -264,7 +265,7 @@ export function useClaudeAccounts(enabled = true) {
 		{
 			mutationFn: () => importClaudeDesktopChats(),
 			describe: () => ({ kind: "import-chats" }),
-			fallback: "Could not import Claude Desktop chats.",
+			fallback: i18n.t("accounts.claude.errors.importChats"),
 		},
 	);
 
@@ -276,7 +277,7 @@ export function useClaudeAccounts(enabled = true) {
 		{
 			mutationFn: (enabled) => setClaudeSshImport(enabled),
 			describe: () => ({ kind: "ssh-import" }),
-			fallback: "Could not update SSH chat import preference.",
+			fallback: i18n.t("accounts.claude.errors.sshImport"),
 			optimisticUpdate: (prev, sshImport) => ({
 				...prev,
 				sshImport,
@@ -292,7 +293,7 @@ export function useClaudeAccounts(enabled = true) {
 		{
 			mutationFn: (accountId) => removeClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "remove", accountId }),
-			fallback: "Could not remove Claude Desktop account.",
+			fallback: i18n.t("accounts.claude.errors.remove"),
 			optimisticUpdate: (prev, accountId) => ({
 				...prev,
 				accounts: prev.accounts.filter((account) => account.uuid !== accountId),
@@ -320,7 +321,7 @@ export function useClaudeAccounts(enabled = true) {
 		: stateQuery.isError
 			? switcherErrorMessage(
 					stateQuery.error,
-					"Could not load Claude Desktop accounts.",
+					i18n.t("accounts.claude.errors.load"),
 				)
 			: null;
 

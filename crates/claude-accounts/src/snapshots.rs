@@ -25,6 +25,67 @@ pub fn save_profile(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The account a saved sign-in belongs to.
+pub fn snapshot_account(dir: &Path) -> io::Result<Option<String>> {
+    let cfg = JsonObject::read_from(&dir.join("config.json"))?;
+    Ok(cfg.get_str("lastKnownAccountUuid").map(str::to_owned))
+}
+
+/// [`save_profile`] for account `uuid`: the previous snapshot is only replaced
+/// once the copy is complete and Desktop was signed in to `uuid` throughout.
+pub fn save_profile_for(desktop: &ClaudeDesktopDir, dir: &Path, uuid: &str) -> io::Result<()> {
+    heal_profile(dir)?;
+    let staging = sibling(dir, ".staging");
+    let old = sibling(dir, ".old");
+    remove_dir_if_present(&staging)?;
+    save_profile(desktop, &staging)?;
+    if snapshot_account(&staging)?.as_deref() != Some(uuid)
+        || desktop.active_account()?.as_deref() != Some(uuid)
+    {
+        remove_dir_if_present(&staging)?;
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the signed-in account changed",
+        ));
+    }
+    remove_dir_if_present(&old)?;
+    if dir.exists() {
+        fs::rename(dir, &old)?;
+    }
+    fs::rename(&staging, dir)?;
+    remove_dir_if_present(&old)
+}
+
+/// Brings back a snapshot left aside by an interrupted [`save_profile_for`].
+pub fn heal_profile(dir: &Path) -> io::Result<()> {
+    let old = sibling(dir, ".old");
+    if !dir.exists() && old.exists() {
+        fs::rename(old, dir)?;
+    }
+    Ok(())
+}
+
+/// Deletes a snapshot together with any leftover of an interrupted save.
+pub fn remove_profile(dir: &Path) -> io::Result<()> {
+    remove_dir_if_present(&sibling(dir, ".staging"))?;
+    remove_dir_if_present(&sibling(dir, ".old"))?;
+    remove_dir_if_present(dir)
+}
+
+// Account ids never contain a dot, so these cannot collide with another account.
+fn sibling(dir: &Path, suffix: &str) -> PathBuf {
+    let mut name = dir.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
 /// Restores a saved sign-in from `dir` into `desktop` while preserving shared settings.
 pub fn restore_profile(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
     let saved = JsonObject::read_from(&dir.join("config.json"))?;
@@ -72,6 +133,15 @@ pub fn clear_sign_in(desktop: &ClaudeDesktopDir) -> io::Result<()> {
 /// Copies `config.json` and cookie files into a timestamped backup directory under `root`,
 /// retaining at most `KEEP_BACKUPS` (10) backups.
 pub fn backup(desktop: &ClaudeDesktopDir, root: &Path) -> io::Result<PathBuf> {
+    backup_keeping(desktop, root, None)
+}
+
+/// [`backup`] that also exempts `in_use`, a backup about to be restored, from retention.
+pub(crate) fn backup_keeping(
+    desktop: &ClaudeDesktopDir,
+    root: &Path,
+    in_use: Option<&Path>,
+) -> io::Result<PathBuf> {
     create_private_dir_all(root)?;
     let now = Local::now();
     let base_name = format!(
@@ -95,24 +165,52 @@ pub fn backup(desktop: &ClaudeDesktopDir, root: &Path) -> io::Result<PathBuf> {
             copy_file(&file, &dir.join(name))?;
         }
     }
-    prune_backups(root);
+    // Names are local time: after the clock goes back the new one sorts oldest.
+    prune_backups(root, &[Some(&dir), in_use]);
     Ok(dir)
 }
 
 /// Restores `config.json` and cookie files from a backup directory created by `backup`.
 pub fn restore_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
+    // A file missing from the backup is removed from Desktop, so a missing
+    // backup directory would otherwise delete the whole sign-in.
+    if !dir.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "backup is gone"));
+    }
     let mut files = Vec::with_capacity(3);
     files.push(desktop.config_path());
     files.extend(desktop.cookie_files());
     for file in files {
         if let Some(name) = file.file_name() {
-            copy_file(&dir.join(name), &file)?;
+            let saved = dir.join(name);
+            // Leave unchanged files alone: rewriting would drop their mode.
+            if !same_contents(&saved, &file) {
+                copy_file(&saved, &file)?;
+            }
         }
     }
     Ok(())
 }
 
-fn prune_backups(root: &Path) {
+fn same_contents(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Deletes backups whose saved sign-in belongs to `account`, so removing an
+/// account does not leave its credentials behind in a backup.
+pub fn purge_backups_for(root: &Path, account: &str) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if snapshot_account(&dir).ok().flatten().as_deref() == Some(account) {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn prune_backups(root: &Path, protected: &[Option<&Path>]) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
@@ -120,10 +218,17 @@ fn prune_backups(root: &Path) {
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_ok_and(|ft| ft.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
+        // Quarantine buckets are pruned on their own; they are not backups.
+        .filter(|name| name != "rollback-quarantine")
         .collect();
     names.sort();
-    while names.len() > KEEP_BACKUPS {
-        let oldest = names.remove(0);
-        let _ = fs::remove_dir_all(root.join(oldest));
-    }
+    let excess = names.len().saturating_sub(KEEP_BACKUPS);
+    names
+        .into_iter()
+        .map(|name| root.join(name))
+        .filter(|dir| !protected.contains(&Some(dir.as_path())))
+        .take(excess)
+        .for_each(|dir| {
+            let _ = fs::remove_dir_all(dir);
+        });
 }

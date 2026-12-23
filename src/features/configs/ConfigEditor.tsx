@@ -5,13 +5,25 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
 import { type ConfigDocument, configs } from "@/lib/ipc/configs";
+import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import { validateConfig } from "@/lib/utils/config-validation";
-import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { maskContent } from "@/lib/utils/editor-secrets";
 import { ConfigPanels } from "./ConfigPanels";
 import { ConflictBanner } from "./ConflictBanner";
 import type { StructuredPatch } from "./StructuredEditor";
 import { useConfigEditorActions } from "./use-config-editor-actions";
-export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
+
+function ignoreDirty() {}
+
+export function ConfigEditor({
+	initial,
+	onDirtyChange = ignoreDirty,
+	onBaseChange,
+}: {
+	initial: ConfigDocument;
+	onDirtyChange?: (dirty: boolean) => void;
+	onBaseChange?: (base: ConfigDocument) => void;
+}) {
 	const { t } = useTranslation();
 	const [mode, setMode] = useState<"raw" | "structured">("raw");
 	const [source, setSource] = useState(initial.content);
@@ -20,11 +32,12 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 		source: string;
 	} | null>(null);
 	const [structuredDirty, setStructuredDirty] = useState(false);
+	const [formTouched, setFormTouched] = useState(false);
 	const [base, setBase] = useState(initial);
 	const [editorSpans, setEditorSpans] = useState(initial.secretSpans);
 	const [draft, setDraft] = useState(initial.content);
 	const [maskedDraft, setMaskedDraft] = useState(() =>
-		maskedConfig(initial.content, initial.secretSpans),
+		maskContent(initial.content, initial.secretSpans),
 	);
 	const [reveal, setReveal] = useState(false);
 	const [conflict, setConflict] = useState(false);
@@ -40,6 +53,13 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 	const editorHeading = useRef<HTMLHeadingElement>(null);
 	const baseRef = useRef(base);
 	baseRef.current = base;
+	useEffect(() => onBaseChange?.(base), [base, onBaseChange]);
+	// Only unsaved work counts: opening the form or a preview that changed
+	// nothing must not prompt on the way out.
+	useReportDirty(
+		draft !== base.content || (structuredDirty && formTouched),
+		onDirtyChange,
+	);
 	const syntax = validateConfig(draft, base.entry.format);
 	useEffect(() => editorHeading.current?.focus(), []);
 	useEffect(() => {
@@ -165,6 +185,7 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 						onClick={() => {
 							setSource(draft);
 							setStructuredDirty(true);
+							setFormTouched(false);
 							setTab("editor");
 							setMode("structured");
 						}}
@@ -196,7 +217,10 @@ export function ConfigEditor({ initial }: { initial: ConfigDocument }) {
 				tab={tab}
 				setTab={setTab}
 				preview={preview}
-				setStructuredDirty={setStructuredDirty}
+				setStructuredDirty={(dirty) => {
+					setStructuredDirty(dirty);
+					setFormTouched(dirty);
+				}}
 				setDraft={onDraftChange}
 				setStructured={setStructured}
 				setMaskedDraft={setMaskedDraft}

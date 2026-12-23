@@ -61,7 +61,6 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 	),
 }));
 vi.mock("@/lib/ipc/configs", () => ({
-	configDocumentQueryKey: (path: string) => ["config-document", path] as const,
 	configs: {
 		watch: async (_path: string, changed: (hash: string | null) => void) => {
 			state.changed = changed;
@@ -95,6 +94,36 @@ vi.mock("@/lib/ipc/configs", () => ({
 		(error as { code?: unknown }).code === "ExternalConflict",
 }));
 afterEach(cleanup);
+
+describe("unsaved state", () => {
+	it("is not raised by opening the form without editing it", async () => {
+		state.preview.mockResolvedValue({ content: "{}", secretSpans: [] });
+		const onDirtyChange = vi.fn();
+		renderWithQueryClient(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: "{}",
+					sha256: "old",
+					secretSpans: [],
+				}}
+				onDirtyChange={onDirtyChange}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Structured" }));
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Raw" }));
+		await screen.findByRole("textbox", { name: "Configuration editor" });
+
+		expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+	});
+});
 
 describe("external changes", () => {
 	it("requires reviewing the latest disk version and saves against its hash", async () => {

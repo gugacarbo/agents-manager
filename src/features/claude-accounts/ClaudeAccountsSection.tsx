@@ -75,17 +75,18 @@ export function ClaudeAccountsSection({
 		switchAccount(accountId);
 	};
 
+	const accountTitle = (accountId: string | null) => {
+		const account = accounts.find((item) => item.uuid === accountId);
+		return account
+			? account.displayName.trim() || account.email || account.uuid
+			: "";
+	};
+
 	const confirmingSwitchAccount =
 		confirmingSwitchId === null
 			? null
 			: (accounts.find((account) => account.uuid === confirmingSwitchId) ??
 				null);
-	const confirmingAccountTitle = confirmingSwitchAccount
-		? confirmingSwitchAccount.displayName.trim() ||
-			confirmingSwitchAccount.email ||
-			confirmingSwitchAccount.uuid
-		: "";
-
 	return (
 		<SectionCard
 			className="border-0 bg-transparent shadow-none"
@@ -191,8 +192,11 @@ export function ClaudeAccountsSection({
 					if (!open) setRemovingId(null);
 				}}
 				title={t("accounts.claude.remove.title")}
-				description={t("accounts.claude.remove.description")}
+				description={t("accounts.claude.remove.description", {
+					account: accountTitle(removingId),
+				})}
 				confirmLabel={t("accounts.common.remove")}
+				variant="destructive"
 				pending={isBusy}
 				onConfirm={() => {
 					if (removingId) removeAccount(removingId);
@@ -206,7 +210,7 @@ export function ClaudeAccountsSection({
 				}}
 				title={t("accounts.claude.switch.title")}
 				description={t("accounts.claude.switch.description", {
-					account: confirmingAccountTitle,
+					account: accountTitle(confirmingSwitchId),
 				})}
 				confirmLabel={t("accounts.claude.switch.confirm")}
 				pending={isBusy}
