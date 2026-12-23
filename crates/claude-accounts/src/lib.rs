@@ -5,6 +5,8 @@ pub mod desktop;
 pub mod process;
 pub mod quota_icon;
 pub mod sessions;
+#[cfg(unix)]
+mod singleton;
 pub mod snapshots;
 pub mod source;
 pub mod spaces;

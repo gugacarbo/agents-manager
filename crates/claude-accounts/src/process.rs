@@ -24,6 +24,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(300);
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 const SETTLE_AFTER_QUIT: Duration = Duration::from_millis(700);
 
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+mod macos_ps;
+#[cfg(target_os = "macos")]
+use macos_ps::{MacosDesktopProc, parse_macos_ps_output};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcKind {
     Main,
@@ -165,9 +170,11 @@ mod linux {
 
     /// Scans `/proc` for running `claude-desktop` processes owned by the current user.
     pub fn scan_desktop() -> Vec<DesktopProc> {
-        let Ok(entries) = fs::read_dir("/proc") else {
-            return Vec::new();
-        };
+        try_scan_desktop().unwrap_or_default()
+    }
+
+    fn try_scan_desktop() -> io::Result<Vec<DesktopProc>> {
+        let entries = fs::read_dir("/proc")?;
         let own_pid = std::process::id();
         let current_uid = Uid::current().as_raw();
         let mut procs = Vec::new();
@@ -211,7 +218,11 @@ mod linux {
                 args,
             });
         }
-        procs
+        Ok(procs)
+    }
+
+    fn gone() -> bool {
+        try_scan_desktop().is_ok_and(|procs| procs.is_empty())
     }
 
     fn signal_desktop(sig: Signal, all: bool) {
@@ -285,7 +296,7 @@ mod linux {
 
     impl DesktopProcessController for LinuxDesktopProcessController {
         fn is_running(&self) -> bool {
-            !scan_desktop().is_empty()
+            !gone()
         }
 
         fn restart_launch(&self) -> DesktopLaunch {
@@ -293,15 +304,18 @@ mod linux {
         }
 
         fn quit(&self) -> Result<(), ProcessError> {
-            if !self.is_running() {
+            if try_scan_desktop()
+                .map_err(|_| ProcessError::ScanFailed)?
+                .is_empty()
+            {
                 return Ok(());
             }
             signal_desktop(Signal::SIGTERM, false);
-            if wait_gone_with(QUIT_TERM_TIMEOUT, || scan_desktop().is_empty()) {
+            if wait_gone_with(QUIT_TERM_TIMEOUT, gone) {
                 return Ok(());
             }
             signal_desktop(Signal::SIGKILL, true);
-            if wait_gone_with(QUIT_KILL_TIMEOUT, || scan_desktop().is_empty()) {
+            if wait_gone_with(QUIT_KILL_TIMEOUT, gone) {
                 return Ok(());
             }
             Err(ProcessError::QuitTimeout)
@@ -319,71 +333,6 @@ pub use linux::{
     DesktopProc, LinuxDesktopProcessController, desktop_command, desktop_exe,
     desktop_restart_command, process_kind, scan_desktop,
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-struct MacosDesktopProc {
-    pid: i32,
-    exe: PathBuf,
-    kind: ProcKind,
-}
-
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-fn classify_macos_comm(comm: &str) -> Option<ProcKind> {
-    if comm == "Claude" || comm.ends_with("/Claude.app/Contents/MacOS/Claude") {
-        return Some(ProcKind::Main);
-    }
-    if comm.contains("/Claude.app/Contents/Frameworks/Claude Helper")
-        || comm == "Claude Helper"
-        || comm.starts_with("Claude Helper (")
-    {
-        return Some(ProcKind::Helper);
-    }
-    None
-}
-
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-fn parse_macos_ps_output(ps_output: &str, current_uid: u32, own_pid: u32) -> Vec<MacosDesktopProc> {
-    let mut procs = Vec::new();
-    for line in ps_output.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Some((pid_str, rest)) = trimmed.split_once(char::is_whitespace) else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        let Some((uid_str, comm_raw)) = rest.split_once(char::is_whitespace) else {
-            continue;
-        };
-        let Ok(pid_u32) = pid_str.parse::<u32>() else {
-            continue;
-        };
-        if pid_u32 == own_pid {
-            continue;
-        }
-        let Ok(pid) = i32::try_from(pid_u32) else {
-            continue;
-        };
-        let Ok(uid) = uid_str.parse::<u32>() else {
-            continue;
-        };
-        if uid != current_uid {
-            continue;
-        }
-        let comm = comm_raw.trim();
-        let Some(kind) = classify_macos_comm(comm) else {
-            continue;
-        };
-        procs.push(MacosDesktopProc {
-            pid,
-            exe: PathBuf::from(comm),
-            kind,
-        });
-    }
-    procs
-}
 
 #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 fn macos_app_bundle(path: &Path) -> Option<PathBuf> {
@@ -415,20 +364,29 @@ mod macos {
     use super::*;
 
     fn scan_macos_desktop() -> Vec<MacosDesktopProc> {
-        let Ok(output) = Command::new("/bin/ps")
+        try_scan_macos_desktop().unwrap_or_default()
+    }
+
+    fn gone() -> bool {
+        try_scan_macos_desktop().is_ok_and(|procs| procs.is_empty())
+    }
+
+    fn try_scan_macos_desktop() -> std::io::Result<Vec<MacosDesktopProc>> {
+        let output = Command::new("/bin/ps")
             .host_env()
             .args(["-axo", "pid=,uid=,comm="])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
-            .output()
-        else {
-            return Vec::new();
-        };
+            .output()?;
         if !output.status.success() {
-            return Vec::new();
+            return Err(std::io::Error::other("process listing failed"));
         }
         let stdout = String::from_utf8_lossy(&output.stdout);
-        parse_macos_ps_output(&stdout, Uid::current().as_raw(), std::process::id())
+        Ok(parse_macos_ps_output(
+            &stdout,
+            Uid::current().as_raw(),
+            std::process::id(),
+        ))
     }
 
     fn run_open(target: &OsStr, args: &[String]) -> Result<(), ProcessError> {
@@ -454,7 +412,7 @@ mod macos {
 
     impl DesktopProcessController for MacosDesktopProcessController {
         fn is_running(&self) -> bool {
-            !scan_macos_desktop().is_empty()
+            !gone()
         }
 
         fn restart_launch(&self) -> DesktopLaunch {
@@ -469,7 +427,7 @@ mod macos {
         }
 
         fn quit(&self) -> Result<(), ProcessError> {
-            let procs = scan_macos_desktop();
+            let procs = try_scan_macos_desktop().map_err(|_| ProcessError::ScanFailed)?;
             if procs.is_empty() {
                 return Ok(());
             }
@@ -484,7 +442,7 @@ mod macos {
                 main_pids
             };
             signal_pids(&initial_pids, Signal::SIGTERM);
-            if wait_gone_with(QUIT_TERM_TIMEOUT, || scan_macos_desktop().is_empty()) {
+            if wait_gone_with(QUIT_TERM_TIMEOUT, gone) {
                 return Ok(());
             }
             let remaining_pids: Vec<i32> = scan_macos_desktop()
@@ -492,7 +450,7 @@ mod macos {
                 .map(|proc_info| proc_info.pid)
                 .collect();
             signal_pids(&remaining_pids, Signal::SIGKILL);
-            if wait_gone_with(QUIT_KILL_TIMEOUT, || scan_macos_desktop().is_empty()) {
+            if wait_gone_with(QUIT_KILL_TIMEOUT, gone) {
                 return Ok(());
             }
             Err(ProcessError::QuitTimeout)
@@ -570,65 +528,9 @@ pub fn default_process_controller() -> Arc<dyn DesktopProcessController> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use super::{
-        MacosDesktopProc, ProcKind, macos_app_bundle, macos_open_args, parse_macos_ps_output,
-    };
+    use super::{macos_app_bundle, macos_open_args};
     use std::ffi::{OsStr, OsString};
     use std::path::{Path, PathBuf};
-
-    #[test]
-    fn parse_macos_ps_output_identifies_claude_desktop_and_ignores_unrelated() {
-        let sample = "\
-  101   501 /Applications/Claude.app/Contents/MacOS/Claude
-  102   501 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper
-  103   501 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)
-  104   501 Claude
-  105   501 /Users/alice/Applications/Claude.app/Contents/MacOS/Claude
-  106   501 /Users/alice/.local/bin/claude-code
-  107   501 /usr/local/bin/claude
-  108   501 /Applications/Agents Manager.app/Contents/MacOS/agents-manager
-  109   502 /Applications/Claude.app/Contents/MacOS/Claude
-  999   501 /Applications/Claude.app/Contents/MacOS/Claude
-  bad line
-";
-        let procs = parse_macos_ps_output(sample, 501, 999);
-        assert_eq!(
-            procs,
-            vec![
-                MacosDesktopProc {
-                    pid: 101,
-                    exe: PathBuf::from("/Applications/Claude.app/Contents/MacOS/Claude"),
-                    kind: ProcKind::Main,
-                },
-                MacosDesktopProc {
-                    pid: 102,
-                    exe: PathBuf::from(
-                        "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
-                    ),
-                    kind: ProcKind::Helper,
-                },
-                MacosDesktopProc {
-                    pid: 103,
-                    exe: PathBuf::from(
-                        "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"
-                    ),
-                    kind: ProcKind::Helper,
-                },
-                MacosDesktopProc {
-                    pid: 104,
-                    exe: PathBuf::from("Claude"),
-                    kind: ProcKind::Main,
-                },
-                MacosDesktopProc {
-                    pid: 105,
-                    exe: PathBuf::from(
-                        "/Users/alice/Applications/Claude.app/Contents/MacOS/Claude"
-                    ),
-                    kind: ProcKind::Main,
-                },
-            ]
-        );
-    }
 
     #[test]
     fn macos_app_bundle_and_open_args_handle_bundles_and_custom_args() {

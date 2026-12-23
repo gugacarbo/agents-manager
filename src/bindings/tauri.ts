@@ -1224,7 +1224,7 @@ export type SwitcherAccount_Serialize = {
 	quotaIcon: QuotaIconPlan,
 };
 
-export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed" | "rollbackFailed";
+export type SwitcherError = "storageUnavailable" | "keyringUnavailable" | "operationInProgress" | "accountNotFound" | "cannotRemoveActiveAccount" | "profileSnapshotMissing" | "unauthenticated" | "rateLimited" | "apiUnavailable" | "desktopNotFound" | "desktopQuitFailed" | "desktopLaunchFailed" | "invalidConfig" | "sshImportFailed" | "rollbackFailed" | "desktopUnrecognized";
 
 export type SwitcherStateView = SwitcherStateView_Serialize | SwitcherStateView_Deserialize;
 

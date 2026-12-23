@@ -169,6 +169,8 @@ pub enum ProcessError {
     NotFound,
     QuitTimeout,
     LaunchFailed,
+    /// The process list could not be read, so nothing proves Desktop is closed.
+    ScanFailed,
 }
 
 impl fmt::Display for ProcessError {
@@ -177,6 +179,7 @@ impl fmt::Display for ProcessError {
             Self::NotFound => write!(f, "could not find the Claude Desktop executable"),
             Self::QuitTimeout => write!(f, "Claude Desktop did not quit in time"),
             Self::LaunchFailed => write!(f, "failed to launch Claude Desktop"),
+            Self::ScanFailed => write!(f, "could not check whether Claude Desktop is running"),
         }
     }
 }

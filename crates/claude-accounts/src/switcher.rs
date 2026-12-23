@@ -16,6 +16,7 @@ use crate::ssh_import::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+mod closed;
 mod discovery;
 mod rollback;
 
@@ -130,6 +131,7 @@ pub enum SwitcherError {
     InvalidConfig,
     SshImportFailed,
     RollbackFailed,
+    DesktopUnrecognized,
 }
 
 impl fmt::Display for SwitcherError {
@@ -149,6 +151,12 @@ impl fmt::Display for SwitcherError {
             Self::DesktopLaunchFailed => write!(f, "could not launch Claude Desktop"),
             Self::InvalidConfig => write!(f, "Claude Desktop config is unreadable or invalid"),
             Self::SshImportFailed => write!(f, "SSH chat import failed"),
+            Self::DesktopUnrecognized => {
+                write!(
+                    f,
+                    "Claude Desktop seems to be open but cannot be controlled"
+                )
+            }
             Self::RollbackFailed => {
                 write!(f, "could not roll back the previous sign-in state")
             }
@@ -164,6 +172,7 @@ impl From<ProcessError> for SwitcherError {
             ProcessError::NotFound => Self::DesktopNotFound,
             ProcessError::QuitTimeout => Self::DesktopQuitFailed,
             ProcessError::LaunchFailed => Self::DesktopLaunchFailed,
+            ProcessError::ScanFailed => Self::DesktopUnrecognized,
         }
     }
 }
@@ -461,7 +470,7 @@ impl ClaudeDesktopSwitcher {
             active_account_id: active.map(ToOwned::to_owned),
             ssh_import: state.ssh_import,
             last_switch_at: state.last_switch_at.clone(),
-            desktop_running: self.process.is_running(),
+            desktop_running: self.desktop_running(),
             persist_failed: false,
         }
     }
@@ -614,16 +623,6 @@ impl ClaudeDesktopSwitcher {
         Ok(())
     }
 
-    /// Re-checks Desktop is really closed right before mutating files; if it
-    /// was reopened externally between quit() and the mutation, quit again
-    /// (or fail, which triggers rollback) instead of racing Electron.
-    fn ensure_desktop_quit(&self) -> Result<(), SwitcherError> {
-        if self.process.is_running() {
-            self.process.quit()?;
-        }
-        Ok(())
-    }
-
     /// Captures the session/space files a switch or import may overwrite, so
     /// a failed mutation can undo those side effects along with the backup.
     fn snapshot_mutation_side_effects(
@@ -703,7 +702,7 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
@@ -775,7 +774,7 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
@@ -993,7 +992,7 @@ impl ClaudeDesktopSwitcher {
             self.save_state(&state)?;
         }
 
-        self.process.quit()?;
+        self.quit_desktop()?;
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())

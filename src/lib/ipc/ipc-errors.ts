@@ -65,6 +65,8 @@ export const SWITCHER_ERROR_MESSAGES = {
 		"Could not import SSH chats. Check your SSH hosts and try again.",
 	rollbackFailed:
 		"The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again.",
+	desktopUnrecognized:
+		"Claude Desktop seems to be open but could not be closed automatically. Close it and try again.",
 } satisfies Record<SwitcherError, string>;
 
 const UNIT_MESSAGE_TO_CODE: ReadonlyMap<string, string> = new Map(
