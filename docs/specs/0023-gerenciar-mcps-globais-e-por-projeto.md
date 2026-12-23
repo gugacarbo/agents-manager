@@ -39,7 +39,7 @@ sem editar à mão os arquivos de cada agente.
 - Arquivos de MCP por escopo:
   - Claude Code: global em `~/.claude.json` (`mcpServers`); projeto em `.mcp.json` na raiz.
   - Codex: global em `~/.codex/config.toml`; projeto em `.codex/config.toml` na raiz.
-  - Antigravity: global em `~/.gemini/config/mcp_config.json`; projeto em `.gemini/mcp_config.json`.
+  - Antigravity: global em `~/.gemini/config/mcp_config.json`; projeto em `.agents/mcp_config.json`.
 - Desativação por agente:
   - Codex grava `enabled = false` no servidor.
   - Antigravity grava `disabled: true` e remove `enabled`.
@@ -90,7 +90,7 @@ sem editar à mão os arquivos de cada agente.
   app preserva essas chaves quando existem. Acompanhar em docs/BACKLOG.md.
 - Iniciar, testar ou autenticar um servidor MCP. Quando a meta for verificar a conexão, abrir uma
   spec própria.
-- Gerenciar MCPs de Antigravity em projetos além de `.gemini/mcp_config.json`.
+- Gerenciar MCPs de Antigravity em projetos além de `.agents/mcp_config.json`.
 
 ## Open questions
 

@@ -68,6 +68,8 @@ impl AgentAdapter for AntigravityAdapter {
         let config_dir = home.join(".gemini/config");
         let antigravity_dir = home.join(".gemini/antigravity");
         let legacy_settings = home.join(LEGACY_SETTINGS_RELATIVE);
+        // Shared between tools, so its skills are not evidence of Antigravity.
+        let shared_dir = home.join(".agents");
         // Detected only when >=1 managed file is usable (empty
         // .gemini/config or .gemini/antigravity dirs are not evidence).
         // A lone legacy .gemini/settings.json stays Gemini-CLI-only.
@@ -95,7 +97,10 @@ impl AgentAdapter for AntigravityAdapter {
             self.kind(),
             self.name(),
             &entries,
-            |entry| Path::new(&entry.path) != legacy_settings,
+            |entry| {
+                let path = Path::new(&entry.path);
+                path != legacy_settings && !path.starts_with(&shared_dir)
+            },
             |entry| {
                 let path = Path::new(&entry.path);
                 if path.starts_with(&config_dir) {
@@ -156,6 +161,23 @@ mod tests {
 
         let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
+    }
+
+    #[test]
+    fn shared_skills_are_listed_but_are_not_evidence_of_antigravity() {
+        let temp = tempdir().unwrap();
+        let skill = temp.path().join(".agents/skills/demo/SKILL.md");
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(&skill, "skill").unwrap();
+
+        let summary = AntigravityAdapter.detect(temp.path().into());
+        assert_eq!(summary.detection, AgentDetection::Missing);
+        assert!(
+            AntigravityAdapter
+                .list_global_configs(temp.path().into())
+                .iter()
+                .any(|entry| entry.exists && Path::new(&entry.path) == skill)
+        );
     }
 
     #[test]

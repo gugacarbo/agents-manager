@@ -123,6 +123,7 @@ pub const MANIFEST: &[ConfigRow] = &[
     file(CODEX, S::Global, C::Mcps, F::Toml, ".codex/config.toml").synced().not_listed_remotely(),
     file(CODEX, S::Global, C::Rules, F::Markdown, ".codex/AGENTS.md").synced(),
     skills(CODEX, S::Global, ".codex/skills").synced(),
+    skills(CODEX, S::Global, ".agents/skills"),
     file(CODEX, S::Project, C::Settings, F::Toml, ".codex/config.toml").synced(),
     file(CODEX, S::Project, C::Mcps, F::Toml, ".codex/config.toml").synced(),
     file(CODEX, S::Project, C::Rules, F::Markdown, "AGENTS.md").synced(),
@@ -136,14 +137,14 @@ pub const MANIFEST: &[ConfigRow] = &[
     file(AGY, S::Global, C::Rules, F::Markdown, ".gemini/GEMINI.md").synced(),
     rules(AGY, S::Global, ".gemini/config/rules"),
     skills(AGY, S::Global, ".gemini/config/skills").synced(),
+    skills(AGY, S::Global, ".agents/skills"),
     skills(AGY, S::Global, ".gemini/skills"),
-    file(AGY, S::Project, C::Settings, F::Json, ".gemini/settings.json").synced(),
-    file(AGY, S::Project, C::Mcps, F::Json, ".gemini/mcp_config.json").synced(),
+    // Antigravity has no project settings file.
+    file(AGY, S::Project, C::Mcps, F::Json, ".agents/mcp_config.json").synced(),
     file(AGY, S::Project, C::Rules, F::Markdown, "AGENTS.md"),
-    file(AGY, S::Project, C::Rules, F::Markdown, ".gemini/GEMINI.md").synced(),
+    file(AGY, S::Project, C::Rules, F::Markdown, "GEMINI.md").synced(),
     rules(AGY, S::Project, ".agents/rules"),
-    skills(AGY, S::Project, ".agents/skills"),
-    skills(AGY, S::Project, ".gemini/skills").synced(),
+    skills(AGY, S::Project, ".agents/skills").synced(),
 ];
 
 /// Rows of one agent in one scope, in listing order.

@@ -52,19 +52,19 @@ conflito externo (Flow item 7).
 
 ### Paths globais descobertos pelos adapters (`home: &Path` injetável)
 
-| Agente          | Categoria       | Caminho(s) nativo(s)                                                | Formato    |
-| --------------- | --------------- | ------------------------------------------------------------------- | ---------- |
-| **Claude Code** | Settings        | `~/.claude/settings.json`                                           | `json`     |
-| **Claude Code** | MCPs            | `~/.claude.json`, `~/.claude/.claude.json`                          | `json`     |
-| **Claude Code** | Rules           | `~/.claude/CLAUDE.md`                                               | `markdown` |
-| **Claude Code** | Skills          | `~/.claude/skills/*/SKILL.md`                                       | `markdown` |
-| **Codex**       | Settings & MCPs | `~/.codex/config.toml`                                              | `toml`     |
-| **Codex**       | Rules           | `~/.codex/AGENTS.md`                                                | `markdown` |
-| **Codex**       | Skills          | `~/.codex/skills/*/SKILL.md`                                        | `markdown` |
-| **Antigravity** | Settings        | `~/.gemini/config/config.json` (fallback `~/.gemini/settings.json`) | `json`     |
-| **Antigravity** | MCPs            | `~/.gemini/config/mcp_config.json`                                  | `json`     |
-| **Antigravity** | Rules           | `~/.gemini/GEMINI.md`, `~/.gemini/config/rules/*.md`                | `markdown` |
-| **Antigravity** | Skills          | `~/.gemini/config/skills/*/SKILL.md`, `~/.gemini/skills/*/SKILL.md` | `markdown` |
+| Agente          | Categoria       | Caminho(s) nativo(s)                                                                               | Formato    |
+| --------------- | --------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| **Claude Code** | Settings        | `~/.claude/settings.json`                                                                          | `json`     |
+| **Claude Code** | MCPs            | `~/.claude.json`, `~/.claude/.claude.json`                                                         | `json`     |
+| **Claude Code** | Rules           | `~/.claude/CLAUDE.md`                                                                              | `markdown` |
+| **Claude Code** | Skills          | `~/.claude/skills/*/SKILL.md`                                                                      | `markdown` |
+| **Codex**       | Settings & MCPs | `~/.codex/config.toml`                                                                             | `toml`     |
+| **Codex**       | Rules           | `~/.codex/AGENTS.md`                                                                               | `markdown` |
+| **Codex**       | Skills          | `~/.codex/skills/*/SKILL.md`, `~/.agents/skills/*/SKILL.md`                                        | `markdown` |
+| **Antigravity** | Settings        | `~/.gemini/config/config.json` (fallback `~/.gemini/settings.json`)                                | `json`     |
+| **Antigravity** | MCPs            | `~/.gemini/config/mcp_config.json`                                                                 | `json`     |
+| **Antigravity** | Rules           | `~/.gemini/GEMINI.md`, `~/.gemini/config/rules/*.md`                                               | `markdown` |
+| **Antigravity** | Skills          | `~/.gemini/config/skills/*/SKILL.md`, `~/.agents/skills/*/SKILL.md`, `~/.gemini/skills/*/SKILL.md` | `markdown` |
 
 ### Tipos de domínio (`crates/core`) e IPC (`#[specta::specta]` → `src/bindings/tauri.ts`)
 

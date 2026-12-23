@@ -181,8 +181,13 @@ fn only_antigravity_files_are_rendered_in_its_dialect() {
     let source = json!({ "command": "run", "cwd": "/work" });
     let antigravity_file = antigravity(source.clone(), "/h/.gemini/antigravity/mcp.json");
     assert_eq!(antigravity_file["cwd"], json!("/work"));
-    let project_file = antigravity(source.clone(), "/h/proj/.gemini/mcp_config.json");
-    assert_eq!(project_file["cwd"], json!("/work"));
+    for path in [
+        "/h/proj/.agents/mcp_config.json",
+        "/h/proj/.gemini/mcp_config.json",
+    ] {
+        let project_file = antigravity(source.clone(), path);
+        assert_eq!(project_file["cwd"], json!("/work"), "{path}");
+    }
     let other_gemini_file = antigravity(source, "/h/proj/.gemini/commands/mcp.json");
     assert_eq!(other_gemini_file.get("cwd"), None);
 }

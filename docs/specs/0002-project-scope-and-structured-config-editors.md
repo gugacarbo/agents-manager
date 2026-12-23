@@ -45,19 +45,20 @@ diff, backup rotacionado em XDG e detecção de conflitos da `SPEC-0001`.
 
 ### Paths por projeto descobertos pelos adapters (`project_root: &Path` injetável)
 
-| Agente          | Categoria       | Caminho(s) relativo(s) ao projeto                        | Formato    |
-| --------------- | --------------- | -------------------------------------------------------- | ---------- |
-| **Claude Code** | MCPs            | `.mcp.json`                                              | `json`     |
-| **Claude Code** | Settings        | `.claude/settings.json`, `.claude/settings.local.json`   | `json`     |
-| **Claude Code** | Rules           | `CLAUDE.md`, `CLAUDE.local.md`                           | `markdown` |
-| **Claude Code** | Skills          | `.claude/skills/*/SKILL.md`                              | `markdown` |
-| **Codex**       | Settings & MCPs | `.codex/config.toml`                                     | `toml`     |
-| **Codex**       | Rules           | `AGENTS.md`, `AGENTS.override.md`                        | `markdown` |
-| **Codex**       | Skills          | `.agents/skills/*/SKILL.md`, `.codex/skills/*/SKILL.md`  | `markdown` |
-| **Antigravity** | Settings        | `.gemini/settings.json`                                  | `json`     |
-| **Antigravity** | MCPs            | `.gemini/mcp_config.json`                                | `json`     |
-| **Antigravity** | Rules           | `AGENTS.md`, `.gemini/GEMINI.md`, `.agents/rules/*.md`   | `markdown` |
-| **Antigravity** | Skills          | `.agents/skills/*/SKILL.md`, `.gemini/skills/*/SKILL.md` | `markdown` |
+| Agente          | Categoria       | Caminho(s) relativo(s) ao projeto                       | Formato    |
+| --------------- | --------------- | ------------------------------------------------------- | ---------- |
+| **Claude Code** | MCPs            | `.mcp.json`                                             | `json`     |
+| **Claude Code** | Settings        | `.claude/settings.json`, `.claude/settings.local.json`  | `json`     |
+| **Claude Code** | Rules           | `CLAUDE.md`, `CLAUDE.local.md`                          | `markdown` |
+| **Claude Code** | Skills          | `.claude/skills/*/SKILL.md`                             | `markdown` |
+| **Codex**       | Settings & MCPs | `.codex/config.toml`                                    | `toml`     |
+| **Codex**       | Rules           | `AGENTS.md`, `AGENTS.override.md`                       | `markdown` |
+| **Codex**       | Skills          | `.agents/skills/*/SKILL.md`, `.codex/skills/*/SKILL.md` | `markdown` |
+| **Antigravity** | MCPs            | `.agents/mcp_config.json`                               | `json`     |
+| **Antigravity** | Rules           | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md`          | `markdown` |
+| **Antigravity** | Skills          | `.agents/skills/*/SKILL.md`                             | `markdown` |
+
+O Antigravity não tem arquivo de Settings por projeto; o app não o lista nem o oferece como destino.
 
 ### Persistência do registro de projetos (XDG)
 
