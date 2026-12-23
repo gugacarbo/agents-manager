@@ -1,5 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::codec::*;
+use super::library::*;
+use super::sync_target::*;
+use super::validation::*;
 use super::*;
+use agents_manager_core::domain::{AgentKind, ConfigCategory};
+use std::path::{Path, PathBuf};
 
 #[test]
 fn base64_decoder_handles_padding_and_rejects_invalid_input() {
