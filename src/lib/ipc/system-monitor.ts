@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { commands } from "@/bindings/tauri";
 import { isTauriRuntime } from "./agents";
 import { formatCoreError } from "./ipc-errors";
@@ -146,4 +147,15 @@ export async function migrateSystemMonitorEnabled(
 	} catch (err) {
 		throw formatCoreError(err);
 	}
+}
+
+/** Backend notification, sent to every window, that the on/off switch was saved. */
+export async function listenSystemMonitorEnabledChanged(
+	onChange: (enabled: boolean) => void,
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {};
+	return listen("system-monitor-enabled-changed", (event) => {
+		const parsed = systemMonitorEnabledSchema.safeParse(event.payload);
+		if (parsed.success) onChange(parsed.data);
+	});
 }

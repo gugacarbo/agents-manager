@@ -21,7 +21,8 @@ dias), resumo por minuto do histórico com mais de 24 horas e ação para limpar
    amostras do System Monitor no banco SQLite em `data_dir()/system-monitor.db` (inclusive quando a
    janela principal está minimizada na bandeja) enquanto o interruptor do monitor estiver ligado, e
    expurga amostras mais antigas que a retenção configurada (padrão `7` dias). Com o interruptor
-   desligado, o coletor não amostra, não grava e não consulta sensores externos até ser religado.
+   desligado, o coletor não amostra, não grava amostras e não consulta sensores externos até ser
+   religado.
 2. Na sidebar desktop, o usuário clica no cabeçalho, em qualquer linha de métrica ou no ícone
    compacto (quando a sidebar está recolhida) do System Monitor para navegar até `/system-monitor`.
 3. A tela `/system-monitor` exibe os cartões com gráficos de séries temporais (CPU, RAM & SWAP, GPU,
@@ -264,6 +265,7 @@ Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 - `bun run test:ts` (Vitest completo) — 704 passaram, 13 falharam, todas em `src/App.test.tsx` (erro
   `Expected enabled to be a boolean` em `TraySystemMonitorIcons`, arquivo de tray). As mesmas 13
   falham no commit anterior às mudanças desta revisão (90dd366), portanto não são causadas por elas.
+  Atualização: `src/App.test.tsx` passa na `main` atual; essas falhas não existem mais.
 - Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
   linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
   (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.

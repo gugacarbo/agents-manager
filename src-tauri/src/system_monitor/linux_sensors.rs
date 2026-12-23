@@ -4,7 +4,8 @@ use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use agents_manager_core::host_command::HostCommandExt;
@@ -85,6 +86,51 @@ fn read_gpu_hwmon(hwmon_root: &Path) -> (Option<String>, Option<f64>) {
 /// A wedged driver can leave `nvidia-smi` hanging forever.
 const NVIDIA_SMI_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Pause after a timeout before `nvidia-smi` is tried again.
+const NVIDIA_SMI_RETRY_AFTER: Duration = Duration::from_secs(30);
+
+static NVIDIA_SMI_PROBE: Probe = Probe::new();
+
+/// Runs one external sensor command at a time. A command that hangs is not started again until
+/// the killed process is gone and a pause has passed, so readings cannot pile up processes.
+pub(crate) struct Probe(Mutex<ProbeState>);
+
+struct ProbeState {
+    reaper: Option<JoinHandle<()>>,
+    retry_at: Option<Instant>,
+}
+
+impl Probe {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(ProbeState {
+            reaper: None,
+            retry_at: None,
+        }))
+    }
+
+    /// Stdout of a successful run. Callers that overlap wait for each other.
+    pub(crate) fn output(
+        &self,
+        command: Command,
+        timeout: Duration,
+        retry_after: Duration,
+    ) -> Option<Vec<u8>> {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let stuck = state.reaper.as_ref().is_some_and(|r| !r.is_finished());
+        if stuck || state.retry_at.is_some_and(|at| Instant::now() < at) {
+            return None;
+        }
+        match output_within(command, timeout) {
+            Ok(output) => output,
+            Err(reaper) => {
+                state.reaper = Some(reaper);
+                state.retry_at = Some(Instant::now() + retry_after);
+                None
+            }
+        }
+    }
+}
+
 fn query_nvidia_smi() -> Option<GpuMetrics> {
     let bin = find_executable_in_path("nvidia-smi")?;
     let mut command = Command::new(bin);
@@ -92,19 +138,27 @@ fn query_nvidia_smi() -> Option<GpuMetrics> {
         "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
         "--format=csv,noheader,nounits",
     ]);
-    let output = output_within(command, NVIDIA_SMI_TIMEOUT)?;
+    let output = NVIDIA_SMI_PROBE.output(command, NVIDIA_SMI_TIMEOUT, NVIDIA_SMI_RETRY_AFTER)?;
     parse_nvidia_smi_output(&String::from_utf8_lossy(&output))
 }
 
-/// Stdout of a successful run, or `None` after killing a command that exceeds `timeout`.
-pub(crate) fn output_within(mut command: Command, timeout: Duration) -> Option<Vec<u8>> {
-    let mut child = command
+/// Stdout of a successful run, or `None` if it fails. A command that exceeds `timeout` is killed
+/// and the error carries the thread that reaps it.
+fn output_within(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Option<Vec<u8>>, JoinHandle<()>> {
+    let Ok(mut child) = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
+    else {
+        return Ok(None);
+    };
+    let Some(mut stdout) = child.stdout.take() else {
+        return Ok(None);
+    };
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -115,19 +169,22 @@ pub(crate) fn output_within(mut command: Command, timeout: Duration) -> Option<V
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) => return Ok(None),
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
                 let _ = child.kill();
                 // Reap in the background: a process stuck in the driver ignores the signal.
-                std::thread::spawn(move || child.wait());
-                return None;
+                return Err(std::thread::spawn(move || {
+                    let _ = child.wait();
+                }));
             }
         }
     }
-    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .ok()
+    Ok(rx
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok())
 }
 
 fn find_executable_in_path(name: &str) -> Option<PathBuf> {

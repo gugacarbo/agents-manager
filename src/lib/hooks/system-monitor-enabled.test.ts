@@ -6,6 +6,7 @@ const { ipc, toastMocks } = vi.hoisted(() => ({
 		getSystemMonitorEnabled: vi.fn(),
 		saveSystemMonitorEnabled: vi.fn(),
 		migrateSystemMonitorEnabled: vi.fn(),
+		listenSystemMonitorEnabledChanged: vi.fn(),
 	},
 	toastMocks: { error: vi.fn(), success: vi.fn() },
 }));
@@ -14,6 +15,12 @@ vi.mock("@/lib/ipc/system-monitor", () => ipc);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 
 const STORAGE_KEY = "agents-manager-system-monitor-preferences";
+
+/** Stands in for the backend event, which reaches every window. */
+const windows = new Set<(enabled: boolean) => void>();
+const announce = (enabled: boolean) => {
+	for (const receive of windows) receive(enabled);
+};
 
 /** Each test gets a fresh module, because the switch cache and the hydration are module state. */
 async function loadPreferences() {
@@ -29,6 +36,13 @@ describe("system monitor switch held by the backend", () => {
 	beforeEach(() => {
 		localStorage.clear();
 		vi.clearAllMocks();
+		windows.clear();
+		ipc.listenSystemMonitorEnabledChanged.mockImplementation(
+			async (receive: (enabled: boolean) => void) => {
+				windows.add(receive);
+				return () => windows.delete(receive);
+			},
+		);
 		ipc.getSystemMonitorEnabled.mockResolvedValue(true);
 		ipc.saveSystemMonitorEnabled.mockImplementation(
 			async (enabled: boolean) => enabled,
@@ -184,5 +198,79 @@ describe("system monitor switch held by the backend", () => {
 		);
 		expect(result.current.enabled).toBe(true);
 		expect(toastMocks.error).toHaveBeenCalledTimes(1);
+	});
+
+	it("follows a switch made in another window, in both directions", async () => {
+		ipc.saveSystemMonitorEnabled.mockImplementation(
+			async (enabled: boolean) => {
+				announce(enabled);
+				return enabled;
+			},
+		);
+		const main = await loadPreferences();
+		const tray = await loadPreferences();
+		const mainView = renderHook(() => main.useSystemMonitorPreferences());
+		const trayView = renderHook(() => tray.useSystemMonitorPreferences());
+		await waitFor(() => expect(windows.size).toBe(2));
+
+		act(() => {
+			main.setSystemMonitorEnabled(false);
+		});
+		await waitFor(() => expect(trayView.result.current.enabled).toBe(false));
+
+		act(() => {
+			main.setSystemMonitorEnabled(true);
+		});
+		await waitFor(() => expect(trayView.result.current.enabled).toBe(true));
+		expect(mainView.result.current.enabled).toBe(true);
+	});
+
+	it("keeps a switch made before the first read answers", async () => {
+		let answer: (enabled: boolean) => void = () => {};
+		ipc.getSystemMonitorEnabled.mockImplementation(
+			() =>
+				new Promise<boolean>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		const preferences = await loadPreferences();
+		const { result } = renderHook(() =>
+			preferences.useSystemMonitorPreferences(),
+		);
+		await waitFor(() => expect(ipc.getSystemMonitorEnabled).toHaveBeenCalled());
+
+		await act(async () => {
+			preferences.setSystemMonitorEnabled(false);
+		});
+		await act(async () => {
+			answer(true);
+		});
+
+		expect(result.current.enabled).toBe(false);
+	});
+
+	it("shows the backend value when a save fails before the first read answers", async () => {
+		let answer: (enabled: boolean) => void = () => {};
+		ipc.getSystemMonitorEnabled.mockImplementation(
+			() =>
+				new Promise<boolean>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		ipc.saveSystemMonitorEnabled.mockRejectedValue(new Error("disk full"));
+		const preferences = await loadPreferences();
+		const { result } = renderHook(() =>
+			preferences.useSystemMonitorPreferences(),
+		);
+		await waitFor(() => expect(ipc.getSystemMonitorEnabled).toHaveBeenCalled());
+
+		await act(async () => {
+			preferences.setSystemMonitorEnabled(true);
+		});
+		await act(async () => {
+			answer(false);
+		});
+
+		expect(result.current.enabled).toBe(false);
 	});
 });

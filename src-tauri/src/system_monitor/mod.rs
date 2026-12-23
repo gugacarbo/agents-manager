@@ -185,8 +185,10 @@ impl SystemMonitorState {
         {
             return snapshot.clone();
         }
+        // Counts the wait for the lock as well as the sampling.
         let snapshot = sample();
-        *published = Some((now, snapshot.clone()));
+        // Stamped when the sample is ready: a slow one must not be born stale.
+        *published = Some((now + now.elapsed(), snapshot.clone()));
         snapshot
     }
 
