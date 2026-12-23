@@ -73,7 +73,21 @@ pub fn validate(draft: &SshEnvironmentDraft) -> Result<(), CoreError> {
     }
     Ok(())
 }
+/// Lists the usable environments. An entry that fails validation (or repeats
+/// an id) is logged and skipped, so one bad entry never hides the others.
 pub fn list_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
+    match fs::read(registry) {
+        Ok(bytes) => {
+            let values: Vec<serde_json::Value> = serde_json::from_slice(&bytes)?;
+            Ok(usable_entries(values))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.into()),
+    }
+}
+/// Strict load used before any write: a corrupt registry is refused wholesale,
+/// so saving can never silently drop an invalid sibling entry.
+fn load_strict(registry: &Path) -> Result<Vec<SshEnvironment>, CoreError> {
     match fs::read(registry) {
         Ok(bytes) => {
             let items: Vec<SshEnvironment> = serde_json::from_slice(&bytes)?;
@@ -83,6 +97,34 @@ pub fn list_environments(registry: &Path) -> Result<Vec<SshEnvironment>, CoreErr
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e.into()),
     }
+}
+/// Keeps the well-formed, unique entries and logs each discarded one.
+fn usable_entries(values: Vec<serde_json::Value>) -> Vec<SshEnvironment> {
+    let mut seen = std::collections::HashSet::new();
+    let mut kept = Vec::new();
+    for (index, value) in values.into_iter().enumerate() {
+        let described = registry_entry_id(&value)
+            .map(|id| format!("id {id:?}"))
+            .unwrap_or_else(|| format!("entry #{index}"));
+        match serde_json::from_value::<SshEnvironment>(value) {
+            Ok(entry) if entry_is_well_formed(&entry) && seen.insert(entry.id.clone()) => {
+                kept.push(entry);
+            }
+            _ => eprintln!("Skipping invalid SSH environment registry {described}."),
+        }
+    }
+    kept
+}
+fn entry_is_well_formed(entry: &SshEnvironment) -> bool {
+    entry.id.trim() == entry.id
+        && !entry.id.is_empty()
+        && entry.id.len() <= 255
+        && !entry.id.chars().any(char::is_control)
+        && validate(&SshEnvironmentDraft {
+            name: entry.name.clone(),
+            connection: entry.connection.clone(),
+        })
+        .is_ok()
 }
 fn registry_error(message: &str) -> CoreError {
     error(SshErrorKind::InvalidInput, message)
@@ -117,7 +159,7 @@ fn validate_registry_entries(items: &[SshEnvironment]) -> Result<(), CoreError> 
     }
     Ok(())
 }
-fn store(registry: &Path, items: &[SshEnvironment]) -> Result<(), CoreError> {
+fn store<T: serde::Serialize>(registry: &Path, items: &[T]) -> Result<(), CoreError> {
     let parent = registry
         .parent()
         .ok_or_else(|| error(SshErrorKind::InvalidInput, "Invalid registry path."))?;
@@ -135,7 +177,7 @@ pub fn save_environment(
     draft: &SshEnvironmentDraft,
 ) -> Result<SshEnvironment, CoreError> {
     validate(draft)?;
-    let mut items = list_environments(registry)?;
+    let mut items = load_strict(registry)?;
     let id = if let Some(id) = id {
         if !items.iter().any(|e| e.id == id) {
             return Err(CoreError::NotFound { target: id.into() });
@@ -192,42 +234,9 @@ fn read_registry_values(registry: &Path) -> Result<Vec<serde_json::Value>, CoreE
 fn registry_entry_id(value: &serde_json::Value) -> Option<&str> {
     value.get("id").and_then(serde_json::Value::as_str)
 }
-/// Filters raw entries down to the valid, unique ones, logging each discarded
-/// entry (quarantine for removal rewrites: the on-disk file is cleaned as a
-/// side effect of a successful removal, never requiring a manual edit first).
-fn quarantine_registry_entries(values: Vec<serde_json::Value>) -> Vec<SshEnvironment> {
-    let mut seen = std::collections::HashSet::new();
-    let mut kept = Vec::new();
-    for (index, value) in values.into_iter().enumerate() {
-        let described = registry_entry_id(&value)
-            .map(|id| format!("id {id:?}"))
-            .unwrap_or_else(|| format!("entry #{index}"));
-        let entry: Result<SshEnvironment, _> = serde_json::from_value(value);
-        match entry {
-            Ok(entry)
-                if entry.id.trim() == entry.id
-                    && !entry.id.is_empty()
-                    && entry.id.len() <= 255
-                    && !entry.id.chars().any(char::is_control)
-                    && seen.insert(entry.id.clone())
-                    && validate(&SshEnvironmentDraft {
-                        name: entry.name.clone(),
-                        connection: entry.connection.clone(),
-                    })
-                    .is_ok() =>
-            {
-                kept.push(entry);
-            }
-            _ => {
-                eprintln!("Discarding invalid SSH environment registry {described} during removal.")
-            }
-        }
-    }
-    kept
-}
 pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
-    // Removal tolerates invalid sibling entries: match by raw `id` first,
-    // quarantine (discard + log) whatever else is invalid, and rewrite.
+    // Removal tolerates invalid sibling entries: match by raw `id` and keep
+    // every other entry verbatim, so a fixable entry is never discarded.
     // Listing/saving still refuse a corrupt registry wholesale.
     let values = read_registry_values(registry)?;
     let before = values.len();
@@ -238,8 +247,7 @@ pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
     if before == remaining.len() {
         return Err(CoreError::NotFound { target: id.into() });
     }
-    let items = quarantine_registry_entries(remaining);
-    store(registry, &items)
+    store(registry, &remaining)
 }
 pub(crate) fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
@@ -1025,12 +1033,20 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        // Listing still refuses the corrupt registry wholesale...
-        assert!(list_environments(&registry).is_err());
-        // ...but removing the valid entry works without a manual edit, and
-        // the invalid siblings are quarantined (discarded) by the rewrite.
+        // Listing skips the invalid siblings and keeps the valid entry...
+        let ids: Vec<String> = list_environments(&registry)
+            .unwrap()
+            .into_iter()
+            .map(|item| item.id)
+            .collect();
+        assert_eq!(ids, vec!["good".to_owned()]);
+        // ...removing the valid entry works without a manual edit, and the
+        // invalid siblings stay on disk verbatim for repair.
         remove_environment(&registry, "good").unwrap();
         assert_eq!(list_environments(&registry).unwrap(), vec![]);
+        let remaining: Vec<serde_json::Value> =
+            serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap();
+        assert_eq!(remaining.len(), 2);
         // An invalid entry itself can also be removed by its raw id.
         fs::write(
             &registry,
