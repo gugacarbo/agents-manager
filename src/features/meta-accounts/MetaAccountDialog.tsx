@@ -113,6 +113,11 @@ export function MetaAccountDialog({
 								{t("accounts.meta.signinwithmetasubscription")}
 							</Label>
 						</div>
+						{credentialKind === "oauth" && (
+							<p className="text-xs text-muted-foreground">
+								{t("accounts.meta.unofficialquota")}
+							</p>
+						)}
 						<div className="flex items-center gap-2">
 							<RadioGroupItem value="environment" id="meta-credential-env" />
 							<Label htmlFor="meta-credential-env">

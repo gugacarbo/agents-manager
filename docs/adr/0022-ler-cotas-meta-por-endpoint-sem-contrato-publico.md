@@ -68,6 +68,8 @@ revisão dos termos de uso da Meta pelo responsável do projeto.
 - Negativas: uma mudança do endpoint faz a janela ficar indisponível até uma correção; o app se
   identifica com o cabeçalho `muse-code/1.0.2` (`src-tauri/src/meta_accounts.rs`), que imita o
   cliente oficial e precisa ser avaliado na revisão de termos.
+- Obrigatório: avisar na tela de contas e no login que a leitura não é oficial. O responsável pediu
+  para manter a leitura com esse aviso; a revisão dos termos de uso continua pendente.
 - Proibido: gravar o token OAuth em disco ou enviá-lo pelo IPC; chamar hosts fora de `api.meta.ai` e
   `auth.meta.com`; tratar janela ausente como zero.
 - Obrigatório: intervalo mínimo de 5 minutos por conta para o endpoint de cotas

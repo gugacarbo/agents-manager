@@ -459,6 +459,7 @@
 			"approvesignin": "Approve the sign-in in your browser, then this dialog completes on its own. Code:",
 			"iapprovedchecksignin": "I approved — check sign-in",
 			"signinwithmeta": "Sign in with Meta",
+			"unofficialquota": "Subscription quotas come from an endpoint Meta does not document. The app identifies itself as the official client, and the reading may stop working at any time. Check Meta's terms before using it.",
 			"metaaccount": "Meta account",
 			"accountneedsattention": "Meta account needs attention",
 			"payasyougo": "Pay as you go",

@@ -41,6 +41,15 @@ describe("MetaAccountDialog", () => {
 		expect(screen.queryByLabelText("Environment variable")).toBeNull();
 	});
 
+	it("warns that subscription quotas are unofficial only for that sign-in", () => {
+		renderDialog();
+		expect(screen.getByText(/endpoint Meta does not document/)).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("radio", { name: "Use an environment variable" }),
+		);
+		expect(screen.queryByText(/endpoint Meta does not document/)).toBeNull();
+	});
+
 	it("shows the user code and manual check while an attempt is active", () => {
 		renderDialog({
 			activeAttempt: {

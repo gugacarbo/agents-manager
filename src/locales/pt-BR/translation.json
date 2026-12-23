@@ -459,6 +459,7 @@
 			"approvesignin": "Aprove o login no navegador; esta caixa concluirá sozinha. Código:",
 			"iapprovedchecksignin": "Aprovei — verificar login",
 			"signinwithmeta": "Entrar com a Meta",
+			"unofficialquota": "As cotas da assinatura vêm de um endereço que a Meta não documenta. O app se identifica como o cliente oficial, e a leitura pode parar de funcionar a qualquer momento. Confira os termos da Meta antes de usar.",
 			"metaaccount": "Conta da Meta",
 			"accountneedsattention": "A conta da Meta precisa de atenção",
 			"payasyougo": "Pré-pago",
