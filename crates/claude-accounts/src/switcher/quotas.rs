@@ -1,18 +1,47 @@
-//! Usage refresh. Network calls run without `operation.lock`, so a slow API
-//! never blocks a switch; state is re-read before anything is written.
+//! Usage refresh. Keyring lookups and network calls run without
+//! `operation.lock`, so neither a locked keyring nor a slow API blocks a switch;
+//! state is re-read before anything is written.
 
 use super::{
     AccountUsage, BASE_BACKOFF, ClaudeDesktopSwitcher, MAX_BACKOFF, PersistedState, SwitcherError,
     SwitcherStateView, usage_is_fresh,
 };
+use crate::desktop::token_cache_of;
 use crate::problem::AccountProblem;
 use crate::source::{QuotaWindows, SourceError};
-use std::time::Duration;
+use chrono::DateTime;
+use std::io;
+use std::time::{Duration, SystemTime};
 
 /// How long fetched results wait for another operation before being dropped.
 const MERGE_LOCK_WAIT: Duration = Duration::from_secs(30);
 
-type Fetched = (String, Result<QuotaWindows, SourceError>);
+struct Fetched {
+    uuid: String,
+    /// The encrypted sign-in the answer was asked with.
+    cache: Option<String>,
+    asked_at: SystemTime,
+    result: Result<QuotaWindows, SourceError>,
+}
+
+/// Decrypts a saved sign-in, which may ask the desktop keyring.
+#[cfg(unix)]
+pub(super) fn token_from_cache(
+    cache: &str,
+    uuid: &str,
+    now_ms: i64,
+) -> Result<String, SourceError> {
+    crate::source::select_token(&crate::source::decrypt_cache(cache)?, uuid, now_ms)
+}
+
+#[cfg(not(unix))]
+pub(super) fn token_from_cache(
+    _cache: &str,
+    _uuid: &str,
+    _now_ms: i64,
+) -> Result<String, SourceError> {
+    Err(SourceError::Unavailable)
+}
 
 /// Releases the accounts claimed by one refresh.
 struct Claim<'a> {
@@ -64,14 +93,13 @@ impl ClaudeDesktopSwitcher {
         };
 
         let mut single_error = None;
-        let mut jobs = Vec::new();
-        let mut results: Vec<Fetched> = Vec::new();
+        let mut saved = Vec::new();
         let mut claim = Claim {
             switcher: self,
             ids: Vec::new(),
         };
-        {
-            // Tokens are read under the lock so a switch cannot swap the
+        let now_ms = {
+            // Sign-ins are read under the lock so a switch cannot swap the
             // config between choosing its account and reading it.
             let _lock = self.acquire_operation_lock()?;
             let active = self.read_active_account()?;
@@ -107,21 +135,46 @@ impl ClaudeDesktopSwitcher {
                 } else if automatic {
                     continue;
                 }
-                match self.token_for(uuid, active.as_deref()) {
-                    Ok(token) => jobs.push((uuid.to_owned(), token)),
-                    Err(err) => results.push((uuid.to_owned(), Err(err))),
-                }
+                saved.push((uuid.to_owned(), self.sign_in_of(uuid, active.as_deref())));
             }
-        }
+            now_ms
+        };
 
-        for (uuid, token) in jobs {
-            let result = self.api.fetch_usage(&token);
+        let mut jobs = Vec::new();
+        let mut results: Vec<Fetched> = Vec::new();
+        for (uuid, cache) in saved {
+            let (cache, token) = match cache {
+                Ok(cache) => {
+                    let token = token_from_cache(&cache, &uuid, now_ms);
+                    (Some(cache), token)
+                }
+                Err(err) => (None, Err(err)),
+            };
             // A locked keyring fails every account: keep what we have and stop.
-            let systemic = matches!(result, Err(SourceError::KeyringUnavailable));
-            results.push((uuid, result));
+            let systemic = token == Err(SourceError::KeyringUnavailable);
+            match token {
+                Ok(token) => jobs.push((uuid, cache, token)),
+                Err(err) => results.push(Fetched {
+                    uuid,
+                    cache,
+                    asked_at: self.now(),
+                    result: Err(err),
+                }),
+            }
             if systemic {
                 break;
             }
+        }
+
+        for (uuid, cache, token) in jobs {
+            let asked_at = self.now();
+            let result = self.api.fetch_usage(&token);
+            results.push(Fetched {
+                uuid,
+                cache,
+                asked_at,
+                result,
+            });
         }
 
         let _lock = self.lock_within(MERGE_LOCK_WAIT)?;
@@ -129,14 +182,19 @@ impl ClaudeDesktopSwitcher {
         let mut state = self.load_state()?;
         let now_ms = self.now_ms()?;
         // Errors sort last so earlier answers are saved along with them.
-        results.sort_by_key(|(_, result)| matches!(result, Err(SourceError::KeyringUnavailable)));
+        results.sort_by_key(|fetched| fetched.result == Err(SourceError::KeyringUnavailable));
         let mut failure = None;
-        for (uuid, result) in results {
-            // Removed while we were fetching.
-            if !state.accounts.iter().any(|a| a.uuid == uuid) {
+        for fetched in results {
+            if self.is_outdated(&state, &fetched, active.as_deref()) {
                 continue;
             }
-            match self.apply_usage(&mut state, &uuid, now_ms, result) {
+            let Fetched {
+                uuid,
+                asked_at,
+                result,
+                ..
+            } = fetched;
+            match self.apply_usage(&mut state, &uuid, now_ms, asked_at, result) {
                 Ok(Some(err)) => single_error = Some(err),
                 Ok(None) => {}
                 Err(err) => failure = Some(err),
@@ -150,11 +208,50 @@ impl ClaudeDesktopSwitcher {
         }
     }
 
+    /// The encrypted sign-in of `uuid`: Desktop's own for the active account,
+    /// the saved snapshot for the others.
+    pub(super) fn sign_in_of(
+        &self,
+        uuid: &str,
+        active: Option<&str>,
+    ) -> Result<String, SourceError> {
+        let config_path = if active == Some(uuid) {
+            self.desktop.config_path()
+        } else {
+            self.profile_dir(uuid).join("config.json")
+        };
+        token_cache_of(&config_path).map_err(|err| match err.kind() {
+            io::ErrorKind::NotFound => SourceError::Unauthenticated,
+            _ => SourceError::Incompatible,
+        })
+    }
+
+    /// Whether the account changed while its answer was on the way: it was
+    /// removed, a newer reading was saved, or the rejected sign-in was replaced.
+    fn is_outdated(&self, state: &PersistedState, fetched: &Fetched, active: Option<&str>) -> bool {
+        let Some(account) = state.accounts.iter().find(|a| a.uuid == fetched.uuid) else {
+            return true;
+        };
+        let newer = account
+            .usage
+            .as_ref()
+            .and_then(|usage| DateTime::parse_from_rfc3339(&usage.checked_at).ok())
+            .is_some_and(|checked_at| SystemTime::from(checked_at) > fetched.asked_at);
+        let rejected = matches!(
+            fetched.result,
+            Err(SourceError::Unauthenticated | SourceError::TokenExpired)
+        );
+        let replaced = rejected
+            && self.sign_in_of(&fetched.uuid, active).ok().as_ref() != fetched.cache.as_ref();
+        newer || replaced
+    }
+
     fn apply_usage(
         &self,
         state: &mut PersistedState,
         uuid: &str,
         now_ms: i64,
+        asked_at: SystemTime,
         result: Result<QuotaWindows, SourceError>,
     ) -> Result<Option<SwitcherError>, SwitcherError> {
         let windows = match result {
@@ -162,7 +259,7 @@ impl ClaudeDesktopSwitcher {
             Err(err) => return self.map_source_error(state, uuid, now_ms, err),
         };
         self.clear_rate_limit(state, uuid);
-        let usage = AccountUsage::from_windows(windows, self.now());
+        let usage = AccountUsage::from_windows(windows, asked_at);
         if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
             acct.usage = Some(usage);
             acct.problem = None;
