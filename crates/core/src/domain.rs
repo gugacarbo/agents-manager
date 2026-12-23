@@ -131,6 +131,21 @@ pub struct SaveConfigResult {
     pub backup_path: String,
 }
 
+/// A version of a config file replaced by an earlier save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigBackup {
+    pub id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigBackupPreview {
+    pub content: String,
+    pub secret_spans: Vec<SecretSpan>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectEntry {

@@ -1,7 +1,9 @@
 pub use crate::secrets::detect_secrets;
 use crate::{
+    backups,
     domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult},
     error::CoreError,
+    jsonc,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -38,15 +40,21 @@ pub fn read_config(entry: ConfigFileEntry) -> Result<ConfigDocument, CoreError> 
     })
 }
 
-fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
+/// Comments are only accepted in a JSON file that already carries them.
+fn validate(path: &Path, content: &str, allow_comments: bool) -> Result<(), CoreError> {
     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
     match extension.to_ascii_lowercase().as_str() {
         "json" => {
-            serde_json::from_str::<serde_json::Value>(content).map_err(|e| {
-                CoreError::SyntaxError {
-                    message: e.to_string(),
+            let strict = serde_json::from_str::<serde_json::Value>(content);
+            if let Err(error) = strict {
+                let commented = allow_comments
+                    || fs::read_to_string(path).is_ok_and(|disk| jsonc::has_comments(&disk));
+                if !commented || jsonc::parse(content).is_err() {
+                    return Err(CoreError::SyntaxError {
+                        message: error.to_string(),
+                    });
                 }
-            })?;
+            }
         }
         "toml" => {
             content
@@ -129,7 +137,7 @@ pub(crate) fn replace_file_atomic(
     content: &str,
     expected_sha256: &str,
 ) -> Result<String, CoreError> {
-    validate(path, content)?;
+    validate(path, content, false)?;
     let original = fs::read(path)?;
     if hash(&original) != expected_sha256 {
         return Err(CoreError::ExternalConflict);
@@ -157,8 +165,17 @@ pub fn save_config(
     request: &SaveConfigRequest,
     backups_dir: &Path,
 ) -> Result<SaveConfigResult, CoreError> {
+    save(request, backups_dir, false)
+}
+
+/// `allow_comments` is for content that was already on disk (a restore).
+pub(crate) fn save(
+    request: &SaveConfigRequest,
+    backups_dir: &Path,
+    allow_comments: bool,
+) -> Result<SaveConfigResult, CoreError> {
     let path = Path::new(&request.path);
-    validate(path, &request.content)?;
+    validate(path, &request.content, allow_comments)?;
     // Reject a dangling symlink (the file itself or any ancestor) with a
     // clear error instead of creating directories/files through it or
     // replacing the link with a regular file: the target may point
@@ -286,6 +303,7 @@ pub fn save_config(
     // landed, so a rotation failure must not be reported as a failed save.
     if !backup_path.is_empty() {
         let _ = rotate_backups(backups_dir, &format!("{prefix}-"));
+        backups::record(backups_dir, Path::new(&backup_path), path);
     }
     Ok(SaveConfigResult {
         sha256: hash(request.content.as_bytes()),
