@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod clock;
 mod history;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -10,6 +11,8 @@ mod linux_sensors;
 pub mod recorder;
 mod recovery;
 pub mod storage;
+mod storage_meta;
+pub mod switch;
 
 #[cfg(test)]
 #[path = "published_tests.rs"]

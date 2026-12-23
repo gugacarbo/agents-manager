@@ -28,7 +28,7 @@ fn literal_secrets_require_confirmation() {
 }
 
 #[test]
-fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
+fn rule_block_ignores_symlink_and_skill_symlink_sync_and_broken_status() {
     let tmp = tempdir().unwrap();
     let lib = tmp.path().join("library");
     let rule_dest = tmp.path().join("target.md");
@@ -61,7 +61,8 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
     };
     let rule_previews =
         library::preview_sync(&lib, &rule_item.id, std::slice::from_ref(&rule_target)).unwrap();
-    assert_eq!(rule_previews[0].strategy, SyncStrategy::Symlink);
+    // Rules ignore the symlink opt-in: they are written as a managed block.
+    assert_eq!(rule_previews[0].strategy, SyncStrategy::Merge);
     let rule_results = library::apply_sync(
         &lib,
         &tmp.path().join("backups"),
@@ -71,14 +72,17 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
     )
     .unwrap();
     assert!(rule_results[0].applied);
-    assert_eq!(rule_results[0].strategy_used, SyncStrategy::Symlink);
     assert!(
         fs::symlink_metadata(&rule_dest)
             .unwrap()
             .file_type()
-            .is_symlink()
+            .is_file()
     );
-    assert_eq!(fs::read_to_string(&rule_dest).unwrap(), "hello");
+    assert!(
+        fs::read_to_string(&rule_dest)
+            .unwrap()
+            .contains("\nhello\n")
+    );
 
     let skill_item = library::save_item(
         &lib,
@@ -977,6 +981,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
 
     let remote_skill_preview = library::preview_remote_sync(
         &source_dir,
+        &source_dir,
         &skill_item.id,
         AgentKind::ClaudeCode,
         ConfigScope::Global,
@@ -994,6 +999,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     assert_eq!(remote_skill_preview.ssh_env_id.as_deref(), Some("env-1"));
 
     let remote_skill_unchanged = library::preview_remote_sync(
+        &source_dir,
         &source_dir,
         &skill_item.id,
         AgentKind::ClaudeCode,
@@ -1153,6 +1159,7 @@ fn empty_and_whitespace_json_targets_merge_cleanly_and_invalid_json_reports_path
 
     // 2) Remote SSH empty JSON target previews cleanly
     let remote_preview = library::preview_remote_sync(
+        &source_dir,
         &source_dir,
         &item.id,
         AgentKind::ClaudeCode,
@@ -1699,8 +1706,16 @@ fn apply_continues_after_state_persist_failure_and_recovers_on_retry() {
     assert!(results.iter().all(|result| !result.applied));
     assert!(results.iter().all(|result| result.error.is_some()));
     // Files were written; only state recording failed.
-    assert_eq!(fs::read_to_string(&dest1).unwrap(), "rule-body");
-    assert_eq!(fs::read_to_string(&dest2).unwrap(), "rule-body");
+    assert!(
+        fs::read_to_string(&dest1)
+            .unwrap()
+            .contains("\nrule-body\n")
+    );
+    assert!(
+        fs::read_to_string(&dest2)
+            .unwrap()
+            .contains("\nrule-body\n")
+    );
 
     // Retry after removing the sabotage records the links.
     fs::remove_dir(state_dir.join("sync-state.json")).unwrap();
@@ -1755,7 +1770,7 @@ fn apply_reports_partial_failure_per_target() {
         results[1].error,
         Some(CoreError::ExternalConflict)
     ));
-    assert_eq!(fs::read_to_string(&good).unwrap(), "body");
+    assert!(fs::read_to_string(&good).unwrap().contains("\nbody\n"));
     assert_eq!(fs::read_to_string(&conflicted).unwrap(), "external");
     let listed = library::list_items(&lib).unwrap();
     assert_eq!(listed[0].targets.len(), 1);

@@ -30,19 +30,19 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   Quando esse estado está indisponível, a interface pede a escolha entre remover e remover com cópia
   na biblioteca. Remoções e substituições exibem os arquivos afetados antes da gravação.
 - `crates/remote` (`agents-manager-remote`): encapsula o registro de ambientes e o transporte
-  OpenSSH sem shell (`ssh.rs`), bem como a edição remota atômica restrita a alvos fechados
-  (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e `CoreError` de `crates/core`.
+  OpenSSH sem shell (`ssh.rs`), bem como as escritas atômicas restritas a alvos fechados da
+  biblioteca e da sincronização (`remote_config.rs`, `remote_config.py`), reutilizando DTOs e
+  `CoreError` de `crates/core`.
 - `crates/claude-accounts` (`agents-manager-claude-accounts`): implementa o switcher unificado de
   contas, cotas e importação de sessões do Claude Desktop no diretório padrão (`desktop.rs`,
   `snapshots.rs`, `sessions.rs`, `spaces.rs`, `ssh_import.rs`, `source.rs`, `switcher.rs` e
   `process.rs` no Linux), isolando controle de processos, descriptografia local, HTTP e descoberta
   SSH do núcleo.
 - `src-tauri`: mantém o shell desktop **Tauri v2**, handlers IPC em `src-tauri/src/commands/`,
-  estado em runtime (`watcher.rs`, `sync_preview.rs`, `remote_state.rs`, `preferences_state.rs`),
-  bandeja do sistema (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e
-  extensão opcional GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e
-  capabilities restritas em `src-tauri/capabilities/main.json` e
-  `src-tauri/capabilities/tray-menu.json`.
+  estado em runtime (`watcher.rs`, `sync_preview.rs`, `preferences_state.rs`), bandeja do sistema
+  (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e extensão opcional
+  GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e capabilities
+  restritas em `src-tauri/capabilities/main.json` e `src-tauri/capabilities/tray-menu.json`.
 
 ## Fronteira IPC Tauri v2 e `tauri-specta`
 
@@ -84,11 +84,13 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   estritas (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
   `ClearAllForwardings=yes`, `PermitLocalCommand=no`).
 - `crates/remote/src/remote_config.rs` restringe operações a um conjunto fechado de alvos e executa
-  `remote_config.py` com entrada JSON, validando identidade do arquivo e substituição atômica sem
-  seguir links simbólicos.
-- `src-tauri/src/remote_state.rs` (`RemoteState`, `ReviewVault`) e
-  `src-tauri/src/commands/remote.rs` mantêm sessões abertas e tokens de revisão no backend,
-  vinculando cada escrita à revisão confirmada e sem repetição automática em perda de confirmação.
+  `remote_config.py` com entrada JSON. Escritas da biblioteca e dos alvos de sincronização só
+  ocorrem sobre o digest visto, substituem o arquivo atomicamente sem seguir links simbólicos e não
+  são repetidas automaticamente em perda de confirmação.
+- O editor remoto de arquivo único da
+  [SPEC-0005](../specs/0005-editar-configuracoes-globais-de-agentes-via-ssh.md) foi removido
+  (depreciado em 2026-12-23, nunca exposto na interface): não há sessões remotas abertas nem tokens
+  de revisão no backend.
 
 ## Switcher de Contas e Cotas do Claude Desktop (Linux)
 

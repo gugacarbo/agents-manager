@@ -171,4 +171,3 @@ export function CodeEditor({
 }
 
 export { DiffViewer } from "./DiffViewer";
-export type { EditorLanguage };

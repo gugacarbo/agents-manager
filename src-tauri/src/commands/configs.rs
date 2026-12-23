@@ -1,8 +1,9 @@
-use super::{ConfigRoots, authorized, data_dir, registry_lock, run_blocking};
+use super::{ConfigRoots, authorized, data_dir, library_state_dir, registry_lock, run_blocking};
 use crate::watcher::WatchState;
+use agents_manager_core::backups;
 use agents_manager_core::domain::{
-    ConfigDocument, SaveConfigRequest, SaveConfigResult, StructuredPreviewResult,
-    StructuredSaveRequest,
+    ConfigBackup, ConfigBackupPreview, ConfigDocument, SaveConfigRequest, SaveConfigResult,
+    StructuredPreviewResult, StructuredSaveRequest,
 };
 use agents_manager_core::error::CoreError;
 use std::path::{Path, PathBuf};
@@ -99,6 +100,55 @@ fn save_structured_with(
 ) -> Result<SaveConfigResult, CoreError> {
     let entry = roots.authorize(Path::new(&request.path))?;
     agents_manager_core::structured::save_structured(entry, request, backups_dir, draft_content)
+}
+
+/// Config saves and library syncs keep separate backup directories.
+fn backup_dirs() -> Result<[PathBuf; 2], CoreError> {
+    Ok([
+        data_dir()?.join("backups"),
+        library_state_dir()?.join("backups"),
+    ])
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_config_backups(path: String) -> Result<Vec<ConfigBackup>, CoreError> {
+    run_blocking(move || {
+        let _guard = registry_lock()?;
+        ConfigRoots::current()?.authorize(Path::new(&path))?;
+        Ok(backups::list(&backup_dirs()?, &path))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn read_config_backup(
+    path: String,
+    id: String,
+) -> Result<ConfigBackupPreview, CoreError> {
+    run_blocking(move || {
+        let _guard = registry_lock()?;
+        ConfigRoots::current()?.authorize(Path::new(&path))?;
+        backups::read(&backup_dirs()?, &path, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn restore_config_backup(
+    path: String,
+    id: String,
+    expected_sha256: String,
+) -> Result<SaveConfigResult, CoreError> {
+    run_blocking(move || {
+        let _guard = registry_lock()?;
+        ConfigRoots::current()?.authorize(Path::new(&path))?;
+        let dirs = backup_dirs()?;
+        backups::restore(&dirs, &dirs[0], &path, &id, &expected_sha256)
+    })
+    .await
 }
 
 /// Watches a file (see `WatchState`): each path gets its own watcher,

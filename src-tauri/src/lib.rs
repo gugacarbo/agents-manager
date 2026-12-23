@@ -19,7 +19,6 @@ mod preferences_state;
 mod quota_freshness;
 #[cfg(unix)]
 mod quota_sync;
-mod remote_state;
 #[cfg(unix)]
 mod secret_store;
 #[cfg(unix)]
@@ -103,6 +102,9 @@ macro_rules! build_specta {
                 commands::list_agent_configs,
                 commands::read_config_file,
                 commands::save_config_file,
+                commands::list_config_backups,
+                commands::read_config_backup,
+                commands::restore_config_backup,
                 commands::watch_config_file,
                 watcher::unwatch_config_file,
                 commands::list_projects,
@@ -129,17 +131,15 @@ macro_rules! build_specta {
                 commands::remove_ssh_environment,
                 commands::test_ssh_connection,
                 commands::inspect_ssh_environment,
-                commands::remote::list_remote_config_files,
-                commands::remote::open_remote_config,
-                commands::remote::review_remote_config,
-                commands::remote::save_remote_config,
-                commands::remote::verify_remote_config,
                 commands::get_app_preferences,
                 commands::get_system_metrics,
                 commands::get_system_metrics_history,
                 commands::get_system_monitor_storage_info,
                 commands::set_system_monitor_retention,
                 commands::clear_system_monitor_history,
+                commands::get_system_monitor_enabled,
+                commands::set_system_monitor_enabled,
+                commands::migrate_system_monitor_enabled,
                 commands::set_app_preferences::<$runtime>,
                 commands::open_main_window::<$runtime>,
                 commands::hide_tray_menu::<$runtime>,
@@ -200,11 +200,14 @@ fn configure_app<R: tauri::Runtime>(
             .unwrap_or_else(|_| system_monitor::SystemMonitorStorage::open_default())
     });
     let recorder_storage = std::sync::Arc::clone(&monitor_storage);
+    let recorder_control = std::sync::Arc::new(system_monitor::recorder::RecorderControl::new(
+        system_monitor::switch::initial_enabled(&monitor_storage),
+    ));
     app.manage(watcher::WatchState::default())
         .manage(sync_preview::PreviewState::default())
         .manage(monitor_state)
         .manage(monitor_storage)
-        .manage(remote_state::RemoteState::default())
+        .manage(std::sync::Arc::clone(&recorder_control))
         .manage(preferences_state::PreferencesState::new(
             commands::load_initial_preferences().unwrap_or_else(|err| {
                 eprintln!("preferences could not be loaded at startup: {err}");
@@ -242,7 +245,10 @@ fn configure_app<R: tauri::Runtime>(
                 tray::setup_tray(app)?;
                 #[cfg(unix)]
                 quota_sync::spawn(app.handle().clone());
-                system_monitor::recorder::spawn(std::sync::Arc::clone(&recorder_storage));
+                system_monitor::recorder::spawn(
+                    std::sync::Arc::clone(&recorder_storage),
+                    recorder_control,
+                );
                 // Autostart is accessory: a failure (unwritable autostart dir,
                 // full disk) must not abort app startup.
                 if let Err(err) = commands::sync_autostart_with_preferences(app.handle()) {

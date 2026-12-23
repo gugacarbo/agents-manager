@@ -27,6 +27,9 @@ vi.mock("@/lib/ipc/system-monitor", () => ({
 	getSystemMonitorStorageInfo: vi.fn(),
 	setSystemMonitorRetention: vi.fn(),
 	clearSystemMonitorHistory: vi.fn(),
+	getSystemMonitorEnabled: vi.fn(async () => true),
+	saveSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
+	migrateSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
 }));
 
 const BASE_POINT: SystemMetricsHistoryPoint = {
@@ -64,6 +67,7 @@ const DEFAULT_STORAGE: SystemMonitorStorageInfo = {
 	dbSizeBytes: 65_536,
 	retentionDays: 7,
 	oldestTimestampMs: BASE_POINT.timestampMs,
+	persistent: true,
 };
 
 function renderPage(
@@ -98,6 +102,7 @@ function renderPage(
 			dbSizeBytes: 4096,
 			retentionDays: 7,
 			oldestTimestampMs: null,
+			persistent: true,
 		}));
 
 	const queryClient = new QueryClient({
@@ -294,6 +299,7 @@ describe("SystemMonitorPage", () => {
 				dbSizeBytes: 4096,
 				retentionDays: 7,
 				oldestTimestampMs: null,
+				persistent: true,
 			})
 			.mockRejectedValueOnce(new Error("Disk write failed"));
 

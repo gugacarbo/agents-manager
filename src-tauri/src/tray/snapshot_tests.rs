@@ -75,6 +75,8 @@ fn make_state(
         last_switch_at: None,
         desktop_running: false,
         persist_failed: false,
+        relaunch_failed: false,
+        sync_issues: vec![],
     }
 }
 

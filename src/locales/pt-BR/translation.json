@@ -348,6 +348,22 @@
 			"problems": {
 				"signedOut": "Sessão encerrada. Adicione esta conta novamente.",
 				"quotaTokenExpired": "O token salvo expirou e a cota não pôde ser lida. Abra o Claude Desktop com esta conta para renová-lo."
+			},
+			"notice": {
+				"addTitle": "Login preparado, com avisos",
+				"switchTitle": "Conta trocada, com avisos",
+				"importTitle": "A importação de chats ficou incompleta",
+				"relaunchFailed": "Não foi possível reabrir o Claude Desktop. Abra-o manualmente.",
+				"persistFailed": "O app não conseguiu salvar o próprio estado; o que ele mostra pode estar desatualizado.",
+				"issue": {
+					"chats": "Chat não sincronizado: {{path}}",
+					"projects": "Projetos não sincronizados: {{path}}",
+					"archivedIndex": "Lista de chats arquivados não atualizada: {{path}}",
+					"sshChats": "Chats SSH não importados: {{path}}",
+					"sshHost": "Host SSH não respondeu; os chats já conhecidos foram mantidos: {{path}}",
+					"chatCleanup": "Chat substituído não movido: {{path}}",
+					"desktopOpen": "Nada foi sincronizado porque o Claude Desktop foi reaberto: {{path}}"
+				}
 			}
 		},
 		"codex": {
@@ -715,6 +731,13 @@
 		"providerremaining": "{{provider}} · restante"
 	},
 	"configs": {
+		"previousversions": "Versões anteriores",
+		"previousversionsdescription": "Versões substituídas por salvamentos anteriores. Ao restaurar uma, a versão atual passa a constar nesta lista.",
+		"nopreviousversions": "Ainda não há versões anteriores.",
+		"restoreversion": "Restaurar esta versão",
+		"confirmrestore": "Confirmar restauração",
+		"confirmrestorehint": "O arquivo atual será substituído pela versão selecionada.",
+		"versionrestored": "Versão restaurada",
 		"nestedremovalunsupported": "Chaves aninhadas não podem ser removidas aqui. Remova-as no modo Raw: {{items}}",
 		"couldnotopenconfiguration": "Não foi possível abrir a configuração",
 		"nofilesfound": "Nenhum arquivo encontrado.",
@@ -749,28 +772,12 @@
 		"allservers": "Todos os servidores",
 		"libraryitemname": "Nome do item da biblioteca",
 		"confirmpromotion": "Confirmar promoção",
-		"openclaudecodeconfigurations": "Abrir configurações do Claude Code",
-		"opencodexconfigurations": "Abrir configurações do Codex",
-		"projectsettingsinthisshared": "Configurações de projeto neste arquivo compartilhado não podem ser alteradas remotamente.",
-		"reviewremotediff": "Revisar diff remoto",
-		"remoteglobalconfigurations": "Configurações globais remotas",
-		"loadingremotefiles": "Carregando arquivos remotos…",
-		"nosupportedfilesfound": "Nenhum arquivo suportado encontrado.",
-		"theremotefilechangedreload": "O arquivo remoto mudou. Recarregue a versão atual; seu rascunho será preservado.",
-		"reloadfromremote": "Recarregar do remoto",
-		"savefailedreloadthecurrent": "Falha ao salvar. Recarregue a versão remota atual antes de revisar de novo; seu rascunho será preservado.",
-		"thesaveresultisunconfirmed": "O resultado do salvamento não foi confirmado. Verifique o conteúdo remoto atual antes de prosseguir; nenhuma nova tentativa foi feita.",
-		"verifyremotecontent": "Verificar conteúdo remoto",
-		"theremotedestinationchangedopen": "O destino remoto mudou. Abra o arquivo de novo antes de editar.",
-		"remotesavereview": "Revisão de salvamento remoto",
-		"confirmremotesave": "Confirmar salvamento remoto",
 		"valuesusejsonsyntaxexisting": "Valores usam sintaxe JSON. Chaves existentes e objetos aninhados são preservados.",
 		"newsettingkey": "Nova chave de configuração",
 		"addsetting": "Adicionar configuração",
 		"considerenvvarreference": "Considere uma referência de variável de ambiente como {{example}} em vez de um valor literal.",
 		"literalsecretsconfirmpromote": "Este arquivo contém segredos literais. Considere usar {{example}} Confirmo que quero armazená-los na biblioteca.",
 		"invalidformat": "Inválido {{format}}: {{message}}",
-		"remoteconfigurationeditor": "Editor de configuração remota",
 		"save": "Salvar",
 		"saved": "Salvo",
 		"confirmoverwrite": "Confirmar sobrescrita",
@@ -813,11 +820,7 @@
 		"structuredjsonnote": "Nota: salvamentos JSON estruturados preservam chaves desconhecidas, ordem das chaves e indentação detectada.",
 		"previewchanges": "Pré-visualizar alterações",
 		"switchtoraw": "Alternar para Raw",
-		"jsonrootnotobject": "A raiz do JSON deve ser um objeto.",
-		"remotesaveconfirmed": "Gravação remota confirmada. Reabra o arquivo para editar novamente.",
-		"remotematchesdraft": "O conteúdo remoto atual é igual ao rascunho. O resultado da gravação anterior não foi confirmado.",
-		"remotedifferssdraft": "O conteúdo remoto atual é diferente do rascunho. Revise novamente antes de gravar.",
-		"remoteloadedpreserved": "Versão remota atual carregada; seu rascunho foi preservado."
+		"jsonrootnotobject": "A raiz do JSON deve ser um objeto."
 	},
 	"diff": {
 		"changesfromoriginal": "Alterações em relação ao original",
@@ -1017,6 +1020,7 @@
 		"targetstatusunlinked": "Desvinculado",
 		"deleteconfirmationdescription": "Excluir este item afeta estes destinos vinculados. Cópias nativas são preservadas.",
 		"deleteconfirmationdescriptionwithtargets": "Excluir este item afeta estes destinos vinculados. Cópias nativas são preservadas. Destinos vinculados: {{targets}}.",
+		"deleteconfirmationdescriptionrule": "Este item será removido da biblioteca, e o bloco dele será removido de: {{targets}}. O restante de cada arquivo é mantido.",
 		"targetsummaryentry": "{{path}} · {{status}}",
 		"syncresultapplied": "{{path}}: Aplicado ({{strategy}})",
 		"syncresultfailed": "{{path}}: Falha: {{error}}",
@@ -1192,9 +1196,9 @@
 		"core": {
 			"ExternalConflict": "O arquivo foi alterado externamente.",
 			"SecretConfirmationRequired": "É preciso confirmar o segredo literal.",
-			"ProtectedField": "As configurações de projeto neste arquivo compartilhado não podem ser alteradas remotamente.",
 			"RemoteDestinationChanged": "O destino autenticado mudou. Abra o arquivo novamente.",
-			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota."
+			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota.",
+			"RuleContentHasMarker": "A regra contém um marcador de bloco do agents-manager. Remova essa linha."
 		},
 		"switcher": {
 			"storageUnavailable": "O armazenamento local de contas está indisponível. Verifique o acesso ao diretório de dados do app.",
@@ -1218,6 +1222,7 @@
 			"io": "Erro de E/S: {{detail}}",
 			"serialization": "Erro de serialização: {{detail}}",
 			"invalidpath": "Caminho inválido: {{detail}}",
+			"rulemarkers": "Marcadores de bloco de regra inválidos em {{path}}, linha {{line}}. Corrija ou apague as linhas de marcador; o arquivo não foi alterado.",
 			"notfound": "Não encontrado: {{detail}}",
 			"permissiondenied": "Permissão negada: {{detail}}",
 			"pathnotallowed": "Caminho não permitido: {{detail}}",
@@ -1230,6 +1235,16 @@
 		}
 	},
 	"systemMonitor": {
+		"unsaved": {
+			"title": "O histórico não está sendo salvo",
+			"description": "O banco de dados de telemetria não pôde ser aberto ou foi danificado. Este histórico vale só até o app fechar."
+		},
+		"saveError": "Não foi possível salvar a configuração do monitor do sistema. A opção voltou ao valor anterior.",
+		"off": {
+			"title": "O monitor do sistema está desligado",
+			"description": "Nada é registrado enquanto ele estiver desligado. O histórico salvo é mantido.",
+			"turnOn": "Ligar monitor"
+		},
 		"title": "Monitor do sistema",
 		"configure": "Configurar monitor do sistema",
 		"enabled": "Mostrar na barra lateral",

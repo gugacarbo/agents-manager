@@ -91,7 +91,9 @@ OpenSSH não interativo (`ADR-0006`).
 - **Positivas:** Preferências e servidores MCP passam a ser compartilhados nativamente em
   `~/.config/Claude` (tornando `ADR-0010` e `SPEC-0010` obsoletos); contas e cotas são unificadas em
   um único fluxo com leitura não bloqueante; sessões locais, spaces e chats SSH permanecem
-  acessíveis após a troca de conta; rollback automático protege contra falhas parciais de escrita.
+  acessíveis após a troca de conta; o rollback automático protege a troca do login. Sessões, spaces
+  e chats SSH são sincronizados depois, em melhor esforço: uma falha neles é informada e não desfaz
+  a troca (SPEC-0011).
 - **Negativas:** Trocar de conta, iniciar novo login ou importar chats requer reiniciar o Claude
   Desktop; alterações futuras nos formatos internos do Desktop (`config.json`, `Cookies`,
   `claude-code-sessions`, `spaces.json`) ou nos endpoints OAuth exigem atualização dos módulos de

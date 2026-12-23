@@ -9,8 +9,6 @@ pub enum CoreError {
     RemoteDestinationChanged,
     #[error("remote save could not be confirmed")]
     RemoteUnconfirmed,
-    #[error("project data cannot be modified")]
-    ProtectedField,
     #[error("SSH error: {message}")]
     SshError {
         kind: crate::domain::SshErrorKind,
@@ -28,6 +26,11 @@ pub enum CoreError {
     SyntaxError { message: String },
     #[error("file changed externally")]
     ExternalConflict,
+    /// A rules file whose managed block markers cannot be paired.
+    #[error("malformed rule block markers in {path}, line {line}")]
+    MalformedRuleMarkers { path: String, line: u32 },
+    #[error("rule content cannot contain a rule block marker")]
+    RuleContentHasMarker,
     /// Filesystem or I/O operation failure.
     #[error("I/O error: {message}")]
     IoError { message: String },

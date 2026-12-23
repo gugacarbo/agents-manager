@@ -34,9 +34,9 @@ const SSH_ERROR_HINTS: Record<string, string> = localized("sshhints", {
 const CORE_UNIT_MESSAGES = localized<Extract<CoreError, string>>("core", {
 	ExternalConflict: true,
 	SecretConfirmationRequired: true,
-	ProtectedField: true,
 	RemoteDestinationChanged: true,
 	RemoteUnconfirmed: true,
+	RuleContentHasMarker: true,
 });
 
 /**
@@ -219,6 +219,15 @@ export function formatCoreErrorMessage(err: unknown): string | null {
 	if (duplicateRootPath !== null) {
 		return i18n.t("ipc.prefixed.duplicateproject", {
 			detail: duplicateRootPath,
+		});
+	}
+
+	const markersPath = readStringProperty(record.MalformedRuleMarkers, "path");
+	if (markersPath !== null) {
+		const { line } = record.MalformedRuleMarkers as { line?: unknown };
+		return i18n.t("ipc.prefixed.rulemarkers", {
+			path: markersPath,
+			line: String(line),
 		});
 	}
 

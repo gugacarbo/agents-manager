@@ -103,6 +103,21 @@ export type PendingAction =
 	| { kind: "refresh"; accountId: string }
 	| { kind: "remove"; accountId: string };
 
+/** Outcome of a finished action that could not do everything it set out to do. */
+export type ActionNotice = Pick<
+	SwitcherStateView_Serialize,
+	"persistFailed" | "relaunchFailed" | "syncIssues"
+> & { action: "add" | "switch" | "import" };
+
+function noticeFor(
+	action: ActionNotice["action"],
+	{ persistFailed, relaunchFailed, syncIssues }: SwitcherStateView_Serialize,
+): ActionNotice | null {
+	return persistFailed || relaunchFailed || syncIssues.length > 0
+		? { action, persistFailed, relaunchFailed, syncIssues }
+		: null;
+}
+
 interface SwitcherActionContext {
 	dataUpdateCount: number | undefined;
 	previous: SwitcherStateView_Serialize | undefined;
@@ -117,6 +132,8 @@ interface SwitcherActionConfig<TArg> {
 		arg: TArg,
 	) => SwitcherStateView_Serialize;
 	onAfterSuccess?: () => void;
+	/** Names the action in the notice about what it could not finish. */
+	reports?: ActionNotice["action"];
 }
 
 function useSwitcherAction<TArg>(
@@ -124,6 +141,7 @@ function useSwitcherAction<TArg>(
 	busyRef: RefObject<boolean>,
 	setPendingAction: (action: PendingAction | null) => void,
 	setActionError: (message: string | null) => void,
+	setActionNotice: (notice: ActionNotice | null) => void,
 	config: SwitcherActionConfig<TArg>,
 ) {
 	const query = { queryKey: claudeSwitcherQueryKey };
@@ -131,6 +149,7 @@ function useSwitcherAction<TArg>(
 		mutationFn: config.mutationFn,
 		onMutate: async (arg): Promise<SwitcherActionContext> => {
 			setActionError(null);
+			setActionNotice(null);
 			setPendingAction(config.describe(arg));
 			await queryClient.cancelQueries(query);
 			const previous =
@@ -152,6 +171,10 @@ function useSwitcherAction<TArg>(
 		},
 		onSuccess: (nextState, _arg, context) => {
 			setActionError(null);
+			// Kept here: later state reads do not repeat what the action reported.
+			if (config.reports) {
+				setActionNotice(noticeFor(config.reports, nextState));
+			}
 			const current = queryClient.getQueryState(claudeSwitcherQueryKey);
 			if (current?.dataUpdateCount !== context?.dataUpdateCount) {
 				// A read completed while this action was pending. Reconcile with the shared state.
@@ -201,6 +224,8 @@ export function useClaudeAccounts(enabled = true) {
 	);
 	const [actionError, setActionError] = useState<string | null>(null);
 
+	const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+
 	const stateQuery = useClaudeSwitcherState(enabled);
 
 	const runAdd = useSwitcherAction<void>(
@@ -208,10 +233,12 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: () => addClaudeDesktopAccount(),
 			describe: () => ({ kind: "add" }),
 			fallback: i18n.t("accounts.claude.errors.add"),
+			reports: "add",
 			// Add prepares external sign-in in Claude Desktop; mark stale so returning focus reloads it.
 			onAfterSuccess: () => {
 				void queryClient.invalidateQueries({
@@ -227,10 +254,12 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: (accountId) => switchClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "switch", accountId }),
 			fallback: i18n.t("accounts.claude.errors.switch"),
+			reports: "switch",
 			optimisticUpdate: (prev, accountId) => ({
 				...prev,
 				activeAccountId: accountId,
@@ -247,6 +276,7 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: (accountId) => refreshClaudeDesktopQuotas(accountId, true),
 			describe: (accountId) =>
@@ -262,10 +292,12 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: () => importClaudeDesktopChats(),
 			describe: () => ({ kind: "import-chats" }),
 			fallback: i18n.t("accounts.claude.errors.importChats"),
+			reports: "import",
 		},
 	);
 
@@ -274,6 +306,7 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: (enabled) => setClaudeSshImport(enabled),
 			describe: () => ({ kind: "ssh-import" }),
@@ -290,6 +323,7 @@ export function useClaudeAccounts(enabled = true) {
 		busyRef,
 		setPendingAction,
 		setActionError,
+		setActionNotice,
 		{
 			mutationFn: (accountId) => removeClaudeDesktopAccount(accountId),
 			describe: (accountId) => ({ kind: "remove", accountId }),
@@ -331,6 +365,7 @@ export function useClaudeAccounts(enabled = true) {
 		isRefetching: stateQuery.isFetching && !stateQuery.isPending,
 		isError: stateQuery.isError,
 		errorMessage,
+		actionNotice,
 		pendingAction,
 		isBusy:
 			stateQuery.isPending || stateQuery.isFetching || pendingAction !== null,

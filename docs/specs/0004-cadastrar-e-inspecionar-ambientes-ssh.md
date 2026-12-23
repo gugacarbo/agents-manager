@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-11-27
 builds-on: [ADR-0006, ADR-0017]
-implemented-by: []
+# prettier-ignore
+implemented-by: [crates/remote/src/ssh.rs, crates/remote/src/ssh_aliases.rs, src-tauri/src/commands/ssh.rs, src/features/environments/ConnectionForm.tsx, src/features/environments/RemoteInventoryPanel.tsx, src/features/environments/index.ts]
 ---
 
 # Cadastrar e inspecionar ambientes SSH
@@ -50,7 +51,8 @@ esse inventário com o desktop. Esta entrega é utilizável sem o editor remoto.
 ## Out of scope
 
 Instalar agentes, provisionar hosts, oferecer terminal, gerir credenciais ou editar arquivos
-remotos. Edição: [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md).
+remotos. O editor remoto da [SPEC-0005](0005-editar-configuracoes-globais-de-agentes-via-ssh.md) foi
+removido.
 
 ## Open questions
 
