@@ -165,7 +165,6 @@ export const coreErrorSchema = z.union([
 	z.enum([
 		"RemoteDestinationChanged",
 		"RemoteUnconfirmed",
-		"ProtectedField",
 		"SecretConfirmationRequired",
 		"ExternalConflict",
 	]),

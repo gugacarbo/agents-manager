@@ -1194,7 +1194,6 @@
 		"core": {
 			"ExternalConflict": "O arquivo foi alterado externamente.",
 			"SecretConfirmationRequired": "É preciso confirmar o segredo literal.",
-			"ProtectedField": "As configurações de projeto neste arquivo compartilhado não podem ser alteradas remotamente.",
 			"RemoteDestinationChanged": "O destino autenticado mudou. Abra o arquivo novamente.",
 			"RemoteUnconfirmed": "Não foi possível confirmar a gravação remota."
 		},

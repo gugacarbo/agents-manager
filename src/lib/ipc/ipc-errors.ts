@@ -34,7 +34,6 @@ const SSH_ERROR_HINTS: Record<string, string> = localized("sshhints", {
 const CORE_UNIT_MESSAGES = localized<Extract<CoreError, string>>("core", {
 	ExternalConflict: true,
 	SecretConfirmationRequired: true,
-	ProtectedField: true,
 	RemoteDestinationChanged: true,
 	RemoteUnconfirmed: true,
 });

@@ -1194,7 +1194,6 @@
 		"core": {
 			"ExternalConflict": "File changed externally.",
 			"SecretConfirmationRequired": "Literal secret confirmation required.",
-			"ProtectedField": "Project settings in this shared file cannot be changed remotely.",
 			"RemoteDestinationChanged": "The authenticated destination changed. Open the file again.",
 			"RemoteUnconfirmed": "The remote save could not be confirmed."
 		},
