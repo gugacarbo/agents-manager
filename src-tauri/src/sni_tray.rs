@@ -11,7 +11,7 @@ use std::{
 use zbus::export::futures_core::Stream;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Str, Value};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct ArgbIcon {
     pub width: i32,
     pub height: i32,
@@ -44,10 +44,8 @@ struct TrayData {
 }
 
 enum TrayMsg {
-    Update {
-        icons: Vec<ArgbIcon>,
-        tooltip: String,
-    },
+    /// The shared icon data changed.
+    Refresh,
     DismissNativeAndToggle,
     /// The `StatusNotifierWatcher` name gained (`true`) or lost its owner.
     Watcher(bool),
@@ -293,6 +291,7 @@ impl DbusMenu {
 pub struct SniTrayHandle {
     tx: tauri::async_runtime::Sender<TrayMsg>,
     registered: Arc<AtomicBool>,
+    data: Arc<Mutex<TrayData>>,
 }
 
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
@@ -373,6 +372,7 @@ impl SniTrayHandle {
             tooltip: initial_tooltip,
             status: "Active".to_owned(),
         }));
+        let shared_data = Arc::clone(&data);
 
         tauri::async_runtime::spawn(async move {
             let bus_name = format!(
@@ -416,11 +416,7 @@ impl SniTrayHandle {
 
             while let Some(msg) = rx.recv().await {
                 match msg {
-                    TrayMsg::Update { icons, tooltip } => {
-                        if let Ok(mut guard) = data.lock() {
-                            guard.icons = icons;
-                            guard.tooltip = tooltip;
-                        }
+                    TrayMsg::Refresh => {
                         if let Ok(iface) = conn
                             .object_server()
                             .interface::<_, StatusNotifierItem>("/StatusNotifierItem")
@@ -490,7 +486,11 @@ impl SniTrayHandle {
             let _ = conn.close().await;
         });
 
-        Self { tx, registered }
+        Self {
+            tx,
+            registered,
+            data: shared_data,
+        }
     }
 
     /// Whether a tray host currently shows this item.
@@ -498,13 +498,18 @@ impl SniTrayHandle {
         self.registered.load(Ordering::SeqCst)
     }
 
+    /// Publishes new icons and tooltip, announcing them only when they differ. The data is
+    /// stored here, so a full channel cannot leave the icon stale: a queued message reads it.
     pub fn update(&self, icons: Vec<ArgbIcon>, tooltip: String) {
-        if self
-            .tx
-            .try_send(TrayMsg::Update { icons, tooltip })
-            .is_err()
-        {
-            eprintln!("dropping tray icon update: channel full or closed");
+        if let Ok(mut data) = self.data.lock() {
+            if data.icons == icons && data.tooltip == tooltip {
+                return;
+            }
+            data.icons = icons;
+            data.tooltip = tooltip;
+        }
+        if self.tx.try_send(TrayMsg::Refresh).is_err() {
+            eprintln!("tray icon refresh not queued: channel full or closed");
         }
     }
 
@@ -532,6 +537,31 @@ impl SniTrayHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_keeps_the_latest_icon_and_announces_only_changes() {
+        let (tx, mut rx) = tauri::async_runtime::channel::<TrayMsg>(1);
+        let handle = SniTrayHandle {
+            tx,
+            registered: Arc::default(),
+            data: Arc::new(Mutex::new(TrayData {
+                icons: Vec::new(),
+                tooltip: "a".to_owned(),
+                status: "Active".to_owned(),
+            })),
+        };
+
+        handle.update(Vec::new(), "a".to_owned());
+        assert!(rx.try_recv().is_err(), "unchanged data is not announced");
+
+        handle.update(Vec::new(), "b".to_owned());
+        handle.update(Vec::new(), "c".to_owned());
+        assert!(rx.try_recv().is_ok());
+        assert_eq!(
+            handle.data.lock().map(|d| d.tooltip.clone()).ok(),
+            Some("c".to_owned())
+        );
+    }
 
     #[test]
     fn rgba_to_argb_icon_converts_pixel_order() {

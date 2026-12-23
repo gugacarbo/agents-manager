@@ -395,6 +395,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // Before the AppImage restart below, which ends the process.
+            if matches!(_event, tauri::RunEvent::Exit) {
+                tray::flush_pinned_tray_pos();
+            }
             #[cfg(target_os = "linux")]
             appimage_restart::handle_run_event(_app, &_event);
             #[cfg(target_os = "macos")]
