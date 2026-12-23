@@ -99,6 +99,17 @@ describe("resolve-release.sh", () => {
 		expect(resolve(sha, "v0.2.0").mode).toBe("resume");
 	});
 
+	it("does not resume a draft once a newer release is tagged", () => {
+		const sha = commit("feat: a");
+		commit("chore(release): v0.2.0 [skip ci]");
+		git("tag", "v0.2.0");
+		commit("fix: b");
+		commit("chore(release): v0.10.0 [skip ci]");
+		git("tag", "v0.10.0");
+		fakeBin("gh", "echo true");
+		expect(resolve(sha, "v0.2.0").mode).toBe("none");
+	});
+
 	it("skips a release that is already published", () => {
 		const sha = commit("feat: a");
 		commit("chore(release): v0.2.0 [skip ci]");
@@ -129,6 +140,26 @@ describe("resolve-release.sh", () => {
 		git("tag", "v0.2.0");
 		git("checkout", "-q", "--orphan", "other");
 		expect(resolve(commit("feat: b"), "v0.2.0").status).not.toBe(0);
+	});
+});
+
+describe("newest-release-tag.sh", () => {
+	const newest = (tags: string) =>
+		spawnSync("bash", [path.join(SCRIPTS, "newest-release-tag.sh")], {
+			input: tags,
+			encoding: "utf8",
+		});
+
+	it("compares versions numerically and ignores other tags", () => {
+		expect(
+			newest("v0.9.0\nv0.10.0\nv0.2.0\nv1.0.0-rc.1\nnightly\n").stdout,
+		).toBe("v0.10.0\n");
+	});
+
+	it("prints nothing without release tags", () => {
+		const result = newest("nightly\n");
+		expect(result.status).toBe(0);
+		expect(result.stdout).toBe("");
 	});
 });
 

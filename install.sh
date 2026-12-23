@@ -42,10 +42,12 @@ Environment:
   AGENTS_MANAGER_LOCAL_ASSET
                          Install this local package instead of downloading a release
   AGENTS_MANAGER_REQUIRE_SIGNATURE=1
-                         Abort when the release signature cannot be verified
+                         Abort when the release signature cannot be verified.
+                         With a local package, checks the .sig next to it
 
-Downloads are checked against the release signature when minisign is installed;
-without it the script warns that the package is unverified.
+Downloads are checked against the release signature when minisign is installed,
+including the file name and version it was signed for; without it the script
+warns that the package is unverified.
 EOF
 }
 
@@ -175,10 +177,36 @@ fetch_asset() {
   curl -fL --progress-bar "${source}" -o "${dest}"
 }
 
-# Checks the downloaded asset against the .sig published next to it.
+# Fails unless the (already verified) trusted comment names this file and, when
+# one is expected, this version: a valid signature of another release or package
+# must not pass. Tauri writes "timestamp:N<TAB>file:NAME<TAB>version:X.Y.Z".
+check_signed_metadata() {
+  local comment="$1" name="$2" version="$3"
+  local field signed_file="" signed_version="" fields
+  IFS=$'\t' read -r -a fields <<< "${comment}"
+  for field in ${fields[@]+"${fields[@]}"}; do
+    case "${field}" in
+      file:*) signed_file="${field#file:}" ;;
+      version:*) signed_version="${field#version:}" ;;
+    esac
+  done
+  # macOS archives are signed before the release upload adds the arch to the name.
+  local bare_name="${name}"
+  case "${name}" in
+    *_aarch64.app.tar.gz) bare_name="${name%_aarch64.app.tar.gz}.app.tar.gz" ;;
+    *_x64.app.tar.gz) bare_name="${name%_x64.app.tar.gz}.app.tar.gz" ;;
+  esac
+  [[ -n "${signed_file}" && ("${signed_file}" == "${name}" || "${signed_file}" == "${bare_name}") ]] \
+    || fail "Signature was made for '${signed_file:-unknown file}', not ${name}; not installing."
+  [[ -z "${version}" || "${signed_version}" == "${version}" ]] \
+    || fail "Signature was made for version '${signed_version:-unknown}', not ${version}; not installing."
+}
+
+# Checks the asset against the .sig published (or, for a local package, stored)
+# next to it.
 verify_asset() {
   local source="$1" path="$2"
-  if [[ -n "${LOCAL_ASSET}" ]]; then
+  if [[ -n "${LOCAL_ASSET}" && "${REQUIRE_SIGNATURE}" != 1 ]]; then
     log "Local package: signature not checked."
     return
   fi
@@ -189,11 +217,20 @@ verify_asset() {
     return
   fi
   require_cmd base64
-  curl -fsSL "${source}.sig" -o "${TMP_DIR}/asset.sig" || fail "Could not download the signature ${source}.sig; not installing."
+  if [[ -n "${LOCAL_ASSET}" ]]; then
+    cp "${source}.sig" "${TMP_DIR}/asset.sig" || fail "A signature is required but ${source}.sig is missing; not installing."
+  else
+    curl -fsSL "${source}.sig" -o "${TMP_DIR}/asset.sig" || fail "Could not download the signature ${source}.sig; not installing."
+  fi
   base64 --decode < "${TMP_DIR}/asset.sig" > "${TMP_DIR}/asset.minisig" || fail "Malformed signature file; not installing."
   printf '%s' "${UPDATER_PUBKEY}" | base64 --decode > "${TMP_DIR}/updater.pub"
-  minisign -V -q -p "${TMP_DIR}/updater.pub" -x "${TMP_DIR}/asset.minisig" -m "${path}" \
+  local comment
+  comment="$(minisign -V -Q -p "${TMP_DIR}/updater.pub" -x "${TMP_DIR}/asset.minisig" -m "${path}")" \
     || fail "Signature verification FAILED for ${source}; not installing."
+  # The requested --version wins over what the release metadata claims.
+  local version="${VERSION}"
+  [[ "${version}" != latest ]] || version="${RELEASE_TAG}"
+  check_signed_metadata "${comment}" "${source##*/}" "${version#v}"
   log "Signature verified."
 }
 

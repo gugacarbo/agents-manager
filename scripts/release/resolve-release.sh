@@ -8,6 +8,9 @@
 #   mode=new     bump, tag and publish
 #   mode=resume  the tag for this SHA exists but the release is not published
 #   mode=none    nothing to do (no releasable commits, published, or superseded)
+#
+# A release is only resumed while its tag is the newest one: publishing an old
+# draft would make it "latest" again for the installer and the updater.
 set -euo pipefail
 
 NOTES_FILE="${1:?Usage: resolve-release.sh <notes-file>}"
@@ -54,6 +57,12 @@ if ! grep -qxF "${TAG}" <<< "${covering}" \
   || [[ "$(git rev-parse "refs/tags/${TAG}^")" != "$(git rev-parse "${RELEASE_SHA}")" ]] \
   || [[ "$(git log -1 --format=%s "refs/tags/${TAG}")" != "chore(release): ${TAG} [skip ci]" ]]; then
   emit none "${RELEASE_SHA} is already covered by ${covering//$'\n'/, }"
+  exit 0
+fi
+
+newest="$(git tag --list 'v*' | bash "$(dirname "${BASH_SOURCE[0]}")/newest-release-tag.sh")"
+if [[ "${newest}" != "${TAG}" ]]; then
+  emit none "${TAG} is superseded by ${newest}"
   exit 0
 fi
 
