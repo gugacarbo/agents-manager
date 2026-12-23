@@ -89,7 +89,16 @@ pub async fn list_library_items() -> Result<Vec<LibraryItem>, CoreError> {
                             &eval_content,
                             Some(&entry.aux_files),
                         );
+                        let source = (!entry.incomplete).then(|| {
+                            SourceSnapshot::new(
+                                entry.category,
+                                &entry.rel_path,
+                                &entry.content,
+                                &entry.aux_files,
+                            )
+                        });
                         ExternalLibraryItem {
+                            source,
                             id: entry.id_hint,
                             category: entry.category,
                             agent: entry.agent,
@@ -210,10 +219,14 @@ pub async fn promote_to_library(request: PromoteLibraryRequest) -> Result<Librar
                 )?;
                 let rel_path =
                     write_staged_item(&transport, &env, &remote_path, &staged, &item, true, None)?;
+                let snapshot = SourceSnapshot::read(item.category, &item.source_path);
                 item.source_path = ssh_display_path(&env.name, &rel_path);
                 let _guard = registry_lock()?;
                 item.targets = agents_manager_core::library::list_state_targets_for_ssh(
-                    &state_dir, &item.id, &env.id,
+                    &state_dir,
+                    &item.id,
+                    &env.id,
+                    snapshot.as_ref(),
                 )?;
                 Ok(item)
             }
@@ -246,7 +259,7 @@ pub async fn save_library_item(request: SaveLibraryItemRequest) -> Result<Librar
             } => {
                 let transport = SshTransport::default();
                 let staged = fetch_and_stage_remote(&transport, &env, &remote_path)?;
-                let mut item = agents_manager_core::library::save_item_with_state(
+                let mut item = agents_manager_core::library::save_staged_item_with_state(
                     staged.dir.path(),
                     &state_dir,
                     &request,
@@ -262,10 +275,14 @@ pub async fn save_library_item(request: SaveLibraryItemRequest) -> Result<Librar
                     false,
                     seen.as_deref(),
                 )?;
+                let snapshot = SourceSnapshot::read(item.category, &item.source_path);
                 item.source_path = ssh_display_path(&env.name, &rel_path);
                 let _guard = registry_lock()?;
                 item.targets = agents_manager_core::library::list_state_targets_for_ssh(
-                    &state_dir, &item.id, &env.id,
+                    &state_dir,
+                    &item.id,
+                    &env.id,
+                    snapshot.as_ref(),
                 )?;
                 Ok(item)
             }

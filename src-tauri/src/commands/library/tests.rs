@@ -155,6 +155,7 @@ fn remote_skill_aux_backup_writes_tree_and_rejects_traversal() {
         "/home/u/.claude/skills/demo/SKILL.md",
         Some("# Demo"),
         &aux,
+        &[],
     )
     .unwrap();
     let bucket = Path::new(&bucket);
@@ -177,9 +178,12 @@ fn remote_skill_aux_backup_writes_tree_and_rejects_traversal() {
             "/home/u/.claude/skills/demo/SKILL.md",
             Some("# Demo"),
             &bad,
+            &[],
         )
         .is_err()
     );
+    // The failed one leaves nothing behind to evict a complete backup.
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
 }
 
 #[test]
@@ -189,9 +193,10 @@ fn remote_skill_tree_backups_keep_only_the_ten_newest() {
     let target = "/home/u/.claude/skills/demo/SKILL.md";
     let other = "/home/u/.claude/skills/other/SKILL.md";
     for n in 0..12 {
-        backup_remote_skill_tree(&backups, "env-1", target, Some(&format!("v{n}")), &[]).unwrap();
+        backup_remote_skill_tree(&backups, "env-1", target, Some(&format!("v{n}")), &[], &[])
+            .unwrap();
     }
-    backup_remote_skill_tree(&backups, "env-1", other, Some("other"), &[]).unwrap();
+    backup_remote_skill_tree(&backups, "env-1", other, Some("other"), &[], &[]).unwrap();
     let kept = |prefix: &str| {
         let mut names: Vec<String> = std::fs::read_dir(&backups)
             .unwrap()
@@ -528,6 +533,7 @@ fn failed_remote_skill_backup_evicts_no_older_one() {
             "skills/a/SKILL.md",
             Some("body"),
             &[aux],
+            &[],
         )
     };
     let oldest = backup("ok").unwrap();

@@ -251,26 +251,20 @@ pub async fn import_to_library(
                                 state_dir,
                             } => {
                                 let _guard = registry_lock()?;
-                                let mut res =
-                                    agents_manager_core::library::import_single_item_with_state(
-                                        source_dir,
-                                        state_dir,
-                                        &effective_selection,
-                                        &source.content,
-                                        source.aux_files.as_deref(),
-                                        source.local_skill_source_dir.as_deref(),
-                                    );
-                                if let Some(item) = &res.item
-                                    && let Err(err) = mark_item_executables(
-                                        item,
-                                        source_dir,
-                                        &source.executables,
-                                    )
-                                {
-                                    res.status = LibraryImportItemStatus::Failed;
-                                    res.error = Some(err);
-                                }
-                                res
+                                import_single_item_with_options(
+                                    source_dir,
+                                    state_dir,
+                                    &effective_selection,
+                                    &source.content,
+                                    source.aux_files.as_deref(),
+                                    source.local_skill_source_dir.as_deref(),
+                                    &ImportOptions {
+                                        back_up: true,
+                                        prepare_skill: Some(&|dir| {
+                                            mark_executable(dir, &source.executables)
+                                        }),
+                                    },
+                                )
                             }
                             ActiveLibrarySource::Ssh {
                                 env,
@@ -281,30 +275,35 @@ pub async fn import_to_library(
                                     .as_ref()
                                     .ok_or_else(|| io_err("missing staged remote library"))?;
                                 let staged_dir = staged.dir.path();
-                                let mut res =
-                                    agents_manager_core::library::import_single_item_with_state(
-                                        staged_dir,
-                                        state_dir,
-                                        &effective_selection,
-                                        &source.content,
-                                        source.aux_files.as_deref(),
-                                        source.local_skill_source_dir.as_deref(),
-                                    );
+                                let mut res = import_single_item_with_options(
+                                    staged_dir,
+                                    state_dir,
+                                    &effective_selection,
+                                    &source.content,
+                                    source.aux_files.as_deref(),
+                                    source.local_skill_source_dir.as_deref(),
+                                    &ImportOptions {
+                                        back_up: false,
+                                        prepare_skill: Some(&|dir| {
+                                            mark_executable(dir, &source.executables)
+                                        }),
+                                    },
+                                );
                                 if let Some(mut item) = res.item.take() {
                                     let write_res = (|| -> Result<LibraryItem, CoreError> {
-                                        mark_item_executables(
-                                            &item,
-                                            staged_dir,
-                                            &source.executables,
-                                        )?;
                                         let rel_path = write_staged_item(
                                             &transport, env, remote_path, staged, &item, true,
                                             None,
                                         )?;
+                                        let snapshot =
+                                            SourceSnapshot::read(item.category, &item.source_path);
                                         item.source_path = ssh_display_path(&env.name, &rel_path);
                                         let _guard = registry_lock()?;
                                         item.targets = agents_manager_core::library::list_state_targets_for_ssh(
-                                            state_dir, &item.id, &env.id,
+                                            state_dir,
+                                            &item.id,
+                                            &env.id,
+                                            snapshot.as_ref(),
                                         )?;
                                         Ok(item)
                                     })();

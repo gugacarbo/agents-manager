@@ -48,6 +48,28 @@ pub(super) fn write_aux_files(
     Ok(())
 }
 
+/// Finishes a staged skill tree; see `ImportOptions::prepare_skill`.
+pub type PrepareSkill<'a> = dyn Fn(&Path) -> Result<(), CoreError> + 'a;
+
+/// How an import treats the library it writes into.
+pub struct ImportOptions<'a> {
+    /// `false` for a throwaway copy of an SSH library, whose caller backs up
+    /// the remote item it replaces.
+    pub back_up: bool,
+    /// Finishes a skill tree before it takes the item's place, so that a
+    /// failure leaves the library as it was.
+    pub prepare_skill: Option<&'a PrepareSkill<'a>>,
+}
+
+impl Default for ImportOptions<'_> {
+    fn default() -> Self {
+        Self {
+            back_up: true,
+            prepare_skill: None,
+        }
+    }
+}
+
 pub(super) fn import_single_item_inner(
     source_dir: &Path,
     state_dir: &Path,
@@ -55,6 +77,7 @@ pub(super) fn import_single_item_inner(
     content: &str,
     skill_aux_files: Option<&[ImportSkillFile]>,
     local_skill_source_dir: Option<&Path>,
+    options: &ImportOptions<'_>,
 ) -> Result<(LibraryImportItemStatus, Option<LibraryItem>), CoreError> {
     let _locks = acquire_library_locks(Some(source_dir), state_dir)?;
     if selection.conflict_action == ImportConflictAction::Skip {
@@ -187,13 +210,16 @@ pub(super) fn import_single_item_inner(
             } else {
                 fs::create_dir_all(&staging_path).map_err(CoreError::from)
             }?;
-            atomic(&staging_path.join("SKILL.md"), content.as_bytes())
+            atomic(&staging_path.join("SKILL.md"), content.as_bytes())?;
+            options
+                .prepare_skill
+                .map_or(Ok(()), |prepare| prepare(&staging_path))
         })();
         if let Err(err) = aux_result {
             let _ = fs::remove_dir_all(&staging_path);
             return Err(err);
         }
-        if status == LibraryImportItemStatus::Overwritten {
+        if options.back_up && status == LibraryImportItemStatus::Overwritten {
             // Snapshot the previous skill tree before the staged swap
             // discards it; a failed backup aborts this import item.
             if let Err(err) = backup_skill_tree(&state_dir.join("backups"), target_dir).map(|_| ())
@@ -206,11 +232,10 @@ pub(super) fn import_single_item_inner(
             let _ = fs::remove_dir_all(&staging_path);
             return Err(err);
         }
-        let _ = status;
     }
 
     if selection.category != ConfigCategory::Skills {
-        if status == LibraryImportItemStatus::Overwritten {
+        if options.back_up && status == LibraryImportItemStatus::Overwritten {
             backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
         }
         let disk =
@@ -220,7 +245,7 @@ pub(super) fn import_single_item_inner(
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());
     write_json(&source_dir.join("index.json"), &index)?;
-    let lib_item = item(source_dir, &meta, &links(state_dir)?)?;
+    let lib_item = item(source_dir, &meta, &links(state_dir)?, &FileCache::default())?;
     Ok((status, Some(lib_item)))
 }
 
@@ -232,6 +257,26 @@ pub fn import_single_item_with_state(
     skill_aux_files: Option<&[ImportSkillFile]>,
     local_skill_source_dir: Option<&Path>,
 ) -> LibraryImportItemResult {
+    import_single_item_with_options(
+        source_dir,
+        state_dir,
+        selection,
+        content,
+        skill_aux_files,
+        local_skill_source_dir,
+        &ImportOptions::default(),
+    )
+}
+
+pub fn import_single_item_with_options(
+    source_dir: &Path,
+    state_dir: &Path,
+    selection: &LibraryImportSelection,
+    content: &str,
+    skill_aux_files: Option<&[ImportSkillFile]>,
+    local_skill_source_dir: Option<&Path>,
+    options: &ImportOptions<'_>,
+) -> LibraryImportItemResult {
     match import_single_item_inner(
         source_dir,
         state_dir,
@@ -239,6 +284,7 @@ pub fn import_single_item_with_state(
         content,
         skill_aux_files,
         local_skill_source_dir,
+        options,
     ) {
         Ok((status, item)) => LibraryImportItemResult {
             candidate_id: selection.candidate_id.clone(),

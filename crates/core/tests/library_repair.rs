@@ -197,6 +197,7 @@ fn copy_target(path: &Path) -> ResolvedSyncTarget {
 
 fn external_rule(id: &str) -> [library::ExternalLibraryItem; 1] {
     [library::ExternalLibraryItem {
+        source: None,
         id: id.into(),
         category: ConfigCategory::Rules,
         agent: None,

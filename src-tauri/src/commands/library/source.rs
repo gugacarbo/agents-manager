@@ -177,8 +177,7 @@ pub(super) fn fetch_and_stage_remote(
     Ok(Staged { dir, entries })
 }
 
-/// Every registered SSH environment: the import can reach each one over SSH,
-/// with or without an open remote-editor session.
+/// Every registered SSH environment: the import connects to each one over SSH.
 pub(super) fn configured_ssh_environments(
     registry: &Path,
 ) -> Result<Vec<SshEnvironment>, CoreError> {

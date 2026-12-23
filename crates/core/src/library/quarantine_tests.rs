@@ -74,3 +74,34 @@ fn two_library_state_lock_handles_contend_until_the_holder_releases() {
     );
     contender.join().unwrap();
 }
+
+#[test]
+fn quarantine_waits_for_the_writer_holding_the_state_lock() {
+    let tmp = tempdir().unwrap();
+    let state = tmp.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("sync-state.json"), b"{not valid json").unwrap();
+    let holder = acquire_library_locks(None, &state).unwrap();
+    let reader_state = state.clone();
+    let (tx, rx) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let _ = tx.send(links(&reader_state).unwrap().len());
+    });
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+    // The writer replaces the corrupt file before releasing: it must survive.
+    fs::write(state.join("sync-state.json"), b"[]").unwrap();
+    drop(holder);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 0);
+    reader.join().unwrap();
+    assert_eq!(fs::read(state.join("sync-state.json")).unwrap(), b"[]");
+}
+
+#[test]
+fn a_lock_holder_can_quarantine_without_waiting_for_itself() {
+    let tmp = tempdir().unwrap();
+    let state = tmp.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("sync-state.json"), b"{not valid json").unwrap();
+    let _locks = acquire_library_locks(None, &state).unwrap();
+    assert!(links(&state).unwrap().is_empty());
+}

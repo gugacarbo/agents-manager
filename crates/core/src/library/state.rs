@@ -1,5 +1,6 @@
 //! Sync state on disk, its locks and the views that list linked targets.
 use super::*;
+use std::cell::RefCell;
 
 /// Moves a corrupt state file aside so the library keeps working. Returns
 /// `None` when the file changed since the failed read (the caller retries).
@@ -11,6 +12,9 @@ pub(super) fn quarantine_corrupt_json(
     failed_bytes: &[u8],
 ) -> Result<Option<PathBuf>, CoreError> {
     let path = dir.join(file_name);
+    // Writers hold this lock while they replace the file, so under it the
+    // bytes compared below are still the ones renamed.
+    let _lock = lock_unless_held(&path)?;
     match fs::read(&path) {
         Ok(current) if current.as_slice() != failed_bytes => {
             eprintln!(
@@ -72,7 +76,35 @@ pub(super) fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
 /// updates; when source and state share a directory the index lock
 /// and the state lock are distinct files but guard distinct files.
 pub(super) struct LibraryStateLocks {
-    pub(super) _guards: Vec<crate::projects::RegistryGuard>,
+    pub(super) _guards: Vec<FileLock>,
+}
+
+thread_local! {
+    /// State files this thread already locked: the lock is not reentrant.
+    static HELD: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(super) struct FileLock {
+    path: PathBuf,
+    _guard: crate::projects::RegistryGuard,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        HELD.with_borrow_mut(|held| held.retain(|p| p != &self.path));
+    }
+}
+
+fn lock_unless_held(path: &Path) -> Result<Option<FileLock>, CoreError> {
+    if HELD.with_borrow(|held| held.iter().any(|p| p == path)) {
+        return Ok(None);
+    }
+    let guard = crate::projects::acquire_file_lock(path)?;
+    HELD.with_borrow_mut(|held| held.push(path.to_path_buf()));
+    Ok(Some(FileLock {
+        path: path.to_path_buf(),
+        _guard: guard,
+    }))
 }
 
 pub(super) fn acquire_library_locks(
@@ -84,43 +116,50 @@ pub(super) fn acquire_library_locks(
         let index_file = source_dir.join("index.json");
         let state_file = state_dir.join("sync-state.json");
         if index_file != state_file {
-            guards.push(crate::projects::acquire_file_lock(&index_file)?);
+            guards.extend(lock_unless_held(&index_file)?);
         }
     }
-    guards.push(crate::projects::acquire_file_lock(
-        &state_dir.join("sync-state.json"),
-    )?);
+    guards.extend(lock_unless_held(&state_dir.join("sync-state.json"))?);
     Ok(LibraryStateLocks { _guards: guards })
 }
-pub(super) fn link_to_sync_target(l: &Link) -> SyncTarget {
+/// `source` is the content of an item this machine cannot read from disk
+/// (an SSH library); `None` reads it from the recorded path.
+pub(super) fn link_to_sync_target(
+    l: &Link,
+    source: Option<&SourceSnapshot>,
+    files: &FileCache,
+) -> SyncTarget {
     SyncTarget {
         agent: l.agent,
         scope: l.scope,
         project_id: l.project_id.clone(),
         ssh_env_id: l.ssh_env_id.clone(),
         path: l.target_path.clone(),
-        status: status(l),
+        status: status(l, source, files),
         strategy: Some(l.strategy),
     }
 }
 pub fn list_state_targets(state_dir: &Path, item_id: &str) -> Result<Vec<SyncTarget>, CoreError> {
     let all = links(state_dir)?;
+    let files = FileCache::default();
     Ok(all
         .iter()
         .filter(|l| l.item_id == item_id)
-        .map(link_to_sync_target)
+        .map(|l| link_to_sync_target(l, None, &files))
         .collect())
 }
 pub fn list_state_targets_for_ssh(
     state_dir: &Path,
     item_id: &str,
     source_id: &str,
+    source: Option<&SourceSnapshot>,
 ) -> Result<Vec<SyncTarget>, CoreError> {
     let all = links(state_dir)?;
+    let files = FileCache::default();
     Ok(all
         .iter()
         .filter(|l| l.item_id == item_id && l.belongs_to(source_id))
-        .map(link_to_sync_target)
+        .map(|l| link_to_sync_target(l, source, &files))
         .collect())
 }
 pub fn list_items_from_external(
@@ -128,6 +167,7 @@ pub fn list_items_from_external(
     state_dir: &Path,
 ) -> Result<Vec<LibraryItem>, CoreError> {
     let all = links(state_dir)?;
+    let files = FileCache::default();
     Ok(entries
         .iter()
         .map(|entry| LibraryItem {
@@ -140,7 +180,7 @@ pub fn list_items_from_external(
             targets: all
                 .iter()
                 .filter(|l| l.item_id == entry.id && l.source_id != LOCAL_SOURCE_ID)
-                .map(link_to_sync_target)
+                .map(|l| link_to_sync_target(l, entry.source.as_ref(), &files))
                 .collect(),
             source_missing: false,
         })
@@ -152,6 +192,7 @@ pub fn list_items_from_external_scoped(
     source_id: &str,
 ) -> Result<Vec<LibraryItem>, CoreError> {
     let all = links(state_dir)?;
+    let files = FileCache::default();
     Ok(entries
         .iter()
         .map(|entry| LibraryItem {
@@ -164,7 +205,7 @@ pub fn list_items_from_external_scoped(
             targets: all
                 .iter()
                 .filter(|l| l.item_id == entry.id && l.belongs_to(source_id))
-                .map(link_to_sync_target)
+                .map(|l| link_to_sync_target(l, entry.source.as_ref(), &files))
                 .collect(),
             source_missing: false,
         })

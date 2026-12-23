@@ -71,23 +71,6 @@ pub(super) fn skill_executables(item: &LibraryItem) -> Result<Vec<String>, CoreE
     executable_files(item_dir(item)?)
 }
 
-/// Restores the bits an SSH import cannot carry in the file bytes. `item`
-/// must live under `library_dir`.
-pub(super) fn mark_item_executables(
-    item: &LibraryItem,
-    library_dir: &Path,
-    executables: &[String],
-) -> Result<(), CoreError> {
-    if executables.is_empty() {
-        return Ok(());
-    }
-    let dir = item_dir(item)?;
-    if !dir.starts_with(library_dir) {
-        return Err(io_err("skill directory is outside the library"));
-    }
-    mark_executable(dir, executables)
-}
-
 /// Refuses to sync or delete a skill the listing did not read whole: the files
 /// left out would be removed without ever having been copied.
 pub(super) fn require_complete(
@@ -195,6 +178,12 @@ pub(super) fn write_staged_item(
         Vec::new()
     };
     if let Some(previous) = previous {
+        // Both refusals come before the backup, whose rotation would otherwise
+        // drop a complete one in favor of a write that never happens.
+        require_complete(std::slice::from_ref(previous), &previous.id_hint)?;
+        if seen.is_some_and(|seen| seen != content_sha256(previous.content.as_bytes())) {
+            return Err(CoreError::ExternalConflict);
+        }
         backup_remote_entry(&super::data_dir()?.join("backups"), &env.id, previous)?;
     }
     let expected = seen
@@ -237,11 +226,9 @@ pub(super) fn remote_skill_tree_backup(
         target_path,
         previous_content,
         aux_files,
+        executables,
     )
-    .and_then(|path| {
-        mark_executable(Path::new(&path), executables)?;
-        Ok(Some(path))
-    })
+    .map(Some)
 }
 
 pub(super) fn remote_backup_bucket_hash(env_id: &str, target_path: &str) -> String {
@@ -337,6 +324,7 @@ pub(super) fn backup_remote_skill_tree(
     target_path: &str,
     skill_md: Option<&str>,
     aux_files: &[ImportSkillFile],
+    executables: &[String],
 ) -> Result<String, CoreError> {
     create_backups_dir(backups_dir)?;
     let nanos = std::time::SystemTime::now()
@@ -345,9 +333,12 @@ pub(super) fn backup_remote_skill_tree(
         .as_nanos();
     let target_hash = remote_backup_bucket_hash(env_id, target_path);
     let bucket = backups_dir.join(format!("ssh-sync-{target_hash}-{nanos:039}-skill"));
-    std::fs::create_dir_all(&bucket)?;
+    // Built under a name the rotation ignores and removed if anything fails.
+    let staging = tempfile::Builder::new()
+        .prefix(".backup-stage-")
+        .tempdir_in(backups_dir)?;
     if let Some(content) = skill_md {
-        std::fs::write(bucket.join("SKILL.md"), content)?;
+        std::fs::write(staging.path().join("SKILL.md"), content)?;
     }
     for aux in aux_files {
         let rel = Path::new(&aux.relative_path);
@@ -362,12 +353,14 @@ pub(super) fn backup_remote_skill_tree(
                 path: aux.relative_path.clone(),
             });
         }
-        let dest = bucket.join(rel);
+        let dest = staging.path().join(rel);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&dest, &aux.bytes)?;
     }
+    mark_executable(staging.path(), executables)?;
+    std::fs::rename(staging.path(), &bucket)?;
     // Only a complete backup may evict an older one.
     prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     Ok(bucket.to_string_lossy().into_owned())
@@ -377,6 +370,7 @@ pub(super) fn backup_remote_skill_tree(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -390,7 +384,67 @@ mod tests {
         let old = dir.path().join("skill");
         std::fs::create_dir(&old).unwrap();
         std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
-        backup_remote_skill_tree(&old, "env", "/t", Some("x"), &[]).unwrap();
+        backup_remote_skill_tree(&old, "env", "/t", Some("x"), &[], &[]).unwrap();
         assert_eq!(mode(&old), 0o700);
+    }
+    #[test]
+    fn an_incomplete_or_outdated_remote_item_is_refused_before_any_backup() {
+        use agents_manager_core::domain::SshConnection;
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("skills/big/SKILL.md");
+        std::fs::create_dir_all(main.parent().unwrap()).unwrap();
+        std::fs::write(&main, "new").unwrap();
+        let item = LibraryItem {
+            id: "skills--big".into(),
+            category: ConfigCategory::Skills,
+            agent: None,
+            name: "big".into(),
+            source_path: main.display().to_string(),
+            has_literal_secrets: false,
+            targets: Vec::new(),
+            source_missing: false,
+        };
+        let env = SshEnvironment {
+            id: "env".into(),
+            name: "env".into(),
+            connection: SshConnection::Alias {
+                alias: "unreachable.invalid".into(),
+            },
+        };
+        let mut staged = Staged {
+            dir,
+            entries: vec![agents_manager_remote::remote_config::RemoteSourceEntry {
+                id_hint: "skills--big".into(),
+                category: ConfigCategory::Skills,
+                agent: None,
+                name: "big".into(),
+                rel_path: "skills/big/SKILL.md".into(),
+                path: "/lib/skills/big/SKILL.md".into(),
+                content: "body".into(),
+                aux_files: Vec::new(),
+                executables: Vec::new(),
+                incomplete: true,
+            }],
+        };
+        let write = |staged: &Staged, seen: Option<&str>| {
+            write_staged_item(
+                &SshTransport::default(),
+                &env,
+                "/lib",
+                staged,
+                &item,
+                false,
+                seen,
+            )
+        };
+        assert!(matches!(
+            write(&staged, None),
+            Err(CoreError::IoError { .. })
+        ));
+        staged.entries[0].incomplete = false;
+        assert!(matches!(
+            write(&staged, Some("digest of an older body")),
+            Err(CoreError::ExternalConflict)
+        ));
     }
 }

@@ -32,7 +32,12 @@ pub(super) fn skill_has_secrets(path: &Path, skill_root: bool) -> Result<bool, C
     }
     Ok(found)
 }
-pub(super) fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<LibraryItem, CoreError> {
+pub(super) fn item(
+    _dir: &Path,
+    meta: &ItemMeta,
+    all: &[Link],
+    files: &FileCache,
+) -> Result<LibraryItem, CoreError> {
     let source_missing = !fs::metadata(&meta.source_path).is_ok_and(|metadata| metadata.is_file());
     let content = match fs::read_to_string(&meta.source_path) {
         Ok(raw) => {
@@ -69,14 +74,20 @@ pub(super) fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<Library
         targets: all
             .iter()
             .filter(|l| l.item_id == meta.id && l.belongs_to(LOCAL_SOURCE_ID))
-            .map(link_to_sync_target)
+            .map(|l| link_to_sync_target(l, None, files))
             .collect(),
         source_missing,
     })
 }
 pub(super) fn read_item_source_content(meta: &ItemMeta) -> Result<String, CoreError> {
-    let raw = fs::read_to_string(&meta.source_path)?;
-    if meta.category == ConfigCategory::Settings && is_toml_path(Path::new(&meta.source_path)) {
+    read_item_source_content_at(meta.category, &meta.source_path)
+}
+pub(super) fn read_item_source_content_at(
+    category: ConfigCategory,
+    path: &str,
+) -> Result<String, CoreError> {
+    let raw = fs::read_to_string(path)?;
+    if category == ConfigCategory::Settings && is_toml_path(Path::new(path)) {
         normalize_settings_content(&raw, ConfigFormat::Toml)
     } else {
         Ok(raw)
@@ -115,9 +126,10 @@ pub fn list_items_with_state(
     // of them. They remain excluded from sync/preview (source reads fail).
     // One unreadable item (a non-UTF-8 file, an unsupported symlink) must not
     // hide the rest of the library, so it is skipped with a logged reason.
+    let files = FileCache::default();
     Ok(metas(source_dir)?
         .iter()
-        .filter_map(|m| match item(source_dir, m, &links) {
+        .filter_map(|m| match item(source_dir, m, &links, &files) {
             Ok(item) => Some(item),
             Err(error) => {
                 eprintln!("library item {} skipped: {error}", m.id);
@@ -149,6 +161,23 @@ pub fn save_item_with_state(
     source_dir: &Path,
     state_dir: &Path,
     request: &SaveLibraryItemRequest,
+) -> Result<LibraryItem, CoreError> {
+    save_item_backed_up(source_dir, state_dir, request, true)
+}
+/// `save_item_with_state` for a throwaway copy of an SSH library: no backup is
+/// taken, as the caller backs up the remote item it replaces.
+pub fn save_staged_item_with_state(
+    staged_dir: &Path,
+    state_dir: &Path,
+    request: &SaveLibraryItemRequest,
+) -> Result<LibraryItem, CoreError> {
+    save_item_backed_up(staged_dir, state_dir, request, false)
+}
+fn save_item_backed_up(
+    source_dir: &Path,
+    state_dir: &Path,
+    request: &SaveLibraryItemRequest,
+    back_up: bool,
 ) -> Result<LibraryItem, CoreError> {
     let _locks = acquire_library_locks(Some(source_dir), state_dir)?;
     if !detect_secrets(&request.content).is_empty() && request.confirm_literal_secrets != Some(true)
@@ -249,12 +278,14 @@ pub fn save_item_with_state(
         request.content.clone()
     };
     ensure_contained(source_dir, Path::new(&meta.source_path))?;
-    backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
+    if back_up {
+        backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
+    }
     atomic(Path::new(&meta.source_path), disk_content.as_bytes())?;
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());
     write_json(&source_dir.join("index.json"), &index)?;
-    item(source_dir, &meta, &links(state_dir)?)
+    item(source_dir, &meta, &links(state_dir)?, &FileCache::default())
 }
 pub fn save_item(dir: &Path, request: &SaveLibraryItemRequest) -> Result<LibraryItem, CoreError> {
     save_item_with_state(dir, dir, request)
@@ -273,9 +304,8 @@ pub(super) fn parse_structured_value(
                     })?;
             Ok(serde_json::to_value(t)?)
         }
-        ConfigFormat::Json => serde_json::from_str(content).map_err(|e| CoreError::SyntaxError {
-            message: e.to_string(),
-        }),
+        // Agent configs may carry comments.
+        ConfigFormat::Json => crate::jsonc::parse(content),
         ConfigFormat::Markdown => Err(io("invalid structured format")),
     }
 }
@@ -395,7 +425,7 @@ pub fn promote_with_state(
         copy_aux(source, target, true)?;
     }
     let meta = get(source_dir, &result.id)?;
-    item(source_dir, &meta, &links(state_dir)?)
+    item(source_dir, &meta, &links(state_dir)?, &FileCache::default())
 }
 pub fn promote(
     dir: &Path,

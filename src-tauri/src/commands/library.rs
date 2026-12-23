@@ -13,8 +13,8 @@ use agents_manager_core::domain::{
 };
 use agents_manager_core::error::CoreError;
 use agents_manager_core::library::{
-    ExternalLibraryItem, ImportSkillFile, ImportSourceEntry, LOCAL_SOURCE_ID, check_rule_removal,
-    remove_rule_blocks,
+    ExternalLibraryItem, ImportOptions, ImportSkillFile, ImportSourceEntry, LOCAL_SOURCE_ID,
+    SourceSnapshot, check_rule_removal, import_single_item_with_options, remove_rule_blocks,
 };
 use agents_manager_remote::{
     remote_config::{
@@ -56,8 +56,8 @@ pub use removal::*;
 use rule_remote::remove_remote_rule_blocks;
 use source::*;
 use ssh_write::{
-    Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
-    remote_skill_tree_backup, seen_digest, skill_executables, write_staged_item,
+    Staged, backup_remote_content, forget_seen, remember_seen, remote_skill_tree_backup,
+    seen_digest, skill_executables, write_staged_item,
 };
 pub use versions::*;
 

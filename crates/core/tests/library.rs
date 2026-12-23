@@ -1035,6 +1035,7 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     // 3) External SSH library items assemble targets cleanly
     let assembled = library::list_items_from_external(
         &[ExternalLibraryItem {
+            source: None,
             id: skill_item.id.clone(),
             category: ConfigCategory::Skills,
             agent: None,
@@ -1409,6 +1410,7 @@ fn links_are_scoped_to_their_source() {
     assert_eq!(local[0].targets[0].ssh_env_id.as_deref(), Some("env-1"));
 
     let external = [ExternalLibraryItem {
+        source: None,
         id: item.id.clone(),
         category: ConfigCategory::Rules,
         agent: None,
@@ -1441,6 +1443,7 @@ fn ssh_library_lists_and_unlinks_only_its_own_links() {
     .unwrap();
 
     let external = [ExternalLibraryItem {
+        source: None,
         id: item.id.clone(),
         category: ConfigCategory::Rules,
         agent: None,
