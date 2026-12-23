@@ -4,6 +4,7 @@
 #[allow(clippy::duplicate_mod)]
 mod common;
 
+#[cfg(target_os = "linux")]
 #[test]
 fn ssh_atomic_replace_revalidates_but_exposes_postcheck_race() {
     use std::{

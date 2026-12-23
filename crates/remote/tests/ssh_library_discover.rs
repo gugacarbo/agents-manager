@@ -4,6 +4,7 @@
 #[allow(clippy::duplicate_mod)]
 mod common;
 
+#[cfg(target_os = "linux")]
 #[test]
 fn discovers_global_configs_for_all_agents_and_refuses_symlinks_over_real_ssh() {
     use agents_manager_core::{

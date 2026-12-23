@@ -15,6 +15,7 @@ fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot 
         .map_or(TrayUsageSnapshot::Offline, |entry| entry.snapshot)
 }
 
+#[cfg(target_os = "linux")]
 fn build_extra_account_icons(
     state: &SwitcherStateView,
 ) -> Vec<(String, String, TrayUsageSnapshot, String)> {

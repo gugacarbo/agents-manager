@@ -1,5 +1,6 @@
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod account_store;
+#[cfg(target_os = "linux")]
 mod appimage_restart;
 #[cfg(unix)]
 mod codex_accounts;

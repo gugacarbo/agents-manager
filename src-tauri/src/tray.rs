@@ -924,7 +924,7 @@ pub(super) struct TrayController {
     primary_weekly_bottleneck: bool,
     store: crate::tray_accounts::MultiProviderTrayStore,
     config: crate::tray_accounts::PersistedTrayIconsConfig,
-    gauge_palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+    gauge_palettes: HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
     gauge_thresholds: Option<crate::tray_accounts::ProviderGaugeThresholds>,
     #[cfg(target_os = "linux")]
     extra_handles: Vec<(String, crate::sni_tray::SniTrayHandle)>,
@@ -1032,7 +1032,7 @@ impl TrayController {
 
     fn set_gauge_palettes(
         &mut self,
-        palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
+        palettes: HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
     ) {
         let normalized = crate::tray_accounts::normalize_gauge_palettes(palettes);
         if self.gauge_palettes != normalized {

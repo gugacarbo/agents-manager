@@ -3,11 +3,15 @@
 
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, UNIX_EPOCH};
 
 /// Kernel ABI unit of the `/proc` start time on Linux.
+#[cfg(target_os = "linux")]
 const PROC_TICKS_PER_SEC: u64 = 100;
 /// Tolerance for the one-second granularity of the boot time.
+#[cfg(target_os = "linux")]
 const START_SLACK: Duration = Duration::from_secs(5);
 
 /// True when the lock in `data_dir` names a live process. A lock left behind by
