@@ -6,7 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(any(target_os = "linux", all(test, unix)))]
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::sync::{
