@@ -1,6 +1,8 @@
 //! Proof that Claude Desktop is closed before its files are touched.
 
 use super::{ClaudeDesktopSwitcher, SwitcherError};
+use crate::process::DesktopLaunch;
+use std::path::Path;
 
 impl ClaudeDesktopSwitcher {
     fn unrecognized_owner(&self) -> bool {
@@ -38,5 +40,19 @@ impl ClaudeDesktopSwitcher {
             self.quit_desktop()?;
         }
         Ok(())
+    }
+
+    /// Relaunches Desktop when a step after a successful quit fails, so an
+    /// aborted switch does not leave Desktop closed.
+    pub(super) fn relaunch_on_err<T>(
+        &self,
+        launch: &DesktopLaunch,
+        fallback_exe: Option<&Path>,
+        result: Result<T, SwitcherError>,
+    ) -> Result<T, SwitcherError> {
+        if result.is_err() {
+            let _ = self.restart_desktop(launch, fallback_exe);
+        }
+        result
     }
 }

@@ -1740,3 +1740,52 @@ fn switch_account_returns_ok_view_when_persist_fails_after_relaunch() {
     assert!(view.desktop_running);
     assert_eq!(desktop.active_account().unwrap().as_deref(), Some("acc-b"));
 }
+
+#[test]
+fn switch_relaunches_desktop_when_backup_fails_after_quit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(true));
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+    // A regular file where the backups directory must be makes the backup step fail
+    // after Desktop has been quit.
+    write_file(&store.join("backups"), b"not a directory");
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        proc_ctrl.clone(),
+        Arc::new(MockApi::default()),
+        Arc::new(MockSsh::default()),
+    );
+
+    let err = switcher.switch_account("acc-b").unwrap_err();
+    assert_eq!(err, SwitcherError::StorageUnavailable);
+    assert!(proc_ctrl.quit_calls.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        proc_ctrl.start_calls.lock().unwrap().len(),
+        1,
+        "Desktop must be relaunched after the aborted switch"
+    );
+    assert!(proc_ctrl.is_running());
+}

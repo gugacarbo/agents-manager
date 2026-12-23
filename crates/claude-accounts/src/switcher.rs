@@ -695,7 +695,8 @@ impl ClaudeDesktopSwitcher {
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
 
         let mutation = (|| -> Result<(), SwitcherError> {
             self.ensure_desktop_quit()?;
@@ -778,8 +779,10 @@ impl ClaudeDesktopSwitcher {
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
-        let snapshot = self.snapshot_mutation_side_effects(&target)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
+        let snapshot = self.snapshot_mutation_side_effects(&target);
+        let snapshot = self.relaunch_on_err(&launch, state.app_exe.as_deref(), snapshot)?;
 
         let mutation = (|| -> Result<(), SwitcherError> {
             self.ensure_desktop_quit()?;
@@ -869,7 +872,8 @@ impl ClaudeDesktopSwitcher {
         self.clear_signed_in_at();
 
         let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
+            .map_err(|_| SwitcherError::StorageUnavailable);
+        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
         let snapshot = self
             .read_active_account()
             .ok()
@@ -1019,17 +1023,4 @@ fn format_rfc3339(time: SystemTime) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rollback_failed_error_is_distinct() {
-        assert_eq!(
-            SwitcherError::RollbackFailed.to_string(),
-            "could not roll back the previous sign-in state"
-        );
-        let wire = serde_json::to_string(&SwitcherError::RollbackFailed).expect("serialize");
-        assert_eq!(wire, "\"rollbackFailed\"");
-    }
-}
+mod tests;
