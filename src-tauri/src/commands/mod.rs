@@ -173,15 +173,7 @@ pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
     #[cfg(unix)]
     {
-        let data = data_dir()?;
-        let stores = [
-            claude_switcher::private_store()?,
-            data.join("claude-accounts"),
-            data.join("claude-desktop-quotas"),
-            data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
-            data.join("meta-accounts"),
-            data.join("platon-accounts"),
-        ];
+        let stores = private_stores(&data_dir()?, claude_switcher::private_store()?);
         Ok(matches_private_store(path, &stores))
     }
     #[cfg(not(unix))]
@@ -189,6 +181,20 @@ fn account_private_path(path: &Path) -> Result<bool, CoreError> {
         let _ = path;
         Ok(false)
     }
+}
+
+/// Account stores under the app data dir, plus the Claude switcher store.
+#[cfg(unix)]
+fn private_stores(data: &Path, claude_switcher_store: PathBuf) -> Vec<PathBuf> {
+    vec![
+        claude_switcher_store,
+        data.join("claude-accounts"),
+        data.join("claude-desktop-quotas"),
+        data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
+        data.join("meta-accounts"),
+        data.join("platon-accounts"),
+        data.join("openrouter-accounts"),
+    ]
 }
 
 #[cfg(unix)]
@@ -337,6 +343,21 @@ mod tests {
             &temp.path().join("config.toml"),
             &stores
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_account_store_is_private() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let stores = private_stores(&data, temp.path().join("switcher"));
+        for store in ["openrouter-accounts", "codex-accounts", "platon-accounts"] {
+            let file = data.join(store).join("account.json");
+            assert!(
+                matches_private_store(&file, &stores),
+                "{store} must be private"
+            );
+        }
     }
 
     #[test]
