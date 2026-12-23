@@ -9,6 +9,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import type { Server } from "@/lib/utils/structured";
 import { McpEditorFrame } from "./McpEditorFrame";
 import { McpFieldRow } from "./McpFieldRow";
@@ -26,7 +27,6 @@ import {
 	shortPath,
 	validateServer,
 } from "./mcp-validation";
-import { useReportDirty } from "./use-dirty-guard";
 import { useFocusFirstError } from "./use-focus-first-error";
 
 interface McpDestinationSectionProps {

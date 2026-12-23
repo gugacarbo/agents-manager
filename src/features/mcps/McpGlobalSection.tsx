@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/patterns";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useReportDirty } from "@/lib/unsaved/use-dirty-guard";
 import type { Server } from "@/lib/utils/structured";
 import { McpEditorFrame } from "./McpEditorFrame";
 import { McpEditorTargets } from "./McpEditorTargets";
@@ -19,7 +20,6 @@ import {
 	validateServer,
 	writeStatus,
 } from "./mcp-validation";
-import { useReportDirty } from "./use-dirty-guard";
 import { useFocusFirstError } from "./use-focus-first-error";
 
 /** On where the server is active; a new server starts on everywhere. */

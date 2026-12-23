@@ -92,6 +92,10 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		},
 	});
 
+	const dirty =
+		name !== (item?.name ?? "") ||
+		(draftContent !== null && draftContent !== (itemQuery.data?.content ?? ""));
+
 	function save() {
 		setError("");
 		saveMutation.mutate({
@@ -105,6 +109,7 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	}
 
 	return {
+		dirty,
 		name,
 		setName,
 		category,

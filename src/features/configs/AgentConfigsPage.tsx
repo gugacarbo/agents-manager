@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { ProjectAgentMcps } from "@/features/mcps";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
+import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
+import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
 import { ConfigEditor } from "./ConfigEditor";
 import { PromoteButton } from "./PromoteButton";
 import { useAgentConfigs } from "./use-agent-configs";
@@ -53,6 +55,7 @@ export function AgentConfigsPage({
 		removeProject,
 		removingProject,
 	} = useAgentConfigs(agentKind, projectId);
+	const guard = useDirtyGuard();
 	return (
 		<PageShell
 			title={t("configs.agenttitle", {
@@ -131,7 +134,11 @@ export function AgentConfigsPage({
 												key={entry.path}
 												entry={entry}
 												selected={entry.path === doc?.entry.path}
-												onOpen={() => open(entry)}
+												onOpen={() => {
+													const current = entry.path === doc?.entry.path;
+													if (current && guard.isDirty()) return;
+													guard.requestAction(() => open(entry));
+												}}
 											/>
 										))}
 									</ul>
@@ -146,10 +153,11 @@ export function AgentConfigsPage({
 					key={`${doc.entry.category}:${doc.entry.path}:${doc.sha256}`}
 					className="space-y-3"
 				>
-					<ConfigEditor initial={doc} />
+					<ConfigEditor initial={doc} onDirtyChange={guard.setDirty} />
 					<PromoteButton document={doc} />
 				</div>
 			)}
+			<UnsavedGuard guard={guard} />
 		</PageShell>
 	);
 }

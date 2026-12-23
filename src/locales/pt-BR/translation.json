@@ -481,6 +481,7 @@
 		}
 	},
 	"patterns": {
+		"unsaveddescription": "Suas alterações ainda não foram salvas.",
 		"reset": "Redefinir",
 		"reset2": "Redefinir:",
 		"somethingwentwrong": "Algo deu errado",

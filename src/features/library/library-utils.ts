@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import type { SshEnvironment } from "@/lib/ipc/environments";
 import type {
@@ -147,4 +148,24 @@ export function useIsDesktopWorkspace(): boolean {
 	}, []);
 
 	return isDesktop;
+}
+
+export function formatSourceBadge(
+	t: TFunction,
+	...args: Parameters<typeof getSourceBadge>
+) {
+	const data = getSourceBadge(...args);
+	if (!data) return null;
+	if (data.labelKey === "library.sshsourcebadge") {
+		return t(data.labelKey, { name: data.name, path: data.path });
+	}
+	return data.labelKey === "library.localsourcebadge"
+		? t(data.labelKey, { path: data.path })
+		: t(data.labelKey);
+}
+
+export function getSourceKey(source: Parameters<typeof getSourceBadge>[0]) {
+	return source
+		? `${source.kind}:${source.localPath ?? ""}:${source.sshEnvId ?? ""}:${source.remotePath ?? ""}`
+		: "unknown";
 }
