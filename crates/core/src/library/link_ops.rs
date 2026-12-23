@@ -34,13 +34,22 @@ pub fn record_remote_sync_link_from(
     target_path: &str,
     digest: &str,
 ) -> Result<(), CoreError> {
-    let _locks = acquire_library_locks(None, state_dir)?;
+    let _locks = acquire_library_locks(Some(source_dir), state_dir)?;
     let (category, source_path) = match get(source_dir, item_id) {
         Ok(meta) => (meta.category, meta.source_path),
         Err(CoreError::NotFound { .. }) => (infer_category_from_id(item_id), String::new()),
         Err(err) => return Err(err),
     };
     let strategy = resolve_sync_strategy(category, true, true);
+    let block_sha256 = (category == ConfigCategory::Rules)
+        .then(|| rule_sync::source_block_hash(&source_path))
+        .flatten();
+    // A source that is not the local library is a temporary copy.
+    let source_path = if source_id == LOCAL_SOURCE_ID {
+        source_path
+    } else {
+        String::new()
+    };
     let mut state = links(state_dir)?;
     state.retain(|l| {
         l.item_id != item_id
@@ -49,9 +58,7 @@ pub fn record_remote_sync_link_from(
             || !l.belongs_to(source_id)
     });
     state.push(Link {
-        block_sha256: (category == ConfigCategory::Rules)
-            .then(|| rule_sync::source_block_hash(&source_path))
-            .flatten(),
+        block_sha256,
         item_id: item_id.to_owned(),
         target_path: target_path.to_owned(),
         agent,
@@ -164,9 +171,7 @@ pub fn unlink_with_state_from(
         if let Some(removal) = rule_sync::plan_removal(&state, &entry)? {
             rule_sync::apply_removal(&state_dir.join("backups"), &removal)?;
         }
-    } else if entry.ssh_env_id.is_none()
-        && is_managed_target_with_state(source_dir, state_dir, path)?
-    {
+    } else if entry.ssh_env_id.is_none() && points_at_own_source(&entry, path) {
         let actual = if entry.skill {
             path.parent().ok_or_else(|| io("missing skill target"))?
         } else {
@@ -181,6 +186,20 @@ pub fn unlink_with_state_from(
             || l.source_id != entry.source_id
     });
     write_json(&state_dir.join("sync-state.json"), &state)
+}
+/// Whether the symlink at `path` is the one this link made. Another item may
+/// have been linked to the same destination since.
+fn points_at_own_source(link: &Link, path: &Path) -> bool {
+    let source = Path::new(&link.source_path);
+    let (actual, expected) = if link.skill {
+        (path.parent(), source.parent())
+    } else {
+        (Some(path), Some(source))
+    };
+    !link.source_path.is_empty()
+        && actual
+            .and_then(|actual| fs::read_link(actual).ok())
+            .is_some_and(|found| Some(found.as_path()) == expected)
 }
 pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {
     unlink_with_state(dir, dir, id, path)

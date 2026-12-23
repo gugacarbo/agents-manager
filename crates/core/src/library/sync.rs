@@ -272,7 +272,8 @@ pub fn apply_sync_with_state_from(
     targets: &[ResolvedSyncTarget],
     previews: &[SyncPreviewItem],
 ) -> Result<Vec<SyncApplyResult>, CoreError> {
-    let _locks = acquire_library_locks(None, state_dir)?;
+    // Index first: reading the items may have to quarantine a corrupt index.
+    let _locks = acquire_library_locks(Some(source_dir), state_dir)?;
     if targets.len() != previews.len() {
         return Err(io("preview required for every target"));
     }
@@ -331,6 +332,15 @@ pub fn apply_sync_with_state_from(
                             || l.ssh_env_id != target.ssh_env_id
                             || !l.belongs_to(source_id)
                     });
+                    // A source that is not the local library is a temporary
+                    // copy: its path is gone as soon as this command returns.
+                    let source_sha256 =
+                        source_hash(&meta.source_path, meta.category == ConfigCategory::Skills);
+                    let source_path = if source_id == LOCAL_SOURCE_ID {
+                        meta.source_path.clone()
+                    } else {
+                        String::new()
+                    };
                     let is_rule = meta.category == ConfigCategory::Rules;
                     if is_rule {
                         rule_sync::adopt_blocks(
@@ -358,13 +368,10 @@ pub fn apply_sync_with_state_from(
                         source_id: source_id.to_owned(),
                         ssh_env_id: target.ssh_env_id.clone(),
                         strategy,
-                        source_path: meta.source_path.clone(),
+                        source_path,
                         skill: meta.category == ConfigCategory::Skills,
                         last_synced_sha256: digest,
-                        source_sha256: source_hash(
-                            &meta.source_path,
-                            meta.category == ConfigCategory::Skills,
-                        ),
+                        source_sha256,
                         synced_at: chrono::Utc::now().to_rfc3339(),
                     });
                     write_json(&state_dir.join("sync-state.json"), &state)

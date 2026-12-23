@@ -109,7 +109,7 @@ pub(super) fn adopt_blocks(state: &mut [Link], written: &str, path: &str, env: O
 
 /// Compares only the block. `None` for a link from before blocks whose target
 /// has none yet, which is still compared as a whole file.
-pub(super) fn block_status(link: &Link) -> Option<SyncTargetStatus> {
+pub(super) fn block_status(link: &Link, source: Option<&str>) -> Option<SyncTargetStatus> {
     let content = match fs::read_to_string(&link.target_path) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -128,8 +128,9 @@ pub(super) fn block_status(link: &Link) -> Option<SyncTargetStatus> {
         Err(_) => return Some(SyncTargetStatus::Drifted),
     };
     let untouched = link.block_sha256.as_deref() == Some(hash(body.as_bytes()).as_str());
-    let desired = fs::read_to_string(&link.source_path)
-        .ok()
+    let desired = source
+        .map(str::to_owned)
+        .or_else(|| fs::read_to_string(&link.source_path).ok())
         .and_then(|source| rule_block::render_body(&source).ok());
     Some(match desired {
         Some(desired) if desired == body => SyncTargetStatus::InSync,

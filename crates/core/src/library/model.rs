@@ -56,6 +56,9 @@ impl Link {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalLibraryItem {
+    /// Content the target statuses are computed against; `None` when it was
+    /// not read whole.
+    pub source: Option<super::SourceSnapshot>,
     pub id: String,
     pub category: ConfigCategory,
     pub agent: Option<AgentKind>,
