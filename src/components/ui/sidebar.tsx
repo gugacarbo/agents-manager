@@ -106,7 +106,7 @@ export function Sidebar({
 			data-slot="sidebar"
 			data-state={state}
 			className={cn(
-				"group/sidebar flex w-full shrink-0 flex-col overflow-x-hidden border-b border-border bg-sidebar text-foreground transition-[width] duration-200 ease-linear md:h-full md:overflow-hidden md:border-r md:border-b-0",
+				"group/sidebar flex w-full shrink-0 flex-col overflow-x-hidden border-b border-border bg-sidebar text-foreground transition-[width] duration-200 ease-linear md:h-full md:overflow-y-auto md:border-r md:border-b-0",
 				state === "expanded" ? "md:w-54" : "md:w-13",
 				className,
 			)}
@@ -135,7 +135,7 @@ export function SidebarContent({ className, ...props }: ComponentProps<"nav">) {
 		<nav
 			data-slot="sidebar-content"
 			className={cn(
-				"flex min-h-0 flex-1 flex-wrap gap-1 overflow-x-hidden px-2 pb-3 md:flex-col md:flex-nowrap md:overflow-y-auto md:pt-2",
+				"flex min-h-0 flex-1 flex-wrap gap-1 overflow-x-hidden px-2 pb-3 md:shrink-0 md:basis-auto md:flex-col md:flex-nowrap md:pt-2",
 				className,
 			)}
 			{...props}
