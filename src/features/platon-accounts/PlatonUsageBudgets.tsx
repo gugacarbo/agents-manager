@@ -55,7 +55,7 @@ function BudgetRow({
 			label={label}
 			shortLabel={shortLabel}
 			percent={shown.value}
-			meaning={shown.label}
+			meaning={shown.meaning}
 			reset={formatResetClock(resetAt, includeDateForDuration(shortLabel))}
 			detail={
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">

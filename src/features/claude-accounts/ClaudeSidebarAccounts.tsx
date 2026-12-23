@@ -59,7 +59,7 @@ function SidebarAccountRow({
 						<SidebarAccountUsage
 							name={title}
 							detail={
-								five.label === "remaining"
+								five.meaning === "remaining"
 									? t("codingPlans.providerremaining", { provider: "Claude" })
 									: "Claude"
 							}

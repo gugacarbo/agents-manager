@@ -4,6 +4,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { i18n } from "@/lib/i18n";
 import type { SwitcherStateView_Serialize } from "@/lib/ipc/claude-accounts";
 import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "@/router";
@@ -150,6 +151,75 @@ describe("ClaudeSidebarAccounts", () => {
 		expect(
 			within(sidebarLimits).queryByRole("link", { name: /Work/ }),
 		).not.toBeInTheDocument();
+	});
+
+	it("shows the remaining suffix in pt-BR when remaining quota is preferred", async () => {
+		localStorage.setItem("agents-manager-quota-display", "remaining");
+		await i18n.changeLanguage("pt-BR");
+		try {
+			const state: SwitcherStateView_Serialize = {
+				accounts: [
+					{
+						uuid: "acct-personal",
+						orgUuid: "org-1",
+						displayName: "Personal",
+						email: "personal@example.com",
+						plan: "Max",
+						active: true,
+						usage: {
+							session: 42,
+							sessionReset: "2026-12-02T20:00:00Z",
+							weekly: 15,
+							weeklyReset: "2026-12-07T00:00:00Z",
+							checkedAt: "2026-12-02T15:00:00Z",
+						},
+						problem: null,
+						quotaIcon: {
+							outerPct: 42,
+							outerTone: "normal",
+							outerTrackTone: "neutral",
+							innerPct: 100 / 6,
+							innerTone: "normal",
+							innerTrackTone: "neutral",
+							showExclamation: false,
+							offline: false,
+						},
+					},
+				],
+				activeAccountId: "acct-personal",
+				sshImport: false,
+				lastSwitchAt: null,
+				desktopRunning: true,
+				persistFailed: false,
+				relaunchFailed: false,
+				syncIssues: [],
+			};
+			localStorage.setItem(
+				"coding-plans-favorite-accounts",
+				JSON.stringify(["claude:acct-personal"]),
+			);
+			mockIPC((command) => {
+				if (
+					command === "get_claude_switcher_state" ||
+					command === "refresh_claude_desktop_quotas"
+				)
+					return state;
+				return [];
+			});
+
+			renderAppAt("/");
+
+			await screen.findByRole("link", { name: /Personal/ });
+			const expectedDetail = i18n.t("codingPlans.providerremaining", {
+				provider: "Claude",
+			});
+			expect(
+				screen.getByText(expectedDetail, { exact: false }),
+			).toBeInTheDocument();
+		} finally {
+			localStorage.removeItem("agents-manager-quota-display");
+			await i18n.changeLanguage("en");
+		}
 	});
 
 	it("stays hidden outside desktop runtime or when no accounts are saved", async () => {

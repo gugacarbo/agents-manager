@@ -22,7 +22,7 @@ function QuotaRow({
 			label={label}
 			shortLabel={shortLabel}
 			percent={shown.value}
-			meaning={shown.label}
+			meaning={shown.meaning}
 			reset={formatResetClock(window.resetAt, includeDate)}
 		/>
 	);

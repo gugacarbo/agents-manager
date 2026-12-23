@@ -25,7 +25,7 @@ function QuotaWindow({
 			label={label}
 			shortLabel={shortLabel}
 			percent={shown.value}
-			meaning={shown.label}
+			meaning={shown.meaning}
 			reset={formatResetClock(resetAt, includeDate)}
 		/>
 	);

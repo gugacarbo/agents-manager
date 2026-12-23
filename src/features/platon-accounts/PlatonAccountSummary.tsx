@@ -108,7 +108,7 @@ export function PlatonAccountSummary({
 									label={label}
 									shortLabel={prefix ? `${prefix} ${duration}` : duration}
 									percent={shown.value}
-									meaning={shown.label}
+									meaning={shown.meaning}
 									reset={formatResetClock(
 										window.resetAt,
 										includeDateForDuration(duration),

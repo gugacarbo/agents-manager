@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import {
+	type QuotaMeaning,
+	quotaMeaningLabel,
+} from "@/lib/hooks/quota-display";
 import { useQuotaGaugeThresholds } from "@/lib/hooks/quota-gauge-thresholds";
 import {
 	quotaWindowTone,
@@ -74,13 +78,15 @@ export function AccountQuotaRow({
 	label: string;
 	shortLabel: string;
 	percent: number | null;
-	meaning: string;
+	/** Typed so the comparison never depends on the translated label. */
+	meaning: QuotaMeaning;
 	reset: string | null;
 	/** Extra line below the bar (e.g. credit counters); no progress bar when null. */
 	detail?: ReactNode;
 }) {
 	const { t } = useTranslation();
 	const thresholds = useQuotaGaugeThresholds();
+	const meaningLabel = quotaMeaningLabel(meaning);
 	// Thresholds are defined on used quota; `meaning` says which side `percent` is.
 	const tone = quotaWindowTone(
 		shortWindowLabel(shortLabel),
@@ -106,12 +112,12 @@ export function AccountQuotaRow({
 					"col-start-2 text-right font-semibold",
 					TONE_TEXT_CLASS[tone],
 				)}
-				title={percent === null ? t("patterns.unavailable") : meaning}
+				title={percent === null ? t("patterns.unavailable") : meaningLabel}
 			>
 				<span>
 					{rounded === null ? t("patterns.notavailable") : `${rounded}%`}
 				</span>
-				{percent !== null && <span className="sr-only"> {meaning}</span>}
+				{percent !== null && <span className="sr-only"> {meaningLabel}</span>}
 			</span>
 			<span
 				className="col-start-3 text-right text-muted-foreground"
