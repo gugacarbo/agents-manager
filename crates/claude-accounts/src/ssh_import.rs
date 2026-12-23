@@ -1,18 +1,23 @@
 use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::{account_org_dirs, prior_cli_sessions, read_session_index};
-use agents_manager_core::host_command::HostCommandExt;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::ser::PrettyFormatter;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const MAX_SSH_STDOUT_BYTES: u64 = 16 * 1024 * 1024;
+mod records;
+mod runner;
+mod tidy;
+
+use records::{imported_ssh_cwds, read_ssh_records, worktree_root};
+pub use runner::{SshRunner, SystemSshRunner, is_valid_ssh_host};
+pub use tidy::{remove_superseded_ssh_chats, tidy_chats};
+
 const ARCHIVED_AFTER_DAYS: i64 = 7;
 
 pub const SSH_REMOTE_SCRIPT: &str = r#"import glob, json, os
@@ -111,114 +116,6 @@ pub struct SshChat {
 
 fn is_false(value: &bool) -> bool {
     !*value
-}
-
-/// Injectable SSH remote execution interface for testing.
-pub trait SshRunner: Send + Sync {
-    fn run_python(&self, host: &str, stdin: &str, timeout: Duration) -> io::Result<Vec<u8>>;
-}
-
-/// Validates an SSH host specification and rejects option-like or control-character values.
-pub fn is_valid_ssh_host(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 255
-        && !host.starts_with('-')
-        && host.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || matches!(b, b'.' | b'_' | b'-' | b'@' | b':' | b'[' | b']' | b'%')
-        })
-}
-
-fn ssh_command_args(host: &str) -> [&str; 17] {
-    [
-        "-T",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=10",
-        "-o",
-        "ForwardAgent=no",
-        "-o",
-        "ClearAllForwardings=yes",
-        "-o",
-        "PermitLocalCommand=no",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "--",
-        host,
-        "python3",
-        "-",
-    ]
-}
-
-/// Non-interactive OpenSSH runner using strict `ssh` options and `python3 -`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemSshRunner;
-
-impl SshRunner for SystemSshRunner {
-    fn run_python(&self, host: &str, stdin: &str, timeout: Duration) -> io::Result<Vec<u8>> {
-        if !is_valid_ssh_host(host) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid ssh host",
-            ));
-        }
-        let mut child = Command::new("ssh")
-            .host_env()
-            .args(ssh_command_args(host))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-
-        let mut child_stdin = child.stdin.take();
-        let mut child_stdout = child.stdout.take();
-
-        thread::scope(|scope| {
-            let writer = scope.spawn(move || {
-                if let Some(mut stream) = child_stdin.take() {
-                    let _ = stream.write_all(stdin.as_bytes());
-                }
-            });
-            let reader = scope.spawn(move || -> io::Result<Vec<u8>> {
-                let mut out = Vec::new();
-                if let Some(stream) = child_stdout.take() {
-                    stream
-                        .take(MAX_SSH_STDOUT_BYTES + 1)
-                        .read_to_end(&mut out)?;
-                    if out.len() as u64 > MAX_SSH_STDOUT_BYTES {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "ssh output exceeds limit",
-                        ));
-                    }
-                }
-                Ok(out)
-            });
-
-            let deadline = Instant::now() + timeout;
-            let status = loop {
-                if let Some(status) = child.try_wait()? {
-                    break status;
-                }
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, "ssh timed out"));
-                }
-                thread::sleep(Duration::from_millis(25));
-            };
-
-            let _ = writer.join();
-            let output = reader
-                .join()
-                .map_err(|_| io::Error::other("ssh reader panicked"))??;
-            if !status.success() {
-                return Err(io::Error::other("ssh command failed"));
-            }
-            Ok(output)
-        })
-    }
 }
 
 #[derive(Deserialize)]
@@ -657,175 +554,4 @@ fn build_ssh_record(chat: &SshChat, first: DateTime<Utc>, now: DateTime<Utc>) ->
         );
     }
     serde_json::Value::Object(map)
-}
-
-mod tidy;
-pub use tidy::{remove_superseded_ssh_chats, tidy_chats};
-
-/// One `local_*.json` entry that points at an SSH host.
-struct SshRecord {
-    path: PathBuf,
-    name: String,
-    cli: String,
-    host: String,
-    cwd: String,
-    worktree: Option<String>,
-    activity: f64,
-    /// Written by the SSH import (`local_<cli>.json`) rather than created natively by Desktop.
-    imported: bool,
-}
-
-#[derive(Deserialize)]
-struct SshRecordFields {
-    #[serde(rename = "cliSessionId", default)]
-    cli: String,
-    #[serde(default)]
-    cwd: String,
-    #[serde(rename = "worktreePath", default)]
-    worktree_path: String,
-    #[serde(rename = "lastActivityAt", default)]
-    last_activity: Option<serde_json::Value>,
-    #[serde(rename = "sshConfig")]
-    ssh_config: Option<SshConfigHost>,
-}
-
-const WORKTREES_MARKER: &str = "/.claude/worktrees/";
-
-/// Returns the `<repo>/.claude/worktrees/<name>` prefix of `path`, if it lies inside one.
-fn worktree_root(path: &str) -> Option<String> {
-    let idx = path.rfind(WORKTREES_MARKER)?;
-    let start = idx + WORKTREES_MARKER.len();
-    let rest = &path[start..];
-    let len = rest.find('/').unwrap_or(rest.len());
-    (len > 0).then(|| path[..start + len].to_owned())
-}
-
-fn session_entry_paths(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|e| !e.file_type().is_ok_and(|ft| ft.is_dir()))
-        .filter_map(|e| {
-            let name = e.file_name();
-            let name = name.to_str()?;
-            (name.starts_with("local_") && name.ends_with(".json")).then(|| e.path())
-        })
-        .collect();
-    paths.sort();
-    paths
-}
-
-fn read_ssh_record(path: &Path) -> Option<SshRecord> {
-    let data = fs::read(path).ok()?;
-    let fields: SshRecordFields = serde_json::from_slice(&data).ok()?;
-    let host = fields.ssh_config?.ssh_host;
-    let name = path.file_name()?.to_str()?.to_owned();
-    let local_id = name.strip_prefix("local_")?.strip_suffix(".json")?;
-    let imported = !fields.cli.is_empty() && local_id == fields.cli;
-    let worktree = if fields.worktree_path.is_empty() {
-        worktree_root(&fields.cwd)
-    } else {
-        worktree_root(&fields.worktree_path)
-            .or_else(|| Some(fields.worktree_path.trim_end_matches('/').to_owned()))
-    };
-    let activity = fields
-        .last_activity
-        .and_then(|v| v.as_f64())
-        .unwrap_or_default();
-    Some(SshRecord {
-        path: path.to_path_buf(),
-        name,
-        cli: fields.cli,
-        host,
-        cwd: fields.cwd,
-        worktree,
-        activity,
-        imported,
-    })
-}
-
-fn read_ssh_records(dir: &Path) -> Vec<SshRecord> {
-    session_entry_paths(dir)
-        .iter()
-        .filter_map(|path| read_ssh_record(path))
-        .collect()
-}
-
-/// Maps each SSH host to the `{cli_session: cwd}` of imported chats, so the remote scan can
-/// report the ones whose working directory is gone.
-fn imported_ssh_cwds(sessions_root: &Path) -> HashMap<String, BTreeMap<String, String>> {
-    let mut out: HashMap<String, BTreeMap<String, String>> = HashMap::new();
-    for dir in account_org_dirs(sessions_root) {
-        for record in read_ssh_records(&dir) {
-            if record.imported && !record.cwd.is_empty() {
-                out.entry(record.host)
-                    .or_default()
-                    .insert(record.cli, record.cwd);
-            }
-        }
-    }
-    out
-}
-
-/// True when `a` should be kept over `b` among imported chats sharing one worktree.
-fn newer_record(a: &SshRecord, b: &SshRecord) -> bool {
-    match a.activity.partial_cmp(&b.activity) {
-        Some(std::cmp::Ordering::Greater) => true,
-        Some(std::cmp::Ordering::Less) => false,
-        _ => a.name > b.name,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ssh_host_validation_and_args_are_hardened() {
-        assert!(is_valid_ssh_host("devbox"));
-        assert!(is_valid_ssh_host("user@host.example.com"));
-        assert!(is_valid_ssh_host("[::1]:2222"));
-        assert!(is_valid_ssh_host("fe80::1%eth0"));
-
-        assert!(!is_valid_ssh_host(""));
-        assert!(!is_valid_ssh_host("-oProxyCommand=id"));
-        assert!(!is_valid_ssh_host("bad host"));
-        assert!(!is_valid_ssh_host("bad\nhost"));
-        assert!(!is_valid_ssh_host("bad;id"));
-        assert!(!is_valid_ssh_host(&"a".repeat(256)));
-
-        let args = ssh_command_args("devbox");
-        assert_eq!(
-            args,
-            [
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "ForwardAgent=no",
-                "-o",
-                "ClearAllForwardings=yes",
-                "-o",
-                "PermitLocalCommand=no",
-                "-o",
-                "StrictHostKeyChecking=yes",
-                "--",
-                "devbox",
-                "python3",
-                "-",
-            ]
-        );
-
-        let runner = SystemSshRunner;
-        for bad in ["", "-oProxyCommand=id", "bad host", "bad\nhost"] {
-            let Err(err) = runner.run_python(bad, "", Duration::from_secs(1)) else {
-                panic!("invalid host {bad:?} must be rejected");
-            };
-            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
-        }
-    }
 }

@@ -1,31 +1,26 @@
 use crate::desktop::{
     COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
-    ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
+    cookies_saved, create_private_dir_all, write_file_atomic,
 };
 use crate::problem::AccountProblem;
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
-use crate::snapshots::{
-    backup, clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
-    snapshot_account,
-};
-use crate::source::{
-    AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
-};
+use crate::source::{AccountProfile, QuotaApiClient, SourceError, access_token_from_config};
 use crate::ssh_import::SshRunner;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use specta::Type;
 mod closed;
 mod discovery;
 mod journal;
 mod quotas;
 mod removal;
+mod signin;
 mod sync;
+mod types;
 
 pub use sync::{SyncIssue, SyncIssueCode};
+pub use types::{AccountUsage, SwitcherAccount, SwitcherError, SwitcherStateView};
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,142 +38,6 @@ const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
 /// The tray loop and the automatic quota queries share one fetch per account
 /// instead of duplicating upstream calls when both fire in the same minute.
 const AUTO_REFRESH_FRESH_TTL: Duration = Duration::from_secs(60);
-#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct AccountUsage {
-    pub session: Option<f64>,
-    pub session_reset: Option<String>,
-    pub weekly: Option<f64>,
-    pub weekly_reset: Option<String>,
-    pub checked_at: String,
-}
-
-impl AccountUsage {
-    fn from_windows(windows: QuotaWindows, now: SystemTime) -> Self {
-        Self {
-            session: windows.five_hour.as_ref().and_then(|w| w.utilization),
-            session_reset: windows.five_hour.and_then(|w| w.resets_at),
-            weekly: windows.seven_day.as_ref().and_then(|w| w.utilization),
-            weekly_reset: windows.seven_day.and_then(|w| w.resets_at),
-            checked_at: format_rfc3339(now),
-        }
-    }
-
-    /// Zeroes out windows whose reset timestamp has already elapsed.
-    pub fn current(&self, now: SystemTime) -> Self {
-        let mut copy = self.clone();
-        let now_dt: DateTime<Utc> = now.into();
-        if let Some(ref reset) = copy.session_reset
-            && let Ok(dt) = DateTime::parse_from_rfc3339(reset)
-            && now_dt > dt.with_timezone(&Utc)
-            && copy.session.is_some()
-        {
-            copy.session = Some(0.0);
-        }
-        if let Some(ref reset) = copy.weekly_reset
-            && let Ok(dt) = DateTime::parse_from_rfc3339(reset)
-            && now_dt > dt.with_timezone(&Utc)
-            && copy.weekly.is_some()
-        {
-            copy.weekly = Some(0.0);
-        }
-        copy
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SwitcherAccount {
-    pub uuid: String,
-    pub org_uuid: String,
-    pub display_name: String,
-    pub email: String,
-    pub plan: String,
-    pub active: bool,
-    pub usage: Option<AccountUsage>,
-    pub problem: Option<AccountProblem>,
-    pub quota_icon: QuotaIconPlan,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, Type, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SwitcherStateView {
-    pub accounts: Vec<SwitcherAccount>,
-    pub active_account_id: Option<String>,
-    pub ssh_import: bool,
-    pub last_switch_at: Option<String>,
-    pub desktop_running: bool,
-    /// The action took effect but the app could not save its own state.
-    pub persist_failed: bool,
-    /// The action took effect but Claude Desktop could not be reopened.
-    pub relaunch_failed: bool,
-    /// Chats or projects the last switch or import could not synchronise.
-    pub sync_issues: Vec<SyncIssue>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum SwitcherError {
-    StorageUnavailable,
-    KeyringUnavailable,
-    OperationInProgress,
-    AccountNotFound,
-    CannotRemoveActiveAccount,
-    ProfileSnapshotMissing,
-    Unauthenticated,
-    RateLimited,
-    ApiUnavailable,
-    DesktopNotFound,
-    DesktopQuitFailed,
-    DesktopLaunchFailed,
-    InvalidConfig,
-    SshImportFailed,
-    RollbackFailed,
-    DesktopUnrecognized,
-}
-
-impl fmt::Display for SwitcherError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::StorageUnavailable => write!(f, "switcher storage is unavailable"),
-            Self::KeyringUnavailable => write!(f, "desktop keyring is unavailable"),
-            Self::OperationInProgress => write!(f, "an operation is already in progress"),
-            Self::AccountNotFound => write!(f, "account not found"),
-            Self::CannotRemoveActiveAccount => write!(f, "cannot remove the active account"),
-            Self::ProfileSnapshotMissing => write!(f, "no saved sign-in snapshot for account"),
-            Self::Unauthenticated => write!(f, "no valid sign-in found"),
-            Self::RateLimited => write!(f, "rate limited by Anthropic API"),
-            Self::ApiUnavailable => write!(f, "Anthropic API is unavailable"),
-            Self::DesktopNotFound => write!(f, "could not find the Claude Desktop app"),
-            Self::DesktopQuitFailed => write!(f, "Claude Desktop did not quit in time"),
-            Self::DesktopLaunchFailed => write!(f, "could not launch Claude Desktop"),
-            Self::InvalidConfig => write!(f, "Claude Desktop config is unreadable or invalid"),
-            Self::SshImportFailed => write!(f, "SSH chat import failed"),
-            Self::DesktopUnrecognized => {
-                write!(
-                    f,
-                    "Claude Desktop seems to be open but cannot be controlled"
-                )
-            }
-            Self::RollbackFailed => {
-                write!(f, "could not roll back the previous sign-in state")
-            }
-        }
-    }
-}
-
-impl std::error::Error for SwitcherError {}
-
-impl From<ProcessError> for SwitcherError {
-    fn from(err: ProcessError) -> Self {
-        match err {
-            ProcessError::NotFound => Self::DesktopNotFound,
-            ProcessError::QuitTimeout => Self::DesktopQuitFailed,
-            ProcessError::LaunchFailed => Self::DesktopLaunchFailed,
-            ProcessError::ScanFailed => Self::DesktopUnrecognized,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -524,209 +383,6 @@ impl ClaudeDesktopSwitcher {
     ) -> Result<(), SwitcherError> {
         let exe = launch.exe.as_deref().or(fallback_exe);
         self.process.start(exe, &launch.args).map_err(Into::into)
-    }
-
-    /// Restores the sign-in backup, then relaunches Desktop. A restore failure is reported distinctly
-    /// ([`SwitcherError::RollbackFailed`]) instead of being swallowed.
-    fn rollback_mutation(
-        &self,
-        backup_dir: &Path,
-        launch: &DesktopLaunch,
-        fallback_exe: Option<&Path>,
-    ) -> Result<(), SwitcherError> {
-        // Never restore over an open Desktop; the journal recovers once it closes.
-        let closed = self.ensure_desktop_quit();
-        closed.map_err(|_| SwitcherError::RollbackFailed)?;
-        let restored = restore_backup(&self.desktop, backup_dir);
-        if restored.is_ok() {
-            let _ = self.clear_journal();
-        }
-        // Relaunch even when the restore failed so Desktop is not stranded.
-        let _ = self.restart_desktop(launch, fallback_exe);
-        if restored.is_err() {
-            return Err(SwitcherError::RollbackFailed);
-        }
-        Ok(())
-    }
-
-    /// Saves the currently signed-in account snapshot, clears Desktop sign-in, and relaunches Desktop.
-    pub fn add_account(&self) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        self.settle_interrupted()?;
-        let mut state = self.load_state()?;
-
-        if let Some(uuid) = self.read_active_account()? {
-            self.require_registered(&mut state, &uuid)?;
-        }
-
-        self.settle_sign_in();
-        let launch = self.process.restart_launch();
-        if let Some(ref exe) = launch.exe {
-            state.app_exe = Some(exe.clone());
-            self.save_state(&state)?;
-        }
-
-        self.quit_desktop()?;
-        self.clear_signed_in_at();
-
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
-        let mutation = (|| -> Result<(), SwitcherError> {
-            let active = self.read_active_account()?;
-            if let Some(ref uuid) = active {
-                if !is_registered(&state, uuid) {
-                    return Err(SwitcherError::InvalidConfig);
-                }
-                save_profile_for(&self.desktop, &self.profile_dir(uuid), uuid)
-                    .map_err(|_| SwitcherError::StorageUnavailable)?;
-            }
-            self.begin_journal(&bk, None)?;
-            clear_sign_in(&self.desktop).map_err(|_| SwitcherError::StorageUnavailable)?;
-            self.commit_journal()
-        })();
-
-        if let Err(err) = mutation {
-            return match self.rollback_mutation(&bk, &launch, state.app_exe.as_deref()) {
-                Ok(()) => Err(err),
-                Err(rollback_err) => Err(rollback_err),
-            };
-        }
-
-        // The mutation is already effective; a relaunch failure leaves
-        // Desktop closed but must not be reported as a failed switch.
-        let relaunch_failed = self
-            .restart_desktop(&launch, state.app_exe.as_deref())
-            .is_err();
-        let active = self.read_active_account()?;
-        self.record_active_without_sign_in(active.as_deref());
-        let mut view = self.build_view(&state, active.as_deref());
-        view.relaunch_failed = relaunch_failed;
-        Ok(view)
-    }
-
-    /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
-    pub fn switch_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
-        let lock = self.acquire_operation_lock()?;
-        self.settle_interrupted()?;
-        if !is_valid_account_id(account_id) {
-            return Err(SwitcherError::AccountNotFound);
-        }
-        let mut state = self.load_state()?;
-        let target = state
-            .accounts
-            .iter()
-            .find(|a| a.uuid == account_id)
-            .cloned()
-            .ok_or(SwitcherError::AccountNotFound)?;
-        // The ids name folders the sync writes to after the sign-in is committed.
-        if !is_valid_account_id(&target.uuid) || !is_valid_account_id(&target.org_uuid) {
-            return Err(SwitcherError::InvalidConfig);
-        }
-
-        let current_active = self.read_active_account()?;
-        if current_active.as_deref() == Some(account_id) {
-            return Ok(self.build_view(&state, current_active.as_deref()));
-        }
-        heal_profile(&self.profile_dir(account_id))
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
-        if !self.profile_dir(account_id).join("config.json").is_file() {
-            return Err(SwitcherError::ProfileSnapshotMissing);
-        }
-        if let Ok(owner) = snapshot_account(&self.profile_dir(account_id))
-            && owner.as_deref() != Some(account_id)
-        {
-            return Err(SwitcherError::ProfileSnapshotMissing);
-        }
-
-        if let Some(ref uuid) = current_active {
-            self.require_registered(&mut state, uuid)?;
-        }
-
-        self.settle_sign_in();
-        let mut issues = Vec::new();
-        let ssh_chats = if state.ssh_import {
-            self.run_ssh_fetch(SSH_SWITCH_WAIT, &mut issues)
-        } else {
-            Vec::new()
-        };
-
-        let launch = self.process.restart_launch();
-        if let Some(ref exe) = launch.exe {
-            state.app_exe = Some(exe.clone());
-            self.save_state(&state)?;
-        }
-
-        self.quit_desktop()?;
-        self.clear_signed_in_at();
-
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
-        let mutation = (|| -> Result<bool, SwitcherError> {
-            let active = self.read_active_account()?;
-            let changed = active.as_deref() != Some(account_id);
-            if changed {
-                if let Some(ref prev) = active {
-                    if !is_registered(&state, prev) {
-                        return Err(SwitcherError::InvalidConfig);
-                    }
-                    save_profile_for(&self.desktop, &self.profile_dir(prev), prev)
-                        .map_err(|_| SwitcherError::StorageUnavailable)?;
-                }
-                self.begin_journal(&bk, Some(account_id))?;
-                restore_profile(&self.desktop, &self.profile_dir(account_id))
-                    .map_err(|_| SwitcherError::StorageUnavailable)?;
-            }
-            self.commit_journal()?;
-            Ok(changed)
-        })();
-
-        let changed = match mutation {
-            Ok(changed) => changed,
-            Err(err) => {
-                return match self.rollback_mutation(&bk, &launch, state.app_exe.as_deref()) {
-                    Ok(()) => Err(err),
-                    Err(rollback_err) => Err(rollback_err),
-                };
-            }
-        };
-
-        // The sign-in is committed: chats are best effort and never undo it.
-        if changed {
-            self.sync_chats(&target, &ssh_chats, &mut issues);
-        }
-
-        state.last_switch_at = Some(format_rfc3339(self.now()));
-        let persist_result = self.save_state(&state);
-
-        // The switch is already effective in the Desktop directory: neither a
-        // relaunch nor a persist failure makes it a failed switch. Persisting
-        // is retried after relaunching and only then reported.
-        let relaunch_failed = self
-            .restart_desktop(&launch, state.app_exe.as_deref())
-            .is_err();
-        let persist_failed = persist_result.is_err() && self.save_state(&state).is_err();
-
-        let active = self.read_active_account()?;
-        self.record_active_without_sign_in(active.as_deref());
-        drop(lock);
-        if !persist_failed {
-            // Best effort: the switch is done whatever the quota answer is.
-            let _ = self.refresh_quotas_inner(Some(account_id), true);
-            state = self.load_state()?;
-        }
-        let active = self.read_active_account()?;
-        self.record_active_without_sign_in(active.as_deref());
-        let mut view = self.build_view(&state, active.as_deref());
-        view.persist_failed = persist_failed;
-        view.relaunch_failed = relaunch_failed;
-        view.sync_issues = issues;
-        Ok(view)
     }
 
     /// Enables or disables automatic SSH chat discovery during switches and imports.

@@ -28,6 +28,8 @@ pub enum SyncIssueCode {
     Projects,
     ArchivedIndex,
     SshChats,
+    /// An SSH host that could not be queried; `path` holds the host.
+    SshHost,
     ChatCleanup,
     /// Desktop was reopened and could not be closed again: nothing was synchronised.
     DesktopOpen,
@@ -93,6 +95,11 @@ impl ClaudeDesktopSwitcher {
             &self.desktop.sessions_dir(),
             timeout,
         );
+        let mut unreached: Vec<_> = failed.iter().collect();
+        unreached.sort();
+        for host in unreached {
+            report(issues, SyncIssueCode::SshHost, Path::new(host));
+        }
         let path = self.ssh_cache_path();
         let Ok(cached) = load_ssh_cache(&path) else {
             report(issues, SyncIssueCode::SshChats, &path);
@@ -107,6 +114,16 @@ impl ClaudeDesktopSwitcher {
             report(issues, SyncIssueCode::SshChats, &path);
         }
         merged
+    }
+
+    /// Whether Desktop was reopened while the sync was running, which stops it
+    /// before the next write. The new window is the user's: it is not closed.
+    fn reopened(&self, issues: &mut Vec<SyncIssue>) -> bool {
+        let running = self.desktop_running();
+        if running {
+            report(issues, SyncIssueCode::DesktopOpen, self.desktop.dir());
+        }
+        running
     }
 
     /// Copies chats and projects into `account` and retires superseded chats.
@@ -130,6 +147,9 @@ impl ClaudeDesktopSwitcher {
             failed.push(target.clone());
         }
         report_all(issues, SyncIssueCode::Chats, failed);
+        if self.reopened(issues) {
+            return;
+        }
 
         let spaces = self.desktop.spaces_dir();
         let mut failed = Vec::new();
@@ -140,10 +160,16 @@ impl ClaudeDesktopSwitcher {
         report_all(issues, SyncIssueCode::Projects, failed);
 
         let now: DateTime<Utc> = self.now().into();
+        if self.reopened(issues) {
+            return;
+        }
         if !ssh_chats.is_empty() && write_ssh_chats(&sessions, uuid, org, ssh_chats, now).is_err() {
             report(issues, SyncIssueCode::SshChats, &target);
         }
 
+        if self.reopened(issues) {
+            return;
+        }
         let mut failed = Vec::new();
         tidy_chats(
             &sessions,

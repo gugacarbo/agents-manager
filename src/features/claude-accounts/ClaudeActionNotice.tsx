@@ -8,6 +8,7 @@ const ISSUE_KEYS = {
 	projects: "accounts.claude.notice.issue.projects",
 	archivedIndex: "accounts.claude.notice.issue.archivedIndex",
 	sshChats: "accounts.claude.notice.issue.sshChats",
+	sshHost: "accounts.claude.notice.issue.sshHost",
 	chatCleanup: "accounts.claude.notice.issue.chatCleanup",
 	desktopOpen: "accounts.claude.notice.issue.desktopOpen",
 } as const satisfies Record<SyncIssueCode, string>;

@@ -1301,7 +1301,9 @@ export type SyncIssue = {
 	path: string,
 };
 
-export type SyncIssueCode = "chats" | "projects" | "archivedIndex" | "sshChats" | "chatCleanup" |
+export type SyncIssueCode = "chats" | "projects" | "archivedIndex" | "sshChats" |
+/**  An SSH host that could not be queried; `path` holds the host. */
+"sshHost" | "chatCleanup" |
 /**  Desktop was reopened and could not be closed again: nothing was synchronised. */
 "desktopOpen";
 

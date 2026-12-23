@@ -1,6 +1,7 @@
 //! Retiring superseded SSH-imported chats. Entries are moved, never deleted.
 
-use super::{SshChat, newer_record, read_ssh_records, session_entry_paths};
+use super::SshChat;
+use super::records::{newer_record, read_ssh_records, session_entry_paths};
 use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::{
     ARCHIVED_INDEX_NAME, account_org_dirs, prior_cli_sessions, sync_archived_index,
@@ -14,7 +15,7 @@ fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::R
     let rel = path
         .strip_prefix(sessions_root)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let dst = backup_dir.join(rel);
+    let dst = unused_path(backup_dir.join(rel));
     if let Some(parent) = dst.parent() {
         create_private_dir_all(parent)?;
     }
@@ -24,6 +25,19 @@ fn move_to_backup(sessions_root: &Path, backup_dir: &Path, path: &Path) -> io::R
         fs::remove_file(path).map_err(|_| err)?;
     }
     Ok(())
+}
+
+/// `path`, or the first numbered sibling not holding an earlier retired chat.
+fn unused_path(path: PathBuf) -> PathBuf {
+    let mut candidate = path.clone();
+    let mut number = 1u32;
+    while candidate.symlink_metadata().is_ok() {
+        let mut name = path.clone().into_os_string();
+        name.push(format!(".{number}"));
+        candidate = PathBuf::from(name);
+        number += 1;
+    }
+    candidate
 }
 
 /// Moves SSH-imported session entries that duplicate or cannot resume another chat into
