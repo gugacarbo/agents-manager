@@ -512,3 +512,27 @@ fn partially_listed_remote_skill_is_neither_synced_nor_deleted() {
     entry.incomplete = false;
     assert!(ssh_write::backup_before_delete(temp.path(), "env", &entry).is_ok());
 }
+
+#[test]
+fn failed_remote_skill_backup_evicts_no_older_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let backup = |relative_path: &str| {
+        let aux = agents_manager_core::library::ImportSkillFile {
+            relative_path: relative_path.into(),
+            bytes: b"x".to_vec(),
+        };
+        backup_remote_skill_tree(
+            temp.path(),
+            "env",
+            "skills/a/SKILL.md",
+            Some("body"),
+            &[aux],
+        )
+    };
+    let oldest = backup("ok").unwrap();
+    for _ in 1..10 {
+        backup("ok").unwrap();
+    }
+    assert!(backup("../escape").is_err());
+    assert!(Path::new(&oldest).is_dir());
+}

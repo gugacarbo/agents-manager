@@ -335,7 +335,6 @@ pub(super) fn backup_remote_skill_tree(
     let target_hash = remote_backup_bucket_hash(env_id, target_path);
     let bucket = backups_dir.join(format!("ssh-sync-{target_hash}-{nanos:039}-skill"));
     std::fs::create_dir_all(&bucket)?;
-    prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     if let Some(content) = skill_md {
         std::fs::write(bucket.join("SKILL.md"), content)?;
     }
@@ -358,5 +357,7 @@ pub(super) fn backup_remote_skill_tree(
         }
         std::fs::write(&dest, &aux.bytes)?;
     }
+    // Only a complete backup may evict an older one.
+    prune_remote_skill_backups(backups_dir, &format!("ssh-sync-{target_hash}-"))?;
     Ok(bucket.to_string_lossy().into_owned())
 }
