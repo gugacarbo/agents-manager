@@ -66,7 +66,8 @@ pub(crate) fn add_account(
     credential_input: MetaCredentialInput,
 ) -> Result<MetaAccount, String> {
     let api = HttpMetaApi::new()?;
-    add::add_with(&MetaEnv::production(&api)?, name, credential_input)
+    let env = MetaEnv::production(&api)?;
+    crate::secret_store::for_user(|| add::add_with(&env, name, credential_input))
 }
 
 struct DeviceAttempt {
@@ -224,13 +225,13 @@ pub(crate) fn refresh_account_forced(
     state: &MetaAccountsState,
     account_id: &str,
 ) -> Result<MetaAccount, String> {
-    refresh::refresh_account_inner(state, account_id, true)
+    crate::secret_store::for_user(|| refresh::refresh_account_inner(state, account_id, true))
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     let api = HttpMetaApi::new()?;
     let env = MetaEnv::production(&api)?;
-    remove_with(&env, account_id)?;
+    crate::secret_store::for_user(|| remove_with(&env, account_id))?;
     if let Ok(mut cache) = session_cache().lock() {
         cache.remove(account_id);
     }

@@ -68,7 +68,8 @@ const ACCOUNT: &str = "api-key";
 fn read_ai_key() -> Result<Option<String>, String> {
     #[cfg(unix)]
     {
-        crate::secret_store::lookup_optional(APPLICATION, ACCOUNT)
+        // Only the settings and model screens read it, both opened by the user.
+        crate::secret_store::for_user(|| crate::secret_store::lookup_optional(APPLICATION, ACCOUNT))
     }
     #[cfg(not(unix))]
     {
