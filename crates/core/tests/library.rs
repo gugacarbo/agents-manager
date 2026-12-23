@@ -196,6 +196,28 @@ fn save_named(dir: &std::path::Path, item_id: Option<String>, name: &str) -> Lib
 }
 
 #[test]
+fn corrupt_index_is_quarantined_and_library_still_lists() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    fs::write(dir.join("index.json"), b"{not json").unwrap();
+
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(!dir.join("index.json").exists());
+    let quarantined = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("index.json.quarantine-")
+        });
+    assert!(quarantined);
+}
+
+#[test]
 fn name_freed_by_rename_can_be_reused() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path().join("library");

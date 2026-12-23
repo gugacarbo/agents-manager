@@ -15,7 +15,8 @@ fn quarantine_preserves_file_rewritten_since_the_failed_parse() {
     // between the failed parse and the quarantine rename.
     let valid = b"[]".to_vec();
     fs::write(state.join("sync-state.json"), &valid).unwrap();
-    let result = quarantine_corrupt_sync_state(&state, "corrupt", b"{not valid json").unwrap();
+    let result =
+        quarantine_corrupt_json(&state, "sync-state.json", "corrupt", b"{not valid json").unwrap();
     assert!(result.is_none(), "changed bytes must not be quarantined");
     assert_eq!(fs::read(state.join("sync-state.json")).unwrap(), valid);
     let names: Vec<String> = fs::read_dir(&state)
@@ -37,7 +38,8 @@ fn quarantine_moves_file_still_holding_the_failed_bytes() {
     fs::create_dir_all(&state).unwrap();
     let corrupt = b"{not valid json".to_vec();
     fs::write(state.join("sync-state.json"), &corrupt).unwrap();
-    let quarantined = quarantine_corrupt_sync_state(&state, "corrupt", &corrupt).unwrap();
+    let quarantined =
+        quarantine_corrupt_json(&state, "sync-state.json", "corrupt", &corrupt).unwrap();
     let quarantined = quarantined.expect("unchanged corrupt bytes are quarantined");
     assert_eq!(fs::read(&quarantined).unwrap(), corrupt);
     assert!(!state.join("sync-state.json").exists());

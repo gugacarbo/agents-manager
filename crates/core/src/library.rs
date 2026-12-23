@@ -129,18 +129,11 @@ fn slug(name: &str) -> Result<String, CoreError> {
     }
     Ok(s)
 }
-fn read_json<T: serde::de::DeserializeOwned>(p: &Path) -> Result<Vec<T>, CoreError> {
-    match fs::read(p) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(e.into()),
-    }
-}
 fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<(), CoreError> {
     atomic(p, &serde_json::to_vec_pretty(v)?)
 }
 fn raw_index(dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
-    read_json(&dir.join("index.json"))
+    read_state_list(dir, "index.json")
 }
 fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
     let iter = match fs::read_dir(dir) {
@@ -350,28 +343,21 @@ fn metas(source_dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
     }
     Ok(merged)
 }
-/// Quarantines a corrupt `sync-state.json` by renaming it aside with a
-/// dated suffix and logs the warning, so a single corrupt state file
-/// never locks the whole catalog: reads restart from an empty link set.
-///
-/// The file is re-read right before the rename and moved only when its
-/// bytes are still exactly the ones that failed to parse (`failed_bytes`):
-/// a concurrent instance that rewrote a valid state in between must not
-/// lose it to an unconditional rename. Returns `Ok(None)` when the bytes
-/// changed (or the file vanished) so the caller re-reads instead of
-/// starting empty. A rename failure is propagated as an error rather
-/// than silently restarting from an empty link set over corrupt bytes.
-fn quarantine_corrupt_sync_state(
-    state_dir: &Path,
+/// Moves a corrupt state file aside so the library keeps working. Returns
+/// `None` when the file changed since the failed read (the caller retries).
+/// A rename failure is propagated, never silently restarting over corrupt bytes.
+fn quarantine_corrupt_json(
+    dir: &Path,
+    file_name: &str,
     parse_error: &str,
     failed_bytes: &[u8],
 ) -> Result<Option<PathBuf>, CoreError> {
-    let path = state_dir.join("sync-state.json");
+    let path = dir.join(file_name);
     match fs::read(&path) {
         Ok(current) if current.as_slice() != failed_bytes => {
             eprintln!(
-                "warning: sync-state.json in {} changed since the corrupt read ({parse_error}); preserving the current file instead of quarantining it",
-                state_dir.display()
+                "warning: {file_name} in {} changed since the corrupt read ({parse_error}); preserving the current file instead of quarantining it",
+                dir.display()
             );
             return Ok(None);
         }
@@ -380,38 +366,46 @@ fn quarantine_corrupt_sync_state(
         Err(e) => return Err(e.into()),
     }
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
-    let quarantine = state_dir.join(format!("sync-state.json.quarantine-{stamp}.bak"));
+    let quarantine = dir.join(format!("{file_name}.quarantine-{stamp}.bak"));
     fs::rename(&path, &quarantine)?;
     eprintln!(
-        "warning: sync-state.json in {} is corrupt ({parse_error}); quarantined to {} and starting from an empty link set",
-        state_dir.display(),
+        "warning: {file_name} in {} is corrupt ({parse_error}); quarantined to {} and starting empty",
+        dir.display(),
         quarantine.display()
     );
     Ok(Some(quarantine))
 }
 
-fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
-    let path = state_dir.join("sync-state.json");
-    // Bounded retries: when the bytes changed between the failed parse
-    // and the quarantine re-read, loop around and parse the current
-    // contents (a valid rewrite is preserved and returned).
+/// Reads a JSON list of state records. Corrupt contents are quarantined and
+/// read as empty, so one bad file cannot block the whole library.
+fn read_state_list<T: serde::de::DeserializeOwned>(
+    dir: &Path,
+    file_name: &str,
+) -> Result<Vec<T>, CoreError> {
+    let path = dir.join(file_name);
+    // Bounded retries: when the bytes changed between the failed parse and
+    // the quarantine re-read, loop around and parse the current contents.
     for _ in 0..3 {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
             Err(e) => return Err(e.into()),
         };
-        match serde_json::from_slice::<Vec<Link>>(&bytes) {
+        match serde_json::from_slice::<Vec<T>>(&bytes) {
             Ok(parsed) => return Ok(parsed),
-            Err(err) => match quarantine_corrupt_sync_state(state_dir, &err.to_string(), &bytes)? {
+            Err(err) => match quarantine_corrupt_json(dir, file_name, &err.to_string(), &bytes)? {
                 Some(_quarantine) => return Ok(vec![]),
                 None => continue,
             },
         }
     }
-    Err(io(
-        "sync-state.json kept changing while quarantining its corrupt contents",
-    ))
+    Err(io(format!(
+        "{file_name} kept changing while quarantining its corrupt contents"
+    )))
+}
+
+fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
+    read_state_list(state_dir, "sync-state.json")
 }
 
 /// Cross-process guards for the library state files. Acquired in a
