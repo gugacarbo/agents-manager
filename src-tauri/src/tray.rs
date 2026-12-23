@@ -98,7 +98,6 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
                 open_main_cb,
             ));
         }
-        crate::quota_sync::spawn(app.handle().clone(), move || handle.is_closed());
         crate::tray_shortcut::spawn_tray_dbus_control(app.handle().clone());
     }
 
@@ -158,7 +157,6 @@ pub fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             if let Ok(mut guard) = TRAY_CONTROLLER.lock() {
                 *guard = Some(TrayController::new(PrimaryTrayTarget(Arc::clone(&sink))));
             }
-            crate::quota_sync::spawn(app.handle().clone(), move || sink.is_closed());
         }
     }
 

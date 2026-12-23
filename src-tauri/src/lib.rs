@@ -237,6 +237,8 @@ fn configure_app<R: tauri::Runtime>(
                 }));
             if enable_tray {
                 tray::setup_tray(app)?;
+                #[cfg(unix)]
+                quota_sync::spawn(app.handle().clone());
                 system_monitor::recorder::spawn(std::sync::Arc::clone(&recorder_storage));
                 // Autostart is accessory: a failure (unwritable autostart dir,
                 // full disk) must not abort app startup.

@@ -1,4 +1,5 @@
-//! Background refresh of the quota of every saved account.
+//! Background refresh of the quota of every saved account. It runs for the life of the app,
+//! whether or not a tray icon could be registered.
 
 use std::time::Instant;
 
@@ -30,10 +31,7 @@ fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-pub(crate) fn spawn<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    is_closed: impl Fn() -> bool + Send + 'static,
-) {
+pub(crate) fn spawn<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     use crate::commands::claude_switcher::{
         publish_switcher_state, read_current_state, refresh_all_accounts_quota,
     };
@@ -59,19 +57,12 @@ pub(crate) fn spawn<R: tauri::Runtime>(
                 Some(mins)
             }
             loop {
-                if is_closed() {
-                    break;
-                }
                 let mins = tick(&app);
                 let started = Instant::now();
                 let secs = mins.map_or(60, |m| u64::from(m) * 60);
-                schedule::sleep_until_next_tick(
-                    started,
-                    secs,
-                    mins,
-                    || schedule::configured_interval_mins(&app),
-                    &is_closed,
-                );
+                schedule::sleep_until_next_tick(started, secs, mins, || {
+                    schedule::configured_interval_mins(&app)
+                });
             }
         });
 }
