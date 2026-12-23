@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tauri::{Emitter, Manager};
 
-use super::{
+use crate::tray::{
     notify_codex_accounts, notify_meta_accounts, notify_openrouter_accounts, notify_platon_accounts,
 };
 

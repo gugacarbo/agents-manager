@@ -11,8 +11,6 @@ const CUSTOM_BINDING_SCHEMA: &str =
 const CUSTOM_BINDING_PATH: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/agents-manager-tray/";
 #[cfg(target_os = "linux")]
-const CUSTOM_BINDING_NAME: &str = "Agents Manager - Open tray menu";
-#[cfg(target_os = "linux")]
 const DBUS_BUS_NAME: &str = "dev.agentsmanager.app";
 #[cfg(target_os = "linux")]
 const DBUS_OBJECT_PATH: &str = "/dev/agentsmanager/Tray";
@@ -160,7 +158,8 @@ fn sync_gnome_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
         Some(canonical) => {
             let gtk_accel = agents_manager_core::preferences::to_gtk_accelerator(canonical)?;
             let trigger_command = build_dbus_trigger_command();
-            run_gsettings(&["set", &schema_with_path, "name", CUSTOM_BINDING_NAME])?;
+            let name = crate::native_text::text(crate::native_text::Text::ShortcutName);
+            run_gsettings(&["set", &schema_with_path, "name", name])?;
             run_gsettings(&["set", &schema_with_path, "command", &trigger_command])?;
             run_gsettings(&["set", &schema_with_path, "binding", &gtk_accel])?;
             if !paths.iter().any(|entry| entry == CUSTOM_BINDING_PATH) {

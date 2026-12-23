@@ -8,6 +8,7 @@ pub mod commands;
 #[cfg(unix)]
 mod meta_accounts;
 #[cfg(unix)]
+mod native_text;
 mod open_url;
 #[cfg(unix)]
 mod openrouter_accounts;
@@ -19,6 +20,8 @@ mod provider_failure;
 mod provider_http;
 #[cfg(unix)]
 mod quota_freshness;
+#[cfg(unix)]
+mod quota_sync;
 #[cfg(unix)]
 mod secret_store;
 #[cfg(unix)]
@@ -156,6 +159,7 @@ macro_rules! build_specta {
                 commands::toggle_extra_tray_icons::<$runtime>,
                 commands::sync_tray_monitor_metrics::<$runtime>,
                 commands::toggle_monitor_tray_icons::<$runtime>,
+                commands::set_native_language::<$runtime>,
                 commands::quit_app::<$runtime>,
             ]
         )
@@ -242,7 +246,10 @@ fn configure_app<R: tauri::Runtime>(
                     );
                 }));
             if enable_tray {
+                native_text::init();
                 tray::setup_tray(app)?;
+                #[cfg(unix)]
+                quota_sync::spawn(app.handle().clone());
                 system_monitor::recorder::spawn(
                     std::sync::Arc::clone(&recorder_storage),
                     recorder_control,
