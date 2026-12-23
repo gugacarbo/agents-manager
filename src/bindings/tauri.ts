@@ -5,6 +5,7 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
+	reportSmokeReady: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("report_smoke_ready", undefined, options),
 	/**  Lists all supported coding agents and their detection status under the user's home directory. */
 	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary[]>("list_agents", undefined, options),
 	fetchAiModels: (options?: InvokeOptions) => __TAURI_INVOKE<string>("fetch_ai_models", undefined, options),

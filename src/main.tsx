@@ -22,6 +22,7 @@ import {
 	syncTrayWeeklyBottleneckProviders,
 } from "./lib/ipc/tray";
 import "./index.css";
+import { reportSmokeReady } from "@/lib/ipc/smoke";
 
 const queryClient = new QueryClient({
 	defaultOptions: {
@@ -31,6 +32,21 @@ const queryClient = new QueryClient({
 			refetchOnWindowFocus: false,
 		},
 	},
+});
+
+// Install smoke: once the mounted UI has received the agents list, tell the smoke test.
+// Reuses the page's own query, so no extra IPC call is made. A no-op outside that run.
+let smokeReported = false;
+queryClient.getQueryCache().subscribe((event) => {
+	if (
+		smokeReported ||
+		event.query.queryKey[0] !== "agents" ||
+		event.query.state.status !== "success"
+	) {
+		return;
+	}
+	smokeReported = true;
+	void reportSmokeReady().catch(() => undefined);
 });
 
 registerTrayGaugeColorSync((colors) => syncTrayGaugePalettes(colors));
