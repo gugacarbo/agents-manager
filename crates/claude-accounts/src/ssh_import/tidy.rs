@@ -1,6 +1,7 @@
 //! Retiring superseded SSH-imported chats. Entries are moved, never deleted.
 
-use super::{SshChat, newer_record, read_ssh_records, session_entry_paths};
+use super::SshChat;
+use super::records::{newer_record, read_ssh_records, session_entry_paths};
 use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::{
     ARCHIVED_INDEX_NAME, account_org_dirs, prior_cli_sessions, sync_archived_index,
