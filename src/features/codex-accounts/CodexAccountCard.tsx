@@ -79,7 +79,7 @@ function QuotaGroup({
 								t as unknown as TranslateFn,
 							)}
 							percent={shown.value}
-							meaning={shown.label}
+							meaning={shown.meaning}
 							reset={formatResetClock(
 								window.resetsAt == null
 									? null

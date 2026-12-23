@@ -63,5 +63,5 @@ export function displayQuota(
 		const shown = meaning === "remaining" ? 100 - used : used;
 		value = Math.round(Math.max(0, Math.min(100, shown)) * 10) / 10;
 	}
-	return { value, label: quotaMeaningLabel(meaning) };
+	return { value, meaning, label: quotaMeaningLabel(meaning) };
 }
