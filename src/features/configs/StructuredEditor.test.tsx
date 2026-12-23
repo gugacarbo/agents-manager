@@ -58,4 +58,30 @@ describe("StructuredEditor", () => {
 		expect(patch.settingsRemove).toEqual(["drop"]);
 		expect(patch.settingsPatch).toEqual({});
 	});
+
+	it("removes a setting named like an Object.prototype member", async () => {
+		const onPreview = vi.fn().mockResolvedValue(undefined);
+		render(
+			<StructuredEditor
+				content='{"keep":1,"constructor":2}'
+				format="json"
+				category="settings"
+				busy={false}
+				onPreview={onPreview}
+				onChange={() => {}}
+			/>,
+		);
+		const removeButton = screen.getAllByRole("button", {
+			name: "Remove setting",
+		})[1];
+		if (!removeButton) throw new Error("expected a Remove setting button");
+		fireEvent.click(removeButton);
+		fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+		await waitFor(() => expect(onPreview).toHaveBeenCalled());
+		const [patch] = onPreview.mock.calls[0] as [
+			{ settingsRemove?: string[] },
+			boolean,
+		];
+		expect(patch.settingsRemove).toEqual(["constructor"]);
+	});
 });

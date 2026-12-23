@@ -120,7 +120,7 @@ export function StructuredEditor({
 				// Removed settings go explicitly in `settingsRemove`; a literal
 				// `null` typed by the user is a JSON value, not a deletion.
 				const removed = Object.keys(initial.settings).filter(
-					(key) => !(key in settings),
+					(key) => !Object.hasOwn(settings, key),
 				);
 				const nested = entries.flatMap(([key, value]) =>
 					removedNestedKeys(initial.settings[key], value, [key]),
