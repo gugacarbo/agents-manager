@@ -1,5 +1,7 @@
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -35,8 +37,11 @@ vi.mock("@/lib/ipc/library", () => ({
 	libraryImportCandidatesQueryKey: ["library-import-candidates"] as const,
 	library: libraryApi,
 }));
-vi.mock("@/components/widgets/CodeEditor", () => ({
-	CodeEditor: ({
+const { editorMode } = vi.hoisted(() => ({ editorMode: { real: false } }));
+vi.mock("@/components/widgets/CodeEditor", async (original) => {
+	const actual =
+		await original<typeof import("@/components/widgets/CodeEditor")>();
+	const Textarea = ({
 		value,
 		onChange,
 		ariaLabel,
@@ -50,8 +55,16 @@ vi.mock("@/components/widgets/CodeEditor", () => ({
 			value={value}
 			onChange={(event) => onChange(event.target.value, event.target.value)}
 		/>
-	),
-}));
+	);
+	return {
+		CodeEditor: (props: Parameters<typeof actual.CodeEditor>[0]) =>
+			editorMode.real ? (
+				<actual.CodeEditor {...props} />
+			) : (
+				<Textarea {...(props as Parameters<typeof Textarea>[0])} />
+			),
+	};
+});
 
 describe("LibraryEditor secret confirmation", () => {
 	afterEach(() => cleanup());
@@ -134,5 +147,42 @@ describe("LibraryEditor secret confirmation", () => {
 			content: "initial content",
 			secretSpans: [],
 		});
+	});
+});
+
+describe("LibraryEditor new item with the real CodeEditor", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		editorMode.real = true;
+	});
+	afterEach(() => {
+		cleanup();
+		editorMode.real = false;
+	});
+
+	it("saves what is typed into an empty editor", async () => {
+		libraryApi.save.mockResolvedValue(undefined);
+		renderWithQuery(
+			<LibraryEditor item={null} onClose={() => {}} onSaved={async () => {}} />,
+		);
+		expect(
+			screen.getByRole("heading", { name: "New item" }),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText(/^name$/i), {
+			target: { value: "style" },
+		});
+		const textbox = await screen.findByRole("textbox", { name: /content/i });
+		expect(textbox).toHaveAttribute("contenteditable", "true");
+		const view = EditorView.findFromDOM(textbox);
+		if (!view) throw new Error("expected a CodeMirror editor");
+		act(() => {
+			view.dispatch({ changes: { from: 0, insert: "# Style" } });
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+
+		await waitFor(() => expect(libraryApi.save).toHaveBeenCalled());
+		expect(JSON.stringify(libraryApi.save.mock.calls[0])).toContain("# Style");
+		expect(libraryApi.read).not.toHaveBeenCalled();
 	});
 });
