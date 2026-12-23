@@ -30,8 +30,8 @@ export interface McpDestination {
 	error: string;
 	/** Claude Code only: settings file whose deny list turns servers off. */
 	denyFile?: McpDenyFile;
-	/** Project `settings.local.json`, which can deny servers too. */
-	localDenyFile?: McpDenyFile;
+	/** Project `settings.json`, shared through Git, which can deny servers too. */
+	sharedDenyFile?: McpDenyFile;
 }
 
 interface McpLocation {
@@ -110,8 +110,8 @@ async function readDenyFile(
 async function readDestination(
 	plan: DestinationPlan,
 	entry: ConfigEntry,
-	settingsEntry?: ConfigEntry,
-	localEntry?: ConfigEntry,
+	denyEntry?: ConfigEntry,
+	sharedDenyEntry?: ConfigEntry,
 ): Promise<McpDestination> {
 	const base: McpDestination = {
 		id: destinationId(plan),
@@ -131,13 +131,13 @@ async function readDestination(
 	};
 	let denyError = "";
 	if (plan.agent.kind === "claude-code") {
-		const [deny, local] = await Promise.all([
-			readDenyFile(settingsEntry),
-			readDenyFile(localEntry),
+		const [deny, shared] = await Promise.all([
+			readDenyFile(denyEntry),
+			readDenyFile(sharedDenyEntry),
 		]);
 		base.denyFile = deny.file;
-		base.localDenyFile = local.file;
-		denyError = deny.error ?? local.error ?? "";
+		base.sharedDenyFile = shared.file;
+		denyError = deny.error ?? shared.error ?? "";
 	}
 	try {
 		const doc = await configs.read(entry.path, entry);
@@ -159,7 +159,7 @@ async function readDestination(
 			sha256: doc.sha256,
 			servers:
 				base.agent === "claude-code"
-					? applyDenied(parsed.servers, base.denyFile, base.localDenyFile)
+					? applyDenied(parsed.servers, base.denyFile, base.sharedDenyFile)
 					: parsed.servers,
 			unsupported: parsed.unsupported,
 		};
@@ -213,8 +213,12 @@ export async function loadMcpSnapshot(): Promise<McpSnapshot> {
 				? readDestination(
 						plan,
 						entry,
-						settingsNamed("settings.json"),
-						settingsNamed("settings.local.json"),
+						...(plan.scope === "project"
+							? [
+									settingsNamed("settings.local.json"),
+									settingsNamed("settings.json"),
+								]
+							: [settingsNamed("settings.json")]),
 					)
 				: null;
 		}),

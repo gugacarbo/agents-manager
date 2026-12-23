@@ -61,19 +61,19 @@ export async function saveDestinationFiles({
 	destination,
 	servers,
 }: SaveRequest) {
-	const { denyFile, localDenyFile } = destination;
+	const { denyFile, sharedDenyFile } = destination;
 	const denied = denyFile
-		? nextDenied(denyFile, destination.servers, servers, localDenyFile)
+		? nextDenied(denyFile, destination.servers, servers, sharedDenyFile)
 		: null;
-	const released = localDenyFile
-		? releasedDenied(localDenyFile, servers)
+	const released = sharedDenyFile
+		? releasedDenied(sharedDenyFile, servers)
 		: null;
 	// Clearing a deny entry is enough to enable; leave the MCP file alone.
 	if (denyFile && sameServers(destination.servers, servers)) {
 		if (denied) await writeDenied(denyFile, denied);
-		if (localDenyFile && released) {
+		if (sharedDenyFile && released) {
 			try {
-				await writeDenied(localDenyFile, released);
+				await writeDenied(sharedDenyFile, released);
 			} catch (err) {
 				if (!denied) throw err;
 				throw new PartialSaveError([denyFile.path], err);
@@ -111,8 +111,8 @@ export async function saveDestinationFiles({
 			await writeDenied(current, denied);
 			written.push(denyFile.path);
 		}
-		if (localDenyFile && released) {
-			await writeDenied(localDenyFile, released);
+		if (sharedDenyFile && released) {
+			await writeDenied(sharedDenyFile, released);
 		}
 	} catch (err) {
 		if (written.length === 0) throw err;
