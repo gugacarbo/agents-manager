@@ -8,7 +8,6 @@
 
 use std::{
     collections::HashMap,
-    io::Read,
     path::PathBuf,
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
@@ -27,7 +26,6 @@ const DEVICE_AUTHORIZATION_PATH: &str = "/oidc/device/authorization/";
 const DEVICE_TOKEN_PATH: &str = "/oidc/device/token/";
 const KEY_PATH: &str = "/muse-code/key";
 const MODELS_PATH: &str = "/v1/models";
-const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_ENVIRONMENT_NAME: &str = "META_API_KEY";
 const SECRET_APPLICATION: &str = "agents-manager-meta";
 const CLIENT_ID: &str = "1031625952748946";

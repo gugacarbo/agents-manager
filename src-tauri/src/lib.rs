@@ -14,6 +14,7 @@ mod openrouter_accounts;
 #[cfg(unix)]
 mod platon_accounts;
 mod preferences_state;
+mod provider_http;
 #[cfg(unix)]
 mod quota_freshness;
 mod remote_state;

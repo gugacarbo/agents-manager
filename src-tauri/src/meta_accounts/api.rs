@@ -1,6 +1,7 @@
 //! Calls to the fixed Meta hosts.
 
 use super::*;
+use crate::provider_http::ProviderHttp;
 
 pub(super) trait MetaApi: Send + Sync {
     fn validate_api_key(&self, credential: &str) -> Result<(), String>;
@@ -63,21 +64,18 @@ pub(super) fn parse_device_poll(
 }
 
 pub(super) struct HttpMetaApi {
-    pub(super) client: reqwest::blocking::Client,
+    http: ProviderHttp,
 }
 
 impl HttpMetaApi {
     pub(super) fn new() -> Result<Self, String> {
-        let client = reqwest::blocking::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(25))
-            .connect_timeout(Duration::from_secs(5))
-            .no_proxy()
-            .user_agent("muse-code/1.0.2")
-            .build()
-            .map_err(|_| "Could not prepare the Meta connection.".to_owned())?;
-        Ok(Self { client })
+        let http = ProviderHttp::new(
+            "Meta",
+            "Meta",
+            Duration::from_secs(25),
+            Some("muse-code/1.0.2"),
+        )?;
+        Ok(Self { http })
     }
 
     pub(super) fn get_json(
@@ -85,24 +83,13 @@ impl HttpMetaApi {
         url: &str,
         credential: &str,
     ) -> Result<(reqwest::StatusCode, Value), String> {
-        let response = self
-            .client
-            .get(url)
-            .bearer_auth(credential)
-            .header("x-api-version", API_VERSION)
-            .send()
-            .map_err(|_| "Could not reach Meta. Check the connection and try again.".to_owned())?;
-        let status = response.status();
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Meta returned an unreadable response.".to_owned())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err("Meta returned a response that was too large.".into());
-        }
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Ok((status, value))
+        self.http.send_json(
+            self.http
+                .client
+                .get(url)
+                .bearer_auth(credential)
+                .header("x-api-version", API_VERSION),
+        )
     }
 
     pub(super) fn post_form(
@@ -110,24 +97,13 @@ impl HttpMetaApi {
         url: &str,
         form: &[(&str, &str)],
     ) -> Result<(reqwest::StatusCode, Value), String> {
-        let response = self
-            .client
-            .post(url)
-            .header("x-api-version", API_VERSION)
-            .form(form)
-            .send()
-            .map_err(|_| "Could not reach Meta. Check the connection and try again.".to_owned())?;
-        let status = response.status();
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Meta returned an unreadable response.".to_owned())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err("Meta returned a response that was too large.".into());
-        }
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Ok((status, value))
+        self.http.send_json(
+            self.http
+                .client
+                .post(url)
+                .header("x-api-version", API_VERSION)
+                .form(form),
+        )
     }
 
     pub(super) fn post_json(
@@ -136,25 +112,14 @@ impl HttpMetaApi {
         bearer: &str,
         body: &Value,
     ) -> Result<(reqwest::StatusCode, Value), String> {
-        let response = self
-            .client
-            .post(url)
-            .bearer_auth(bearer)
-            .header("x-api-version", API_VERSION)
-            .json(body)
-            .send()
-            .map_err(|_| "Could not reach Meta. Check the connection and try again.".to_owned())?;
-        let status = response.status();
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Meta returned an unreadable response.".to_owned())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err("Meta returned a response that was too large.".into());
-        }
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Ok((status, value))
+        self.http.send_json(
+            self.http
+                .client
+                .post(url)
+                .bearer_auth(bearer)
+                .header("x-api-version", API_VERSION)
+                .json(body),
+        )
     }
 }
 

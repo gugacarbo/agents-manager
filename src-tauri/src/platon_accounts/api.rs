@@ -2,6 +2,7 @@
 
 use super::usage_parse::{parse_number, parse_usage_snapshot};
 use super::*;
+use crate::provider_http::{ProviderHttp, Response};
 
 pub(super) fn header_number(headers: &reqwest::header::HeaderMap, name: &str) -> Option<f64> {
     headers
@@ -41,75 +42,55 @@ pub(super) trait RateLimitProbe {
 }
 
 pub(super) struct HttpPlatonApi {
-    pub(super) client: reqwest::blocking::Client,
+    http: ProviderHttp,
 }
 
 impl HttpPlatonApi {
     pub(super) fn new() -> Result<Self, String> {
-        let client = reqwest::blocking::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(15))
-            .connect_timeout(Duration::from_secs(5))
-            .no_proxy()
-            .user_agent(concat!("AgentsManager/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| "Could not prepare the Platon connection.".to_owned())?;
-        Ok(Self { client })
+        let http = ProviderHttp::new(
+            "Platon",
+            "the Platon service",
+            Duration::from_secs(15),
+            Some(concat!("AgentsManager/", env!("CARGO_PKG_VERSION"))),
+        )?;
+        Ok(Self { http })
     }
 
-    pub(super) fn get(
-        &self,
-        path: &str,
-        credential: Option<&str>,
-    ) -> Result<(reqwest::StatusCode, reqwest::header::HeaderMap, Vec<u8>), String> {
-        let mut request = self.client.get(format!("{API_ORIGIN}{path}"));
+    pub(super) fn get(&self, path: &str, credential: Option<&str>) -> Result<Response, String> {
+        let mut request = self.http.client.get(format!("{API_ORIGIN}{path}"));
         if let Some(credential) = credential {
             request = request.bearer_auth(credential);
         }
-        let response = request.send().map_err(|_| {
-            "Could not reach the Platon service. Check the connection and try again.".to_owned()
-        })?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Platon returned an unreadable response.".to_owned())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err("Platon returned a response that was too large.".to_owned());
-        }
-        Ok((status, headers, bytes))
+        self.http.send(request)
     }
 
     pub(super) fn authenticated_models_available(&self, credential: &str) -> bool {
         self.get("/v1/models", Some(credential))
             .ok()
-            .filter(|(status, _, _)| status.is_success())
-            .and_then(|(_, _, bytes)| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(|response| response.status.is_success())
+            .and_then(|response| serde_json::from_slice::<Value>(&response.body).ok())
             .is_some_and(|value| has_auto_free_model(&value))
     }
 
     pub(super) fn public_free_model_available(&self) -> bool {
         self.get("/api/public/models", None)
             .ok()
-            .filter(|(status, _, _)| status.is_success())
-            .and_then(|(_, _, bytes)| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(|response| response.status.is_success())
+            .and_then(|response| serde_json::from_slice::<Value>(&response.body).ok())
             .is_some_and(|value| public_auto_free_model_confirmed(&value))
     }
 }
 
 impl PlatonApi for HttpPlatonApi {
     fn fetch_usage(&self, credential: &str) -> Result<PlatonUsageSnapshot, String> {
-        let (status, _, bytes) = self.get("/usage/api/usage", Some(credential))?;
+        let Response { status, body, .. } = self.get("/usage/api/usage", Some(credential))?;
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
             return Err("Platon rejected this key. Check the key and try again.".to_owned());
         }
         if !status.is_success() {
             return Err("Platon could not return usage for this key. Try again later.".to_owned());
         }
-        let value = serde_json::from_slice(&bytes)
+        let value = serde_json::from_slice(&body)
             .map_err(|_| "Platon returned an incompatible usage response.".to_owned())?;
         let mut usage = parse_usage_snapshot(value)?;
         usage.key_alias = sanitize_label(usage.key_alias, credential);
@@ -128,6 +109,7 @@ impl RateLimitProbe for HttpPlatonApi {
 
     fn infer_once(&self, credential: &str) -> (bool, PlatonRateLimitValues) {
         let response = self
+            .http
             .client
             .post(format!("{API_ORIGIN}/v1/chat/completions"))
             .bearer_auth(credential)

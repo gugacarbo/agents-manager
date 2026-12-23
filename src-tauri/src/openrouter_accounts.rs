@@ -19,7 +19,7 @@ use std::{
 use agents_manager_claude_accounts::quota_icon::QuotaIconPlan;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use specta::Type;
 
@@ -30,7 +30,6 @@ use uuid::Uuid;
 const API_ORIGIN: &str = "https://openrouter.ai";
 const KEY_PATH: &str = "/api/v1/key";
 const EXCHANGE_PATH: &str = "/api/v1/auth/keys";
-const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_CALLBACK_BYTES: usize = 16 * 1024;
 const CALLBACK_PATH: &str = "/callback";
 const CONNECT_DEADLINE: Duration = Duration::from_secs(600);

@@ -3,7 +3,6 @@
 
 use std::{
     collections::HashMap,
-    io::Read,
     path::PathBuf,
     sync::{Mutex, OnceLock},
     time::Duration,
@@ -18,7 +17,6 @@ use crate::account_store::{AccountStore, StoreLocks};
 use crate::secret_store::{Keyring, SecretIo};
 
 const API_ORIGIN: &str = "https://inference.platoncloud.com";
-const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_ENVIRONMENT_NAME: &str = "PLATON_LLM_KEY";
 const SECRET_APPLICATION: &str = "agents-manager-platon";
 const KEY_LABEL: &str = "Platon API key";

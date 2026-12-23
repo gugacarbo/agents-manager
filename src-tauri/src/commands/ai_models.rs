@@ -1,4 +1,4 @@
-use std::io::Read as _;
+use crate::provider_http::{BodyError, read_bounded};
 
 #[tauri::command]
 #[specta::specta]
@@ -54,15 +54,12 @@ const MAX_PAGE_BYTES: u64 = 4 * 1024 * 1024;
 const FETCH_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn read_limited(reader: impl std::io::Read) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    reader
-        .take(MAX_PAGE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "Invalid API response.".to_owned())?;
-    if bytes.len() as u64 > MAX_PAGE_BYTES {
-        return Err("Artificial Analysis returned a response that was too large.".to_owned());
-    }
-    Ok(bytes)
+    read_bounded(reader, MAX_PAGE_BYTES).map_err(|error| match error {
+        BodyError::Unreadable => "Invalid API response.".to_owned(),
+        BodyError::TooLarge => {
+            "Artificial Analysis returned a response that was too large.".to_owned()
+        }
+    })
 }
 
 const APPLICATION: &str = "agents-manager-artificial-analysis";
