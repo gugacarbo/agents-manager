@@ -10,6 +10,7 @@ mod linux_sensors;
 pub mod recorder;
 mod recovery;
 pub mod storage;
+pub mod switch;
 
 #[cfg(test)]
 #[path = "published_tests.rs"]

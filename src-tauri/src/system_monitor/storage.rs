@@ -101,10 +101,44 @@ impl SystemMonitorStorage {
         }
         Self::open_in_memory().unwrap_or_else(|err| {
             eprintln!("system monitor in-memory fallback failed ({err})");
-            Self {
-                db_path: None,
-                conn: Mutex::new(None),
-            }
+            Self::unavailable()
+        })
+    }
+
+    /// Storage without a database: every read and write fails. Used when no database can be opened.
+    pub(crate) fn unavailable() -> Self {
+        Self {
+            db_path: None,
+            conn: Mutex::new(None),
+        }
+    }
+
+    /// Returns the saved monitor switch, or `None` when it has never been saved.
+    pub fn monitor_enabled(&self) -> Result<Option<bool>, String> {
+        self.with_conn(read_monitor_enabled)
+    }
+
+    /// Saves the monitor switch, replacing any earlier value.
+    pub fn set_monitor_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('monitor_enabled', ?1)",
+                params![bool_meta_value(enabled)],
+            )
+            .map(|_| ())
+            .map_err(|err| format!("failed to save monitor_enabled: {err}"))
+        })
+    }
+
+    /// Saves `enabled` only when no switch value exists yet, and returns the value in effect.
+    pub fn adopt_monitor_enabled(&self, enabled: bool) -> Result<bool, String> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES ('monitor_enabled', ?1)",
+                params![bool_meta_value(enabled)],
+            )
+            .map_err(|err| format!("failed to adopt monitor_enabled: {err}"))?;
+            Ok(read_monitor_enabled(conn)?.unwrap_or(enabled))
         })
     }
 
@@ -355,6 +389,26 @@ fn init_connection(conn: &Connection) -> Result<(), String> {
     .map_err(|err| format!("failed to initialize retention_days: {err}"))?;
 
     Ok(())
+}
+
+fn bool_meta_value(value: bool) -> &'static str {
+    if value { "1" } else { "0" }
+}
+
+fn read_monitor_enabled(conn: &Connection) -> Result<Option<bool>, String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'monitor_enabled'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|err| format!("failed to read monitor_enabled: {err}"))?;
+    Ok(match raw.as_deref() {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    })
 }
 
 fn read_retention_days(conn: &Connection) -> Result<u32, String> {

@@ -1,9 +1,13 @@
 //! Background thread that persists telemetry and refreshes the sensor tray icons.
+//!
+//! The recorder samples only while the monitor switch is on. Switching it off ends the current
+//! cycle at once: no sampling, no database writes and no external sensor commands until it is
+//! switched on again. Stored history is kept.
 
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{SystemMonitorState, SystemMonitorStorage, storage::now_ms};
+use super::{SystemMetricsSnapshot, SystemMonitorState, SystemMonitorStorage, storage::now_ms};
 
 const RECORD_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -27,46 +31,166 @@ fn since_boot() -> Option<Duration> {
     Duration::try_from_secs_f64(secs).ok()
 }
 
-pub fn spawn(storage: Arc<SystemMonitorStorage>) {
+#[derive(Debug, Clone, Copy)]
+struct ControlState {
+    enabled: bool,
+    /// Bumped on every change, so a waiting recorder wakes even when the switch flips back.
+    generation: u64,
+}
+
+/// The monitor switch as the recorder sees it. Commands change it; the recorder thread waits on it.
+#[derive(Debug)]
+pub struct RecorderControl {
+    state: Mutex<ControlState>,
+    changed: Condvar,
+}
+
+impl RecorderControl {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            state: Mutex::new(ControlState {
+                enabled,
+                generation: 0,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.lock().enabled
+    }
+
+    /// Changes the switch and wakes the recorder at once.
+    pub fn set_enabled(&self, enabled: bool) {
+        let mut state = self.lock();
+        if state.enabled != enabled {
+            state.enabled = enabled;
+            state.generation = state.generation.wrapping_add(1);
+            self.changed.notify_all();
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ControlState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Blocks without sampling for as long as the switch is off.
+    fn wait_until_enabled(&self) {
+        let mut state = self.lock();
+        while !state.enabled {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Waits up to `interval` for the next cycle. Returns `false` as soon as the switch is off.
+    fn wait_for_cycle(&self, interval: Duration) -> bool {
+        let state = self.lock();
+        if !state.enabled {
+            return false;
+        }
+        let generation = state.generation;
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, interval, |current| current.generation == generation)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.enabled
+    }
+}
+
+/// Retention clock plus the boot-time baseline used to advance it.
+struct RetentionClock {
+    retention_ms: i64,
+    last_boot: Option<Duration>,
+    last_tick: Instant,
+}
+
+impl RetentionClock {
+    fn start(wall_ms: i64) -> Self {
+        Self {
+            retention_ms: wall_ms,
+            last_boot: since_boot(),
+            last_tick: Instant::now(),
+        }
+    }
+
+    /// Time spent with the switch off counts too, so retention keeps following real time.
+    fn advance(&mut self, wall_ms: i64) {
+        let boot = since_boot();
+        let elapsed = match (boot, self.last_boot) {
+            (Some(boot), Some(last)) => boot.saturating_sub(last),
+            _ => self.last_tick.elapsed(),
+        };
+        self.retention_ms = advance_retention_clock(self.retention_ms, elapsed, wall_ms);
+        self.last_tick = Instant::now();
+        self.last_boot = boot;
+    }
+}
+
+/// Starts the recorder thread. It runs for the life of the process and follows `control`.
+pub fn spawn(storage: Arc<SystemMonitorStorage>, control: Arc<RecorderControl>) {
     let _ = std::thread::Builder::new()
         .name("system-monitor-recorder".into())
         .spawn(move || {
             // Private delta state: every persisted row covers one full interval.
             let state = SystemMonitorState::default();
-            // Prime delta counters before the first persisted interval.
-            crate::tray::notify_system_monitor_snapshot(&state.snapshot());
-            let mut sample_counter: u32 = 0;
-            let mut retention_clock_ms = now_ms();
-            let mut last_tick = Instant::now();
-            let mut last_boot = since_boot();
-            loop {
-                std::thread::sleep(RECORD_INTERVAL);
-                let now = now_ms();
-                let boot = since_boot();
-                let elapsed = match (boot, last_boot) {
-                    (Some(boot), Some(last)) => boot.saturating_sub(last),
-                    _ => last_tick.elapsed(),
-                };
-                retention_clock_ms = advance_retention_clock(retention_clock_ms, elapsed, now);
-                last_tick = Instant::now();
-                last_boot = boot;
-                let snapshot = state.snapshot();
-                crate::tray::notify_system_monitor_snapshot(&snapshot);
-                if let Err(err) = storage.insert_snapshot(now, &snapshot) {
-                    eprintln!("failed to record system monitor sample: {err}");
-                }
-                sample_counter = sample_counter.wrapping_add(1);
-                if sample_counter.is_multiple_of(60)
-                    && let Err(err) = storage.prune_expired(retention_clock_ms)
-                {
-                    eprintln!("failed to prune expired system monitor samples: {err}");
-                }
-            }
+            run(
+                &storage,
+                &control,
+                RECORD_INTERVAL,
+                || state.snapshot(),
+                crate::tray::notify_system_monitor_snapshot,
+            );
         });
 }
 
+/// Records one row per `interval` while the switch is on.
+///
+/// `sample` and `notify` are injected so tests can count samples without touching sensors or the
+/// tray. Each time sampling resumes, the delta counters are primed first, so the first persisted
+/// row covers one full interval rather than the whole paused period.
+fn run(
+    storage: &SystemMonitorStorage,
+    control: &RecorderControl,
+    interval: Duration,
+    mut sample: impl FnMut() -> SystemMetricsSnapshot,
+    notify: impl Fn(&SystemMetricsSnapshot),
+) {
+    let mut clock = RetentionClock::start(now_ms());
+    let mut sample_counter: u32 = 0;
+    loop {
+        if !control.is_enabled() {
+            // Icons show no reading while off; they must not freeze on the last one.
+            notify(&SystemMetricsSnapshot::default());
+            control.wait_until_enabled();
+        }
+        clock.advance(now_ms());
+        notify(&sample());
+        while control.wait_for_cycle(interval) {
+            let now = now_ms();
+            clock.advance(now);
+            let snapshot = sample();
+            notify(&snapshot);
+            if let Err(err) = storage.insert_snapshot(now, &snapshot) {
+                eprintln!("failed to record system monitor sample: {err}");
+            }
+            sample_counter = sample_counter.wrapping_add(1);
+            if sample_counter.is_multiple_of(60)
+                && let Err(err) = storage.prune_expired(clock.retention_ms)
+            {
+                eprintln!("failed to prune expired system monitor samples: {err}");
+            }
+        }
+    }
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     #[test]
@@ -89,5 +213,88 @@ mod tests {
             advance_retention_clock(700_000_000, Duration::from_secs(5), corrected),
             corrected
         );
+    }
+
+    fn wait_for(condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !condition() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn start_recorder(
+        storage: Arc<SystemMonitorStorage>,
+        control: Arc<RecorderControl>,
+        samples: Arc<AtomicUsize>,
+    ) {
+        std::thread::spawn(move || {
+            run(
+                &storage,
+                &control,
+                Duration::from_millis(5),
+                || {
+                    samples.fetch_add(1, Ordering::SeqCst);
+                    SystemMetricsSnapshot::default()
+                },
+                |_| {},
+            );
+        });
+    }
+
+    #[test]
+    fn no_samples_or_rows_are_taken_while_the_switch_is_off() {
+        let storage = Arc::new(SystemMonitorStorage::open_in_memory().unwrap());
+        let control = Arc::new(RecorderControl::new(false));
+        let samples = Arc::new(AtomicUsize::new(0));
+        start_recorder(
+            Arc::clone(&storage),
+            Arc::clone(&control),
+            Arc::clone(&samples),
+        );
+
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(samples.load(Ordering::SeqCst), 0);
+        assert_eq!(storage.storage_info().unwrap().sample_count, 0);
+    }
+
+    #[test]
+    fn switching_on_resumes_sampling_and_switching_off_stops_it_at_once() {
+        let storage = Arc::new(SystemMonitorStorage::open_in_memory().unwrap());
+        let control = Arc::new(RecorderControl::new(false));
+        let samples = Arc::new(AtomicUsize::new(0));
+        start_recorder(
+            Arc::clone(&storage),
+            Arc::clone(&control),
+            Arc::clone(&samples),
+        );
+
+        control.set_enabled(true);
+        wait_for(|| storage.storage_info().unwrap().sample_count >= 2);
+        assert!(storage.storage_info().unwrap().sample_count >= 2);
+
+        control.set_enabled(false);
+        std::thread::sleep(Duration::from_millis(50));
+        let stopped_samples = samples.load(Ordering::SeqCst);
+        let stopped_rows = storage.storage_info().unwrap().sample_count;
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(samples.load(Ordering::SeqCst), stopped_samples);
+        assert_eq!(storage.storage_info().unwrap().sample_count, stopped_rows);
+    }
+
+    #[test]
+    fn history_recorded_before_switching_off_is_kept() {
+        let storage = Arc::new(SystemMonitorStorage::open_in_memory().unwrap());
+        let control = Arc::new(RecorderControl::new(true));
+        let samples = Arc::new(AtomicUsize::new(0));
+        start_recorder(
+            Arc::clone(&storage),
+            Arc::clone(&control),
+            Arc::clone(&samples),
+        );
+
+        wait_for(|| storage.storage_info().unwrap().sample_count >= 1);
+        control.set_enabled(false);
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(storage.storage_info().unwrap().sample_count >= 1);
     }
 }
