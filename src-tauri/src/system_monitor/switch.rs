@@ -18,6 +18,19 @@ pub fn initial_enabled(storage: &SystemMonitorStorage) -> bool {
     }
 }
 
+/// Live reading for the UI. While the switch is off it returns an empty snapshot and does not
+/// sample, so nothing reads sensors or `nvidia-smi` in the background of a switched-off monitor.
+pub fn live_snapshot(
+    control: &RecorderControl,
+    sample: impl FnOnce() -> super::SystemMetricsSnapshot,
+) -> super::SystemMetricsSnapshot {
+    if control.is_enabled() {
+        sample()
+    } else {
+        super::SystemMetricsSnapshot::default()
+    }
+}
+
 /// Saves the switch first and changes the recorder only after the save succeeded. On failure the
 /// recorder keeps its previous state and the error is returned.
 pub fn set_enabled(
@@ -66,6 +79,26 @@ mod tests {
 
         let reopened = SystemMonitorStorage::open(&path).unwrap();
         assert!(!initial_enabled(&reopened));
+    }
+
+    #[test]
+    fn a_live_reading_while_off_does_not_sample() {
+        let control = RecorderControl::new(false);
+        let mut sampled = false;
+        let reading = live_snapshot(&control, || {
+            sampled = true;
+            super::super::SystemMetricsSnapshot::default()
+        });
+        assert!(!sampled);
+        assert_eq!(reading, super::super::SystemMetricsSnapshot::default());
+
+        control.set_enabled(true);
+        let mut sampled_when_on = false;
+        live_snapshot(&control, || {
+            sampled_when_on = true;
+            super::super::SystemMetricsSnapshot::default()
+        });
+        assert!(sampled_when_on);
     }
 
     #[test]

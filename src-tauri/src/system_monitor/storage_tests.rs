@@ -308,3 +308,49 @@ fn a_damaged_database_is_replaced_in_place_and_the_damaged_file_is_kept_aside() 
         .count();
     assert_eq!(kept_aside, 1);
 }
+
+#[test]
+fn a_failed_write_to_a_damaged_file_resets_the_history_and_the_write_lands() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("system-monitor.db");
+    let storage = SystemMonitorStorage::open(&path).unwrap();
+    for i in 0..3000 {
+        storage
+            .insert_snapshot(i * 5_000, &SystemMetricsSnapshot::default())
+            .unwrap();
+    }
+    // Move the rows into the main file and drop the page cache, so the next statement must read
+    // the damaged pages from disk instead of from memory.
+    storage
+        .with_conn(|conn| {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
+                .map_err(|err| err.to_string())
+        })
+        .unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    for byte in bytes.iter_mut().skip(4096).take(8192) {
+        *byte = 0xff;
+    }
+    std::fs::write(&path, bytes).unwrap();
+
+    let now = super::storage::now_ms();
+    storage
+        .insert_snapshot(now, &SystemMetricsSnapshot::default())
+        .expect("the write is retried on the fresh history");
+
+    let info = storage.storage_info().unwrap();
+    assert_eq!(info.sample_count, 1);
+    assert!(info.persistent);
+    let kept_aside = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".corrupt-")
+        })
+        .count();
+    assert_eq!(kept_aside, 1);
+}

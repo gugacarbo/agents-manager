@@ -168,6 +168,22 @@ python3 scripts/docs-check                                                     #
 
 ## Verification
 
-```text
-(fill in on close)
-```
+Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
+
+- `cargo test --workspace system_monitor` — exit 0; crate `agents-manager`: 47 testes passaram.
+- `bun run test:ts -- <arquivos do DoD>` — exit 0; 9 arquivos, 55 testes passaram.
+- `bun run check:guards` — exit 0 (`check-rust-file-size`: 158 arquivos).
+- `bun run check` — exit 0 (Biome com avisos, sem erros; tsc; `cargo fmt --check`; clippy
+  `-D warnings`).
+- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
+- `python3 scripts/docs-check --emit-index` e `python3 scripts/docs-check` — exit 0 (48 docs, 0
+  erros).
+- Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
+  linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
+  (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.
+
+Não executado nesta revisão: `bun run test:e2e` (Playwright, regressão visual e axe) e a revisão
+humana listada acima.
+
+- `bun run test:ts -- src/lib/hooks/system-monitor src/features/system-monitor/SystemMonitorOffNotice.test.tsx src/components/shell/SidebarSystemMonitor.test.tsx src/components/shell/AppPreferencesMenu.test.tsx`
+  cobre o DoD desta spec.

@@ -60,7 +60,10 @@ e ação para limpar o histórico.
   gravado é mantido.
 - Enquanto o interruptor está desligado, o ícone de monitor da bandeja recebe um snapshot vazio e
   mostra "sem leitura" em vez de congelar no último valor. Ele não dispara amostragem própria; as
-  leituras ao vivo usadas pelo ícone não reiniciam o gravador.
+  leituras ao vivo usadas pelo ícone não reiniciam o gravador. O comando `get_system_metrics` também
+  não amostra enquanto o interruptor está desligado: devolve um snapshot vazio, sem ler sensores nem
+  executar `nvidia-smi`. Uma amostra já lida quando o interruptor é desligado é descartada, sem
+  gravação nem exibição.
 - O expurgo não usa o relógio de parede cru. A cada ciclo de expurgo o gravador salva uma referência
   de relógio (`clock_reference` na tabela `meta`: relógio de retenção, uptime do sistema e `boot_id`
   do kernel). Na inicialização e ao alterar a retenção, o instante usado é
@@ -69,11 +72,16 @@ e ação para limpar o histórico.
   não apaga o histórico, e uma ausência real de duas semanas ainda expira a retenção normalmente.
   Após reinicialização do sistema não há referência comparável e o relógio de parede é usado.
 - Danos no arquivo são tratados em `src-tauri/src/system_monitor/recovery.rs`. Na abertura, o
-  arquivo é movido para `<nome>.corrupt-<ms>` (junto com `-wal` e `-shm`) somente quando o
-  `PRAGMA quick_check` reporta dano ou o SQLite responde com erro de corrupção. Um banco bloqueado,
-  ocupado ou sem espaço nunca é movido. Durante o uso, um erro de gravação só dispara a troca do
-  arquivo quando o `quick_check` da conexão também reporta dano; então um histórico novo começa no
-  mesmo arquivo. Se o novo arquivo não puder ser criado, o histórico segue em memória.
+  `PRAGMA quick_check` só roda quando a abertura do arquivo falha, porque no caminho normal ele
+  custa 130–160 ms com 30 dias de retenção (518 mil linhas, 66 MB, cache quente) e até 1,6 s com
+  cache frio. Se ele reportar dano, ou o SQLite responder com erro de corrupção, o arquivo é movido
+  para `<nome>.corrupt-<ms>` (junto com `-wal` e `-shm`) e um histórico novo começa. Dano que só
+  aparece depois é detectado pela primeira leitura ou gravação que falhar: durante o uso, o
+  `quick_check` da conexão decide, e só dano reportado move o arquivo (um erro de gravação com o
+  arquivo íntegro, como disco cheio ou bloqueio, não move nada). Um banco bloqueado, ocupado ou sem
+  espaço nunca é movido. Se o novo arquivo não puder ser criado, o histórico segue em memória. São
+  mantidas no máximo 3 cópias `.corrupt-*`; as mais antigas são apagadas, para que danos repetidos
+  não encham o disco.
 - `get_system_monitor_storage_info` expõe `persistent`. Quando é `false`, o histórico vale só até o
   app fechar, e `/system-monitor` mostra o aviso "O histórico não está sendo salvo".
 - O relógio de retenção avança também durante o período desligado, sem passar do relógio de parede,
@@ -191,6 +199,22 @@ python3 scripts/docs-check                                                # exit
 
 ## Verification
 
-```text
-(fill in on close)
-```
+Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
+
+- `cargo test --workspace system_monitor` — exit 0; crate `agents-manager`: 47 testes passaram.
+- `bun run test:ts -- <arquivos do DoD>` — exit 0; 9 arquivos, 55 testes passaram.
+- `bun run check:guards` — exit 0 (`check-rust-file-size`: 158 arquivos).
+- `bun run check` — exit 0 (Biome com avisos, sem erros; tsc; `cargo fmt --check`; clippy
+  `-D warnings`).
+- `cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings` — exit 0.
+- `python3 scripts/docs-check --emit-index` e `python3 scripts/docs-check` — exit 0 (48 docs, 0
+  erros).
+- Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
+  linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
+  (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.
+
+Não executado nesta revisão: `bun run test:e2e` (Playwright, regressão visual e axe) e a revisão
+humana listada acima.
+
+- `bun run test:ts -- src/features/system-monitor src/lib/hooks/system-monitor src/components/shell/SidebarSystemMonitor`
+  cobre o DoD desta spec.
