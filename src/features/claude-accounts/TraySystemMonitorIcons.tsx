@@ -10,6 +10,7 @@ import {
 	Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ErrorBoundary } from "@/components/shell/ErrorBoundary";
 import { Progress } from "@/components/ui/progress";
 import {
 	Tooltip,
@@ -127,5 +128,24 @@ export function TraySystemMonitorIcons() {
 				</div>
 			)}
 		</section>
+	);
+}
+
+/** Keeps a failing sensor readout from taking down the rest of the tray. */
+export function ProtectedTraySystemMonitorIcons() {
+	const { t } = useTranslation();
+	return (
+		<ErrorBoundary
+			fallback={() => (
+				<p
+					role="alert"
+					className="border-b border-border px-3 py-1.5 text-2xs text-muted-foreground"
+				>
+					{t("systemMonitor.error")}
+				</p>
+			)}
+		>
+			<TraySystemMonitorIcons />
+		</ErrorBoundary>
 	);
 }
