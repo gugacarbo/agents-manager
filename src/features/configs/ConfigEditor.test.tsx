@@ -96,6 +96,36 @@ vi.mock("@/lib/ipc/configs", () => ({
 }));
 afterEach(cleanup);
 
+describe("unsaved state", () => {
+	it("is not raised by opening the form without editing it", async () => {
+		state.preview.mockResolvedValue({ content: "{}", secretSpans: [] });
+		const onDirtyChange = vi.fn();
+		renderWithQueryClient(
+			<ConfigEditor
+				initial={{
+					entry: {
+						agent: "codex",
+						category: "settings",
+						label: "Config",
+						path: "/test",
+						format: "json",
+						exists: true,
+					},
+					content: "{}",
+					sha256: "old",
+					secretSpans: [],
+				}}
+				onDirtyChange={onDirtyChange}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Structured" }));
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Raw" }));
+		await screen.findByRole("textbox", { name: "Configuration editor" });
+
+		expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+	});
+});
+
 describe("external changes", () => {
 	it("requires reviewing the latest disk version and saves against its hash", async () => {
 		state.save.mockResolvedValue({ sha256: "saved", backupPath: "/backup" });
