@@ -1,3 +1,5 @@
+use std::io::Read as _;
+
 #[tauri::command]
 #[specta::specta]
 pub async fn fetch_ai_models() -> Result<String, String> {
@@ -12,10 +14,16 @@ pub async fn fetch_ai_models() -> Result<String, String> {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
+            // Same as the account providers: the key never goes through an ambient proxy.
+            .no_proxy()
             .build()
             .map_err(|_| "Could not initialize the HTTP client.".to_owned())?;
+        let deadline = std::time::Instant::now() + FETCH_DEADLINE;
         let mut models = Vec::new();
-        for page in 1..=100 {
+        for page in 1..=MAX_PAGES {
+            if std::time::Instant::now() >= deadline {
+                return Err("Artificial Analysis took too long to respond.".to_owned());
+            }
             let response = client
                 .get("https://artificialanalysis.ai/api/v2/language/models/free")
                 .header("x-api-key", key_header.clone())
@@ -28,9 +36,9 @@ pub async fn fetch_ai_models() -> Result<String, String> {
                     response.status()
                 ));
             }
-            let body: serde_json::Value = response
-                .json()
-                .map_err(|_| "Invalid API response.".to_owned())?;
+            let bytes = read_limited(response)?;
+            let body: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|_| "Invalid API response.".to_owned())?;
             let data = body["data"].as_array().ok_or("Invalid model catalog.")?;
             models.extend(data.iter().cloned());
             if body["pagination"]["has_more"].as_bool() != Some(true) {
@@ -41,6 +49,22 @@ pub async fn fetch_ai_models() -> Result<String, String> {
     })
     .await
     .map_err(|_| "Model request failed.".to_owned())?
+}
+
+const MAX_PAGES: u32 = 100;
+const MAX_PAGE_BYTES: u64 = 4 * 1024 * 1024;
+const FETCH_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn read_limited(reader: impl std::io::Read) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_PAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Invalid API response.".to_owned())?;
+    if bytes.len() as u64 > MAX_PAGE_BYTES {
+        return Err("Artificial Analysis returned a response that was too large.".to_owned());
+    }
+    Ok(bytes)
 }
 
 const APPLICATION: &str = "agents-manager-artificial-analysis";
@@ -106,7 +130,14 @@ pub async fn save_ai_key(api_key: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_API_KEY_BYTES, validate_api_key};
+    use super::{MAX_API_KEY_BYTES, read_limited, validate_api_key};
+
+    #[test]
+    fn pages_larger_than_the_limit_are_rejected() {
+        let page = vec![b'{'; 1024];
+        assert_eq!(read_limited(page.as_slice()).unwrap().len(), 1024);
+        assert!(read_limited(std::io::repeat(b' ')).is_err());
+    }
 
     #[test]
     fn rejects_invalid_keys_before_storage() {
