@@ -22,10 +22,11 @@ use specta::Type;
 mod closed;
 mod discovery;
 mod journal;
+mod quotas;
 mod rollback;
 
 use rollback::{MutationSnapshot, prune_quarantine_buckets};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, TryLockError};
 use std::io;
@@ -37,6 +38,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const SIGNED_OUT_PROBLEM: &str = "signed out, add it again";
 const BASE_BACKOFF: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(1800);
+/// Long enough to sit out a state merge, short enough to report a real switch.
+const ACTION_LOCK_WAIT: Duration = Duration::from_secs(2);
 const SSH_SWITCH_WAIT: Duration = Duration::from_secs(20);
 const SSH_IMPORT_WAIT: Duration = Duration::from_secs(90);
 /// Automatic refreshes reuse a usage snapshot checked within this window.
@@ -222,6 +225,8 @@ pub struct ClaudeDesktopSwitcher {
     ssh: Arc<dyn SshRunner>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     tracking: Mutex<RuntimeTracking>,
+    /// Accounts whose usage is being fetched right now.
+    in_flight: Mutex<HashSet<String>>,
     weekly_bottleneck_enabled: std::sync::atomic::AtomicBool,
     gauge_thresholds: std::sync::Mutex<QuotaThresholds>,
 }
@@ -242,6 +247,7 @@ impl ClaudeDesktopSwitcher {
             ssh,
             clock: Arc::new(SystemTime::now),
             tracking: Mutex::new(RuntimeTracking::default()),
+            in_flight: Mutex::new(HashSet::new()),
             weekly_bottleneck_enabled: std::sync::atomic::AtomicBool::new(true),
             gauge_thresholds: Mutex::new(QuotaThresholds::default()),
         }
@@ -342,8 +348,20 @@ impl ClaudeDesktopSwitcher {
     }
 
     fn acquire_operation_lock(&self) -> Result<File, SwitcherError> {
-        self.try_operation_lock()?
-            .ok_or(SwitcherError::OperationInProgress)
+        self.lock_within(ACTION_LOCK_WAIT)
+    }
+
+    fn lock_within(&self, wait: Duration) -> Result<File, SwitcherError> {
+        let start = Instant::now();
+        loop {
+            if let Some(file) = self.try_operation_lock()? {
+                return Ok(file);
+            }
+            if start.elapsed() >= wait {
+                return Err(SwitcherError::OperationInProgress);
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
     }
 
     fn load_state(&self) -> Result<PersistedState, SwitcherError> {
@@ -479,44 +497,6 @@ impl ClaudeDesktopSwitcher {
         }
     }
 
-    fn is_rate_limited(&self, state: &PersistedState, uuid: &str, now_ms: i64) -> bool {
-        state
-            .backoff_until_ms
-            .get(uuid)
-            .is_some_and(|&until_ms| now_ms < until_ms)
-    }
-
-    fn record_rate_limit(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        retry_after_secs: Option<u64>,
-        now_ms: i64,
-    ) {
-        let strikes = state.strikes.entry(uuid.to_owned()).or_insert(0);
-        *strikes = strikes.saturating_add(1);
-        let wait = match retry_after_secs {
-            Some(secs) if secs > 0 => Duration::from_secs(secs),
-            _ => {
-                let shift = (*strikes - 1).min(10);
-                let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
-                BASE_BACKOFF
-                    .checked_mul(factor)
-                    .unwrap_or(MAX_BACKOFF)
-                    .min(MAX_BACKOFF)
-            }
-        };
-        let wait_ms = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
-        state
-            .backoff_until_ms
-            .insert(uuid.to_owned(), now_ms.saturating_add(wait_ms));
-    }
-
-    fn clear_rate_limit(&self, state: &mut PersistedState, uuid: &str) {
-        state.strikes.remove(uuid);
-        state.backoff_until_ms.remove(uuid);
-    }
-
     fn token_for(&self, uuid: &str, active: Option<&str>) -> Result<String, SourceError> {
         let config_path = if active == Some(uuid) {
             self.desktop.config_path()
@@ -543,17 +523,10 @@ impl ClaudeDesktopSwitcher {
         }
         let active = self.read_active_account()?;
 
-        let mut state = self.load_state()?;
-        if let Some(ref uuid) = active
-            && !self.has_pending_journal()
-            && !state.accounts.iter().any(|a| a.uuid == *uuid)
-            && let Some(_lock) = self.try_operation_lock()?
-        {
-            state = self.load_state()?;
-            if self.auto_discover_active(&mut state, uuid)?.changed {
-                self.save_state(&state)?;
-            }
+        if let Some(ref uuid) = active {
+            self.register_active(uuid, Duration::ZERO)?;
         }
+        let state = self.load_state()?;
         Ok(self.build_view(&state, active.as_deref()))
     }
 
@@ -758,7 +731,7 @@ impl ClaudeDesktopSwitcher {
 
     /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
     pub fn switch_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
+        let lock = self.acquire_operation_lock()?;
         self.settle_interrupted()?;
         if !is_valid_account_id(account_id) {
             return Err(SwitcherError::AccountNotFound);
@@ -858,152 +831,21 @@ impl ClaudeDesktopSwitcher {
             let _ = self.save_state(&state);
         }
         let _ = restart_result;
-        let _ = self.refresh_account_in_state(&mut state, account_id, Some(account_id), false);
-        // The post-relaunch persist outcome: only this failed save (after
-        // the relaunch retry above) marks the returned view.
         let persist_failed = self.save_state(&state).is_err();
 
+        let active = self.read_active_account()?;
+        self.record_active_without_sign_in(active.as_deref());
+        drop(lock);
+        if !persist_failed {
+            // Best effort: the switch is done whatever the quota answer is.
+            let _ = self.refresh_quotas_inner(Some(account_id), true);
+            state = self.load_state()?;
+        }
         let active = self.read_active_account()?;
         self.record_active_without_sign_in(active.as_deref());
         let mut view = self.build_view(&state, active.as_deref());
         view.persist_failed = persist_failed;
         Ok(view)
-    }
-
-    fn map_source_error(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        now_ms: i64,
-        err: SourceError,
-    ) -> Result<Option<SwitcherError>, SwitcherError> {
-        match err {
-            SourceError::Unauthenticated => {
-                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
-                    acct.problem = Some(SIGNED_OUT_PROBLEM.to_owned());
-                }
-                Ok(None)
-            }
-            SourceError::KeyringUnavailable => Err(SwitcherError::KeyringUnavailable),
-            SourceError::RateLimited { retry_after_secs } => {
-                self.record_rate_limit(state, uuid, retry_after_secs, now_ms);
-                Ok(Some(SwitcherError::RateLimited))
-            }
-            SourceError::Unavailable => Ok(Some(SwitcherError::ApiUnavailable)),
-            SourceError::Incompatible => Ok(Some(SwitcherError::InvalidConfig)),
-        }
-    }
-
-    fn refresh_account_in_state(
-        &self,
-        state: &mut PersistedState,
-        uuid: &str,
-        active: Option<&str>,
-        force: bool,
-    ) -> Result<Option<SwitcherError>, SwitcherError> {
-        let now_ms = self.now_ms()?;
-        if self.is_rate_limited(state, uuid, now_ms) {
-            return Ok(Some(SwitcherError::RateLimited));
-        }
-        if !force && usage_is_fresh(state, uuid, self.now()) {
-            return Ok(None);
-        }
-        let token = match self.token_for(uuid, active) {
-            Ok(token) => token,
-            Err(err) => return self.map_source_error(state, uuid, now_ms, err),
-        };
-
-        match self.api.fetch_usage(&token) {
-            Ok(windows) => {
-                self.clear_rate_limit(state, uuid);
-                let usage = AccountUsage::from_windows(windows, self.now());
-                // Keep the switch's trailing refresh from refetching a just-fetched snapshot.
-                if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
-                    acct.usage = Some(usage);
-                    acct.problem = None;
-                }
-                Ok(None)
-            }
-            Err(err) => self.map_source_error(state, uuid, now_ms, err),
-        }
-    }
-
-    /// Refreshes usage quotas for `account_id` (or all saved accounts when `None`) without
-    /// requiring Claude Desktop to be closed. Automatic callers should use
-    /// [`Self::refresh_quotas_automatic`]; `force` bypasses the freshness window.
-    pub fn refresh_quotas(
-        &self,
-        account_id: Option<&str>,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        self.refresh_quotas_inner(account_id, false)
-    }
-
-    /// Refreshes quotas honoring the automatic freshness window: accounts
-    /// checked within [`AUTO_REFRESH_FRESH_TTL`] keep their cached snapshot
-    /// instead of fetching upstream again.
-    pub fn refresh_quotas_automatic(
-        &self,
-        account_id: Option<&str>,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        self.refresh_quotas_inner(account_id, true)
-    }
-
-    fn refresh_quotas_inner(
-        &self,
-        account_id: Option<&str>,
-        automatic: bool,
-    ) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        let active = self.read_active_account()?;
-        self.notice_sign_in(active.as_deref(), self.now());
-        let mut state = self.load_state()?;
-
-        let mut discovered_uuid: Option<String> = None;
-        if let Some(ref uuid) = active
-            && !self.has_pending_journal()
-            && self.auto_discover_active(&mut state, uuid)?.changed
-        {
-            discovered_uuid = Some(uuid.clone());
-        }
-
-        let target_ids: Vec<String> = match account_id {
-            Some(id) => {
-                if !state.accounts.iter().any(|a| a.uuid == id) {
-                    if discovered_uuid.is_some() {
-                        self.save_state(&state)?;
-                    }
-                    return Err(SwitcherError::AccountNotFound);
-                }
-                vec![id.to_owned()]
-            }
-            None => state
-                .accounts
-                .iter()
-                .filter(|a| discovered_uuid.as_deref() != Some(a.uuid.as_str()))
-                .map(|a| a.uuid.clone())
-                .collect(),
-        };
-
-        let mut single_error: Option<SwitcherError> = None;
-        for uuid in target_ids {
-            match self.refresh_account_in_state(&mut state, &uuid, active.as_deref(), !automatic) {
-                Ok(None) => {}
-                Ok(Some(err)) => {
-                    if account_id.is_some() && single_error.is_none() {
-                        single_error = Some(err);
-                    }
-                }
-                Err(err) => {
-                    self.save_state(&state)?;
-                    return Err(err);
-                }
-            }
-        }
-        self.save_state(&state)?;
-        if let Some(err) = single_error {
-            return Err(err);
-        }
-        Ok(self.build_view(&state, active.as_deref()))
     }
 
     /// Syncs sessions, spaces, and optional SSH chats into the currently signed-in account.
@@ -1177,6 +1019,7 @@ fn format_rfc3339(time: SystemTime) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 

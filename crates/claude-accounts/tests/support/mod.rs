@@ -50,10 +50,6 @@ impl FakeProcess {
     pub fn quits(&self) -> usize {
         self.quit_calls.load(Ordering::SeqCst)
     }
-
-    pub fn starts(&self) -> usize {
-        self.start_calls.load(Ordering::SeqCst)
-    }
 }
 
 impl DesktopProcessController for FakeProcess {

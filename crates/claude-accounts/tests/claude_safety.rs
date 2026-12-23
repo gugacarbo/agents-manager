@@ -10,6 +10,7 @@ use agents_manager_claude_accounts::switcher::SwitcherError;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use support::{Env, TOKEN_A, config_of, write_file};
 
 #[test]
@@ -145,4 +146,22 @@ fn snapshot_is_not_overwritten_with_another_accounts_sign_in() {
 
     assert!(save_profile_for(&env.desktop, &dir, "acc-b").is_err());
     assert_eq!(snapshot_account(&dir).unwrap().as_deref(), Some("acc-b"));
+}
+
+#[test]
+fn a_slow_quota_refresh_does_not_block_a_switch_or_undo_a_removal() {
+    let env = Env::new(&["acc-a", "acc-b", "acc-c"]);
+    let outcome = Arc::new(Mutex::new(None));
+    let (switcher, seen) = (env.switcher.clone(), outcome.clone());
+    *env.api.during_usage.lock().unwrap() = Some(Box::new(move || {
+        let removed = switcher.remove_account("acc-c").map(|_| ());
+        let switched = switcher.switch_account("acc-b").map(|_| ());
+        *seen.lock().unwrap() = Some((removed, switched));
+    }));
+
+    let view = env.switcher.refresh_quotas(None).unwrap();
+
+    assert_eq!(*outcome.lock().unwrap(), Some((Ok(()), Ok(()))));
+    assert_eq!(view.active_account_id.as_deref(), Some("acc-b"));
+    assert!(view.accounts.iter().all(|a| a.uuid != "acc-c"));
 }
