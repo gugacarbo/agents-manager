@@ -133,15 +133,14 @@ pub fn clear_sign_in(desktop: &ClaudeDesktopDir) -> io::Result<()> {
 /// Copies `config.json` and cookie files into a timestamped backup directory under `root`,
 /// retaining at most `KEEP_BACKUPS` (10) backups.
 pub fn backup(desktop: &ClaudeDesktopDir, root: &Path) -> io::Result<PathBuf> {
-    backup_keeping(desktop, root, None)
+    let dir = backup_unpruned(desktop, root)?;
+    // Names are local time: after the clock goes back the new one sorts oldest.
+    prune_backups(root, &[Some(&dir)]);
+    Ok(dir)
 }
 
-/// [`backup`] that also exempts `in_use`, a backup about to be restored, from retention.
-pub(crate) fn backup_keeping(
-    desktop: &ClaudeDesktopDir,
-    root: &Path,
-    in_use: Option<&Path>,
-) -> io::Result<PathBuf> {
+/// [`backup`] without retention, for a copy that may still be thrown away.
+pub(crate) fn backup_unpruned(desktop: &ClaudeDesktopDir, root: &Path) -> io::Result<PathBuf> {
     create_private_dir_all(root)?;
     let now = Local::now();
     let base_name = format!(
@@ -161,25 +160,25 @@ pub(crate) fn backup_keeping(
     files.push(desktop.config_path());
     files.extend(desktop.cookie_files());
     for file in files {
-        if let Some(name) = file.file_name() {
-            copy_file(&file, &dir.join(name))?;
+        if let Some(name) = file.file_name()
+            && let Err(err) = copy_file(&file, &dir.join(name))
+        {
+            // A partial copy is no backup and would count against retention.
+            let _ = fs::remove_dir_all(&dir);
+            return Err(err);
         }
     }
-    // Names are local time: after the clock goes back the new one sorts oldest.
-    prune_backups(root, &[Some(&dir), in_use]);
     Ok(dir)
 }
 
 /// Restores `config.json` and cookie files from a backup directory created by `backup`.
 pub fn restore_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
-    // A file missing from the backup is removed from Desktop, so a missing
-    // backup directory would otherwise delete the whole sign-in.
-    if !dir.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "backup is gone"));
-    }
-    let mut files = Vec::with_capacity(3);
+    // Nothing is written unless every saved file can be read: a restore that
+    // stops halfway leaves cookies and config from different accounts.
+    check_backup(desktop, dir)?;
+    // `config.json` goes last: recovery reads its token to tell whether it still applies.
+    let mut files = desktop.cookie_files().to_vec();
     files.push(desktop.config_path());
-    files.extend(desktop.cookie_files());
     for file in files {
         if let Some(name) = file.file_name() {
             let saved = dir.join(name);
@@ -190,6 +189,38 @@ pub fn restore_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> 
         }
     }
     Ok(())
+}
+
+/// Checks that the backup in `dir` can be restored. `InvalidData` and `NotFound`
+/// mean it never will be; other errors may pass.
+pub(crate) fn check_backup(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
+    // A file missing from the backup is removed from Desktop, so a missing
+    // backup directory would otherwise delete the whole sign-in.
+    if !fs::metadata(dir)?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "backup is gone"));
+    }
+    for cookie_path in desktop.cookie_files() {
+        let Some(name) = cookie_path.file_name() else {
+            continue;
+        };
+        let saved = dir.join(name);
+        match fs::metadata(&saved) {
+            Ok(meta) if meta.is_file() => drop(fs::File::open(&saved)?),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "backup entry is not a file",
+                ));
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    // Desktop may have had no `config.json` yet when the backup was taken.
+    match JsonObject::read_from(&dir.join("config.json")) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
 }
 
 fn same_contents(a: &Path, b: &Path) -> bool {
@@ -210,7 +241,7 @@ pub fn purge_backups_for(root: &Path, account: &str) {
     }
 }
 
-fn prune_backups(root: &Path, protected: &[Option<&Path>]) {
+pub(crate) fn prune_backups(root: &Path, protected: &[Option<&Path>]) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };

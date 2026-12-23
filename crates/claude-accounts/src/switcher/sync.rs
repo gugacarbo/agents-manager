@@ -7,7 +7,7 @@ use super::{
     is_valid_account_id,
 };
 use crate::sessions::sync_sessions;
-use crate::snapshots::{backup, save_profile_for};
+use crate::snapshots::save_profile_for;
 use crate::spaces::sync_spaces;
 use crate::ssh_import::{
     SshChat, fetch_ssh_chats, keep_failed_hosts, load_ssh_cache, save_ssh_cache, tidy_chats,
@@ -212,11 +212,7 @@ impl ClaudeDesktopSwitcher {
         self.quit_desktop()?;
         self.clear_signed_in_at();
 
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
+        self.backup_while_closed(&launch, state.app_exe.as_deref())?;
         let account = (|| -> Result<PersistedAccount, SwitcherError> {
             let active = self
                 .read_active_account()?

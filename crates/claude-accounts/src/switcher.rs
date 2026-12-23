@@ -361,8 +361,9 @@ impl ClaudeDesktopSwitcher {
         self.notice_sign_in(active.as_deref(), now);
 
         if self.has_pending_journal()
-            && !self.desktop_running()
             && let Some(_lock) = self.try_operation_lock()?
+            // Under the lock: an operation may just have reopened Desktop.
+            && !self.desktop_running()
         {
             // Operations retry and report a failed recovery.
             let _ = self.recover_interrupted();

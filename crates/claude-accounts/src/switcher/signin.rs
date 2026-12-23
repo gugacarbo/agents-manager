@@ -6,7 +6,7 @@ use super::{
 };
 use crate::desktop::DesktopLaunch;
 use crate::snapshots::{
-    backup, clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
+    clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
     snapshot_account,
 };
 use std::path::Path;
@@ -24,12 +24,11 @@ impl ClaudeDesktopSwitcher {
         let closed = self.ensure_desktop_quit();
         closed.map_err(|_| SwitcherError::RollbackFailed)?;
         let restored = restore_backup(&self.desktop, backup_dir);
-        if restored.is_ok() {
-            let _ = self.clear_journal();
-        }
+        // A journal left armed could later undo a newer sign-in: report it.
+        let disarmed = restored.is_ok() && self.clear_journal().is_ok();
         // Relaunch even when the restore failed so Desktop is not stranded.
         let _ = self.restart_desktop(launch, fallback_exe);
-        if restored.is_err() {
+        if !disarmed {
             return Err(SwitcherError::RollbackFailed);
         }
         Ok(())
@@ -55,11 +54,7 @@ impl ClaudeDesktopSwitcher {
         self.quit_desktop()?;
         self.clear_signed_in_at();
 
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
+        let bk = self.backup_while_closed(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
             let active = self.read_active_account()?;
             if let Some(ref uuid) = active {
@@ -121,9 +116,10 @@ impl ClaudeDesktopSwitcher {
         if !self.profile_dir(account_id).join("config.json").is_file() {
             return Err(SwitcherError::ProfileSnapshotMissing);
         }
-        if let Ok(owner) = snapshot_account(&self.profile_dir(account_id))
-            && owner.as_deref() != Some(account_id)
-        {
+        // An unreadable snapshot fails here, while Desktop is still open.
+        let owner = snapshot_account(&self.profile_dir(account_id))
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
+        if owner.as_deref() != Some(account_id) {
             return Err(SwitcherError::ProfileSnapshotMissing);
         }
 
@@ -148,11 +144,7 @@ impl ClaudeDesktopSwitcher {
         self.quit_desktop()?;
         self.clear_signed_in_at();
 
-        let bk = backup(&self.desktop, &self.backups_dir())
-            .map_err(|_| SwitcherError::StorageUnavailable);
-        let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
-
-        self.requit_desktop(&launch, state.app_exe.as_deref())?;
+        let bk = self.backup_while_closed(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<bool, SwitcherError> {
             let active = self.read_active_account()?;
             let changed = active.as_deref() != Some(account_id);
