@@ -181,6 +181,20 @@ fn same_contents(a: &Path, b: &Path) -> bool {
     matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+/// Deletes backups whose saved sign-in belongs to `account`, so removing an
+/// account does not leave its credentials behind in a backup.
+pub fn purge_backups_for(root: &Path, account: &str) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if snapshot_account(&dir).ok().flatten().as_deref() == Some(account) {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
 fn prune_backups(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
@@ -189,6 +203,8 @@ fn prune_backups(root: &Path) {
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_ok_and(|ft| ft.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
+        // Quarantine buckets are pruned on their own; they are not backups.
+        .filter(|name| name != "rollback-quarantine")
         .collect();
     names.sort();
     while names.len() > KEEP_BACKUPS {

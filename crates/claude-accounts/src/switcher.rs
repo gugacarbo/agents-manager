@@ -6,8 +6,8 @@ use crate::problem::AccountProblem;
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
 use crate::snapshots::{
-    backup, clear_sign_in, heal_profile, remove_profile, restore_backup, restore_profile,
-    save_profile_for, snapshot_account,
+    backup, clear_sign_in, heal_profile, restore_backup, restore_profile, save_profile_for,
+    snapshot_account,
 };
 use crate::source::{
     AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
@@ -24,6 +24,7 @@ mod closed;
 mod discovery;
 mod journal;
 mod quotas;
+mod removal;
 mod rollback;
 
 use rollback::{MutationSnapshot, prune_quarantine_buckets};
@@ -937,34 +938,6 @@ impl ClaudeDesktopSwitcher {
         let mut state = self.load_state()?;
         state.ssh_import = enabled;
         self.save_state(&state)?;
-        Ok(self.build_view(&state, active.as_deref()))
-    }
-
-    /// Deletes a saved account snapshot and removes it from `state.json`.
-    /// Rejects removing the currently active account.
-    pub fn remove_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
-        let _lock = self.acquire_operation_lock()?;
-        self.settle_interrupted()?;
-        if !is_valid_account_id(account_id) {
-            return Err(SwitcherError::AccountNotFound);
-        }
-        let active = self.read_active_account()?;
-        if active.as_deref() == Some(account_id) {
-            return Err(SwitcherError::CannotRemoveActiveAccount);
-        }
-        let mut state = self.load_state()?;
-        let prev_len = state.accounts.len();
-        state.accounts.retain(|a| a.uuid != account_id);
-        if state.accounts.len() == prev_len {
-            return Err(SwitcherError::AccountNotFound);
-        }
-        self.clear_rate_limit(&mut state, account_id);
-
-        // Persist state before deleting the snapshot: if saving fails,
-        // nothing is removed and state.json never points at a missing dir.
-        self.save_state(&state)?;
-        remove_profile(&self.profile_dir(account_id))
-            .map_err(|_| SwitcherError::StorageUnavailable)?;
         Ok(self.build_view(&state, active.as_deref()))
     }
 }

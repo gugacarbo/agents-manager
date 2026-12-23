@@ -1836,3 +1836,69 @@ fn expired_access_token_reports_quota_token_expired_without_fetching_usage() {
     // The switch itself does not need a refreshed token and stays allowed.
     assert!(view.accounts.iter().any(|a| a.uuid == "acc-b"));
 }
+
+#[test]
+fn remove_account_deletes_backups_holding_its_sign_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+    write_file(
+        &store.join("backups/20200101-000000-000000000/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("backups/20200102-000000-000000000/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        Arc::new(MockProcess::new(false)),
+        Arc::new(MockApi::default()),
+        Arc::new(MockSsh::default()),
+    );
+    switcher.remove_account("acc-b").expect("remove");
+    assert!(!store.join("backups/20200101-000000-000000000").exists());
+    assert!(store.join("backups/20200102-000000-000000000").exists());
+}
+
+#[test]
+fn backup_retention_does_not_count_rollback_quarantine() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("backups");
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+    write_file(&desktop.config_path(), b"{}");
+    fs::create_dir_all(root.join("rollback-quarantine/bucket-1")).unwrap();
+
+    for _ in 0..KEEP_BACKUPS + 1 {
+        backup(&desktop, &root).unwrap();
+    }
+    let kept = fs::read_dir(&root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name() != "rollback-quarantine")
+        .count();
+    assert_eq!(kept, KEEP_BACKUPS);
+    assert!(root.join("rollback-quarantine/bucket-1").exists());
+}
