@@ -842,7 +842,7 @@
 		"clearfilters": "Clear filters",
 		"selectanitem": "Select an item",
 		"library": "Library",
-		"pullfromagents": "Pull from agents",
+		"pullfromagents": "Import from agents",
 		"newitem": "New item",
 		"couldnotloadlibrary": "Could not load library",
 		"tryagain": "Try again",

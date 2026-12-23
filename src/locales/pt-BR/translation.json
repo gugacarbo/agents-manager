@@ -127,13 +127,13 @@
 		},
 		"systemMonitor": {
 			"heading": "Monitor do sistema",
-			"description": "Configure a telemetria de recursos exibida no rodapé da sidebar.",
+			"description": "Configure a telemetria de recursos exibida no rodapé da barra lateral.",
 			"enabledLabel": "Mostrar monitor do sistema",
-			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na sidebar.",
+			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na barra lateral.",
 			"intervalLabel": "Intervalo de atualização",
-			"intervalDescription": "Frequência com que o backend desktop coleta a telemetria local.",
+			"intervalDescription": "Frequência com que o aplicativo desktop coleta a telemetria local.",
 			"metricsLabel": "Métricas visíveis",
-			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da sidebar.",
+			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da barra lateral.",
 			"historyLabel": "Histórico de telemetria",
 			"historyDescription": "Visualize gráficos básicos do histórico salvo em SQLite."
 		},
@@ -248,7 +248,7 @@
 			"errorTitle": "Erro na conta do Claude Desktop",
 			"never": "Nunca",
 			"savedAccounts": "Contas salvas",
-			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar o primeiro snapshot de conta.",
+			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar a primeira cópia da conta.",
 			"actions": {
 				"switch": "Trocar",
 				"switchTo": "Trocar para {{account}}"
@@ -842,7 +842,7 @@
 		"clearfilters": "Limpar filtros",
 		"selectanitem": "Selecione um item",
 		"library": "Biblioteca",
-		"pullfromagents": "Baixar dos agentes",
+		"pullfromagents": "Importar dos agentes",
 		"newitem": "Novo item",
 		"couldnotloadlibrary": "Não foi possível carregar a biblioteca",
 		"tryagain": "Tentar novamente",
@@ -1091,18 +1091,18 @@
 		"mcps": "MCPs",
 		"projects": "Projetos",
 		"library": "Biblioteca",
-		"codingplans": "Planos de codificação",
+		"codingplans": "Planos e cotas",
 		"diffdemo": "Demo de diff",
 		"systemmonitor": "Monitor do sistema",
 		"aiModels": "Modelos de IA"
 	},
 	"ipc": {
-		"invaliddata": "Dados inválidos recebidos do backend do app."
+		"invaliddata": "Dados inválidos recebidos do aplicativo."
 	},
 	"systemMonitor": {
 		"title": "Monitor do sistema",
 		"configure": "Configurar monitor do sistema",
-		"enabled": "Mostrar na sidebar",
+		"enabled": "Mostrar na barra lateral",
 		"interval": "Intervalo de atualização",
 		"intervalSeconds": "{{seconds}}s",
 		"metricsHeading": "Métricas visíveis",
