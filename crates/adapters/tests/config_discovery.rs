@@ -72,6 +72,7 @@ fn discovers_all_native_files_and_rejects_unlisted_siblings() {
         (AgentKind::Codex, ".codex/config.toml"),
         (AgentKind::Codex, ".codex/AGENTS.md"),
         (AgentKind::Codex, ".codex/skills/example/SKILL.md"),
+        (AgentKind::Codex, ".agents/skills/example/SKILL.md"),
         (AgentKind::Antigravity, ".gemini/config/config.json"),
         (AgentKind::Antigravity, ".gemini/config/mcp_config.json"),
         (AgentKind::Antigravity, ".gemini/GEMINI.md"),
@@ -80,6 +81,7 @@ fn discovers_all_native_files_and_rejects_unlisted_siblings() {
             AgentKind::Antigravity,
             ".gemini/config/skills/example/SKILL.md",
         ),
+        (AgentKind::Antigravity, ".agents/skills/example/SKILL.md"),
         (AgentKind::Antigravity, ".gemini/skills/example/SKILL.md"),
     ];
     for (_, relative) in fixtures {
@@ -160,13 +162,11 @@ fn project_discovery_covers_every_native_path() {
         (AgentKind::Codex, "AGENTS.override.md"),
         (AgentKind::Codex, ".agents/skills/a/SKILL.md"),
         (AgentKind::Codex, ".codex/skills/a/SKILL.md"),
-        (AgentKind::Antigravity, ".gemini/settings.json"),
-        (AgentKind::Antigravity, ".gemini/mcp_config.json"),
+        (AgentKind::Antigravity, ".agents/mcp_config.json"),
         (AgentKind::Antigravity, "AGENTS.md"),
-        (AgentKind::Antigravity, ".gemini/GEMINI.md"),
+        (AgentKind::Antigravity, "GEMINI.md"),
         (AgentKind::Antigravity, ".agents/rules/a.md"),
         (AgentKind::Antigravity, ".agents/skills/a/SKILL.md"),
-        (AgentKind::Antigravity, ".gemini/skills/a/SKILL.md"),
     ];
     for (_, relative) in fixtures {
         let path = root.path().join(relative);

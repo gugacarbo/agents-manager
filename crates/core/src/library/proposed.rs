@@ -8,10 +8,14 @@ use crate::{
 use serde_json::{Map, Value};
 use toml_edit::{DocumentMut, Item, Table};
 
-/// Antigravity keeps its files under `.gemini/` (of the home folder or of a
-/// project) in these places only; other `.gemini` paths (Gemini CLI commands,
-/// extensions) are not Antigravity.
+/// Antigravity keeps its global files under `~/.gemini/` in these places only;
+/// other `.gemini` paths (Gemini CLI commands, extensions) are not Antigravity.
+/// In a project it reads `.agents/mcp_config.json`. The `.gemini/` project files
+/// written by earlier versions still resolve, for the links recorded to them.
 fn is_antigravity_path(path: &str) -> bool {
+    if path.ends_with("/.agents/mcp_config.json") {
+        return true;
+    }
     path.split_once("/.gemini/").is_some_and(|(_, inside)| {
         inside.starts_with("config/")
             || inside.starts_with("antigravity/")

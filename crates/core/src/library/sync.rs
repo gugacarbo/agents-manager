@@ -174,6 +174,24 @@ pub(super) fn recheck_target(
     }
     Ok(())
 }
+/// Whether the skill at `target` is already what a sync with `strategy` leaves there.
+fn skill_already_synced(
+    meta: &ItemMeta,
+    target: &Path,
+    strategy: SyncStrategy,
+    current: Option<&str>,
+) -> Result<bool, CoreError> {
+    if meta.category != ConfigCategory::Skills {
+        return Ok(false);
+    }
+    let (actual, source) = link_path(meta, target)?;
+    if strategy == SyncStrategy::Symlink {
+        return Ok(fs::read_link(&actual).is_ok_and(|link| link == source));
+    }
+    Ok(!is_symlink(&actual)
+        && current.is_some()
+        && current == target_hash(Path::new(&meta.source_path), true)?.as_deref())
+}
 pub(super) fn write_target(
     state_dir: &Path,
     backups: &Path,
@@ -185,6 +203,11 @@ pub(super) fn write_target(
     checked_target(state_dir, meta, p)?;
     let current = target_hash(p, meta.category == ConfigCategory::Skills)?;
     if current != preview.expected_sha256 {
+        // Agents can share a skill folder, so an earlier destination of this
+        // same sync may already have written it.
+        if skill_already_synced(meta, p, preview.strategy, current.as_deref())? {
+            return Ok(None);
+        }
         return Err(CoreError::ExternalConflict);
     }
     if !preview.changed {

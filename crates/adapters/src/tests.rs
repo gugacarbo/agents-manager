@@ -55,7 +55,7 @@ fn detect_all_reports_detected_agents_only() {
 }
 
 #[test]
-fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
+fn resolve_sync_target_maps_every_supported_agent_scope_category() {
     let root = tempdir().unwrap();
     let slug = "my_skill-1";
     let cases = [
@@ -182,7 +182,7 @@ fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
             AgentKind::Antigravity,
             ConfigScope::Project,
             ConfigCategory::Mcps,
-            ".gemini/mcp_config.json",
+            ".agents/mcp_config.json",
             ConfigFormat::Json,
         ),
         (
@@ -190,13 +190,6 @@ fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
             ConfigScope::Global,
             ConfigCategory::Settings,
             ".gemini/config/config.json",
-            ConfigFormat::Json,
-        ),
-        (
-            AgentKind::Antigravity,
-            ConfigScope::Project,
-            ConfigCategory::Settings,
-            ".gemini/settings.json",
             ConfigFormat::Json,
         ),
         (
@@ -210,7 +203,7 @@ fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
             AgentKind::Antigravity,
             ConfigScope::Project,
             ConfigCategory::Rules,
-            ".gemini/GEMINI.md",
+            "GEMINI.md",
             ConfigFormat::Markdown,
         ),
         (
@@ -224,7 +217,7 @@ fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
             AgentKind::Antigravity,
             ConfigScope::Project,
             ConfigCategory::Skills,
-            ".gemini/skills/my_skill-1/SKILL.md",
+            ".agents/skills/my_skill-1/SKILL.md",
             ConfigFormat::Markdown,
         ),
     ];
@@ -236,6 +229,17 @@ fn resolve_sync_target_maps_all_agent_scope_category_pairs() {
         assert_eq!(entry.format, format);
         assert_eq!(entry.path, root.path().join(relative).to_string_lossy());
     }
+    // Antigravity has no settings file per project.
+    assert!(
+        resolve_sync_target(
+            AgentKind::Antigravity,
+            ConfigScope::Project,
+            root.path(),
+            ConfigCategory::Settings,
+            slug,
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -339,7 +343,7 @@ fn resolve_sync_target_rejects_invalid_slugs() {
 }
 
 #[test]
-fn manifest_gives_every_adapter_one_sync_destination_per_scope_and_category() {
+fn manifest_gives_at_most_one_sync_destination_per_scope_and_category() {
     use crate::manifest::{MANIFEST, RowKind, rows};
     for adapter in all_adapters() {
         for scope in [ConfigScope::Global, ConfigScope::Project] {
@@ -352,7 +356,21 @@ fn manifest_gives_every_adapter_one_sync_destination_per_scope_and_category() {
                 let synced = rows(adapter.kind(), scope)
                     .filter(|row| row.category == category && row.sync)
                     .count();
-                assert_eq!(synced, 1, "{:?} {scope:?} {category:?}", adapter.kind());
+                // Antigravity has no settings file per project.
+                let expected = usize::from(
+                    (adapter.kind(), scope, category)
+                        != (
+                            AgentKind::Antigravity,
+                            ConfigScope::Project,
+                            ConfigCategory::Settings,
+                        ),
+                );
+                assert_eq!(
+                    synced,
+                    expected,
+                    "{:?} {scope:?} {category:?}",
+                    adapter.kind()
+                );
             }
         }
     }

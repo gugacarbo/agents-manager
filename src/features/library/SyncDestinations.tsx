@@ -81,7 +81,12 @@ export function SyncDestinations({
 		scope: "global" as const,
 	}));
 	const availableProjects = projectList.filter((project) => project.available);
-	const localProjectOptions: SyncSelection[] = visibleAgents.flatMap((agent) =>
+	// Antigravity has no settings file per project.
+	const projectAgents =
+		category === "settings"
+			? visibleAgents.filter((agent) => agent !== "antigravity")
+			: visibleAgents;
+	const localProjectOptions: SyncSelection[] = projectAgents.flatMap((agent) =>
 		availableProjects.map((project) => ({
 			agent,
 			scope: "project" as const,
