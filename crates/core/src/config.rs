@@ -1,8 +1,8 @@
+pub use crate::secrets::detect_secrets;
 use crate::{
-    domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult, SecretSpan},
+    domain::{ConfigDocument, ConfigFileEntry, SaveConfigRequest, SaveConfigResult},
     error::CoreError,
 };
-use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -36,75 +36,6 @@ pub fn read_config(entry: ConfigFileEntry) -> Result<ConfigDocument, CoreError> 
         sha256,
         secret_spans,
     })
-}
-
-pub fn detect_secrets(content: &str) -> Vec<SecretSpan> {
-    // Quoted values (JSON/TOML strings) plus bare TOML values (group 4) so
-    // unquoted secrets under sensitive keys are still masked; prose/values
-    // without an assignment shape are out of scope for this detector.
-    let Ok(assignments) = Regex::new(
-        r#"(?i)["']?([a-z0-9_.-]+)["']?\s*[:=]\s*(?:"((?:\\.|[^"\\\r\n])*)"|'([^'\r\n]*)'|([^\s#"'\[\{,\]]+))"#,
-    ) else {
-        return vec![];
-    };
-    let Ok(objects) = Regex::new(r#"(?i)["']?(?:env|headers)["']?\s*[:=]\s*\{([^{}]*)\}"#) else {
-        return vec![];
-    };
-    let Ok(sections) = Regex::new(r"(?im)^\s*\[(?:[^\]\r\n]*[.])?(?:env|headers)\]\s*$") else {
-        return vec![];
-    };
-    let mut ranges: Vec<(usize, usize)> = objects
-        .captures_iter(content)
-        .filter_map(|c| c.get(1).map(|m| (m.start(), m.end())))
-        .collect();
-    let Ok(any_section) = Regex::new(r"(?m)^\s*\[[^\]\r\n]+\]\s*$") else {
-        return vec![];
-    };
-    for section in sections.find_iter(content) {
-        let end = any_section
-            .find_at(content, section.end())
-            .map_or(content.len(), |m| m.start());
-        ranges.push((section.end(), end));
-    }
-    assignments
-        .captures_iter(content)
-        .filter_map(|capture| {
-            let key = capture.get(1)?.as_str().to_lowercase();
-            let value = capture
-                .get(2)
-                .or_else(|| capture.get(3))
-                .or_else(|| capture.get(4))?;
-            let sensitive = [
-                "token",
-                "secret",
-                "password",
-                "passwd",
-                "api_key",
-                "api-key",
-                "apikey",
-                "authorization",
-                "credential",
-                "cookie",
-                "session",
-                "dsn",
-                "private_key",
-                "access_key",
-            ]
-            .iter()
-            .any(|needle| key.contains(needle))
-                || ranges
-                    .iter()
-                    .any(|(start, end)| value.start() >= *start && value.end() <= *end);
-            if !sensitive || (value.as_str().starts_with("${") && value.as_str().ends_with('}')) {
-                return None;
-            }
-            Some(SecretSpan {
-                start_byte: u32::try_from(value.start()).ok()?,
-                end_byte: u32::try_from(value.end()).ok()?,
-                kind: key,
-            })
-        })
-        .collect()
 }
 
 fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
