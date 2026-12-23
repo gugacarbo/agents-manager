@@ -30,6 +30,8 @@ export interface McpDestination {
 	error: string;
 	/** Claude Code only: settings file whose deny list turns servers off. */
 	denyFile?: McpDenyFile;
+	/** Project `settings.local.json`, which can deny servers too. */
+	localDenyFile?: McpDenyFile;
 }
 
 interface McpLocation {
@@ -109,6 +111,7 @@ async function readDestination(
 	plan: DestinationPlan,
 	entry: ConfigEntry,
 	settingsEntry?: ConfigEntry,
+	localEntry?: ConfigEntry,
 ): Promise<McpDestination> {
 	const base: McpDestination = {
 		id: destinationId(plan),
@@ -128,9 +131,13 @@ async function readDestination(
 	};
 	let denyError = "";
 	if (plan.agent.kind === "claude-code") {
-		const deny = await readDenyFile(settingsEntry);
+		const [deny, local] = await Promise.all([
+			readDenyFile(settingsEntry),
+			readDenyFile(localEntry),
+		]);
 		base.denyFile = deny.file;
-		denyError = deny.error ?? "";
+		base.localDenyFile = local.file;
+		denyError = deny.error ?? local.error ?? "";
 	}
 	try {
 		const doc = await configs.read(entry.path, entry);
@@ -152,7 +159,7 @@ async function readDestination(
 			sha256: doc.sha256,
 			servers:
 				base.agent === "claude-code"
-					? applyDenied(parsed.servers, base.denyFile)
+					? applyDenied(parsed.servers, base.denyFile, base.localDenyFile)
 					: parsed.servers,
 			unsupported: parsed.unsupported,
 		};
@@ -197,11 +204,19 @@ export async function loadMcpSnapshot(): Promise<McpSnapshot> {
 				(entry) => entry.category === "mcps" && entry.format !== "markdown",
 			);
 			const entry = chooseEntry(candidates);
-			const settings = entries.find(
-				(item) =>
-					item.category === "settings" && item.path.endsWith("/settings.json"),
-			);
-			return entry ? readDestination(plan, entry, settings) : null;
+			const settingsNamed = (name: string) =>
+				entries.find(
+					(item) =>
+						item.category === "settings" && item.path.endsWith(`/${name}`),
+				);
+			return entry
+				? readDestination(
+						plan,
+						entry,
+						settingsNamed("settings.json"),
+						settingsNamed("settings.local.json"),
+					)
+				: null;
 		}),
 	);
 	return {

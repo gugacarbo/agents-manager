@@ -6,7 +6,12 @@ import {
 } from "@/lib/ipc/configs";
 import type { Server } from "@/lib/utils/structured";
 import type { McpDestination } from "./mcp-data";
-import { denyKey, type McpDenyFile, nextDenied } from "./mcp-deny";
+import {
+	denyKey,
+	type McpDenyFile,
+	nextDenied,
+	releasedDenied,
+} from "./mcp-deny";
 import { destinationLabel, sameDefinition } from "./mcp-validation";
 
 export interface SaveRequest {
@@ -56,13 +61,24 @@ export async function saveDestinationFiles({
 	destination,
 	servers,
 }: SaveRequest) {
-	const { denyFile } = destination;
+	const { denyFile, localDenyFile } = destination;
 	const denied = denyFile
-		? nextDenied(denyFile, destination.servers, servers)
+		? nextDenied(denyFile, destination.servers, servers, localDenyFile)
+		: null;
+	const released = localDenyFile
+		? releasedDenied(localDenyFile, servers)
 		: null;
 	// Clearing a deny entry is enough to enable; leave the MCP file alone.
 	if (denyFile && sameServers(destination.servers, servers)) {
 		if (denied) await writeDenied(denyFile, denied);
+		if (localDenyFile && released) {
+			try {
+				await writeDenied(localDenyFile, released);
+			} catch (err) {
+				if (!denied) throw err;
+				throw new PartialSaveError([denyFile.path], err);
+			}
+		}
 		return;
 	}
 	const added =
@@ -93,6 +109,10 @@ export async function saveDestinationFiles({
 				? { ...denyFile, ...(await configs.read(denyFile.path)) }
 				: denyFile;
 			await writeDenied(current, denied);
+			written.push(denyFile.path);
+		}
+		if (localDenyFile && released) {
+			await writeDenied(localDenyFile, released);
 		}
 	} catch (err) {
 		if (written.length === 0) throw err;
@@ -110,7 +130,7 @@ export async function saveFiles(requests: SaveRequest[], t: TFunction) {
 		} catch (err) {
 			const partial = err instanceof PartialSaveError;
 			const cause = partial ? err.cause : err;
-			const written = [...saved, ...(partial ? err.written : [])];
+			const written = [...saved, ...new Set(partial ? err.written : [])];
 			if (written.length === 0) throw err;
 			throw new PartialSaveError(
 				written,

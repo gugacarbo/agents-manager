@@ -35,13 +35,30 @@ export function parseDenyFile(
 
 export function applyDenied(
 	servers: Server[],
-	file: McpDenyFile | undefined,
+	...files: Array<McpDenyFile | undefined>
 ): Server[] {
-	const names = new Set(file?.denied.map(deniedName));
+	const names = new Set(
+		files.flatMap((file) => file?.denied.map(deniedName) ?? []),
+	);
 	return servers.map((server) => ({
 		...server,
 		enabled: !names.has(server.name),
 	}));
+}
+
+/**
+ * `settings.local.json` is only ever released from: names the save turns on
+ * leave it, and nothing is added. Null when it stays the same.
+ */
+export function releasedDenied(
+	file: McpDenyFile,
+	after: Server[],
+): unknown[] | null {
+	const on = new Set(
+		after.filter((server) => server.enabled).map((server) => server.name),
+	);
+	const kept = file.denied.filter((item) => !on.has(deniedName(item) ?? ""));
+	return kept.length === file.denied.length ? null : kept;
 }
 
 /** Deny list after a save, or null when it stays the same. */
@@ -49,6 +66,7 @@ export function nextDenied(
 	file: McpDenyFile,
 	before: Server[],
 	after: Server[],
+	local?: McpDenyFile,
 ): unknown[] | null {
 	const off = new Set(
 		after.filter((server) => !server.enabled).map((server) => server.name),
@@ -59,7 +77,8 @@ export function nextDenied(
 		const name = deniedName(item);
 		return name === undefined || !managed.has(name) || off.has(name);
 	});
-	const listed = new Set(kept.map(deniedName));
+	// What the local file already denies is not copied into the shared one.
+	const listed = new Set([...kept, ...(local?.denied ?? [])].map(deniedName));
 	const added = [...off].filter((name) => !listed.has(name));
 	if (added.length === 0 && kept.length === file.denied.length) return null;
 	return [...kept, ...added.map((serverName) => ({ serverName }))];

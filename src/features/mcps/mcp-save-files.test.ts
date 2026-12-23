@@ -72,3 +72,37 @@ describe("renaming a disabled server", () => {
 		expect(deniedNames(0)).toContain("old");
 	});
 });
+
+describe("settings.local.json", () => {
+	const local = {
+		path: "/settings.local.json",
+		content: "{}",
+		sha256: "l",
+		denied: [{ serverName: "old" }],
+	};
+	const destination = {
+		...request.destination,
+		denyFile: { ...request.destination.denyFile, denied: [] },
+		localDenyFile: local,
+	};
+
+	it("releases a server it denies when the server is turned on", async () => {
+		await saveDestinationFiles({
+			destination,
+			servers: [{ ...server("old"), enabled: true }],
+		});
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(save.mock.calls[0]?.[0]).toMatchObject({
+			path: "/settings.local.json",
+			settingsRemove: ["deniedMcpServers"],
+		});
+	});
+
+	it("is not copied into the shared settings file", async () => {
+		await saveDestinationFiles({
+			destination,
+			servers: [{ ...server("old"), command: "other" }],
+		});
+		expect(save.mock.calls.map((call) => call[0].path)).toEqual(["/mcp.json"]);
+	});
+});
