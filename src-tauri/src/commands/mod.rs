@@ -57,6 +57,19 @@ pub(crate) fn registry_lock() -> Result<MutexGuard<'static, ()>, CoreError> {
     })
 }
 
+/// Runs blocking filesystem or lock work off the main thread.
+pub(crate) async fn run_blocking<T, F>(f: F) -> Result<T, CoreError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CoreError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|err| CoreError::IoError {
+            message: err.to_string(),
+        })?
+}
+
 pub(crate) fn data_dir() -> Result<PathBuf, CoreError> {
     directories::ProjectDirs::from("", "", "agents-manager")
         .map(|dirs| dirs.data_dir().to_owned())
@@ -115,15 +128,46 @@ pub(crate) fn codex_home() -> Result<PathBuf, CoreError> {
     Ok(resolve_codex_home(std::env::var_os("CODEX_HOME"), &home()?))
 }
 
+/// The roots that decide whether a config path may be read or saved: the
+/// home, the registry, and the Claude/Codex config dirs that discovery lists.
+/// Every config command authorizes through `ConfigRoots::authorize`, so a
+/// file listed from `CLAUDE_CONFIG_DIR` or `CODEX_HOME` also opens and saves.
+pub(crate) struct ConfigRoots {
+    pub(crate) home: PathBuf,
+    pub(crate) registry: PathBuf,
+    pub(crate) claude_config_dir: PathBuf,
+    pub(crate) codex_home: PathBuf,
+}
+
+impl ConfigRoots {
+    pub(crate) fn current() -> Result<Self, CoreError> {
+        Ok(Self {
+            home: home()?,
+            registry: registry()?,
+            claude_config_dir: claude_config_dir()?,
+            codex_home: codex_home()?,
+        })
+    }
+
+    pub(crate) fn authorize(&self, path: &Path) -> Result<ConfigFileEntry, CoreError> {
+        authorized_in_with_config_dirs(
+            &self.home,
+            &self.registry,
+            path,
+            Some(&self.claude_config_dir),
+            Some(&self.codex_home),
+        )
+    }
+}
+
+/// Authorizes `path` with the current roots. The caller holds `registry_lock`.
+pub(crate) fn authorized_entry(path: &Path) -> Result<ConfigFileEntry, CoreError> {
+    ConfigRoots::current()?.authorize(path)
+}
+
 pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
     let _guard = registry_lock()?;
-    authorized_in_with_config_dirs(
-        &home()?,
-        &registry()?,
-        Path::new(path),
-        Some(&claude_config_dir()?),
-        Some(&codex_home()?),
-    )
+    authorized_entry(Path::new(path))
 }
 
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
