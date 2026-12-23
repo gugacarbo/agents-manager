@@ -1,35 +1,37 @@
 import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
 import { SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { TrayShortcutDialog } from "@/components/shell/TrayShortcutDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useTrayPreferences } from "@/lib/hooks/use-tray-preferences";
+import { AiModelsSetting } from "./AiModelsSetting";
+import { AppearanceSetting } from "./AppearanceSetting";
+import { DesktopSetting } from "./DesktopSetting";
+import { HelpSetting } from "./HelpSetting";
+import { HotkeySettings } from "./HotkeySettings";
+import { LanguageSetting } from "./LanguageSetting";
+import { QuotaDisplaySetting } from "./QuotaDisplaySetting";
+import { SettingsHelpControl } from "./SettingsHelpControl";
+import { SettingsHotkeyHint } from "./SettingsHotkeyHint";
 import {
-	AiModelsSetting,
-	AppearanceSetting,
-	DesktopSetting,
-	HelpSetting,
-	HotkeySettings,
-	LanguageSetting,
-	QuotaDisplaySetting,
-	SettingsHelpControl,
-	SettingsHotkeyHint,
 	SettingsNavigation,
 	type SettingsSearchKey,
 	type SettingsSection,
-	SystemMonitorSetting,
-	TrayShortcutSetting,
-	UpdatesSetting,
-} from "@/features/app-settings";
-import { EnvironmentSwitcher } from "@/features/environments";
-import { useTrayPreferences } from "@/lib/hooks/use-tray-preferences";
+} from "./SettingsNavigation";
+import { SystemMonitorSetting } from "./SystemMonitorSetting";
+import { TrayShortcutSetting } from "./TrayShortcutSetting";
+import { UpdatesSetting } from "./UpdatesSetting";
 export function AppPreferencesMenu({
 	showTrayOption,
+	environments,
 }: {
 	showTrayOption: boolean;
+	/** Content of the Environments section, composed by the app. */
+	environments: ReactNode;
 }) {
 	const { t } = useTranslation();
 	const { theme, toggleTheme } = useTheme();
@@ -178,7 +180,7 @@ export function AppPreferencesMenu({
 								{show("ai-models-heading") ? <AiModelsSetting /> : null}
 								{show("environments-heading") ? (
 									<section aria-labelledby="environments-heading">
-										<EnvironmentSwitcher>{null}</EnvironmentSwitcher>
+										{environments}
 									</section>
 								) : null}
 								{show("quota-heading") ? <QuotaDisplaySetting /> : null}

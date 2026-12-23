@@ -16,7 +16,6 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AppPreferencesMenu } from "@/components/shell/AppPreferencesMenu";
 import { AppUpdateBanner } from "@/components/shell/AppUpdateBanner";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { DesktopTitleBar } from "@/components/shell/DesktopTitleBar";
@@ -57,8 +56,10 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AgentsPage, agentsQueryKey } from "@/features/agents";
+import { AppPreferencesMenu } from "@/features/app-settings";
 import { ClaudeSidebarAccounts } from "@/features/claude-accounts";
 import { FavoriteSidebarAccounts } from "@/features/coding-plans";
+import { EnvironmentSwitcher } from "@/features/environments";
 import { useAppUpdater } from "@/lib/hooks/use-app-updater";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import {
@@ -264,7 +265,10 @@ function RootLayout() {
 							/>
 						) : null}
 						<SidebarFooter className="flex p-2">
-							<AppPreferencesMenu showTrayOption={desktop} />
+							<AppPreferencesMenu
+								showTrayOption={desktop}
+								environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+							/>
 						</SidebarFooter>
 					</Sidebar>
 					<SidebarInset>

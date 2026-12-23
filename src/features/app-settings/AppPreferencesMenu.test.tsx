@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
+import { EnvironmentSwitcher } from "@/features/environments";
 import {
 	type AppPreferences,
 	appPreferencesQueryKey,
@@ -57,7 +58,10 @@ function setup(desktop: boolean) {
 		<ThemeProvider defaultTheme="dark" storageKey="test-theme">
 			<QueryClientProvider client={client}>
 				<HotkeysProvider appHotkeys={appHotkeys}>
-					<AppPreferencesMenu showTrayOption={desktop} />
+					<AppPreferencesMenu
+						showTrayOption={desktop}
+						environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+					/>
 				</HotkeysProvider>
 			</QueryClientProvider>
 		</ThemeProvider>,
@@ -186,7 +190,10 @@ describe("app preferences dialog", () => {
 			<ThemeProvider>
 				<QueryClientProvider client={client}>
 					<HotkeysProvider appHotkeys={appHotkeys}>
-						<AppPreferencesMenu showTrayOption />
+						<AppPreferencesMenu
+							showTrayOption
+							environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+						/>
 					</HotkeysProvider>
 				</QueryClientProvider>
 			</ThemeProvider>,

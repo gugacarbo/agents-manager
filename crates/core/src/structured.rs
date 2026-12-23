@@ -34,6 +34,29 @@ fn merge_json(target: &mut Value, patch: &Value) {
         }
     }
 }
+fn remove_json_path(value: &mut Value, path: &[String]) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if rest.is_empty() {
+        object.remove(key);
+    } else if let Some(child) = object.get_mut(key) {
+        remove_json_path(child, rest);
+    }
+}
+fn remove_toml_path(table: &mut dyn TableLike, path: &[String]) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        table.remove(key);
+    } else if let Some(child) = table.get_mut(key).and_then(Item::as_table_like_mut) {
+        remove_toml_path(child, rest);
+    }
+}
 fn validate_servers(servers: &[McpServerConfig]) -> Result<(), CoreError> {
     let mut names = HashSet::new();
     for server in servers {
@@ -143,6 +166,9 @@ pub(crate) fn json_content(
         for key in &request.settings_remove {
             object.remove(key);
         }
+    }
+    for path in &request.settings_remove_paths {
+        remove_json_path(&mut doc, path);
     }
     if let Some(servers) = &request.mcp_servers {
         let servers = server_entry::adopt_server_urls(servers, doc.get("mcpServers"));
@@ -291,6 +317,9 @@ pub(crate) fn toml_content(
         for key in &request.settings_remove {
             table.remove(key);
         }
+    }
+    for path in &request.settings_remove_paths {
+        remove_toml_path(doc.as_table_mut(), path);
     }
     if let Some(servers) = &request.mcp_servers {
         validate_servers(servers)?;

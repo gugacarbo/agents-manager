@@ -23,7 +23,7 @@ export interface ProviderAccountsDescriptor<
 	TAccount extends { id: string; error: string | null },
 	TCredential,
 > {
-	provider: "platon" | "meta";
+	provider: "platon" | "meta" | "openrouter";
 	queryKey: readonly string[];
 	queryOptions: (
 		refetchInterval: number | false,
@@ -34,9 +34,12 @@ export interface ProviderAccountsDescriptor<
 	remove: (id: string) => Promise<void>;
 	merge: (previous: TAccount, next: TAccount) => TAccount;
 	refreshError: (account: TAccount, error: unknown) => TAccount;
+	/** Replaces the default `actionError` for a failed removal. */
+	onRemoveError?: (message: string) => void;
 	// Functions so each message is translated in the current language.
 	messages: {
-		refreshed: () => string;
+		/** Omitted when a successful refresh is not announced. */
+		refreshed?: () => string;
 		added: () => string;
 		removed: () => string;
 		loadFailed: () => string;
@@ -109,7 +112,8 @@ export function useProviderAccounts<
 		onSuccess: (next, id) => {
 			updateAccount(id, (previous) => descriptor.merge(previous, next));
 			// Quota failures stay with their account, without a success toast.
-			if (!next.error) toast.success(messages.refreshed());
+			if (!next.error && messages.refreshed)
+				toast.success(messages.refreshed());
 		},
 		onError: (error, id) => {
 			updateAccount(id, (account) => descriptor.refreshError(account, error));
@@ -189,7 +193,8 @@ export function useProviderAccounts<
 			if (context?.previous !== undefined) {
 				queryClient.setQueryData(queryKey, context.previous);
 			}
-			setActionError(toErrorMessage(error, messages.removeFailed()));
+			const message = toErrorMessage(error, messages.removeFailed());
+			(descriptor.onRemoveError ?? setActionError)(message);
 		},
 		onSettled: (_data, _error, id) => {
 			removeBusyId(id);
@@ -209,6 +214,7 @@ export function useProviderAccounts<
 	);
 
 	return {
+		query: accountsQuery,
 		accounts: accountsQuery.data ?? [],
 		isLoading: accountsQuery.isPending,
 		isError: accountsQuery.isError,

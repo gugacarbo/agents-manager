@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/lib/i18n";
 import type { MetaAccount } from "@/lib/ipc/meta-accounts";
@@ -139,5 +145,33 @@ describe("MetaAccountCard", () => {
 			/>,
 		);
 		expect(screen.getByText("Usage has not been checked yet.")).toBeVisible();
+	});
+
+	it("asks before removing a Meta account in pt-BR", async () => {
+		await i18n.changeLanguage("pt-BR");
+		try {
+			const onRemove = vi.fn();
+			render(
+				<MetaAccountCard
+					account={oauthAccount}
+					isBusy={false}
+					onRefresh={vi.fn()}
+					onRemove={onRemove}
+				/>,
+			);
+			fireEvent.click(screen.getByRole("button", { name: /^Remover / }));
+			const dialog = screen.getByRole("alertdialog");
+			expect(dialog).toHaveTextContent("Remover conta da Meta?");
+			expect(dialog).toHaveTextContent("Isso não revoga a credencial na Meta.");
+			expect(
+				within(dialog).getByRole("button", { name: "Cancelar" }),
+			).toBeVisible();
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Remover conta" }),
+			);
+			expect(onRemove).toHaveBeenCalledWith(oauthAccount.id);
+		} finally {
+			await i18n.changeLanguage("en");
+		}
 	});
 });

@@ -98,3 +98,24 @@ test("tray menu with system monitor sensors passes wcag2a/wcag2aa checks", async
 	await expect(page.getByRole("button", { name: "Quit" })).toBeVisible();
 	await expectNoBlockingA11yViolations(page, "tray menu with monitor on");
 });
+
+test("title bar breadcrumbs navigate while the rest of the bar drags", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await installTauriStub(page, false);
+	await page.goto("/#/accounts");
+	const bar = page.getByTestId("desktop-title-bar");
+	// The text of the current page lets the pointer through to the drag region.
+	const current = bar.getByText("Coding plans", { exact: true });
+	const box = await current.boundingBox();
+	if (!box) throw new Error("breadcrumb not rendered");
+	const dragsUnderCurrent = await page.evaluate(
+		([x, y]) =>
+			document.elementFromPoint(x, y)?.hasAttribute("data-tauri-drag-region"),
+		[box.x + box.width / 2, box.y + box.height / 2] as const,
+	);
+	expect(dragsUnderCurrent).toBe(true);
+	await bar.getByRole("link", { name: "Workspace" }).click();
+	await expect(page).toHaveURL(/#\/$/);
+});

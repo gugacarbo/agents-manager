@@ -106,6 +106,18 @@ export function isForbiddenTauriImport(
 	return true;
 }
 
+/** The shell and shared layers get feature content composed in by the app. */
+export function isForbiddenFeatureImport(
+	specifier: string,
+	relPath: string,
+): boolean {
+	if (!/^src\/(?:components|hooks|lib)\//.test(relPath)) return false;
+	const resolved = specifier.startsWith(".")
+		? path.posix.join(path.posix.dirname(relPath), specifier)
+		: specifier.replace(/^@\//, "src/");
+	return /^src\/features(?:\/|$)/.test(resolved);
+}
+
 function getFeatureName(relPath: string): string | null {
 	const match = /^src\/features\/([^/]+)\//.exec(relPath);
 	return match?.[1] ?? null;
@@ -164,6 +176,12 @@ function checkFile(absPath: string): string[] {
 					);
 				}
 			}
+		}
+
+		if (isForbiddenFeatureImport(specifier, relPath)) {
+			violations.push(
+				`${relPath}:${line}: "${specifier}" imports a feature; compose it at the app level instead.`,
+			);
 		}
 
 		if (ipcRestricted && isForbiddenTauriImport(specifier, relPath)) {

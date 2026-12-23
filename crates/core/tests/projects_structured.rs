@@ -56,6 +56,7 @@ fn request(path: &std::path::Path, hash: String) -> StructuredSaveRequest {
         force_overwrite: None,
         settings_patch: None,
         settings_remove: Vec::new(),
+        settings_remove_paths: Vec::new(),
         mcp_servers: Some(vec![McpServerConfig {
             name: "sample".into(),
             transport: McpTransport::Stdio,

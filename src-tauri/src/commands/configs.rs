@@ -227,6 +227,7 @@ mod tests {
                     mcp_servers: None,
                     settings_patch: None,
                     settings_remove: Vec::new(),
+                    settings_remove_paths: Vec::new(),
                     force_overwrite: None,
                 },
                 None,

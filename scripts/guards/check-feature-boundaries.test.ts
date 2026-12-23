@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isForbiddenTauriImport } from "./check-feature-boundaries";
+import {
+	isForbiddenFeatureImport,
+	isForbiddenTauriImport,
+} from "./check-feature-boundaries";
 
 describe("isForbiddenTauriImport", () => {
 	it.each([
@@ -51,5 +54,23 @@ describe("isForbiddenTauriImport", () => {
 	it("ignores non-tauri specifiers", () => {
 		expect(isForbiddenTauriImport("react", "src/features/x/X.tsx")).toBe(false);
 		expect(isForbiddenTauriImport("@/lib/ipc/tray", "src/App.tsx")).toBe(false);
+	});
+});
+
+describe("isForbiddenFeatureImport", () => {
+	it.each([
+		["@/features/environments", "src/components/shell/Menu.tsx"],
+		["../../features/environments", "src/components/shell/Menu.tsx"],
+		["@/features/mcps", "src/lib/hooks/use-thing.ts"],
+	])("forbids %s in %s", (specifier, file) => {
+		expect(isForbiddenFeatureImport(specifier, file)).toBe(true);
+	});
+
+	it.each([
+		["@/features/environments", "src/router.tsx"],
+		["@/features/mcps", "src/features/configs/Page.tsx"],
+		["@/components/ui/button", "src/components/shell/Menu.tsx"],
+	])("allows %s in %s", (specifier, file) => {
+		expect(isForbiddenFeatureImport(specifier, file)).toBe(false);
 	});
 });

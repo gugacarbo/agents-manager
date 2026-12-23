@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
+import { EnvironmentSwitcher } from "@/features/environments";
 import {
 	type AppPreferences,
 	appPreferencesQueryKey,
@@ -56,7 +57,10 @@ export const Desktop: Story = {
 				})}
 			>
 				<div className="flex justify-end p-8">
-					<AppPreferencesMenu showTrayOption />
+					<AppPreferencesMenu
+						showTrayOption
+						environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+					/>
 				</div>
 			</QueryClientProvider>
 		</ThemeProvider>
@@ -85,7 +89,10 @@ export const BrowserPreview: Story = {
 				})}
 			>
 				<div className="flex justify-end p-8">
-					<AppPreferencesMenu showTrayOption={false} />
+					<AppPreferencesMenu
+						showTrayOption={false}
+						environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+					/>
 				</div>
 			</QueryClientProvider>
 		</ThemeProvider>
@@ -111,7 +118,10 @@ export const DesktopLight: Story = {
 				})}
 			>
 				<div className="flex justify-end p-8">
-					<AppPreferencesMenu showTrayOption />
+					<AppPreferencesMenu
+						showTrayOption
+						environments={<EnvironmentSwitcher>{null}</EnvironmentSwitcher>}
+					/>
 				</div>
 			</QueryClientProvider>
 		</ThemeProvider>

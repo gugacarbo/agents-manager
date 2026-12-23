@@ -64,7 +64,7 @@ function isAllowlistedArbitraryValue(
 		return true;
 	}
 	if (
-		relPath === "src/components/shell/AppPreferencesMenu.tsx" &&
+		relPath === "src/features/app-settings/AppPreferencesMenu.tsx" &&
 		segment === "animate" &&
 		value === "settings-dialog-open_160ms_ease-out"
 	) {

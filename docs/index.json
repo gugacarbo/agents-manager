@@ -486,7 +486,19 @@
       "ADR-0013"
     ],
     "superseded-by": null,
-    "implemented-by": []
+    "implemented-by": [
+      "crates/claude-accounts/src/lib.rs",
+      "crates/claude-accounts/src/switcher.rs",
+      "crates/claude-accounts/src/snapshots.rs",
+      "crates/claude-accounts/src/source.rs",
+      "crates/claude-accounts/src/desktop.rs",
+      "crates/claude-accounts/src/sessions.rs",
+      "crates/claude-accounts/src/spaces.rs",
+      "crates/claude-accounts/src/ssh_import.rs",
+      "src-tauri/src/commands/claude_switcher.rs",
+      "src/lib/ipc/claude-accounts.ts",
+      "src/features/claude-accounts/ClaudeAccountsSection.tsx"
+    ]
   },
   {
     "id": "SPEC-0012",
@@ -537,7 +549,7 @@
     "builds-on": [],
     "superseded-by": null,
     "implemented-by": [
-      "src/components/shell/AppPreferencesMenu.tsx",
+      "src/features/app-settings/AppPreferencesMenu.tsx",
       "src/features/app-settings/SettingsNavigation.tsx",
       "src/features/app-settings/index.ts"
     ]

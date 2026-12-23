@@ -73,7 +73,7 @@ describe("check-style-drift", () => {
 		).toEqual([]);
 		expect(
 			findStyleDriftViolations(
-				"src/components/shell/AppPreferencesMenu.tsx",
+				"src/features/app-settings/AppPreferencesMenu.tsx",
 				'<div className="motion-safe:data-[state=open]:animate-[settings-dialog-open_160ms_ease-out]" />',
 			),
 		).toEqual([]);

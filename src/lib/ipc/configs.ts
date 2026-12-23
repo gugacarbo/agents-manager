@@ -102,6 +102,7 @@ export type StructuredRequest = {
 	mcpServers?: import("@/lib/utils/structured").Server[];
 	settingsPatch?: Record<string, unknown>;
 	settingsRemove?: string[];
+	settingsRemovePaths?: string[][];
 };
 export const structuredConfigs = {
 	preview: (request: StructuredRequest, draftContent: string) =>

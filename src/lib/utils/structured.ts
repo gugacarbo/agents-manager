@@ -121,18 +121,18 @@ export function parseStructured(
 }
 
 /**
- * Keys present in `before` and dropped from the object in `after`. A settings
+ * Paths present in `before` and dropped from the object in `after`. A settings
  * patch is merged into objects, so it cannot express these removals.
  */
 export function removedNestedKeys(
 	before: unknown,
 	after: unknown,
-	path: string,
-): string[] {
+	path: string[],
+): string[][] {
 	if (!isRecord(before) || !isRecord(after)) return [];
 	return Object.keys(before).flatMap((key) =>
-		key in after
-			? removedNestedKeys(before[key], after[key], `${path}.${key}`)
-			: [`${path}.${key}`],
+		Object.hasOwn(after, key)
+			? removedNestedKeys(before[key], after[key], [...path, key])
+			: [[...path, key]],
 	);
 }

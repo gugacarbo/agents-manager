@@ -275,6 +275,40 @@ describe("CodingPlansPage", () => {
 		).toBeVisible();
 	});
 
+	it("restores the account and its favorite when removal fails", async () => {
+		localStorage.setItem(
+			"coding-plans-favorite-accounts",
+			JSON.stringify(["openrouter:openrouter-fixture"]),
+		);
+		// The first read, and the one that follows the failed removal.
+		openRouter.refreshAllOpenRouterAccounts
+			.mockResolvedValueOnce([openRouterFixture])
+			.mockResolvedValueOnce([openRouterFixture]);
+		let rejectRemove: (reason: Error) => void = () => {};
+		openRouter.removeOpenRouterAccount.mockReturnValueOnce(
+			new Promise<never>((_resolve, reject) => {
+				rejectRemove = reject;
+			}),
+		);
+		render(<CodingPlansPage initialProvider="openrouter" />);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Disconnect Agent key" }),
+		);
+		fireEvent.click(
+			within(screen.getByRole("alertdialog")).getByRole("button", {
+				name: "Disconnect",
+			}),
+		);
+		await screen.findByText("No OpenRouter connections yet");
+
+		rejectRemove(new Error("Delete failed"));
+
+		expect(await screen.findByText("Agent key")).toBeVisible();
+		expect(localStorage.getItem("coding-plans-favorite-accounts")).toBe(
+			'["openrouter:openrouter-fixture"]',
+		);
+	});
+
 	it("can cancel browser authorization without adding an account", async () => {
 		let rejectAttempt: (reason: Error) => void = () => {};
 		const attempt = new Promise<never>((_resolve, reject) => {

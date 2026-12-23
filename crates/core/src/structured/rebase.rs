@@ -36,7 +36,13 @@ fn section(
                 .iter()
                 .flat_map(|p| p.keys().map(String::as_str)),
         )
-        .chain(request.settings_remove.iter().map(String::as_str));
+        .chain(request.settings_remove.iter().map(String::as_str))
+        .chain(
+            request
+                .settings_remove_paths
+                .iter()
+                .filter_map(|path| path.first().map(String::as_str)),
+        );
     Some(keys.map(|key| doc.get(key).cloned()).collect())
 }
 

@@ -1211,6 +1211,11 @@ export type StructuredSaveRequest_Deserialize = {
 	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
 	 */
 	settingsRemove?: string[],
+	/**
+	 *  Keys to remove inside a settings object, one path per key: a patch
+	 *  merges into objects and cannot express these.
+	 */
+	settingsRemovePaths?: string[][],
 	forceOverwrite?: boolean | null,
 };
 
@@ -1224,6 +1229,11 @@ export type StructuredSaveRequest_Serialize = {
 	 *  `settings_patch` is a value (JSON) / an error (TOML), never deletion.
 	 */
 	settingsRemove: string[],
+	/**
+	 *  Keys to remove inside a settings object, one path per key: a patch
+	 *  merges into objects and cannot express these.
+	 */
+	settingsRemovePaths: string[][],
 	forceOverwrite: boolean | null,
 };
 

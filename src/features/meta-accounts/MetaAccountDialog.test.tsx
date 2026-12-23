@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { i18n } from "@/lib/i18n";
 import { MetaAccountDialog } from "./MetaAccountDialog";
 
 function renderDialog(
@@ -125,5 +126,23 @@ describe("MetaAccountDialog", () => {
 			credential: "secret-meta-value",
 		});
 		expect(localStorage.length).toBe(0);
+	});
+
+	it("shows the add dialog in pt-BR", async () => {
+		await i18n.changeLanguage("pt-BR");
+		try {
+			renderDialog();
+			const dialog = screen.getByRole("dialog", {
+				name: "Adicionar conta da Meta",
+			});
+			expect(dialog).toHaveTextContent("Entrar com a Meta (assinatura)");
+			expect(dialog).toHaveTextContent("Usar variável de ambiente");
+			expect(dialog).toHaveTextContent("Colar uma chave de API");
+			expect(
+				screen.getByRole("button", { name: "Cancelar" }),
+			).toBeInTheDocument();
+		} finally {
+			await i18n.changeLanguage("en");
+		}
 	});
 });

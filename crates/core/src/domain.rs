@@ -200,6 +200,10 @@ pub struct StructuredSaveRequest {
     /// `settings_patch` is a value (JSON) / an error (TOML), never deletion.
     #[serde(default)]
     pub settings_remove: Vec<String>,
+    /// Keys to remove inside a settings object, one path per key: a patch
+    /// merges into objects and cannot express these.
+    #[serde(default)]
+    pub settings_remove_paths: Vec<Vec<String>>,
     pub force_overwrite: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
