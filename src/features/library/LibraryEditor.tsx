@@ -71,6 +71,7 @@ export function LibraryEditor({
 					<Input
 						id={`${id}-name`}
 						value={editor.name}
+						disabled={!editor.loaded}
 						onChange={(e) => editor.setName(e.target.value)}
 					/>
 				</div>
@@ -135,6 +136,7 @@ export function LibraryEditor({
 				<CodeEditor
 					ariaLabel={t("library.libraryitemcontent")}
 					value={editor.content}
+					readOnly={!editor.loaded}
 					onChange={(value) => {
 						editor.setDraftContent(value);
 						editor.setConfirmed(false);
@@ -172,6 +174,7 @@ export function LibraryEditor({
 					<Button
 						variant="outline"
 						disabled={
+							!editor.loaded ||
 							editor.saving ||
 							!editor.name.trim() ||
 							!editor.content ||

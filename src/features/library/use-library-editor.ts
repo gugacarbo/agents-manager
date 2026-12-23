@@ -38,6 +38,8 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		queryFn: () => library.read(item?.id ?? ""),
 		enabled: item !== null,
 		staleTime: 30_000,
+		// Saving overwrites the file, so never edit a cached copy.
+		refetchOnMount: "always",
 	});
 
 	const content = draftContent ?? itemQuery.data?.content ?? "";
@@ -92,6 +94,13 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 		},
 	});
 
+	// An existing item is editable only once its current content has arrived.
+	const loaded =
+		item === null ||
+		(itemQuery.isFetchedAfterMount &&
+			!itemQuery.isError &&
+			itemQuery.data !== undefined);
+
 	const dirty =
 		name !== (item?.name ?? "") ||
 		(draftContent !== null && draftContent !== (itemQuery.data?.content ?? ""));
@@ -109,6 +118,7 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	}
 
 	return {
+		loaded,
 		dirty,
 		name,
 		setName,
