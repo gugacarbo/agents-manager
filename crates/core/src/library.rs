@@ -4,7 +4,6 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
-    io::Write,
     path::{Component, Path, PathBuf},
 };
 
@@ -37,6 +36,10 @@ struct Link {
     agent: AgentKind,
     scope: ConfigScope,
     project_id: Option<String>,
+    /// Library source the item belongs to: `LOCAL_SOURCE_ID` or an SSH env id.
+    /// Independent of `ssh_env_id`, which is where the target lives.
+    #[serde(default = "default_link_source_id")]
+    source_id: String,
     #[serde(default)]
     ssh_env_id: Option<String>,
     strategy: SyncStrategy,
@@ -50,6 +53,14 @@ struct Link {
     source_sha256: Option<String>,
     synced_at: String,
 }
+/// Source id of the local library. State files written before `source_id`
+/// existed contain only local-library links, so they default to it.
+pub const LOCAL_SOURCE_ID: &str = "local";
+
+fn default_link_source_id() -> String {
+    LOCAL_SOURCE_ID.to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalLibraryItem {
     pub id: String,
@@ -550,12 +561,12 @@ pub fn list_state_targets(state_dir: &Path, item_id: &str) -> Result<Vec<SyncTar
 pub fn list_state_targets_for_ssh(
     state_dir: &Path,
     item_id: &str,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<Vec<SyncTarget>, CoreError> {
     let all = links(state_dir)?;
     Ok(all
         .iter()
-        .filter(|l| l.item_id == item_id && l.ssh_env_id.as_deref() == Some(ssh_env_id))
+        .filter(|l| l.item_id == item_id && l.source_id == source_id)
         .map(link_to_sync_target)
         .collect())
 }
@@ -575,7 +586,7 @@ pub fn list_items_from_external(
             has_literal_secrets: entry.has_literal_secrets,
             targets: all
                 .iter()
-                .filter(|l| l.item_id == entry.id && l.ssh_env_id.is_some())
+                .filter(|l| l.item_id == entry.id && l.source_id != LOCAL_SOURCE_ID)
                 .map(link_to_sync_target)
                 .collect(),
             source_missing: false,
@@ -585,7 +596,7 @@ pub fn list_items_from_external(
 pub fn list_items_from_external_scoped(
     entries: &[ExternalLibraryItem],
     state_dir: &Path,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<Vec<LibraryItem>, CoreError> {
     let all = links(state_dir)?;
     Ok(entries
@@ -599,7 +610,7 @@ pub fn list_items_from_external_scoped(
             has_literal_secrets: entry.has_literal_secrets,
             targets: all
                 .iter()
-                .filter(|l| l.item_id == entry.id && l.ssh_env_id.as_deref() == Some(ssh_env_id))
+                .filter(|l| l.item_id == entry.id && l.source_id == source_id)
                 .map(link_to_sync_target)
                 .collect(),
             source_missing: false,
@@ -673,7 +684,7 @@ fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<LibraryItem, CoreE
         has_literal_secrets,
         targets: all
             .iter()
-            .filter(|l| l.item_id == meta.id && l.ssh_env_id.is_none())
+            .filter(|l| l.item_id == meta.id && l.source_id == LOCAL_SOURCE_ID)
             .map(link_to_sync_target)
             .collect(),
         source_missing,
@@ -1076,12 +1087,12 @@ pub fn promote(
 pub fn clear_item_links_for_ssh(
     state_dir: &Path,
     id: &str,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let mut state = links(state_dir)?;
     let before = state.len();
-    state.retain(|l| !(l.item_id == id && l.ssh_env_id.as_deref() == Some(ssh_env_id)));
+    state.retain(|l| !(l.item_id == id && l.source_id == source_id));
     if state.len() != before {
         write_json(&state_dir.join("sync-state.json"), &state)?;
     }
@@ -1123,7 +1134,7 @@ pub fn delete_item_with_state(
         }
     }
     let before = state.len();
-    state.retain(|l| !(l.item_id == id && l.ssh_env_id.is_none()));
+    state.retain(|l| !(l.item_id == id && l.source_id == LOCAL_SOURCE_ID));
     if state.len() != before {
         write_json(&state_dir.join("sync-state.json"), &state)?;
     }
@@ -1615,6 +1626,30 @@ pub fn record_remote_sync_link(
     target_path: &str,
     digest: &str,
 ) -> Result<(), CoreError> {
+    record_remote_sync_link_from(
+        LOCAL_SOURCE_ID,
+        source_dir,
+        state_dir,
+        item_id,
+        ssh_env_id,
+        agent,
+        target_path,
+        digest,
+    )
+}
+
+/// Records a link to an SSH target for an item of the library source `source_id`.
+#[allow(clippy::too_many_arguments)]
+pub fn record_remote_sync_link_from(
+    source_id: &str,
+    source_dir: &Path,
+    state_dir: &Path,
+    item_id: &str,
+    ssh_env_id: &str,
+    agent: AgentKind,
+    target_path: &str,
+    digest: &str,
+) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let (category, source_path) = match get(source_dir, item_id) {
         Ok(meta) => (meta.category, meta.source_path),
@@ -1627,6 +1662,7 @@ pub fn record_remote_sync_link(
         l.item_id != item_id
             || l.target_path != target_path
             || l.ssh_env_id.as_deref() != Some(ssh_env_id)
+            || l.source_id != source_id
     });
     state.push(Link {
         item_id: item_id.to_owned(),
@@ -1634,6 +1670,7 @@ pub fn record_remote_sync_link(
         agent,
         scope: ConfigScope::Global,
         project_id: None,
+        source_id: source_id.to_owned(),
         ssh_env_id: Some(ssh_env_id.to_owned()),
         strategy,
         source_path,
@@ -1854,6 +1891,7 @@ pub fn apply_sync_with_state(
                         l.item_id != id
                             || l.target_path != target.entry.path
                             || l.ssh_env_id != target.ssh_env_id
+                            || l.source_id != LOCAL_SOURCE_ID
                     });
                     state.push(Link {
                         item_id: id.into(),
@@ -1861,6 +1899,7 @@ pub fn apply_sync_with_state(
                         agent: target.entry.agent,
                         scope: target.scope,
                         project_id: target.project_id.clone(),
+                        source_id: LOCAL_SOURCE_ID.to_owned(),
                         ssh_env_id: target.ssh_env_id.clone(),
                         strategy,
                         source_path: meta.source_path.clone(),
@@ -1928,15 +1967,32 @@ pub fn unlink_with_state_scoped(
     path: &Path,
     ssh_env_id: Option<&str>,
 ) -> Result<(), CoreError> {
+    unlink_with_state_from(LOCAL_SOURCE_ID, source_dir, state_dir, id, path, ssh_env_id)
+}
+
+/// Removes the link of item `id` from library source `source_id` to `path`
+/// on the target `ssh_env_id` (`None` = local target).
+pub fn unlink_with_state_from(
+    source_id: &str,
+    source_dir: &Path,
+    state_dir: &Path,
+    id: &str,
+    path: &Path,
+    ssh_env_id: Option<&str>,
+) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let mut state = links(state_dir)?;
     let target = path.to_string_lossy();
-    // Link identity is (item_id, target_path, ssh_env_id): an SSH link with
-    // the same path must never satisfy a local unlink and vice versa.
+    // Link identity is (source_id, item_id, target_path, ssh_env_id): a link
+    // from another library source or an SSH link with the same path must
+    // never satisfy this unlink.
     let entry = state
         .iter()
         .find(|l| {
-            l.item_id == id && l.target_path == target && l.ssh_env_id.as_deref() == ssh_env_id
+            l.source_id == source_id
+                && l.item_id == id
+                && l.target_path == target
+                && l.ssh_env_id.as_deref() == ssh_env_id
         })
         .cloned();
     // Legacy (unscoped) unlink with no local link but SSH link(s) for the same
@@ -1944,9 +2000,12 @@ pub fn unlink_with_state_scoped(
     // the caller must specify `ssh_env_id`.
     if entry.is_none()
         && ssh_env_id.is_none()
-        && state
-            .iter()
-            .any(|l| l.item_id == id && l.target_path == target && l.ssh_env_id.is_some())
+        && state.iter().any(|l| {
+            l.source_id == source_id
+                && l.item_id == id
+                && l.target_path == target
+                && l.ssh_env_id.is_some()
+        })
     {
         return Err(io(
             "ambiguous unlink: target is linked over SSH; specify sshEnvId",
@@ -1991,8 +2050,12 @@ pub fn unlink_with_state_scoped(
         };
         fs::remove_file(actual)?;
     }
-    state
-        .retain(|l| l.item_id != id || l.target_path != target || l.ssh_env_id != entry.ssh_env_id);
+    state.retain(|l| {
+        l.item_id != id
+            || l.target_path != target
+            || l.ssh_env_id != entry.ssh_env_id
+            || l.source_id != entry.source_id
+    });
     write_json(&state_dir.join("sync-state.json"), &state)
 }
 pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {

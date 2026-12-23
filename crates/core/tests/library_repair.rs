@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Regression tests for library repairs: per-item listing, import format,
 //! and the link, rollback, and quarantine behaviour around them.
 use agents_manager_core::{

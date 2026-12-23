@@ -891,7 +891,8 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     assert!(!remote_skill_unchanged.changed);
 
     // 2) Record remote link with a path that does NOT exist locally -> status is Unknown (unverified)
-    library::record_remote_sync_link(
+    library::record_remote_sync_link_from(
+        "env-lib",
         &source_dir,
         &state_dir,
         &skill_item.id,
@@ -1264,6 +1265,7 @@ fn links_are_scoped_to_their_source() {
     let source_dir = tmp.path().join("source");
     let state_dir = tmp.path().join("state");
     let item = create(&source_dir, ConfigCategory::Rules, "content");
+    // A link from the local library to an SSH target belongs to the local source.
     library::record_remote_sync_link(
         &source_dir,
         &state_dir,
@@ -1275,10 +1277,10 @@ fn links_are_scoped_to_their_source() {
     )
     .unwrap();
 
-    // Local listing must not claim the SSH link.
     let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
     assert_eq!(local.len(), 1);
-    assert!(local[0].targets.is_empty());
+    assert_eq!(local[0].targets.len(), 1);
+    assert_eq!(local[0].targets[0].ssh_env_id.as_deref(), Some("env-1"));
 
     let external = [ExternalLibraryItem {
         id: item.id.clone(),
@@ -1288,12 +1290,106 @@ fn links_are_scoped_to_their_source() {
         source_path: "/remote/lib/rules/example.md".into(),
         has_literal_secrets: false,
     }];
-    let scoped = library::list_items_from_external_scoped(&external, &state_dir, "env-1").unwrap();
-    assert_eq!(scoped[0].targets.len(), 1);
-    assert_eq!(scoped[0].targets[0].status, SyncTargetStatus::Unknown);
-    let other_env =
-        library::list_items_from_external_scoped(&external, &state_dir, "env-2").unwrap();
-    assert!(other_env[0].targets.is_empty());
+    let other_source =
+        library::list_items_from_external_scoped(&external, &state_dir, "env-1").unwrap();
+    assert!(other_source[0].targets.is_empty());
+}
+
+#[test]
+fn ssh_library_lists_and_unlinks_only_its_own_links() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    let shared_path = "/remote/CLAUDE.md";
+    library::record_remote_sync_link_from(
+        "env-lib",
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-target",
+        AgentKind::ClaudeCode,
+        shared_path,
+        "deadbeef",
+    )
+    .unwrap();
+
+    let external = [ExternalLibraryItem {
+        id: item.id.clone(),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "content".into(),
+        source_path: "/remote/lib/rules/example.md".into(),
+        has_literal_secrets: false,
+    }];
+    let owner = library::list_items_from_external_scoped(&external, &state_dir, "env-lib").unwrap();
+    assert_eq!(owner[0].targets.len(), 1);
+    let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert!(local[0].targets.is_empty());
+
+    // The local source cannot remove the SSH library's link.
+    assert!(
+        library::unlink_with_state_from(
+            "local",
+            &source_dir,
+            &state_dir,
+            &item.id,
+            std::path::Path::new(shared_path),
+            Some("env-target"),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    library::unlink_with_state_from(
+        "env-lib",
+        &source_dir,
+        &state_dir,
+        &item.id,
+        std::path::Path::new(shared_path),
+        Some("env-target"),
+    )
+    .unwrap();
+    assert!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn state_without_source_id_defaults_to_the_local_library() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    library::record_remote_sync_link(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-1",
+        AgentKind::ClaudeCode,
+        "/remote/CLAUDE.md",
+        "deadbeef",
+    )
+    .unwrap();
+
+    // Rewrite the file as an older build wrote it: no `sourceId` key.
+    let path = state_dir.join("sync-state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for link in state.as_array_mut().unwrap() {
+        link.as_object_mut().unwrap().remove("sourceId");
+    }
+    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert_eq!(local[0].targets.len(), 1);
+    assert_eq!(local[0].targets[0].ssh_env_id.as_deref(), Some("env-1"));
 }
 
 #[test]
