@@ -213,3 +213,24 @@ export async function listenTrayIconState(
 		}
 	});
 }
+
+const providerAccountsChangedSchema = z.object({
+	provider: z.enum(["codex", "platon", "meta", "openrouter"]),
+});
+
+export type QuotaProvider = z.infer<
+	typeof providerAccountsChangedSchema
+>["provider"];
+
+/** Fires after the backend quota sync refreshes a provider's accounts. */
+export async function listenProviderAccountsChanged(
+	onChange: (provider: QuotaProvider) => void,
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {};
+	return listen("provider-accounts-changed", (event) => {
+		const parsed = providerAccountsChangedSchema.safeParse(event.payload);
+		if (parsed.success) {
+			onChange(parsed.data.provider);
+		}
+	});
+}

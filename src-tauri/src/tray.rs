@@ -25,10 +25,14 @@ use crate::preferences_state::PreferencesState;
 
 #[cfg(target_os = "linux")]
 mod legacy_entries;
+#[cfg(unix)]
+mod provider_sync;
 mod sync;
 mod window_events;
 #[cfg(target_os = "linux")]
 use legacy_entries::*;
+#[cfg(unix)]
+use provider_sync::refresh_all_non_claude_accounts;
 pub use window_events::handle_window_event;
 
 #[cfg(all(unix, not(target_os = "linux")))]
@@ -1624,44 +1628,6 @@ fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
     if let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
         notify_openrouter_accounts(&accounts);
-    }
-}
-
-#[cfg(unix)]
-fn refresh_all_non_claude_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    // Every saved account, not only the tray-visible ones: the automatic
-    // freshness window in each provider coalesces with the window queries,
-    // so a tick right after a manual/query refresh reuses cached snapshots.
-    if let Some(state) = app.try_state::<crate::codex_accounts::CodexAccountsState>()
-        && let Ok(accounts) = state.refresh_all()
-    {
-        notify_codex_accounts(&accounts);
-    }
-    if let Ok(current) = crate::platon_accounts::list_accounts() {
-        for account in &current {
-            let _ = crate::platon_accounts::refresh_account(&account.id);
-        }
-        if let Ok(accounts) = crate::platon_accounts::list_accounts() {
-            notify_platon_accounts(&accounts);
-        }
-    }
-    if let Some(state) = app.try_state::<Arc<crate::meta_accounts::MetaAccountsState>>()
-        && let Ok(current) = crate::meta_accounts::list_accounts()
-    {
-        for account in &current {
-            let _ = crate::meta_accounts::refresh_account(&state, &account.id);
-        }
-        if let Ok(accounts) = crate::meta_accounts::list_accounts() {
-            notify_meta_accounts(&accounts);
-        }
-    }
-    if let Ok(current) = crate::openrouter_accounts::list_accounts() {
-        for account in &current {
-            let _ = crate::openrouter_accounts::refresh_account(&account.id);
-        }
-        if let Ok(accounts) = crate::openrouter_accounts::list_accounts() {
-            notify_openrouter_accounts(&accounts);
-        }
     }
 }
 
