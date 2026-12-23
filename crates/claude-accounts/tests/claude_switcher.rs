@@ -1917,3 +1917,22 @@ fn session_index_with_null_cli_id_or_fractional_activity_is_still_read() {
     assert_eq!(idx.cli, "");
     assert_eq!(idx.activity, 1_700_000_000_123);
 }
+
+#[test]
+fn write_file_atomic_keeps_a_symlinked_config_as_a_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("real-config.json");
+    let link = tmp.path().join("config.json");
+    write_file(&real, b"old");
+    symlink(&real, &link).unwrap();
+
+    agents_manager_claude_accounts::desktop::write_file_atomic(&link, b"new").unwrap();
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read(&real).unwrap(), b"new");
+}

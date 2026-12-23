@@ -443,6 +443,9 @@ fn sync_dir(dir: &Path) {
 
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    // Replace the file a symlink points to, so the link itself is kept.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = resolved.as_path();
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
