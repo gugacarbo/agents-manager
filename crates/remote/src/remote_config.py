@@ -33,8 +33,13 @@ FILES = {
     "claude-nested": (".claude", ".claude.json"),
     "codex-config": (".codex", "config.toml"),
 }
+def resolve_home(pw_dir):
+    # The account home may itself be a symlink (e.g. /home/u -> /data/u): it
+    # is resolved once here. Links below it are still refused by O_NOFOLLOW.
+    return os.path.realpath(pw_dir)
+
 account = pwd.getpwuid(os.getuid())
-home = account.pw_dir
+home = resolve_home(account.pw_dir)
 
 def reply(value):
     print(json.dumps(value, ensure_ascii=True, separators=(",", ":")), flush=True)

@@ -54,6 +54,20 @@ class Base(unittest.TestCase):
             put(os.path.join(root, "refs", "f%03d" % index))
 
 
+class HomeBehindSymlink(Base):
+    def test_home_symlink_is_resolved_once_and_links_below_it_stay_refused(self):
+        real = os.path.join(self.tmp.name, "real-home")
+        link = os.path.join(self.tmp.name, "link-home")
+        os.makedirs(os.path.join(real, ".claude", "skills"))
+        os.symlink(real, link)
+        rc.home = rc.resolve_home(link)
+        self.assertEqual(rc.home, os.path.realpath(real))
+        os.close(rc.parent_for([".claude", "skills", "foo"]))
+        os.symlink(os.path.join(real, ".claude", "skills"), os.path.join(real, ".claude", "linked"))
+        with self.assertRaises(OSError):
+            os.close(rc.parent_for(["linked", "foo"]))
+
+
 class Library(Base):
     def listed(self):
         return [i for i in rc.library_source_list(self.lib)["items"] if i["category"] == "skills"][0]
