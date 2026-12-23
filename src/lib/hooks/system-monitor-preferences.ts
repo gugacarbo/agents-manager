@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { i18n } from "@/lib/i18n";
 import {
 	getSystemMonitorEnabled,
+	listenSystemMonitorEnabledChanged,
 	migrateSystemMonitorEnabled,
 	saveSystemMonitorEnabled,
 } from "@/lib/ipc/system-monitor";
@@ -59,9 +60,16 @@ const EVENT_NAME = "system-monitor-preferences-change";
 
 /**
  * The on/off switch lives in the backend, so the recorder knows it before any window opens.
- * This is the last value the backend reported or accepted.
+ * `confirmedEnabled` is the last value the backend reported or accepted. While a save made in
+ * this window is pending, `requestedEnabled` is shown instead.
  */
-let backendEnabled = DEFAULT_SYSTEM_MONITOR_PREFERENCES.enabled;
+let confirmedEnabled = DEFAULT_SYSTEM_MONITOR_PREFERENCES.enabled;
+let requestedEnabled = confirmedEnabled;
+let pendingSaves = 0;
+/** Grows with every newer value, so that an older backend answer can be told apart. */
+let enabledRevision = 0;
+let backendEnabled = confirmedEnabled;
+let listening: Promise<unknown> | undefined;
 let hydration: Promise<void> | undefined;
 /** Saves run one after another, so the last switch made is the one the backend keeps. */
 let enabledSaves: Promise<void> = Promise.resolve();
@@ -190,7 +198,8 @@ function writePreferences(next: SystemMonitorPreferences): void {
 	notifySubscribers();
 }
 
-function setBackendEnabled(enabled: boolean): void {
+function publishEnabled(): void {
+	const enabled = pendingSaves > 0 ? requestedEnabled : confirmedEnabled;
 	if (backendEnabled === enabled) {
 		return;
 	}
@@ -198,15 +207,35 @@ function setBackendEnabled(enabled: boolean): void {
 	notifySubscribers();
 }
 
+function confirmEnabled(enabled: boolean): void {
+	confirmedEnabled = enabled;
+	enabledRevision += 1;
+	publishEnabled();
+}
+
+/** Follows the switch changes made by any window. Subscribes once for the life of the window. */
+function followEnabledChanges(): Promise<unknown> {
+	listening ??= listenSystemMonitorEnabledChanged(confirmEnabled).catch(() => {
+		listening = undefined;
+	});
+	return listening;
+}
+
 async function loadBackendEnabled(): Promise<void> {
+	// Subscribe before reading, so that no change falls between the two.
+	await followEnabledChanges();
 	const raw = readRawStorage();
 	const legacy = readLegacyEnabled(raw);
-	if (legacy === undefined) {
-		setBackendEnabled(await getSystemMonitorEnabled());
-		return;
+	const revision = enabledRevision;
+	const enabled =
+		legacy === undefined
+			? await getSystemMonitorEnabled()
+			: await migrateSystemMonitorEnabled(legacy);
+	// A switch made or announced while this was being read is newer than the answer.
+	if (revision === enabledRevision) {
+		confirmEnabled(enabled);
 	}
-	setBackendEnabled(await migrateSystemMonitorEnabled(legacy));
-	if (raw !== null) {
+	if (legacy !== undefined && raw !== null) {
 		dropLegacyEnabled(raw);
 	}
 }
@@ -258,24 +287,31 @@ export function useSystemMonitorPreferences(): SystemMonitorPreferences {
 
 /**
  * Enables or disables background collection and the sidebar widget. The switch changes at once;
- * if saving it fails, it goes back to its previous value and the error is shown.
+ * if saving it fails, it goes back to the backend's value and the error is shown.
  */
 export function setSystemMonitorEnabled(enabled: boolean): void {
-	const previous = backendEnabled;
-	setBackendEnabled(enabled);
-	enabledSaves = enabledSaves
-		.then(() => saveSystemMonitorEnabled(enabled))
-		.then(
-			() => undefined,
-			(err: unknown) => {
-				if (backendEnabled === enabled) {
-					setBackendEnabled(previous);
-				}
-				toast.error(i18n.t("systemMonitor.saveError"), {
-					description: err instanceof Error ? err.message : String(err),
-				});
-			},
-		);
+	requestedEnabled = enabled;
+	pendingSaves += 1;
+	publishEnabled();
+	enabledSaves = enabledSaves.then(() => saveEnabled(enabled));
+}
+
+async function saveEnabled(enabled: boolean): Promise<void> {
+	const revision = enabledRevision;
+	try {
+		await saveSystemMonitorEnabled(enabled);
+		// An announcement received during the save already carries the newest value.
+		if (revision === enabledRevision) {
+			confirmEnabled(enabled);
+		}
+	} catch (err) {
+		toast.error(i18n.t("systemMonitor.saveError"), {
+			description: err instanceof Error ? err.message : String(err),
+		});
+	} finally {
+		pendingSaves -= 1;
+		publishEnabled();
+	}
 }
 
 /** Collapses or expands the sidebar monitor block (icon-and-bar compact mode). */

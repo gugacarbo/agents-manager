@@ -198,6 +198,8 @@ fn assert_list_agents_response(home: &Path) {
     assert_eq!(prefs_set_payload["trayShortcut"], "Ctrl+Shift+A");
     assert_eq!(prefs_set_payload["launchOnStartup"], false);
 
+    assert_monitor_switch_is_announced(&app, &webview);
+
     let discover_resp = test::get_ipc_response(
         &webview,
         InvokeRequest {
@@ -392,6 +394,35 @@ fn assert_list_agents_response(home: &Path) {
 }
 
 /// The real capabilities apply here: the tray popover may call only what it is granted.
+/// The other windows learn about the switch from this event.
+fn assert_monitor_switch_is_announced(
+    app: &tauri::App<test::MockRuntime>,
+    main: &tauri::WebviewWindow<test::MockRuntime>,
+) {
+    use tauri::Listener as _;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.listen_any("system-monitor-enabled-changed", move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+    test::get_ipc_response(
+        main,
+        InvokeRequest {
+            cmd: "set_system_monitor_enabled".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: main.url().expect("webview URL"),
+            body: InvokeBody::Json(serde_json::json!({ "enabled": false })),
+            headers: Default::default(),
+            invoke_key: test::INVOKE_KEY.into(),
+        },
+    )
+    .expect("set_system_monitor_enabled must succeed over IPC");
+    let payload = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the switch change is announced");
+    assert_eq!(payload, "false");
+}
+
 fn assert_tray_menu_is_limited(app: &tauri::App<test::MockRuntime>) {
     let tray = WebviewWindowBuilder::new(app, "tray-menu", Default::default())
         .build()

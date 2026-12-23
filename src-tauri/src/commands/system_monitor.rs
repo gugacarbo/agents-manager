@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::commands::{preferences_lock, preferences_path};
 use crate::system_monitor::recorder::RecorderControl;
@@ -88,11 +88,15 @@ pub async fn get_system_monitor_enabled(
     Ok(control.is_enabled())
 }
 
+/// Tells every window the switch value, so the main window and the tray popover stay in step.
+const ENABLED_CHANGED_EVENT: &str = "system-monitor-enabled-changed";
+
 /// Switches background collection on or off and saves the choice in the preferences file. If the
 /// save fails, nothing changes and the error is returned.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_system_monitor_enabled(
+pub async fn set_system_monitor_enabled<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     enabled: bool,
     control: State<'_, Arc<RecorderControl>>,
 ) -> Result<bool, String> {
@@ -100,7 +104,10 @@ pub async fn set_system_monitor_enabled(
     blocking(move || {
         let _guard = preferences_lock().map_err(|err| err.to_string())?;
         let path = preferences_path().map_err(|err| err.to_string())?;
-        switch::set_enabled(&path, &control, enabled).map(|()| enabled)
+        switch::set_enabled(&path, &control, enabled)?;
+        // Emitted under the lock, so that windows receive the values in the order they were saved.
+        let _ = app.emit(ENABLED_CHANGED_EVENT, enabled);
+        Ok(enabled)
     })
     .await?
 }
@@ -109,7 +116,8 @@ pub async fn set_system_monitor_enabled(
 /// Returns the value in effect.
 #[tauri::command]
 #[specta::specta]
-pub async fn migrate_system_monitor_enabled(
+pub async fn migrate_system_monitor_enabled<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     enabled: bool,
     control: State<'_, Arc<RecorderControl>>,
 ) -> Result<bool, String> {
@@ -117,7 +125,9 @@ pub async fn migrate_system_monitor_enabled(
     blocking(move || {
         let _guard = preferences_lock().map_err(|err| err.to_string())?;
         let path = preferences_path().map_err(|err| err.to_string())?;
-        switch::adopt_legacy_enabled(&path, &control, enabled)
+        let effective = switch::adopt_legacy_enabled(&path, &control, enabled)?;
+        let _ = app.emit(ENABLED_CHANGED_EVENT, effective);
+        Ok(effective)
     })
     .await?
 }

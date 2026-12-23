@@ -8,6 +8,7 @@ const { ipc } = vi.hoisted(() => ({
 		getSystemMonitorEnabled: vi.fn(async () => false),
 		saveSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
 		migrateSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
+		listenSystemMonitorEnabledChanged: vi.fn(async () => () => {}),
 	},
 }));
 

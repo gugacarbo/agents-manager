@@ -30,6 +30,7 @@ vi.mock("@/lib/ipc/system-monitor", () => ({
 	getSystemMonitorEnabled: vi.fn(async () => true),
 	saveSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
 	migrateSystemMonitorEnabled: vi.fn(async (enabled: boolean) => enabled),
+	listenSystemMonitorEnabledChanged: vi.fn(async () => () => {}),
 }));
 
 const BASE_POINT: SystemMetricsHistoryPoint = {

@@ -109,6 +109,7 @@ vi.mock("@/lib/ipc/tray", () => ({
 
 vi.mock("@/lib/ipc/system-monitor", () => ({
 	getSystemMetrics: vi.fn(async () => ({})),
+	listenSystemMonitorEnabledChanged: vi.fn(async () => () => {}),
 }));
 
 function makeAccount(

@@ -89,6 +89,9 @@ popover no próprio widget e seção dedicada no diálogo de Configurações.
   entregue ao backend por `migrate_system_monitor_enabled`, e então removido do `localStorage`. Um
   valor já salvo no backend prevalece sobre o legado. Se a migração falhar, o valor legado é mantido
   para a próxima inicialização.
+- O backend emite o evento `system-monitor-enabled-changed` para todas as janelas depois de salvar o
+  interruptor, e cada janela passa a mostrar o valor recebido. Uma leitura inicial que responde
+  depois de uma troca mais nova é descartada.
 - As demais preferências do System Monitor (toggles individuais para `cpu`, `ram`, `swap`, `gpu`,
   `network`, `storage`, `power`, e `intervalMs` dentre `1000`, `2000`, `5000`, `10000`) continuam
   persistidas em `localStorage` via hook reativo (`useSyncExternalStore` em
@@ -156,7 +159,7 @@ bun run test:ts -- src/lib/hooks/system-monitor-preferences.test.ts            #
 bun run test:ts -- src/lib/hooks/system-monitor-enabled.test.ts                # exit 0 — casos 3, 13–15: carga do backend, migração única, troca, ordem de gravação e reversão na falha
 bun run test:ts -- src/features/system-monitor/SystemMonitorOffNotice.test.tsx # exit 0 — caso 16: aviso com o botão "Ligar monitor"
 bun run test:ts -- src/components/shell/SidebarSystemMonitor.test.tsx          # exit 0 — casos 1–6, 9–12: renderização, popover, colapso, fallback, erro e i18n
-bun run test:ts -- src/components/shell/AppPreferencesMenu.test.tsx            # exit 0 — casos 2–4, 11–12: seção System Monitor em Configurações e busca
+bun run test:ts -- src/features/app-settings/AppPreferencesMenu.test.tsx       # exit 0 — casos 2–4, 11–12: seção System Monitor em Configurações e busca
 bun run check:guards                                                           # exit 0 — guardrails de arquitetura, UI, tokens, tamanho e i18n
 bun run check                                                                  # exit 0 — Biome, tsc, cargo fmt e cargo clippy (-D warnings)
 bun run test:e2e                                                               # exit 0 — regressão visual e acessibilidade (axe-core) em temas claro/escuro e en/pt-BR
@@ -191,6 +194,7 @@ Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 - `bun run test:ts` (Vitest completo) — 704 passaram, 13 falharam, todas em `src/App.test.tsx` (erro
   `Expected enabled to be a boolean` em `TraySystemMonitorIcons`, arquivo de tray). As mesmas 13
   falham no commit anterior às mudanças desta revisão (90dd366), portanto não são causadas por elas.
+  Atualização: `src/App.test.tsx` passa na `main` atual; essas falhas não existem mais.
 - Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
   linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
   (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.
@@ -198,5 +202,5 @@ Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 Não executado nesta revisão: `bun run test:e2e` (Playwright, regressão visual e axe) e a revisão
 humana listada acima.
 
-- `bun run test:ts -- src/lib/hooks/system-monitor src/features/system-monitor/SystemMonitorOffNotice.test.tsx src/components/shell/SidebarSystemMonitor.test.tsx src/components/shell/AppPreferencesMenu.test.tsx`
+- `bun run test:ts -- src/lib/hooks/system-monitor src/features/system-monitor/SystemMonitorOffNotice.test.tsx src/components/shell/SidebarSystemMonitor.test.tsx src/features/app-settings/AppPreferencesMenu.test.tsx`
   cobre o DoD desta spec.

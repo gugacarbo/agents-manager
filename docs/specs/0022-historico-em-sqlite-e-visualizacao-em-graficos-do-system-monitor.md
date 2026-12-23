@@ -264,6 +264,7 @@ Revisão em `rev2/desktop` (Linux, toolchain do repositório), comandos reais:
 - `bun run test:ts` (Vitest completo) — 704 passaram, 13 falharam, todas em `src/App.test.tsx` (erro
   `Expected enabled to be a boolean` em `TraySystemMonitorIcons`, arquivo de tray). As mesmas 13
   falham no commit anterior às mudanças desta revisão (90dd366), portanto não são causadas por elas.
+  Atualização: `src/App.test.tsx` passa na `main` atual; essas falhas não existem mais.
 - Medição do `PRAGMA quick_check(1)` (binário de teste em release, SQLite empacotado): 518.400
   linhas (30 dias, 66 MB) levam 130–160 ms com cache quente e 1,6 s com cache frio; 120.960 linhas
   (7 dias, 15 MB) levam 35–45 ms. Por isso o check só roda após falha de abertura.

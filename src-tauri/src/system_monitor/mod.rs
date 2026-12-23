@@ -185,8 +185,10 @@ impl SystemMonitorState {
         {
             return snapshot.clone();
         }
+        let started = Instant::now();
         let snapshot = sample();
-        *published = Some((now, snapshot.clone()));
+        // Stamped when the sample is ready: a slow one must not be born stale.
+        *published = Some((now + started.elapsed(), snapshot.clone()));
         snapshot
     }
 

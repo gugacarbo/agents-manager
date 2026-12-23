@@ -1,8 +1,8 @@
 //! Background thread that persists telemetry and refreshes the sensor tray icons.
 //!
 //! The recorder samples only while the monitor switch is on. Switching it off ends the current
-//! cycle at once: no sampling, no database writes and no external sensor commands until it is
-//! switched on again. Stored history is kept.
+//! cycle at once: no sampling, no new rows and no external sensor commands until it is
+//! switched on again. Stored history is kept until it expires.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -68,15 +68,14 @@ impl RecorderControl {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Blocks without sampling for as long as the switch is off.
-    fn wait_until_enabled(&self) {
-        let mut state = self.lock();
-        while !state.enabled {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
+    /// Waits up to `limit` for the switch to be on. Returns whether it is.
+    fn wait_until_enabled(&self, limit: Duration) -> bool {
+        let state = self.lock();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, limit, |current| !current.enabled)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.enabled
     }
 
     /// Waits up to `interval` for the next cycle. Returns `false` as soon as the switch is off.
@@ -138,6 +137,17 @@ impl RetentionClock {
     }
 }
 
+/// Cycles between two retention passes.
+const PRUNE_EVERY: u32 = 60;
+
+/// Deletes expired samples and saves the clock reference.
+fn expire(storage: &SystemMonitorStorage, clock: &RetentionClock) {
+    if let Err(err) = storage.prune_expired(clock.retention_ms) {
+        eprintln!("failed to prune expired system monitor samples: {err}");
+    }
+    clock.save_reference(storage);
+}
+
 /// Starts the recorder thread. It runs for the life of the process and follows `control`.
 pub fn spawn(storage: Arc<SystemMonitorStorage>, control: Arc<RecorderControl>) {
     super::summary::spawn(Arc::clone(&storage));
@@ -174,7 +184,14 @@ fn run(
         if !control.is_enabled() {
             // Icons show no reading while off; they must not freeze on the last one.
             notify(&SystemMetricsSnapshot::default());
-            control.wait_until_enabled();
+            // Stored history keeps expiring while the switch is off.
+            loop {
+                clock.advance(now_ms());
+                expire(storage, &clock);
+                if control.wait_until_enabled(interval.saturating_mul(PRUNE_EVERY)) {
+                    break;
+                }
+            }
         }
         clock.advance(now_ms());
         notify(&sample());
@@ -192,13 +209,8 @@ fn run(
                 eprintln!("failed to record system monitor sample: {err}");
             }
             sample_counter = sample_counter.wrapping_add(1);
-            if sample_counter.is_multiple_of(60)
-                && let Err(err) = storage.prune_expired(clock.retention_ms)
-            {
-                eprintln!("failed to prune expired system monitor samples: {err}");
-            }
-            if sample_counter.is_multiple_of(60) {
-                clock.save_reference(storage);
+            if sample_counter.is_multiple_of(PRUNE_EVERY) {
+                expire(storage, &clock);
             }
         }
     }
@@ -345,5 +357,24 @@ mod tests {
         control.set_enabled(false);
         std::thread::sleep(Duration::from_millis(30));
         assert!(storage.storage_info().unwrap().sample_count >= 1);
+    }
+
+    #[test]
+    fn expired_history_is_pruned_while_the_switch_stays_off() {
+        let storage = Arc::new(SystemMonitorStorage::open_in_memory().unwrap());
+        let control = Arc::new(RecorderControl::new(false));
+        start_recorder(
+            Arc::clone(&storage),
+            Arc::clone(&control),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        // After the first pass, so that only a periodic one can remove it.
+        std::thread::sleep(Duration::from_millis(30));
+        storage
+            .insert_snapshot(now_ms() - 8 * 86_400_000, &SystemMetricsSnapshot::default())
+            .unwrap();
+
+        wait_for(|| storage.storage_info().unwrap().sample_count == 0);
+        assert_eq!(storage.storage_info().unwrap().sample_count, 0);
     }
 }
