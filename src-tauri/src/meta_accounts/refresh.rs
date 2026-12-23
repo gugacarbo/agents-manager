@@ -110,6 +110,36 @@ fn save_pending_tokens(
     Ok(())
 }
 
+/// The refresh token to renew an expired session with, if one is stored.
+/// Read while no sign-in can be committing: the token of a newer sign-in
+/// would be spent and the result discarded. `None` when superseded.
+fn renewal_token(
+    env: &MetaEnv<'_>,
+    state: &MetaAccountsState,
+    account_id: &str,
+    generation: u64,
+) -> Result<Option<Option<String>>, String> {
+    env.with_current(|registry| {
+        if state.sign_in_generation(account_id) != generation {
+            return Ok(None);
+        }
+        let expired = registry
+            .accounts
+            .iter()
+            .any(|item| item.id == account_id && oauth_token_expired(item));
+        Ok(Some(
+            expired
+                .then(|| {
+                    env.secrets
+                        .lookup_optional(&refresh_secret_key(account_id))
+                        .ok()
+                        .flatten()
+                })
+                .flatten(),
+        ))
+    })
+}
+
 pub(super) fn refresh_with(
     env: &MetaEnv<'_>,
     state: &MetaAccountsState,
@@ -220,13 +250,16 @@ fn fetch_quota(
             // Expired access token with a stored refresh token: renew it
             // first; on any failure fall back to the stored access token
             // so the mint surfaces the real error (e.g. loginRequired).
-            let credential = if oauth_token_expired(&account)
-                && let Some(refresh_token) = env
-                    .secrets
-                    .lookup_optional(&refresh_secret_key(account_id))
-                    .ok()
-                    .flatten()
-            {
+            let refresh_token = if oauth_token_expired(&account) {
+                match renewal_token(env, state, account_id, generation) {
+                    Ok(Some(token)) => token,
+                    Ok(None) => return env.find(account_id),
+                    Err(message) => return fail(message.into()),
+                }
+            } else {
+                None
+            };
+            let credential = if let Some(refresh_token) = refresh_token {
                 match env.api.refresh_access_token(&refresh_token) {
                     Ok(DevicePoll::Approved {
                         access_token,
