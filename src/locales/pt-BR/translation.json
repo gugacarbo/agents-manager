@@ -344,6 +344,10 @@
 				"add": "O Claude Desktop está aberto. Ele será fechado para você entrar com outra conta.",
 				"importChats": "O Claude Desktop está aberto. Ele será fechado durante a importação dos chats.",
 				"confirm": "Fechar e continuar"
+			},
+			"problems": {
+				"signedOut": "Sessão encerrada. Adicione esta conta novamente.",
+				"quotaTokenExpired": "O token salvo expirou e a cota não pôde ser lida. Abra o Claude Desktop com esta conta para renová-lo."
 			}
 		},
 		"codex": {
@@ -1200,7 +1204,8 @@
 			"desktopLaunchFailed": "Não foi possível abrir o Claude Desktop. Verifique a instalação e tente novamente.",
 			"invalidConfig": "A configuração do Claude Desktop está ilegível ou inválida.",
 			"sshImportFailed": "Não foi possível importar os chats SSH. Verifique os hosts SSH e tente novamente.",
-			"rollbackFailed": "A troca de conta falhou e o login anterior não pôde ser totalmente restaurado. Verifique o Claude Desktop antes de tentar novamente."
+			"rollbackFailed": "A troca de conta falhou e o login anterior não pôde ser totalmente restaurado. Verifique o Claude Desktop antes de tentar novamente.",
+			"desktopUnrecognized": "O Claude Desktop parece estar aberto, mas não foi possível fechá-lo automaticamente. Feche-o e tente novamente."
 		},
 		"prefixed": {
 			"io": "Erro de E/S: {{detail}}",

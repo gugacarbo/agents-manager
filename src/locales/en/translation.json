@@ -344,6 +344,10 @@
 				"add": "Claude Desktop is open. It will be closed so you can sign in with another account.",
 				"importChats": "Claude Desktop is open. It will be closed while chats are imported.",
 				"confirm": "Close and continue"
+			},
+			"problems": {
+				"signedOut": "Signed out. Add this account again.",
+				"quotaTokenExpired": "The saved token expired, so the quota could not be read. Open Claude Desktop with this account to renew it."
 			}
 		},
 		"codex": {
@@ -1200,7 +1204,8 @@
 			"desktopLaunchFailed": "Could not launch Claude Desktop. Check your installation and try again.",
 			"invalidConfig": "Claude Desktop configuration is unreadable or invalid.",
 			"sshImportFailed": "Could not import SSH chats. Check your SSH hosts and try again.",
-			"rollbackFailed": "The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again."
+			"rollbackFailed": "The account change failed and the previous sign-in could not be fully restored. Check Claude Desktop before trying again.",
+			"desktopUnrecognized": "Claude Desktop seems to be open but could not be closed automatically. Close it and try again."
 		},
 		"prefixed": {
 			"io": "I/O error: {{detail}}",

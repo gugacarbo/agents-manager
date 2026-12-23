@@ -112,7 +112,9 @@ export function ClaudeAccountCard({
 					</p>
 				),
 				errorTitle: t("accounts.claude.errorTitle"),
-				error: account.problem,
+				error: account.problem
+					? t(`accounts.claude.problems.${account.problem}`)
+					: null,
 				lastCheckedAt:
 					!overview && account.usage
 						? formatClaudeQuotaTimestamp(

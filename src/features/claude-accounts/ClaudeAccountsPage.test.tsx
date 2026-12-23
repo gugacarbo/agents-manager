@@ -203,7 +203,7 @@ describe("ClaudeAccountsPage", () => {
 			plan: "",
 			active: false,
 			usage: null,
-			problem: "signed out, add it again",
+			problem: "signedOut",
 		});
 
 		mockIPC((command) => {
@@ -255,7 +255,7 @@ describe("ClaudeAccountsPage", () => {
 		);
 		expect(workCard.queryByLabelText(/, Active$/)).not.toBeInTheDocument();
 		expect(workCard.getByRole("alert")).toHaveTextContent(
-			"signed out, add it again",
+			"Signed out. Add this account again.",
 		);
 		expect(workCard.getByText("Quota has not been checked yet.")).toBeVisible();
 		expect(

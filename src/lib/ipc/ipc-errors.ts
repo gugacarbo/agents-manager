@@ -64,6 +64,7 @@ export const SWITCHER_ERROR_MESSAGES = localized<SwitcherError>("switcher", {
 	invalidConfig: true,
 	sshImportFailed: true,
 	rollbackFailed: true,
+	desktopUnrecognized: true,
 });
 
 function codeForMessage(message: string): string | null {

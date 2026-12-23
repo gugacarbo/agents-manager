@@ -6,7 +6,10 @@ use agents_manager_claude_accounts::desktop::{
     ClaudeDesktopDir, DesktopLaunch, DesktopProcessController, JsonObject, JsonValue, ProcessError,
     cookies_saved,
 };
-use agents_manager_claude_accounts::sessions::{sync_archived_index, sync_sessions};
+use agents_manager_claude_accounts::problem::AccountProblem;
+use agents_manager_claude_accounts::sessions::{
+    read_session_index, sync_archived_index, sync_sessions,
+};
 use agents_manager_claude_accounts::snapshots::{
     KEEP_BACKUPS, backup, clear_sign_in, restore_backup, restore_profile, save_profile,
 };
@@ -531,6 +534,8 @@ fn sync_spaces_strips_org_bound_keys_and_tracks_deletions() {
         serde_json::from_slice(&fs::read(root.join("b").join("ob").join("spaces.json")).unwrap())
             .unwrap();
     assert_eq!(b_after["spaces"].as_array().unwrap().len(), 1);
+    // A third sync must still not bring the deleted sp-2 back.
+    assert_eq!(sync_spaces(&root, "b", "ob", &seen).unwrap(), 0);
 }
 
 #[test]
@@ -986,7 +991,7 @@ fn switcher_full_lifecycle_auto_discovery_switch_rollback_quotas_429_401_and_rem
         .iter()
         .find(|a| a.uuid == "acc-b")
         .unwrap();
-    assert_eq!(acc_b.problem.as_deref(), Some("signed out, add it again"));
+    assert_eq!(acc_b.problem, Some(AccountProblem::SignedOut));
 
     // 6. import_chats syncs new chats into active account.
     write_file(
@@ -1551,7 +1556,7 @@ fn refresh_quotas_single_account_propagates_errors_and_batch_continues() {
         .iter()
         .find(|a| a.uuid == "acc-b")
         .unwrap();
-    assert_eq!(acc_b.problem.as_deref(), Some("signed out, add it again"));
+    assert_eq!(acc_b.problem, Some(AccountProblem::SignedOut));
 
     // 5. Batch refresh_quotas(None) keeps cached usage / records backoff on per-account errors and continues remaining accounts.
     api.usages.lock().unwrap().insert(
@@ -1739,4 +1744,195 @@ fn switch_account_returns_ok_view_when_persist_fails_after_relaunch() {
     assert!(view.persist_failed);
     assert!(view.desktop_running);
     assert_eq!(desktop.active_account().unwrap().as_deref(), Some("acc-b"));
+}
+
+#[test]
+fn switch_relaunches_desktop_when_backup_fails_after_quit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(true));
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+    // A regular file where the backups directory must be makes the backup step fail
+    // after Desktop has been quit.
+    write_file(&store.join("backups"), b"not a directory");
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        proc_ctrl.clone(),
+        Arc::new(MockApi::default()),
+        Arc::new(MockSsh::default()),
+    );
+
+    let err = switcher.switch_account("acc-b").unwrap_err();
+    assert_eq!(err, SwitcherError::StorageUnavailable);
+    assert!(proc_ctrl.quit_calls.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        proc_ctrl.start_calls.lock().unwrap().len(),
+        1,
+        "Desktop must be relaunched after the aborted switch"
+    );
+    assert!(proc_ctrl.is_running());
+}
+
+#[test]
+fn expired_access_token_reports_quota_token_expired_without_fetching_usage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(false));
+    let api = Arc::new(MockApi::default());
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    // Expired long ago: the sign-in exists but its access token is past expiresAt.
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        proc_ctrl,
+        api.clone(),
+        Arc::new(MockSsh::default()),
+    );
+    let view = switcher.refresh_quotas(Some("acc-b")).expect("refresh");
+    let acc_b = view.accounts.iter().find(|a| a.uuid == "acc-b").unwrap();
+    assert_eq!(acc_b.problem, Some(AccountProblem::QuotaTokenExpired));
+    assert!(api.usage_calls.lock().unwrap().is_empty());
+    // The switch itself does not need a refreshed token and stays allowed.
+    assert!(view.accounts.iter().any(|a| a.uuid == "acc-b"));
+}
+
+#[test]
+fn remove_account_deletes_backups_holding_its_sign_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_900_000_000_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+    write_file(
+        &store.join("backups/20200101-000000-000000000/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("backups/20200102-000000-000000000/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        Arc::new(MockProcess::new(false)),
+        Arc::new(MockApi::default()),
+        Arc::new(MockSsh::default()),
+    );
+    switcher.remove_account("acc-b").expect("remove");
+    assert!(!store.join("backups/20200101-000000-000000000").exists());
+    assert!(store.join("backups/20200102-000000-000000000").exists());
+}
+
+#[test]
+fn backup_retention_does_not_count_rollback_quarantine() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("backups");
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+    write_file(&desktop.config_path(), b"{}");
+    fs::create_dir_all(root.join("rollback-quarantine/bucket-1")).unwrap();
+
+    for _ in 0..KEEP_BACKUPS + 1 {
+        backup(&desktop, &root).unwrap();
+    }
+    let kept = fs::read_dir(&root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name() != "rollback-quarantine")
+        .count();
+    assert_eq!(kept, KEEP_BACKUPS);
+    assert!(root.join("rollback-quarantine/bucket-1").exists());
+}
+
+#[test]
+fn session_index_with_null_cli_id_or_fractional_activity_is_still_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("local_1.json");
+    write_file(
+        &file,
+        br#"{"cliSessionId":null,"lastActivityAt":1700000000123.5,"v":1}"#,
+    );
+    let idx = read_session_index(&file).expect("index must parse");
+    assert_eq!(idx.cli, "");
+    assert_eq!(idx.activity, 1_700_000_000_123);
+}
+
+#[test]
+fn write_file_atomic_keeps_a_symlinked_config_as_a_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("real-config.json");
+    let link = tmp.path().join("config.json");
+    write_file(&real, b"old");
+    symlink(&real, &link).unwrap();
+
+    agents_manager_claude_accounts::desktop::write_file_atomic(&link, b"new").unwrap();
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read(&real).unwrap(), b"new");
 }

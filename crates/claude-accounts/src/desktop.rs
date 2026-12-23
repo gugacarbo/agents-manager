@@ -169,6 +169,8 @@ pub enum ProcessError {
     NotFound,
     QuitTimeout,
     LaunchFailed,
+    /// The process list could not be read, so nothing proves Desktop is closed.
+    ScanFailed,
 }
 
 impl fmt::Display for ProcessError {
@@ -177,6 +179,7 @@ impl fmt::Display for ProcessError {
             Self::NotFound => write!(f, "could not find the Claude Desktop executable"),
             Self::QuitTimeout => write!(f, "Claude Desktop did not quit in time"),
             Self::LaunchFailed => write!(f, "failed to launch Claude Desktop"),
+            Self::ScanFailed => write!(f, "could not check whether Claude Desktop is running"),
         }
     }
 }
@@ -431,8 +434,18 @@ pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes a rename durable. Best effort: not every filesystem allows it.
+fn sync_dir(dir: &Path) {
+    if let Ok(handle) = fs::File::open(dir) {
+        let _ = handle.sync_all();
+    }
+}
+
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    // Replace the file a symlink points to, so the link itself is kept.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = resolved.as_path();
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
@@ -447,6 +460,7 @@ pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     tmp.flush()?;
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 
@@ -480,6 +494,7 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
         let _ = tmp.as_file().set_modified(mtime);
     }
     tmp.persist(dst).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 
