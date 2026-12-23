@@ -5,7 +5,7 @@
 
 use super::{ClaudeDesktopSwitcher, SwitcherError};
 use crate::desktop::{token_cache_of, write_file_atomic};
-use crate::snapshots::{backup, restore_backup};
+use crate::snapshots::{backup_keeping, restore_backup};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -106,9 +106,14 @@ impl ClaudeDesktopSwitcher {
                 .any(|path| token_cache_of(path).is_ok_and(|token| token == current))
         });
         if untouched {
-            backup(&self.desktop, &self.backups_dir())
-                .and_then(|_| restore_backup(&self.desktop, &previous))
+            let replaced = backup_keeping(&self.desktop, &self.backups_dir(), Some(&previous))
                 .map_err(|_| SwitcherError::RollbackFailed)?;
+            if restore_backup(&self.desktop, &previous).is_err() {
+                // Retried on every state read: copies must not pile up and
+                // push the good backups out.
+                let _ = fs::remove_dir_all(replaced);
+                return Err(SwitcherError::RollbackFailed);
+            }
         }
         self.clear_journal()
             .map_err(|_| SwitcherError::StorageUnavailable)

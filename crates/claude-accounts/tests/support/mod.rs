@@ -103,7 +103,7 @@ impl QuotaApiClient for FakeApi {
     }
 }
 
-struct NoSsh;
+pub struct NoSsh;
 
 impl SshRunner for NoSsh {
     fn run_python(&self, _: &str, _: &str, _: Duration) -> io::Result<Vec<u8>> {

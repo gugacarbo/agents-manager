@@ -660,11 +660,11 @@ impl ClaudeDesktopSwitcher {
         fallback_exe: Option<&Path>,
         snapshot: Option<&MutationSnapshot>,
     ) -> Result<(), SwitcherError> {
+        // Never restore over an open Desktop; the journal recovers once it closes.
+        let closed = self.ensure_desktop_quit();
+        closed.map_err(|_| SwitcherError::RollbackFailed)?;
         let restored = restore_backup(&self.desktop, backup_dir);
-        let side_restored = match snapshot {
-            Some(snapshot) => snapshot.restore(),
-            None => Ok(()),
-        };
+        let side_restored = snapshot.map_or(Ok(()), MutationSnapshot::restore);
         if restored.is_ok() {
             let _ = self.clear_journal();
         }
@@ -700,8 +700,8 @@ impl ClaudeDesktopSwitcher {
             .map_err(|_| SwitcherError::StorageUnavailable);
         let bk = self.relaunch_on_err(&launch, state.app_exe.as_deref(), bk)?;
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self.read_active_account()?;
             if let Some(ref uuid) = active {
                 if !is_registered(&state, uuid) {
@@ -786,8 +786,8 @@ impl ClaudeDesktopSwitcher {
         let snapshot = self.snapshot_mutation_side_effects(&target);
         let snapshot = self.relaunch_on_err(&launch, state.app_exe.as_deref(), snapshot)?;
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self.read_active_account()?;
             if active.as_deref() != Some(account_id) {
                 if let Some(ref prev) = active {
@@ -889,8 +889,8 @@ impl ClaudeDesktopSwitcher {
             })
             .and_then(|acct| self.snapshot_mutation_side_effects(&acct).ok());
 
+        self.requit_desktop(&launch, state.app_exe.as_deref())?;
         let mutation = (|| -> Result<(), SwitcherError> {
-            self.ensure_desktop_quit()?;
             let active = self
                 .read_active_account()?
                 .ok_or(SwitcherError::Unauthenticated)?;

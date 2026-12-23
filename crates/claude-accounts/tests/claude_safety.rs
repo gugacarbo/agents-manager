@@ -4,11 +4,17 @@
 
 mod support;
 
-use agents_manager_claude_accounts::snapshots::{save_profile_for, snapshot_account};
+use agents_manager_claude_accounts::desktop::{
+    DesktopLaunch, DesktopProcessController, ProcessError, write_file_atomic,
+};
+use agents_manager_claude_accounts::snapshots::{
+    backup, restore_backup, save_profile_for, snapshot_account,
+};
 use agents_manager_claude_accounts::source::SourceError;
-use agents_manager_claude_accounts::switcher::SwitcherError;
+use agents_manager_claude_accounts::switcher::{ClaudeDesktopSwitcher, SwitcherError};
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use support::{Env, TOKEN_A, config_of, write_file};
@@ -164,4 +170,130 @@ fn a_slow_quota_refresh_does_not_block_a_switch_or_undo_a_removal() {
     assert_eq!(*outcome.lock().unwrap(), Some((Ok(()), Ok(()))));
     assert_eq!(view.active_account_id.as_deref(), Some("acc-b"));
     assert!(view.accounts.iter().all(|a| a.uuid != "acc-c"));
+}
+
+/// Desktop is reopened after the first quit, writes, and cannot be quit again.
+#[derive(Default)]
+struct Reopened {
+    quits: std::sync::atomic::AtomicUsize,
+    cookies: std::path::PathBuf,
+}
+
+impl DesktopProcessController for Reopened {
+    fn is_running(&self) -> bool {
+        true
+    }
+    fn restart_launch(&self) -> DesktopLaunch {
+        DesktopLaunch::default()
+    }
+    fn quit(&self) -> Result<(), ProcessError> {
+        if self.quits.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(());
+        }
+        fs::write(&self.cookies, b"written-by-running-desktop").unwrap();
+        Err(ProcessError::QuitTimeout)
+    }
+    fn start(&self, _: Option<&Path>, _: &[String]) -> Result<(), ProcessError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn nothing_is_restored_over_a_desktop_that_was_reopened() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    let switcher = ClaudeDesktopSwitcher::new(
+        env.store.clone(),
+        env.desktop.clone(),
+        Arc::new(Reopened {
+            cookies: env.desktop.cookie_files()[0].clone(),
+            ..Reopened::default()
+        }),
+        env.api.clone(),
+        Arc::new(support::NoSsh),
+    );
+
+    assert_eq!(
+        switcher.switch_account("acc-b").unwrap_err(),
+        SwitcherError::DesktopQuitFailed
+    );
+    assert_eq!(env.cookies(), "written-by-running-desktop");
+}
+
+/// Ten backups that sort after anything created now (clock set back).
+fn newer_backups(root: &Path) {
+    for n in 0..10 {
+        write_file(&root.join(format!("2999010{n}/config.json")), b"{}");
+    }
+}
+
+#[test]
+fn a_new_backup_survives_retention_when_the_clock_went_back() {
+    let env = Env::new(&["acc-a"]);
+    let root = env.store.join("backups");
+    newer_backups(&root);
+
+    let dir = backup(&env.desktop, &root).unwrap();
+
+    assert!(dir.join("config.json").is_file());
+}
+
+#[test]
+fn failing_recovery_never_rotates_out_the_backup_it_needs() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    let root = env.store.join("backups");
+    let previous = root.join("20000100");
+    write_file(&previous.join("config.json"), config_of("acc-a").as_bytes());
+    // Makes the restore fail every time.
+    fs::create_dir(previous.join("Cookies")).unwrap();
+    for n in 0..9 {
+        write_file(&root.join(format!("2000020{n}/config.json")), b"{}");
+    }
+    write_file(
+        &env.store.join("pending-switch.json"),
+        br#"{"backup":"20000100","target":"acc-b"}"#,
+    );
+
+    for _ in 0..12 {
+        env.switcher.get_state().unwrap();
+    }
+
+    assert!(previous.join("config.json").is_file());
+    assert!(env.store.join("pending-switch.json").exists());
+    assert!(
+        root.join("20000205").exists(),
+        "retries evicted good backups"
+    );
+}
+
+#[test]
+fn restoring_a_missing_backup_keeps_the_current_sign_in() {
+    let env = Env::new(&["acc-a"]);
+
+    assert!(restore_backup(&env.desktop, &env.store.join("backups/gone")).is_err());
+
+    assert_eq!(env.active().as_deref(), Some("acc-a"));
+    assert_eq!(env.cookies(), "cookies-acc-a");
+}
+
+#[test]
+fn restore_and_write_go_through_a_symlinked_config_without_touching_its_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new(&["acc-a"]);
+    let dotfiles = env.store.parent().unwrap().join("dotfiles");
+    let real = dotfiles.join("config.json");
+    write_file(&real, config_of("acc-b").as_bytes());
+    fs::set_permissions(&dotfiles, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_file(env.desktop.config_path()).unwrap();
+    symlink(&real, env.desktop.config_path()).unwrap();
+    let previous = env.store.join("backups/previous");
+    write_file(&previous.join("config.json"), config_of("acc-a").as_bytes());
+
+    restore_backup(&env.desktop, &previous).unwrap();
+    write_file_atomic(&env.desktop.config_path(), config_of("acc-a").as_bytes()).unwrap();
+
+    let link = fs::symlink_metadata(env.desktop.config_path()).unwrap();
+    assert!(link.file_type().is_symlink());
+    assert_eq!(env.active().as_deref(), Some("acc-a"));
+    let mode = fs::metadata(&dotfiles).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }

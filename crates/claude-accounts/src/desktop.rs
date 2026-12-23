@@ -441,15 +441,25 @@ fn sync_dir(dir: &Path) {
     }
 }
 
+/// The file to replace so that a symlink at `path` survives, and whether it is one.
+fn resolve_link(path: &Path) -> (PathBuf, bool) {
+    let linked = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
+    match fs::canonicalize(path) {
+        Ok(target) => (target, linked),
+        Err(_) => (path.to_path_buf(), false),
+    }
+}
+
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    // Replace the file a symlink points to, so the link itself is kept.
-    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let path = resolved.as_path();
+    let (path, linked) = resolve_link(path);
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
-    create_private_dir_all(parent)?;
+    // The folder a link points into is the user's: keep its permissions.
+    if !linked {
+        create_private_dir_all(parent)?;
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     #[cfg(unix)]
     {
@@ -459,7 +469,7 @@ pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     tmp.write_all(data)?;
     tmp.flush()?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|err| err.error)?;
+    tmp.persist(&path).map_err(|err| err.error)?;
     sync_dir(parent);
     Ok(())
 }
@@ -477,10 +487,13 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
         Err(err) => return Err(err),
     };
     let mtime = input.metadata().and_then(|m| m.modified()).ok();
+    let (dst, linked) = resolve_link(dst);
     let parent = dst
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "dst has no parent"))?;
-    create_private_dir_all(parent)?;
+    if !linked {
+        create_private_dir_all(parent)?;
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     #[cfg(unix)]
     {
@@ -493,7 +506,7 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     if let Some(mtime) = mtime {
         let _ = tmp.as_file().set_modified(mtime);
     }
-    tmp.persist(dst).map_err(|err| err.error)?;
+    tmp.persist(&dst).map_err(|err| err.error)?;
     sync_dir(parent);
     Ok(())
 }
