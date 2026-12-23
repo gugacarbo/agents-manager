@@ -167,7 +167,9 @@ fn rollback_preferences_file(
     previous_file: &PreviousFileState,
 ) -> Result<(), CoreError> {
     match previous_file {
-        PreviousFileState::Bytes(bytes) => std::fs::write(path, bytes).map_err(CoreError::from),
+        PreviousFileState::Bytes(bytes) => {
+            agents_manager_core::preferences::write_atomic(path, bytes)
+        }
         PreviousFileState::Absent => match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
