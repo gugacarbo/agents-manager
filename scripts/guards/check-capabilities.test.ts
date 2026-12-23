@@ -127,6 +127,46 @@ describe("wildcard windows", () => {
 	});
 });
 
+describe("window patterns beyond *", () => {
+	it.each([["ma?n"], ["[ma]in"], ["ma*"]])(
+		'rejects the glob window label "%s"',
+		(label) => {
+			const violations = checkCapabilityWindowSplit([
+				{
+					relPath: "src-tauri/capabilities/main.json",
+					capability: { identifier: "main", windows: [label] },
+				},
+			]);
+			expect(violations.join("\n")).toMatch(/window pattern/);
+		},
+	);
+
+	it("rejects glob webview labels, which the window check used to ignore", () => {
+		const violations = checkCapabilityWindowSplit([
+			{
+				relPath: "src-tauri/capabilities/main.json",
+				capability: { identifier: "main", webviews: ["*"] },
+			},
+		]);
+		expect(violations.join("\n")).toMatch(/webview pattern "\*" is forbidden/);
+	});
+
+	it("accepts explicit window and webview labels", () => {
+		expect(
+			checkCapabilityWindowSplit([
+				{
+					relPath: "src-tauri/capabilities/main.json",
+					capability: {
+						identifier: "main",
+						windows: ["main"],
+						webviews: ["main"],
+					},
+				},
+			]),
+		).toEqual([]);
+	});
+});
+
 describe("checkCommandPermissions", () => {
 	it("reports registered commands that are missing and grants nobody calls", () => {
 		expect(

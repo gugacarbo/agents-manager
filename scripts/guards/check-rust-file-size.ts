@@ -109,6 +109,25 @@ function readBaseBaseline(): Record<string, number> | null {
 	}
 }
 
+/**
+ * No-raise check against the base baseline. When the base cannot be read, CI fails (a shallow
+ * checkout would otherwise let the ratchet pass silently); elsewhere the caller only warns.
+ */
+export function baselineNoRaiseViolations(
+	current: Readonly<Record<string, number>>,
+	base: Readonly<Record<string, number>> | null,
+	ci: boolean,
+): string[] {
+	if (base === null) {
+		return ci
+			? [
+					`${BASE_REF} merge base unavailable in CI, so the no-raise check cannot run. Check out with fetch-depth: 0.`,
+				]
+			: [];
+	}
+	return checkBaselineNotRaised(current, base);
+}
+
 function main(): void {
 	const files = [
 		...walkFiles(path.join(ROOT, "crates"), isRustSizeCheckedFile),
@@ -136,13 +155,13 @@ function main(): void {
 		}
 	}
 	const base = readBaseBaseline();
-	if (base === null) {
+	const ci = process.env.CI === "true";
+	if (base === null && !ci) {
 		console.warn(
 			`check-rust-file-size: notice: ${BASE_REF} merge base unavailable; skipping the no-raise check.`,
 		);
-	} else {
-		violations.push(...checkBaselineNotRaised(RUST_SIZE_BASELINE, base));
 	}
+	violations.push(...baselineNoRaiseViolations(RUST_SIZE_BASELINE, base, ci));
 
 	if (violations.length > 0) {
 		for (const violation of violations) {

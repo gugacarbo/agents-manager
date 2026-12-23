@@ -50,4 +50,25 @@ describe("stripCommentsPreservingLines", () => {
 			"+ z",
 		);
 	});
+	it("keeps code after a nested template literal that contains //", () => {
+		const out = stripCommentsPreservingLines(
+			["const s = `a $", "{`//b`} c`; const real = 1; // gone"].join(""),
+		);
+		expect(out).toContain("const real = 1;");
+		expect(out).not.toContain("gone");
+	});
+	it("keeps code after a string holding a brace inside an interpolation", () => {
+		const out = stripCommentsPreservingLines(
+			["const s = `x $", '{ "}" } y`; const real = 3; // gone'].join(""),
+		);
+		expect(out).toContain("const real = 3;");
+		expect(out).not.toContain("gone");
+	});
+	it("keeps code after an interpolation that holds an object literal", () => {
+		const out = stripCommentsPreservingLines(
+			["const s = `x $", "{ {a: 1}.a } y`; const real = 2; // gone"].join(""),
+		);
+		expect(out).toContain("const real = 2;");
+		expect(out).not.toContain("gone");
+	});
 });
