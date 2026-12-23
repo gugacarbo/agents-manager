@@ -1,6 +1,6 @@
 use crate::desktop::{create_private_dir_all, write_file_atomic};
 use crate::sessions::account_org_dirs;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,7 +72,7 @@ pub fn sync_spaces(
         failed.push(seen_path.to_path_buf());
         return Ok(0);
     };
-    let had: HashSet<String> = seen.get(&key).into_iter().flatten().cloned().collect();
+    let had: BTreeSet<String> = seen.get(&key).into_iter().flatten().cloned().collect();
     let mut index: HashMap<String, usize> = spaces
         .iter()
         .enumerate()
@@ -174,21 +174,55 @@ fn refresh_space(dst: &Space, src: &Space) -> Space {
     out
 }
 
-fn read_seen(path: &Path) -> io::Result<HashMap<String, Vec<String>>> {
+fn read_seen(path: &Path) -> io::Result<BTreeMap<String, Vec<String>>> {
     match fs::read(path) {
         Ok(data) => {
             serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(err) => Err(err),
     }
 }
 
-fn write_seen(path: &Path, seen: &HashMap<String, Vec<String>>) -> io::Result<()> {
+fn write_seen(path: &Path, seen: &BTreeMap<String, Vec<String>>) -> io::Result<()> {
     let data = serde_json::to_vec_pretty(seen)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if fs::read(path).is_ok_and(|old| old == data) {
         return Ok(());
     }
     write_file_atomic(path, &data)
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::sync_spaces;
+    use std::fs;
+
+    #[test]
+    fn seen_record_is_written_in_a_stable_order_and_only_when_it_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("sessions");
+        let source = root.join("acc-a/org-a");
+        fs::create_dir_all(&source).unwrap();
+        let ids: Vec<String> = (0..32).map(|i| format!("space-{i:02}")).collect();
+        let spaces: Vec<_> = ids.iter().map(|id| serde_json::json!({"id": id})).collect();
+        fs::write(
+            source.join("spaces.json"),
+            serde_json::to_vec(&serde_json::json!({ "spaces": spaces })).unwrap(),
+        )
+        .unwrap();
+        let seen = tmp.path().join("spaces-seen.json");
+        let sync = || sync_spaces(&root, "acc-b", "org-b", &seen, &mut Vec::new()).unwrap();
+
+        sync();
+        let written = fs::metadata(&seen).unwrap();
+        sync();
+
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(&seen).unwrap()).unwrap();
+        assert_eq!(record["acc-b/org-b"], serde_json::json!(ids));
+        // An atomic rewrite would have replaced the file.
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(fs::metadata(&seen).unwrap().ino(), written.ino());
+    }
 }

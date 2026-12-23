@@ -1,5 +1,6 @@
 //! Registration of the account currently signed in to Claude Desktop.
 
+use super::quotas::token_from_cache;
 use super::{
     AccountUsage, ClaudeDesktopSwitcher, PersistedState, SwitcherError, account_from_profile,
     is_registered, is_valid_account_id,
@@ -88,7 +89,8 @@ impl ClaudeDesktopSwitcher {
         {
             return Ok(false);
         }
-        let token = {
+        // Only the read happens under the lock: the keyring may hang.
+        let cache = {
             let Some(_lock) = self.lock_if_free(wait)? else {
                 return Ok(false);
             };
@@ -96,10 +98,13 @@ impl ClaudeDesktopSwitcher {
             if is_registered(&state, uuid) || self.is_rate_limited(&state, uuid, self.now_ms()?) {
                 return Ok(false);
             }
-            match self.token_for(uuid, Some(uuid)) {
-                Ok(token) => token,
+            match self.sign_in_of(uuid, Some(uuid)) {
+                Ok(cache) => cache,
                 Err(_) => return Ok(false),
             }
+        };
+        let Ok(token) = token_from_cache(&cache, uuid, self.now_ms()?) else {
+            return Ok(false);
         };
         let fetched = self.fetch_account(&token);
         // Wait for the cookie flush before locking, not while holding it.
