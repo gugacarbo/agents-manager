@@ -259,15 +259,15 @@ fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names()
         vec![
             make_account(
                 "acct-1",
-                "Gustavo",
-                "guga_carbo@hotmail.com",
+                "Sam",
+                "personal@example.com",
                 true,
                 Some(make_usage(Some(83.0), Some(51.0))),
             ),
             make_account(
                 "acct-2",
-                "Gustavo",
-                "guga.legnaghi@gmail.com",
+                "Sam",
+                "second@example.com",
                 false,
                 Some(make_usage(Some(59.0), Some(48.0))),
             ),
@@ -279,10 +279,10 @@ fn build_extra_account_icons_excludes_active_and_disambiguates_duplicate_names()
     let extras = build_extra_account_icons(&state);
     assert_eq!(extras.len(), 2);
     assert_eq!(extras[0].0, "acct-2");
-    assert_eq!(extras[0].1, "Gustavo (guga.legnaghi@gmail.com)");
+    assert_eq!(extras[0].1, "Sam (second@example.com)");
     assert_eq!(
         extras[0].3,
-        "Agents Manager — Gustavo (guga.legnaghi@gmail.com) (5h: 59% · 7d: 48%)"
+        "Agents Manager — Sam (second@example.com) (5h: 59% · 7d: 48%)"
     );
 
     assert_eq!(extras[1].0, "acct-3");
