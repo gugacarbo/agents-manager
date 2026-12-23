@@ -1250,9 +1250,12 @@ pub fn is_managed_target_with_state(
 ) -> Result<bool, CoreError> {
     let target = path.to_string_lossy();
     let state = links(state_dir)?;
-    for link in state.iter().filter(|l| {
-        l.ssh_env_id.is_none() && l.target_path == target && l.strategy == SyncStrategy::Symlink
-    }) {
+    // The recorded strategy is not consulted: a link pointing at the library
+    // item is ours even if the state says copy.
+    for link in state
+        .iter()
+        .filter(|l| l.ssh_env_id.is_none() && l.target_path == target)
+    {
         let actual = if link.skill {
             path.parent().unwrap_or(path)
         } else {
@@ -1476,10 +1479,11 @@ pub fn preview_sync_with_state(
         let changed = if strategy == SyncStrategy::Symlink {
             !linked
         } else if is_skill {
-            expected_sha256.as_deref()
-                != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
+            linked
+                || expected_sha256.as_deref()
+                    != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
         } else {
-            current.as_deref() != Some(content.as_str())
+            linked || current.as_deref() != Some(content.as_str())
         };
         let skill_aux_files = if is_skill {
             let proposed_aux = read_skill_payload(source_dir, id)?.1;
@@ -1787,9 +1791,6 @@ fn write_target(
         Ok(None)
     } else {
         if meta.category == ConfigCategory::Skills {
-            if is_symlink(&actual) {
-                return Err(io("unlink managed skill before copying"));
-            }
             // Back up the whole previous tree (SKILL.md + auxiliaries) before
             // the staging swap discards it.
             let backup = backup_skill_tree(backups, &actual)?;
@@ -2014,10 +2015,7 @@ pub fn unlink_with_state_scoped(
         }
         return Err(not_found(&target));
     };
-    if entry.ssh_env_id.is_none()
-        && entry.strategy == SyncStrategy::Symlink
-        && is_managed_target_with_state(source_dir, state_dir, path)?
-    {
+    if entry.ssh_env_id.is_none() && is_managed_target_with_state(source_dir, state_dir, path)? {
         let actual = if entry.skill {
             path.parent().ok_or_else(|| io("missing skill target"))?
         } else {

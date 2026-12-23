@@ -120,3 +120,26 @@ fn servers_sharing_a_file_are_tracked_separately() {
     std::fs::write(&target, edited).unwrap();
     assert_eq!(env.status(&b), SyncTargetStatus::Drifted);
 }
+
+#[cfg(unix)]
+#[test]
+fn switching_a_symlink_to_a_copy_replaces_the_link() {
+    let env = Env::new();
+    for (category, target) in [
+        (ConfigCategory::Rules, env.root.join("CLAUDE.md")),
+        (ConfigCategory::Skills, env.root.join("skills/s/SKILL.md")),
+    ] {
+        let id = env.save(None, category, "s", "v1");
+        assert!(env.sync(&id, category, &target, false).applied);
+        let result = env.sync(&id, category, &target, true);
+        assert!(result.applied, "{:?}", result.error);
+        let actual = if category == ConfigCategory::Skills {
+            target.parent().unwrap()
+        } else {
+            &target
+        };
+        assert!(!std::fs::symlink_metadata(actual).unwrap().is_symlink());
+        env.save(Some(&id), category, "s", "v2");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "v1");
+    }
+}
