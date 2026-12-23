@@ -58,9 +58,13 @@ enum Block {
 
 impl Block {
     fn enter(self, key: &str) -> Self {
+        // A block already inside `env`/`headers` stays secret even when a key
+        // happens to be named `env_vars`: its literal values still leak.
         match (self, key.to_ascii_lowercase().as_str()) {
-            (Self::Names, _) | (_, "env_http_headers" | "env_vars") => Self::Names,
-            (Self::Secret, _) | (_, "env" | "headers" | "http_headers") => Self::Secret,
+            (Self::Names, _) => Self::Names,
+            (Self::Secret, _) => Self::Secret,
+            (_, "env_http_headers" | "env_vars") => Self::Names,
+            (_, "env" | "headers" | "http_headers") => Self::Secret,
             _ => Self::Plain,
         }
     }
