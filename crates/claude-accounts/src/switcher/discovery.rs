@@ -1,9 +1,10 @@
 //! Registration of the account currently signed in to Claude Desktop.
 
 use super::{
-    AccountUsage, ClaudeDesktopSwitcher, PersistedState, SIGNED_OUT_PROBLEM, SwitcherError,
-    account_from_profile, is_registered, is_valid_account_id,
+    AccountUsage, ClaudeDesktopSwitcher, PersistedState, SwitcherError, account_from_profile,
+    is_registered, is_valid_account_id,
 };
+use crate::problem::AccountProblem;
 use crate::snapshots::save_profile_for;
 use crate::source::{AccountProfile, QuotaWindows, SourceError};
 use std::fs::File;
@@ -168,7 +169,10 @@ impl ClaudeDesktopSwitcher {
                 self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
             }
             Err(SourceError::Unauthenticated) => {
-                problem = Some(SIGNED_OUT_PROBLEM.to_owned());
+                problem = Some(AccountProblem::SignedOut);
+            }
+            Err(SourceError::TokenExpired) => {
+                problem = Some(AccountProblem::QuotaTokenExpired);
             }
             Err(_) => {}
         }
@@ -190,7 +194,7 @@ impl ClaudeDesktopSwitcher {
 
 fn blocking_error(err: SourceError) -> SwitcherError {
     match err {
-        SourceError::Unauthenticated => SwitcherError::Unauthenticated,
+        SourceError::Unauthenticated | SourceError::TokenExpired => SwitcherError::Unauthenticated,
         SourceError::KeyringUnavailable => SwitcherError::KeyringUnavailable,
         SourceError::RateLimited { .. } => SwitcherError::RateLimited,
         SourceError::Unavailable => SwitcherError::ApiUnavailable,

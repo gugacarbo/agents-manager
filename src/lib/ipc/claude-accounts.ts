@@ -42,7 +42,7 @@ const switcherAccountSchema = z.object({
 	plan: z.string(),
 	active: z.boolean(),
 	usage: accountUsageSchema.nullable(),
-	problem: z.string().nullable(),
+	problem: z.enum(["signedOut", "quotaTokenExpired"]).nullable(),
 	quotaIcon: quotaIconPlanSchema,
 }) satisfies z.ZodType<SwitcherAccount_Serialize>;
 

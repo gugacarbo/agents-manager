@@ -6,6 +6,7 @@ use agents_manager_claude_accounts::desktop::{
     ClaudeDesktopDir, DesktopLaunch, DesktopProcessController, JsonObject, JsonValue, ProcessError,
     cookies_saved,
 };
+use agents_manager_claude_accounts::problem::AccountProblem;
 use agents_manager_claude_accounts::sessions::{sync_archived_index, sync_sessions};
 use agents_manager_claude_accounts::snapshots::{
     KEEP_BACKUPS, backup, clear_sign_in, restore_backup, restore_profile, save_profile,
@@ -988,7 +989,7 @@ fn switcher_full_lifecycle_auto_discovery_switch_rollback_quotas_429_401_and_rem
         .iter()
         .find(|a| a.uuid == "acc-b")
         .unwrap();
-    assert_eq!(acc_b.problem.as_deref(), Some("signed out, add it again"));
+    assert_eq!(acc_b.problem, Some(AccountProblem::SignedOut));
 
     // 6. import_chats syncs new chats into active account.
     write_file(
@@ -1553,7 +1554,7 @@ fn refresh_quotas_single_account_propagates_errors_and_batch_continues() {
         .iter()
         .find(|a| a.uuid == "acc-b")
         .unwrap();
-    assert_eq!(acc_b.problem.as_deref(), Some("signed out, add it again"));
+    assert_eq!(acc_b.problem, Some(AccountProblem::SignedOut));
 
     // 5. Batch refresh_quotas(None) keeps cached usage / records backoff on per-account errors and continues remaining accounts.
     api.usages.lock().unwrap().insert(
@@ -1790,4 +1791,48 @@ fn switch_relaunches_desktop_when_backup_fails_after_quit() {
         "Desktop must be relaunched after the aborted switch"
     );
     assert!(proc_ctrl.is_running());
+}
+
+#[test]
+fn expired_access_token_reports_quota_token_expired_without_fetching_usage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = tmp.path().join(STORE_NAME);
+    let desktop = ClaudeDesktopDir::new(tmp.path().join("Claude"));
+    fs::create_dir_all(desktop.dir()).unwrap();
+
+    let proc_ctrl = Arc::new(MockProcess::new(false));
+    let api = Arc::new(MockApi::default());
+    let tok_a = encrypt_v10_token_cache("acc-a", "tok-a", 1_900_000_000_000);
+    // Expired long ago: the sign-in exists but its access token is past expiresAt.
+    let tok_b = encrypt_v10_token_cache("acc-b", "tok-b", 1_000);
+    write_file(
+        &desktop.config_path(),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-a/config.json"),
+        make_desktop_config("acc-a", &tok_a, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("accounts/acc-b/config.json"),
+        make_desktop_config("acc-b", &tok_b, 1.0).as_bytes(),
+    );
+    write_file(
+        &store.join("state.json"),
+        br#"{"accounts":[{"uuid":"acc-a","orgUuid":"org-a","displayName":"Alice","email":"alice@example.com","plan":"Max"},{"uuid":"acc-b","orgUuid":"org-b","displayName":"Bob","email":"bob@example.com","plan":"Pro"}]}"#,
+    );
+
+    let switcher = ClaudeDesktopSwitcher::new(
+        store.clone(),
+        desktop.clone(),
+        proc_ctrl,
+        api.clone(),
+        Arc::new(MockSsh::default()),
+    );
+    let view = switcher.refresh_quotas(Some("acc-b")).expect("refresh");
+    let acc_b = view.accounts.iter().find(|a| a.uuid == "acc-b").unwrap();
+    assert_eq!(acc_b.problem, Some(AccountProblem::QuotaTokenExpired));
+    assert!(api.usage_calls.lock().unwrap().is_empty());
+    // The switch itself does not need a refreshed token and stays allowed.
+    assert!(view.accounts.iter().any(|a| a.uuid == "acc-b"));
 }

@@ -2,9 +2,10 @@
 //! never blocks a switch; state is re-read before anything is written.
 
 use super::{
-    AccountUsage, BASE_BACKOFF, ClaudeDesktopSwitcher, MAX_BACKOFF, PersistedState,
-    SIGNED_OUT_PROBLEM, SwitcherError, SwitcherStateView, usage_is_fresh,
+    AccountUsage, BASE_BACKOFF, ClaudeDesktopSwitcher, MAX_BACKOFF, PersistedState, SwitcherError,
+    SwitcherStateView, usage_is_fresh,
 };
+use crate::problem::AccountProblem;
 use crate::source::{QuotaWindows, SourceError};
 use std::time::Duration;
 
@@ -177,9 +178,13 @@ impl ClaudeDesktopSwitcher {
         err: SourceError,
     ) -> Result<Option<SwitcherError>, SwitcherError> {
         match err {
-            SourceError::Unauthenticated => {
+            err @ (SourceError::Unauthenticated | SourceError::TokenExpired) => {
+                let problem = match err {
+                    SourceError::TokenExpired => AccountProblem::QuotaTokenExpired,
+                    _ => AccountProblem::SignedOut,
+                };
                 if let Some(acct) = state.accounts.iter_mut().find(|a| a.uuid == uuid) {
-                    acct.problem = Some(SIGNED_OUT_PROBLEM.to_owned());
+                    acct.problem = Some(problem);
                 }
                 Ok(None)
             }

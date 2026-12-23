@@ -145,6 +145,12 @@ export const commands = {
 };
 
 /* Types */
+export type AccountProblem =
+/**  The server rejected the saved sign-in (401/403): add the account again. */
+"signedOut" |
+/**  The saved access token expired. Switching still works and Claude Desktop can renew it. */
+"quotaTokenExpired";
+
 export type AccountUsage = AccountUsage_Serialize | AccountUsage_Deserialize;
 
 export type AccountUsage_Deserialize = {
@@ -1208,7 +1214,7 @@ export type SwitcherAccount_Deserialize = {
 	plan: string,
 	active: boolean,
 	usage?: AccountUsage_Deserialize | null,
-	problem?: string | null,
+	problem?: AccountProblem | null,
 	quotaIcon: QuotaIconPlan,
 };
 
@@ -1220,7 +1226,7 @@ export type SwitcherAccount_Serialize = {
 	plan: string,
 	active: boolean,
 	usage: AccountUsage_Serialize | null,
-	problem: string | null,
+	problem: AccountProblem | null,
 	quotaIcon: QuotaIconPlan,
 };
 

@@ -2,6 +2,7 @@ use crate::desktop::{
     COOKIE_COMMIT_EVERY, COOKIE_SLACK, ClaudeDesktopDir, DesktopLaunch, DesktopProcessController,
     ProcessError, cookies_saved, create_private_dir_all, write_file_atomic,
 };
+use crate::problem::AccountProblem;
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
 use crate::snapshots::{
@@ -35,7 +36,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const SIGNED_OUT_PROBLEM: &str = "signed out, add it again";
 const BASE_BACKOFF: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(1800);
 /// Long enough to sit out a state merge, short enough to report a real switch.
@@ -105,7 +105,7 @@ pub struct SwitcherAccount {
     pub plan: String,
     pub active: bool,
     pub usage: Option<AccountUsage>,
-    pub problem: Option<String>,
+    pub problem: Option<AccountProblem>,
     pub quota_icon: QuotaIconPlan,
 }
 
@@ -193,7 +193,8 @@ struct PersistedAccount {
     email: String,
     plan: String,
     usage: Option<AccountUsage>,
-    problem: Option<String>,
+    #[serde(default, deserialize_with = "crate::problem::lenient")]
+    problem: Option<AccountProblem>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -482,7 +483,7 @@ impl ClaudeDesktopSwitcher {
                     plan: acct.plan.clone(),
                     active: active == Some(acct.uuid.as_str()),
                     usage,
-                    problem: acct.problem.clone(),
+                    problem: acct.problem,
                     quota_icon,
                 }
             })
@@ -971,7 +972,7 @@ impl ClaudeDesktopSwitcher {
 fn account_from_profile(
     profile: AccountProfile,
     usage: Option<AccountUsage>,
-    problem: Option<String>,
+    problem: Option<AccountProblem>,
 ) -> PersistedAccount {
     PersistedAccount {
         uuid: profile.uuid,
