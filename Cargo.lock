@@ -121,7 +121,6 @@ dependencies = [
  "sha2 0.10.9",
  "shlex",
  "tempfile",
- "toml 0.8.23",
 ]
 
 [[package]]
