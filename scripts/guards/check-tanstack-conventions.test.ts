@@ -22,4 +22,12 @@ describe("check-tanstack-conventions", () => {
 			checkTanstackContent("src/features/x.ts", "  tableFeatures()").length,
 		).toBeGreaterThan(0);
 	});
+	it("still rejects a deprecated API on a line that also contains a URL", () => {
+		expect(
+			checkTanstackContent(
+				"src/features/x.ts",
+				'const u = "http://localhost"; queryClient.fetchQuery({});',
+			).length,
+		).toBeGreaterThan(0);
+	});
 });

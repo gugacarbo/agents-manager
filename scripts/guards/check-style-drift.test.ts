@@ -156,4 +156,20 @@ describe("check-style-drift", () => {
 				.length,
 		).toBeGreaterThan(0);
 	});
+	it.each([
+		["variable", "<div style={s} />"],
+		["nested object", "<div style={ {margin: 1} } />"],
+		["split across lines", "<div style={\n  {margin: 1}\n} />"],
+	])("rejects inline style with a %s value", (_label, source) => {
+		expect(
+			findStyleDriftViolations("src/features/x/Page.tsx", source).length,
+		).toBeGreaterThan(0);
+	});
+	it("reports the line of a multi-line inline style", () => {
+		const violations = findStyleDriftViolations(
+			"src/features/x/Page.tsx",
+			"const a = 1;\n<div\n  style={s}\n/>",
+		);
+		expect(violations[0]).toMatch(/Page\.tsx:3: inline style/);
+	});
 });
