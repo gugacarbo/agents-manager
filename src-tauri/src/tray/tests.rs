@@ -2,7 +2,6 @@
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::super::*;
-
     #[test]
     fn dev_desktop_entry_writes_icon_and_desktop_file() {
         let temp = tempfile::tempdir().unwrap();
@@ -248,7 +247,36 @@ mod positioning_tests {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod snapshot_tests {
     use super::super::*;
+    use crate::tray_accounts::MultiProviderTrayStore;
     use agents_manager_claude_accounts::switcher::{AccountUsage, SwitcherAccount};
+
+    fn store_for(state: &SwitcherStateView) -> MultiProviderTrayStore {
+        MultiProviderTrayStore {
+            claude: Some(state.clone()),
+            ..Default::default()
+        }
+    }
+
+    fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
+        store_for(state)
+            .resolve_primary(None, None)
+            .map_or(TrayUsageSnapshot::Offline, |entry| entry.snapshot)
+    }
+
+    fn build_extra_account_icons(
+        state: &SwitcherStateView,
+    ) -> Vec<(String, String, TrayUsageSnapshot, String)> {
+        let store = store_for(state);
+        let (active, _) = store.all_entries(None);
+        store
+            .resolve_extras(active.as_deref(), &[], None)
+            .into_iter()
+            .map(|entry| {
+                let uuid = entry.key.strip_prefix("claude:").unwrap_or(&entry.key);
+                (uuid.to_owned(), entry.label, entry.snapshot, entry.tooltip)
+            })
+            .collect()
+    }
 
     fn make_account(
         uuid: &str,

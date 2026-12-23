@@ -16,8 +16,6 @@ use tauri::{Manager, image::Image};
 #[cfg(not(target_os = "linux"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-#[cfg(all(test, unix))]
-use agents_manager_claude_accounts::switcher::SwitcherAccount;
 #[cfg(unix)]
 use agents_manager_claude_accounts::switcher::SwitcherStateView;
 
@@ -1516,102 +1514,6 @@ pub fn notify_system_monitor_snapshot(snapshot: &crate::system_monitor::SystemMe
 /// No-op system-monitor tray update outside Linux.
 #[cfg(not(target_os = "linux"))]
 pub fn notify_system_monitor_snapshot(_snapshot: &crate::system_monitor::SystemMetricsSnapshot) {}
-
-#[cfg(all(test, unix))]
-fn find_active_account(state: &SwitcherStateView) -> Option<&SwitcherAccount> {
-    state.accounts.iter().find(|a| a.active).or_else(|| {
-        state
-            .active_account_id
-            .as_deref()
-            .and_then(|id| state.accounts.iter().find(|a| a.uuid == id))
-    })
-}
-
-#[cfg(all(test, unix))]
-fn base_account_label(account: &SwitcherAccount) -> String {
-    let display_name = account.display_name.trim();
-    let email = account.email.trim();
-    if !display_name.is_empty() {
-        display_name.to_owned()
-    } else if !email.is_empty() {
-        email.to_owned()
-    } else {
-        account.uuid.clone()
-    }
-}
-
-#[cfg(all(test, unix))]
-fn count_base_labels(accounts: &[SwitcherAccount]) -> HashMap<String, usize> {
-    let mut counts = HashMap::new();
-    for account in accounts {
-        *counts.entry(base_account_label(account)).or_insert(0) += 1;
-    }
-    counts
-}
-
-#[cfg(all(test, unix))]
-fn disambiguated_account_label(
-    account: &SwitcherAccount,
-    label_counts: &HashMap<String, usize>,
-) -> String {
-    let base = base_account_label(account);
-    let email = account.email.trim();
-    if label_counts.get(&base).copied().unwrap_or(0) > 1 && !email.is_empty() && email != base {
-        format!("{base} ({email})")
-    } else {
-        base
-    }
-}
-
-#[cfg(all(test, unix))]
-fn snapshot_from_account(account: &SwitcherAccount, account_label: String) -> TrayUsageSnapshot {
-    let Some(usage) = account.usage.as_ref() else {
-        return TrayUsageSnapshot::Offline;
-    };
-    if usage.session.is_none() && usage.weekly.is_none() {
-        return TrayUsageSnapshot::Offline;
-    }
-    TrayUsageSnapshot::claude(account_label, usage.session, usage.weekly)
-}
-
-#[cfg(all(test, target_os = "linux"))]
-fn tooltip_for_account(label: &str, snapshot: &TrayUsageSnapshot) -> String {
-    match snapshot {
-        TrayUsageSnapshot::Offline => format!("Agents Manager — {label}"),
-        TrayUsageSnapshot::Active { .. } => format_tray_tooltip(snapshot),
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-fn build_extra_account_icons(
-    state: &SwitcherStateView,
-) -> Vec<(String, String, TrayUsageSnapshot, String)> {
-    let active_uuid = find_active_account(state).map(|a| a.uuid.as_str());
-    let counts = count_base_labels(&state.accounts);
-
-    state
-        .accounts
-        .iter()
-        .filter(|account| Some(account.uuid.as_str()) != active_uuid)
-        .map(|account| {
-            let label = disambiguated_account_label(account, &counts);
-            let snapshot = snapshot_from_account(account, label.clone());
-            let tooltip = tooltip_for_account(&label, &snapshot);
-            (account.uuid.clone(), label, snapshot, tooltip)
-        })
-        .collect()
-}
-
-/// Converts a Claude switcher state view into a tray usage snapshot.
-#[cfg(all(test, unix))]
-pub fn snapshot_from_switcher_state(state: &SwitcherStateView) -> TrayUsageSnapshot {
-    let Some(account) = find_active_account(state) else {
-        return TrayUsageSnapshot::Offline;
-    };
-    let counts = count_base_labels(&state.accounts);
-    let label = disambiguated_account_label(account, &counts);
-    snapshot_from_account(account, label)
-}
 
 #[cfg(unix)]
 fn load_cached_provider_accounts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
