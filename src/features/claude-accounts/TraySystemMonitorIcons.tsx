@@ -38,7 +38,7 @@ const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
 };
 
 /** Compact icons and current readings for the system monitor metrics enabled by the user. */
-export function TraySystemMonitorIcons() {
+function TraySystemMonitorIcons() {
 	const { t, i18n } = useTranslation();
 	const preferences = useSystemMonitorPreferences();
 	const { data, isError } = useQuery({
