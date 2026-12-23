@@ -8,11 +8,22 @@ use crate::{
 use serde_json::{Map, Value};
 use toml_edit::{DocumentMut, Item, Table};
 
+/// Antigravity keeps its files under `.gemini/` (of the home folder or of a
+/// project) in these places only; other `.gemini` paths (Gemini CLI commands,
+/// extensions) are not Antigravity.
+fn is_antigravity_path(path: &str) -> bool {
+    path.split_once("/.gemini/").is_some_and(|(_, inside)| {
+        inside.starts_with("config/")
+            || inside.starts_with("antigravity/")
+            || matches!(inside, "settings.json" | "mcp_config.json")
+    })
+}
+
 /// Sync targets carry only format and path, which identify the agent.
 fn target_agent(format: ConfigFormat, path: &str) -> AgentKind {
     if format == ConfigFormat::Toml {
         AgentKind::Codex
-    } else if path.contains("/.gemini/") {
+    } else if is_antigravity_path(path) {
         AgentKind::Antigravity
     } else {
         AgentKind::ClaudeCode

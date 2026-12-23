@@ -42,10 +42,16 @@ fn strings(source: &Map<String, Value>, key: &str) -> Map<String, Value> {
 }
 
 fn referenced(value: &str) -> Option<&str> {
-    value
-        .strip_prefix("${")?
-        .strip_suffix('}')
-        .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    value.strip_prefix("${")?.strip_suffix('}').filter(|name| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// Adds `name` to a forwarded-variable list unless it is already there.
+fn push_unique(list: &mut Vec<Value>, name: &str) {
+    if !list.iter().any(|item| item.as_str() == Some(name)) {
+        list.push(json!(name));
+    }
 }
 
 fn set_map(out: &mut Map<String, Value>, key: &str, map: Map<String, Value>) {
@@ -105,17 +111,22 @@ fn process(out: &mut Map<String, Value>, source: &Map<String, Value>, agent: Age
         out.insert("cwd".into(), cwd.clone());
     }
     let mut env = strings(source, "env");
-    let mut forwarded: Vec<Value> = source
+    let mut forwarded: Vec<Value> = Vec::new();
+    for name in source
         .get("env_vars")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        push_unique(&mut forwarded, name);
+    }
     if agent == AgentKind::Codex {
         // Codex does not expand `${VAR}`; forwarding is its equivalent.
         env.retain(|name, value| {
             let forward = value.as_str().and_then(referenced) == Some(name);
             if forward {
-                forwarded.push(json!(name));
+                push_unique(&mut forwarded, name);
             }
             !forward
         });
@@ -140,7 +151,8 @@ pub(super) fn apply(entry: &mut Map<String, Value>, source: &Map<String, Value>,
         || source.get("disabled") == Some(&Value::Bool(true));
     let mut out = Map::new();
     if let Some(url) = url {
-        let url_key = if agent == AgentKind::Antigravity && entry.contains_key("serverUrl") {
+        // Antigravity documents `serverUrl` for remote servers (`url` also works).
+        let url_key = if agent == AgentKind::Antigravity {
             "serverUrl"
         } else {
             "url"

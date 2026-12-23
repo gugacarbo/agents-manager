@@ -140,3 +140,49 @@ fn a_commented_json_target_is_edited_in_place() {
     );
     assert_eq!(again, out);
 }
+
+fn antigravity(source: Value, path: &str) -> Value {
+    let out = render(source, ConfigFormat::Json, path, "{}");
+    serde_json::from_str::<Value>(&out).unwrap()["mcpServers"]["s"].clone()
+}
+
+#[test]
+fn new_antigravity_http_server_is_written_with_server_url() {
+    let entry = antigravity(
+        json!({ "url": "https://example.test" }),
+        "/h/.gemini/config/mcp_config.json",
+    );
+    assert_eq!(entry, json!({ "serverUrl": "https://example.test" }));
+}
+
+#[test]
+fn empty_reference_is_a_literal_header_not_an_env_header() {
+    let entry = codex(
+        json!({ "type": "http", "url": "https://example.test", "headers": { "X": "${}" } }),
+        "",
+    );
+    assert_eq!(
+        entry,
+        json!({ "url": "https://example.test", "http_headers": { "X": "${}" } })
+    );
+}
+
+#[test]
+fn forwarded_variable_already_listed_is_not_duplicated() {
+    let entry = codex(
+        json!({ "command": "run", "env_vars": ["A"], "env": { "A": "${A}" } }),
+        "",
+    );
+    assert_eq!(entry, json!({ "command": "run", "env_vars": ["A"] }));
+}
+
+#[test]
+fn only_antigravity_files_are_rendered_in_its_dialect() {
+    let source = json!({ "command": "run", "cwd": "/work" });
+    let antigravity_file = antigravity(source.clone(), "/h/.gemini/antigravity/mcp.json");
+    assert_eq!(antigravity_file["cwd"], json!("/work"));
+    let project_file = antigravity(source.clone(), "/h/proj/.gemini/mcp_config.json");
+    assert_eq!(project_file["cwd"], json!("/work"));
+    let other_gemini_file = antigravity(source, "/h/proj/.gemini/commands/mcp.json");
+    assert_eq!(other_gemini_file.get("cwd"), None);
+}
