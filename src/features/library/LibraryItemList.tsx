@@ -63,7 +63,12 @@ export function LibraryItemList({
 								<ListRow
 									title={
 										<span className="flex flex-wrap items-center gap-2">
-											<span>{item.name}</span>
+											<span
+												className="line-clamp-2 min-w-0 wrap-break-word"
+												title={item.name}
+											>
+												{item.name}
+											</span>
 											<Badge variant="muted">
 												{t(getCategoryLabelKey(item.category))}
 											</Badge>
@@ -80,7 +85,7 @@ export function LibraryItemList({
 										</span>
 									}
 									description={
-										<span className="break-all">
+										<span className="block truncate" title={item.sourcePath}>
 											{homeRelativePath(
 												item.sourcePath,
 												home.data ?? undefined,
@@ -100,9 +105,10 @@ export function LibraryItemList({
 										<Button
 											variant={isSelected ? "secondary" : "ghost"}
 											size="sm"
+											aria-label={t("library.openitem", { name: item.name })}
 											onClick={() => onSelect(item)}
 										>
-											{t("library.openitem", { name: item.name })}
+											{t("library.open")}
 										</Button>
 									}
 								/>
