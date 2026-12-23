@@ -85,21 +85,18 @@ pub(crate) fn home() -> Result<PathBuf, CoreError> {
         })
 }
 
-/// Resolves the Claude config dir once at the edge: an absolute
-/// `CLAUDE_CONFIG_DIR` wins; missing/empty/relative values fall back to
-/// `home/.claude`.
-fn resolve_claude_config_dir(value: Option<std::ffi::OsString>, home: &Path) -> PathBuf {
-    value
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".claude"))
+/// Resolves an explicitly configured Claude config dir at the edge: only an
+/// absolute `CLAUDE_CONFIG_DIR` counts. `None` means "not set" (default
+/// `home/.claude`), which the adapters must treat differently: an explicit dir
+/// also moves the global Mcps file to `<dir>/.claude.json`.
+fn resolve_claude_config_dir(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
-pub(crate) fn claude_config_dir() -> Result<PathBuf, CoreError> {
-    Ok(resolve_claude_config_dir(
-        std::env::var_os("CLAUDE_CONFIG_DIR"),
-        &home()?,
-    ))
+pub(crate) fn claude_config_dir() -> Result<Option<PathBuf>, CoreError> {
+    Ok(resolve_claude_config_dir(std::env::var_os(
+        "CLAUDE_CONFIG_DIR",
+    )))
 }
 
 /// Resolves the Codex home once at the edge: an absolute `CODEX_HOME`
@@ -121,7 +118,7 @@ pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
         &home()?,
         &registry()?,
         Path::new(path),
-        Some(&claude_config_dir()?),
+        claude_config_dir()?.as_deref(),
         Some(&codex_home()?),
     )
 }
@@ -296,15 +293,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_config_dir_resolves_absolute_and_falls_back_when_relative() {
-        let home = Path::new("/home/user");
+    fn claude_config_dir_resolves_absolute_and_ignores_unset_or_relative() {
         assert_eq!(
-            resolve_claude_config_dir(Some(std::ffi::OsString::from("/opt/claude-config")), home),
-            PathBuf::from("/opt/claude-config")
+            resolve_claude_config_dir(Some(std::ffi::OsString::from("/opt/claude-config"))),
+            Some(PathBuf::from("/opt/claude-config"))
         );
+        // Unset, relative or empty means "default": no explicit dir, so the
+        // adapters keep `home/.claude` and `home/.claude.json`.
         for value in [None, Some("relative/dir"), Some("")].map(|v| v.map(std::ffi::OsString::from))
         {
-            assert_eq!(resolve_claude_config_dir(value, home), home.join(".claude"));
+            assert_eq!(resolve_claude_config_dir(value), None);
         }
     }
 

@@ -292,21 +292,20 @@ fn local_sync_target_honors_custom_codex_home_and_defaults_to_home() {
 }
 
 #[test]
-fn local_sync_target_claude_mcps_stays_under_home_with_default_and_custom_claude_dir() {
+fn local_sync_target_claude_mcps_follow_explicit_claude_config_dir() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    let default_claude = home.join(".claude");
     let custom_claude = dir.path().join("custom-claude");
     std::fs::create_dir_all(&home).unwrap();
-    // Default CLAUDE_CONFIG_DIR (home/.claude): Mcps land at
-    // home/.claude.json, outside the claude dir, so home is the root.
+    // Unset CLAUDE_CONFIG_DIR (None): Mcps land at home/.claude.json, outside
+    // the claude dir, so home is the root.
     let (entry, effective_root) = resolve_local_sync_target(
         AgentKind::ClaudeCode,
         ConfigScope::Global,
         &home,
         ConfigCategory::Mcps,
         "example",
-        Some(&default_claude),
+        None,
         None,
     )
     .unwrap();
@@ -317,9 +316,9 @@ fn local_sync_target_claude_mcps_stays_under_home_with_default_and_custom_claude
         Path::new(&entry.path),
         false,
     ));
-    // Custom CLAUDE_CONFIG_DIR outside home: Mcps still land at
-    // home/.claude.json, so the custom dir must not become the root
-    // (and must not make safe_sync_target reject the target).
+    // Explicit CLAUDE_CONFIG_DIR outside home: Claude Code reads Mcps from
+    // <dir>/.claude.json, so the sync must land there and the custom dir is
+    // the containment root.
     let (entry, effective_root) = resolve_local_sync_target(
         AgentKind::ClaudeCode,
         ConfigScope::Global,
@@ -330,8 +329,11 @@ fn local_sync_target_claude_mcps_stays_under_home_with_default_and_custom_claude
         None,
     )
     .unwrap();
-    assert_eq!(entry.path, home.join(".claude.json").display().to_string());
-    assert_eq!(effective_root, home);
+    assert_eq!(
+        entry.path,
+        custom_claude.join(".claude.json").display().to_string()
+    );
+    assert_eq!(effective_root, custom_claude);
     assert!(agents_manager_adapters::safe_sync_target(
         &effective_root,
         Path::new(&entry.path),

@@ -583,10 +583,9 @@ fn resolve_local_sync_target(
         agent, scope, root, category, item_id, claude_dir, codex_home,
     )?;
     // The custom config dir is the containment root only when the target
-    // actually lands under it (Claude Settings/Rules/Skills under a custom
-    // CLAUDE_CONFIG_DIR; Codex under a custom CODEX_HOME). Claude Mcps
-    // always resolve to `root/.claude.json`, which is not under either the
-    // default (`root/.claude`) or a custom claude dir, so it keeps `root`.
+    // actually lands under it (Claude Settings/Rules/Skills/Mcps under a
+    // custom CLAUDE_CONFIG_DIR; Codex under a custom CODEX_HOME). Otherwise
+    // (default dir, or a target outside it) the containment root is `root`.
     let custom_dir = if scope == ConfigScope::Global {
         match agent {
             AgentKind::ClaudeCode => claude_dir,
@@ -695,7 +694,7 @@ fn resolve_targets_unlocked(
             &root,
             item.category,
             &item.id,
-            Some(&claude_dir),
+            claude_dir.as_deref(),
             Some(&codex_dir),
         )
         .ok_or_else(|| CoreError::InvalidPath {
