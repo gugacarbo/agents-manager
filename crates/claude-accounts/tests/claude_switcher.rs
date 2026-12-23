@@ -7,7 +7,9 @@ use agents_manager_claude_accounts::desktop::{
     cookies_saved,
 };
 use agents_manager_claude_accounts::problem::AccountProblem;
-use agents_manager_claude_accounts::sessions::{sync_archived_index, sync_sessions};
+use agents_manager_claude_accounts::sessions::{
+    read_session_index, sync_archived_index, sync_sessions,
+};
 use agents_manager_claude_accounts::snapshots::{
     KEEP_BACKUPS, backup, clear_sign_in, restore_backup, restore_profile, save_profile,
 };
@@ -1901,4 +1903,17 @@ fn backup_retention_does_not_count_rollback_quarantine() {
         .count();
     assert_eq!(kept, KEEP_BACKUPS);
     assert!(root.join("rollback-quarantine/bucket-1").exists());
+}
+
+#[test]
+fn session_index_with_null_cli_id_or_fractional_activity_is_still_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("local_1.json");
+    write_file(
+        &file,
+        br#"{"cliSessionId":null,"lastActivityAt":1700000000123.5,"v":1}"#,
+    );
+    let idx = read_session_index(&file).expect("index must parse");
+    assert_eq!(idx.cli, "");
+    assert_eq!(idx.activity, 1_700_000_000_123);
 }

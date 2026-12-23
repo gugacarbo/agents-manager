@@ -44,10 +44,11 @@ impl SessionIndex {
 
 #[derive(Deserialize)]
 struct RawSessionIndex {
+    // Null or fractional values from Desktop must not drop the session from sync.
     #[serde(rename = "cliSessionId", default)]
-    cli_session_id: String,
+    cli_session_id: Option<String>,
     #[serde(rename = "lastActivityAt", default)]
-    last_activity_at: i64,
+    last_activity_at: Option<f64>,
 }
 
 pub fn read_session_index(path: &Path) -> io::Result<SessionIndex> {
@@ -73,8 +74,8 @@ pub fn read_session_index(path: &Path) -> io::Result<SessionIndex> {
     Ok(SessionIndex {
         path: path.to_path_buf(),
         name,
-        cli: parsed.cli_session_id,
-        activity: parsed.last_activity_at,
+        cli: parsed.cli_session_id.unwrap_or_default(),
+        activity: parsed.last_activity_at.map_or(0, |v| v as i64),
         mod_time,
     })
 }
