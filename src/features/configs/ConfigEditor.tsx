@@ -18,9 +18,11 @@ function ignoreDirty() {}
 export function ConfigEditor({
 	initial,
 	onDirtyChange = ignoreDirty,
+	onBaseChange,
 }: {
 	initial: ConfigDocument;
 	onDirtyChange?: (dirty: boolean) => void;
+	onBaseChange?: (base: ConfigDocument) => void;
 }) {
 	const { t } = useTranslation();
 	const [mode, setMode] = useState<"raw" | "structured">("raw");
@@ -50,6 +52,7 @@ export function ConfigEditor({
 	const editorHeading = useRef<HTMLHeadingElement>(null);
 	const baseRef = useRef(base);
 	baseRef.current = base;
+	useEffect(() => onBaseChange?.(base), [base, onBaseChange]);
 	useReportDirty(
 		draft !== base.content || structuredDirty || structured !== null,
 		onDirtyChange,

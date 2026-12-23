@@ -11,6 +11,13 @@ export function useReportDirty(
 	}, [dirty, onDirtyChange]);
 }
 
+/** Switching layouts remounts editors, so hold it while a draft is unsaved. */
+export function useGuardedLayout(isWide: boolean, guard: DirtyGuard) {
+	const [layout, setLayout] = useState(isWide);
+	if (layout !== isWide && !guard.isDirty()) setLayout(isWide);
+	return layout;
+}
+
 export type DirtyGuard = ReturnType<typeof useDirtyGuard>;
 
 /** Holds back actions that would discard an unsaved draft. */
@@ -34,8 +41,9 @@ export function useDirtyGuard() {
 		setDiscardOpen(true);
 	}, []);
 
+	// The draft stays dirty until its editor reports otherwise: an action may
+	// leave it on screen, for instance when the next file fails to open.
 	const confirmDiscard = useCallback(() => {
-		dirtyRef.current = false;
 		setDiscardOpen(false);
 		const action = pendingActionRef.current;
 		pendingActionRef.current = null;

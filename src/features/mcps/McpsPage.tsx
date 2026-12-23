@@ -6,7 +6,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { UnsavedGuard } from "@/lib/unsaved/UnsavedGuard";
-import { useDirtyGuard } from "@/lib/unsaved/use-dirty-guard";
+import { useDirtyGuard, useGuardedLayout } from "@/lib/unsaved/use-dirty-guard";
 import { McpCatalog } from "./McpCatalog";
 import { McpDetail } from "./McpDetail";
 import { McpHeaderActions, type McpScopeAgent } from "./McpHeaderActions";
@@ -22,9 +22,10 @@ type ScopeTab = "global" | AgentSummary["kind"];
 
 export function McpsPage() {
 	const { t } = useTranslation();
-	const isWide = useIsWideLayout();
+	const wideViewport = useIsWideLayout();
 	const mcps = useMcps();
 	const guard = useDirtyGuard();
+	const isWide = useGuardedLayout(wideViewport, guard);
 	const detailRef = useRef<HTMLDivElement>(null);
 	const [search, setSearch] = useState("");
 	const [mode, setMode] = useState<EditorMode>(null);

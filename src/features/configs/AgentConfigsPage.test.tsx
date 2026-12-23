@@ -1,5 +1,7 @@
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -9,12 +11,13 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentConfigsPage } from "./AgentConfigsPage";
 
-const { projectMocks, configMocks } = vi.hoisted(() => ({
+const { projectMocks, configMocks, layout } = vi.hoisted(() => ({
+	layout: { wide: false },
 	projectMocks: {
 		list: vi.fn(),
 		remove: vi.fn(),
 	},
-	configMocks: { listForScope: vi.fn(), read: vi.fn() },
+	configMocks: { listForScope: vi.fn(), read: vi.fn(), save: vi.fn() },
 }));
 
 const discoveredEntries = [
@@ -36,6 +39,10 @@ const discoveredEntries = [
 	},
 ];
 
+vi.mock("@/hooks/use-wide-layout", () => ({
+	useIsWideLayout: () => layout.wide,
+}));
+
 vi.mock("@/lib/ipc/projects", async (original) => ({
 	...(await original<typeof import("@/lib/ipc/projects")>()),
 	projects: {
@@ -52,7 +59,7 @@ vi.mock("@/lib/ipc/configs", async (original) => ({
 		listForScope: configMocks.listForScope,
 		read: configMocks.read,
 		watch: async () => () => {},
-		save: vi.fn(),
+		save: configMocks.save,
 		message: (error: unknown) =>
 			error instanceof Error ? error.message : String(error),
 	},
@@ -71,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	vi.clearAllMocks();
+	layout.wide = false;
 });
 
 function renderPage(ui: React.ReactElement) {
@@ -96,6 +104,45 @@ describe("global configuration", () => {
 			await screen.findByRole("textbox", { name: "Configuration editor" }),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+	});
+
+	it("keeps the saved content when the layout changes after a save", async () => {
+		let disk = { content: "a = 1", sha256: "sha1" };
+		configMocks.read.mockImplementation(async () => ({
+			entry: discoveredEntries[0],
+			...disk,
+			secretSpans: [],
+		}));
+		configMocks.save.mockImplementation(async (_path, content: string) => {
+			disk = { content, sha256: "sha2" };
+			return { sha256: "sha2" };
+		});
+		const queryClient = new QueryClient();
+		const page = () => (
+			<QueryClientProvider client={queryClient}>
+				<AgentConfigsPage agentKind="codex" />
+			</QueryClientProvider>
+		);
+		const view = () =>
+			EditorView.findFromDOM(
+				screen.getByRole("textbox", { name: "Configuration editor" }),
+			) as EditorView;
+		const { rerender } = render(page());
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Config.*\/config.toml/ }),
+		);
+		await screen.findByRole("textbox", { name: "Configuration editor" });
+		act(() => view().dispatch({ changes: { from: 4, to: 5, insert: "2" } }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Save" })).toBeDisabled(),
+		);
+		await waitFor(() => expect(configMocks.read).toHaveBeenCalledTimes(2));
+
+		layout.wide = true;
+		rerender(page());
+
+		await waitFor(() => expect(view().state.doc.toString()).toBe("a = 2"));
 	});
 
 	it("optimistically removes an unavailable project and rolls back on failure", async () => {
