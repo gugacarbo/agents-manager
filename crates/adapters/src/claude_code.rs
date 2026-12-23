@@ -1,11 +1,6 @@
-use std::path::Path;
+use agents_manager_core::domain::AgentKind;
 
-use agents_manager_core::domain::{AgentKind, AgentSummary};
-
-use crate::{
-    AgentAdapter, AgentRoots, detect_from_usable_global_entries, non_utf8_usable_child_reason,
-    unavailable_reason,
-};
+use crate::AgentAdapter;
 
 /// Adapter for Anthropic Claude Code configuration under `~/.claude`.
 #[derive(Debug, Default, Clone, Copy)]
@@ -20,48 +15,12 @@ impl AgentAdapter for ClaudeCodeAdapter {
         "Claude Code"
     }
 
-    fn config_prefix(&self) -> Option<&'static str> {
-        Some(".claude")
+    fn config_dirs(&self) -> &'static [&'static str] {
+        &[".claude"]
     }
 
-    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary {
-        let home = roots.home;
-        let effective_dir = roots
-            .config_dir
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| home.join(".claude"));
-        let entries = self.list_global_configs(roots);
-        // Aligned with discovery: detected only when >=1 managed file is
-        // usable (a lone ~/.claude.json counts; an empty ~/.claude does not).
-        let unavailable = unavailable_reason(
-            &[
-                effective_dir.clone(),
-                effective_dir.join("skills"),
-                effective_dir.join("rules"),
-            ],
-            &[
-                effective_dir.join("settings.json"),
-                home.join(".claude.json"),
-                effective_dir.join(".claude.json"),
-                effective_dir.join("CLAUDE.md"),
-            ],
-        )
-        .or_else(|| non_utf8_usable_child_reason(&effective_dir, "skills", true))
-        .or_else(|| non_utf8_usable_child_reason(&effective_dir, "rules", false));
-        detect_from_usable_global_entries(
-            self.kind(),
-            self.name(),
-            &entries,
-            |_| true,
-            |entry| {
-                if Path::new(&entry.path).starts_with(&effective_dir) {
-                    effective_dir.to_string_lossy().into_owned()
-                } else {
-                    entry.path.clone()
-                }
-            },
-            unavailable,
-        )
+    fn config_prefix(&self) -> Option<&'static str> {
+        Some(".claude")
     }
 }
 
@@ -69,6 +28,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::AgentRoots;
     use agents_manager_core::domain::AgentDetection;
     use agents_manager_core::domain::{ConfigCategory as C, ConfigScope as S};
     use std::fs;

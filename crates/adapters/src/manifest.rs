@@ -12,7 +12,8 @@ use serde_json::json;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
     File,
-    /// Second location of the preceding file, used by sync when only it exists.
+    /// Second location of the preceding file, used by sync when only it is valid. Another tool may
+    /// own it, so alone it does not prove the agent is installed.
     FallbackFile,
     /// Directory of `*.md` rules.
     RuleDir,

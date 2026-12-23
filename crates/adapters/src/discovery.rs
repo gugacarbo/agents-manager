@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use agents_manager_core::domain::{ConfigCategory, ConfigFileEntry, ConfigScope};
+use agents_manager_core::domain::{ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope};
 
 use crate::entries::{add_children, build_skill_sync_entry, entry_from_path};
 use crate::manifest::{ConfigRow, RowKind, rows};
-use crate::probe::{is_symlinked_root, reject_symlinked_root_entries};
+use crate::probe::{is_symlinked_root, reject_symlinked_root_entries, usable_file};
 use crate::{AgentAdapter, AgentRoots};
 
 /// The part of `path` below the agent's default config directory, if it is inside it.
@@ -14,8 +14,49 @@ fn below_prefix<'p>(prefix: &str, path: &'p str) -> Option<&'p str> {
     path.strip_prefix(prefix)?.strip_prefix('/')
 }
 
-/// Lists `selected` rows. With a custom config directory, rows under the agent's default one move
-/// there; the others stay at `home`.
+/// Base directory and relative path of a global row. With a `custom` config directory (prefix and
+/// replacement), rows under the prefix move there; the others stay at `home`.
+pub(crate) fn locate<'a>(
+    custom: Option<(&str, &'a Path)>,
+    home: &'a Path,
+    path: &'a str,
+) -> (&'a Path, &'a str) {
+    custom
+        .and_then(|(prefix, dir)| Some((dir, below_prefix(prefix, path)?)))
+        .unwrap_or((home, path))
+}
+
+/// Which of a file and its fallback discovery lists: both when both are usable, so neither hides
+/// the other, otherwise the usable one, or the primary when there is none.
+fn listed_files<'r>(home: &Path, row: &'r ConfigRow, fallback: &'r ConfigRow) -> Vec<&'r str> {
+    let usable = |row: &ConfigRow| usable_file(home, &home.join(row.path));
+    match (usable(row), usable(fallback)) {
+        (true, true) => vec![row.path, fallback.path],
+        (false, true) => vec![fallback.path],
+        _ => vec![row.path],
+    }
+}
+
+/// Whether sync may prefer this file over its fallback: an empty or malformed JSON file must not
+/// shadow a valid fallback.
+fn readable_file(home: &Path, row: &ConfigRow) -> bool {
+    let path = home.join(row.path);
+    usable_file(home, &path)
+        && (row.format != ConfigFormat::Json
+            || std::fs::read_to_string(&path)
+                .is_ok_and(|content| serde_json::from_str::<serde_json::Value>(&content).is_ok()))
+}
+
+/// Which of a file and its fallback sync writes.
+fn sync_file<'r>(home: &Path, row: &'r ConfigRow, fallback: &'r ConfigRow) -> &'r str {
+    if !readable_file(home, row) && usable_file(home, &home.join(fallback.path)) {
+        fallback.path
+    } else {
+        row.path
+    }
+}
+
+/// Lists the rows of one scope, in table order.
 fn list<A: AgentAdapter + ?Sized>(
     adapter: &A,
     scope: ConfigScope,
@@ -32,14 +73,12 @@ fn list<A: AgentAdapter + ?Sized>(
         let paths = match table.get(index) {
             Some(next) if next.kind == RowKind::FallbackFile => {
                 index += 1;
-                adapter.listed_files(home, row.path, next.path)
+                listed_files(home, row, next)
             }
             _ => vec![row.path],
         };
         for path in paths {
-            let (base, relative) = custom
-                .and_then(|(prefix, dir)| Some((dir, below_prefix(prefix, path)?)))
-                .unwrap_or((home, path));
+            let (base, relative) = locate(custom, home, path);
             match row.kind {
                 RowKind::File | RowKind::FallbackFile => entries.push(entry_from_path(
                     base,
@@ -106,9 +145,9 @@ pub(crate) fn sync_target<A: AgentAdapter + ?Sized>(
             (dir, below_prefix(prefix, row.path).unwrap_or(row.path))
         }
         None => {
-            let path = candidates.next().map_or(row.path, |fallback| {
-                adapter.sync_file(roots.home, row.path, fallback.path)
-            });
+            let path = candidates
+                .next()
+                .map_or(row.path, |fallback| sync_file(roots.home, row, fallback));
             (roots.home, path)
         }
     };

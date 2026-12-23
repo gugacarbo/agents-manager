@@ -1,11 +1,6 @@
-use std::path::Path;
+use agents_manager_core::domain::AgentKind;
 
-use agents_manager_core::domain::{AgentKind, AgentSummary};
-
-use crate::{
-    AgentAdapter, AgentRoots, detect_from_usable_global_entries, non_utf8_usable_child_reason,
-    unavailable_reason,
-};
+use crate::AgentAdapter;
 
 /// Adapter for OpenAI Codex CLI configuration under `~/.codex`.
 #[derive(Debug, Default, Clone, Copy)]
@@ -20,31 +15,12 @@ impl AgentAdapter for CodexAdapter {
         "Codex"
     }
 
-    fn config_prefix(&self) -> Option<&'static str> {
-        Some(".codex")
+    fn config_dirs(&self) -> &'static [&'static str] {
+        &[".codex"]
     }
 
-    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary {
-        let entries = self.list_global_configs(roots);
-        let anchor = roots
-            .config_dir
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| roots.home.join(".codex"));
-        // Detected only when >=1 managed file under the anchor is usable;
-        // an empty anchor directory alone is not evidence.
-        let unavailable = unavailable_reason(
-            &[anchor.clone(), anchor.join("skills")],
-            &[anchor.join("config.toml"), anchor.join("AGENTS.md")],
-        )
-        .or_else(|| non_utf8_usable_child_reason(&anchor, "skills", true));
-        detect_from_usable_global_entries(
-            self.kind(),
-            self.name(),
-            &entries,
-            |_| true,
-            |_| anchor.to_string_lossy().into_owned(),
-            unavailable,
-        )
+    fn config_prefix(&self) -> Option<&'static str> {
+        Some(".codex")
     }
 }
 
@@ -52,6 +28,7 @@ impl AgentAdapter for CodexAdapter {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::AgentRoots;
     use agents_manager_core::domain::AgentDetection;
     use agents_manager_core::domain::{ConfigCategory as C, ConfigScope as S};
     use std::fs;
