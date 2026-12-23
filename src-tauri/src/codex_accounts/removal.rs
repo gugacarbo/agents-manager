@@ -1,5 +1,6 @@
 //! Removal of a Codex account together with its isolated profile.
 
+use super::refresh::AccountClaim;
 use super::*;
 
 /// Logs a profile out and deletes it. Only a real directory directly inside
@@ -34,7 +35,7 @@ impl CodexAccountsState {
     /// is deleted.
     pub fn remove_account(&self, account_id: &str) -> Result<(), String> {
         let root = self.root()?;
-        {
+        let _claim = {
             let mut inner = self.lock_inner()?;
             while inner.refreshing.contains(account_id) {
                 inner = self
@@ -56,14 +57,9 @@ impl CodexAccountsState {
                         .to_owned(),
                 );
             }
-            inner.refreshing.insert(account_id.to_owned());
-        }
-        let result = self.remove_claimed(&root, account_id);
-        if let Ok(mut inner) = self.lock_inner() {
-            inner.refreshing.remove(account_id);
-            self.refresh_done.notify_all();
-        }
-        result
+            AccountClaim::new(self, &mut inner, account_id)
+        };
+        self.remove_claimed(&root, account_id)
     }
 
     fn remove_claimed(&self, root: &Path, account_id: &str) -> Result<(), String> {

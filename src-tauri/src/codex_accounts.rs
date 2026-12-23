@@ -484,7 +484,7 @@ impl CodexAccountsState {
         if !safe_account_id(&profile_id) {
             return Err("Codex account data could not be read.".to_owned());
         }
-        inner.refreshing.insert(account_id.to_owned());
+        let _claim = refresh::AccountClaim::new(self, &mut inner, account_id);
         drop(inner);
         let profile = root.join("profiles").join(&profile_id);
         let result = RpcClient::spawn_with(&profile, &self.executable)
@@ -493,7 +493,7 @@ impl CodexAccountsState {
                 client.initialize()?;
                 quota_snapshot(&mut client)
             });
-        let updated = self.update_registry(&root, |registry| {
+        self.update_registry(&root, |registry| {
             let Some(account) = registry
                 .accounts
                 .iter_mut()
@@ -526,12 +526,7 @@ impl CodexAccountsState {
                 }
             }
             Ok(account_view(account))
-        });
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.refreshing.remove(account_id);
-            self.refresh_done.notify_all();
-        }
-        updated
+        })
     }
 
     pub fn refresh_all(&self) -> Result<Vec<CodexAccount>, String> {
