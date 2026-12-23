@@ -33,6 +33,10 @@ esse inventário com o desktop. Esta entrega é utilizável sem o editor remoto.
 - Detectado significa que `claude` ou `codex` está disponível como executável no `PATH` da sessão
   SSH não interativa ou em `~/.local/bin` na conta remota. A descoberta não executa os agentes e não
   verifica login, funcionamento ou instalação em outros diretórios.
+- Só há conexão direta. Um destino que a configuração OpenSSH resolve por `ProxyJump` ou
+  `ProxyCommand` não é suportado: o teste e o inventário falham antes de conectar, e a tela mostra
+  um erro que nomeia a diretiva, diz que o app não a usa e orienta a removê-la para esse host ou a
+  acessá-lo pelo OpenSSH fora do app.
 - Resultados pertencem ao ambiente consultado. Alterar ou remover a conexão invalida resultados
   pendentes desse contexto. O inventário local existente não muda.
 
@@ -47,6 +51,7 @@ esse inventário com o desktop. Esta entrega é utilizável sem o editor remoto.
 | 5   | O ambiente é alterado ou removido durante o carregamento                                  | Descartar a resposta antiga sem afetar os outros ambientes.                                         |
 | 6   | A configuração não existe, inclui arquivos ou contém curingas e aliases duplicados        | Sugerir nomes literais únicos encontrados; ausência não impede entrada manual.                      |
 | 7   | A leitura de aliases falha                                                                | Informar a falha e permitir digitar o alias manualmente.                                            |
+| 8   | O destino é resolvido por `ProxyJump` ou `ProxyCommand`                                   | Recusar antes de conectar e mostrar o erro que nomeia a diretiva e explica que o app não a usa.     |
 
 ## Out of scope
 
@@ -66,7 +71,7 @@ servidor Linux isolado e chaves e arquivos descartáveis, nunca hosts cadastrado
 
 ```bash
 cargo test -p agents-manager-remote --test ssh_aliases                 # caso 6
-cargo test --workspace --test ssh_inventory                            # casos 1–4, incluindo os dois modos com OpenSSH real
+cargo test --workspace --test ssh_inventory                            # casos 1–4 e 8, incluindo os dois modos com OpenSSH real
 bun run test:ts src/features/environments/EnvironmentSwitcher.test.tsx # casos 1–5
 bun run test:ts src/features/app-settings/AppPreferencesMenu.test.tsx  # acesso pela seção Environments
 ```

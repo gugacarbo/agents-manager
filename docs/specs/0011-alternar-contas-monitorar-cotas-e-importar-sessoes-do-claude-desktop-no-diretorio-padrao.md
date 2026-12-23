@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-01
 builds-on: [ADR-0013]
-implemented-by: []
+# prettier-ignore
+implemented-by: [crates/claude-accounts/src/lib.rs, crates/claude-accounts/src/switcher.rs, crates/claude-accounts/src/snapshots.rs, crates/claude-accounts/src/source.rs, crates/claude-accounts/src/desktop.rs, crates/claude-accounts/src/sessions.rs, crates/claude-accounts/src/spaces.rs, crates/claude-accounts/src/ssh_import.rs, src-tauri/src/commands/claude_switcher.rs, src/lib/ipc/claude-accounts.ts, src/features/claude-accounts/ClaudeAccountsSection.tsx]
 ---
 
 # Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão
