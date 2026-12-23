@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 
 const MAX_REMOTE_BACKUPS: usize = 20;
 
+mod global_sources;
 mod ssh_write;
 use ssh_write::{
     Staged, backup_remote_content, forget_seen, mark_item_executables, remember_seen,
@@ -1349,19 +1350,16 @@ pub async fn discover_library_import_candidates(
         let mut sources = Vec::new();
         let mut warnings: Vec<LibraryImportWarning> = Vec::new();
         let home_dir = home()?;
+        push_local_sources(
+            &mut sources,
+            global_sources::global_config_entries(&home_dir)?,
+            ImportSourceKind::Global,
+            "Global",
+            None,
+            &mut warnings,
+        );
+
         let adapters = agents_manager_adapters::all_adapters();
-
-        for adapter in &adapters {
-            push_local_sources(
-                &mut sources,
-                adapter.list_global_configs(&home_dir),
-                ImportSourceKind::Global,
-                "Global",
-                None,
-                &mut warnings,
-            );
-        }
-
         let projects = {
             let _guard = registry_lock()?;
             agents_manager_core::projects::list_projects(&registry()?, &home_dir)?
