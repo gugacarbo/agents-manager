@@ -4,7 +4,7 @@ use super::{
     AccountUsage, ClaudeDesktopSwitcher, PersistedState, SIGNED_OUT_PROBLEM, SwitcherError,
     account_from_profile, is_registered, is_valid_account_id,
 };
-use crate::snapshots::save_profile;
+use crate::snapshots::save_profile_for;
 use crate::source::SourceError;
 
 #[derive(Default)]
@@ -95,7 +95,8 @@ impl ClaudeDesktopSwitcher {
         // Copying cookies while Desktop is still flushing a fresh sign-in
         // can capture a torn snapshot; wait for the commit like switches do.
         self.settle_sign_in();
-        if save_profile(&self.desktop, &self.profile_dir(active_uuid)).is_err() {
+        let dir = self.profile_dir(active_uuid);
+        if save_profile_for(&self.desktop, &dir, active_uuid).is_err() {
             return Err(SwitcherError::StorageUnavailable);
         }
 

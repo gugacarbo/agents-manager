@@ -4,6 +4,7 @@
 
 mod support;
 
+use agents_manager_claude_accounts::snapshots::{save_profile_for, snapshot_account};
 use agents_manager_claude_accounts::source::SourceError;
 use agents_manager_claude_accounts::switcher::SwitcherError;
 use std::fs;
@@ -118,4 +119,30 @@ fn unusable_journal_refuses_one_operation_and_is_set_aside() {
     );
     assert!(env.store.join("pending-switch.failed.json").exists());
     env.switcher.switch_account("acc-b").unwrap();
+}
+
+#[test]
+fn snapshot_of_another_account_is_never_restored() {
+    let env = Env::new(&["acc-a", "acc-b"]);
+    write_file(
+        &env.store.join("accounts/acc-b/config.json"),
+        config_of("acc-c").as_bytes(),
+    );
+
+    assert_eq!(
+        env.switcher.switch_account("acc-b").unwrap_err(),
+        SwitcherError::ProfileSnapshotMissing
+    );
+    assert_eq!(env.active().as_deref(), Some("acc-a"));
+    assert_eq!(env.process.quits(), 0);
+}
+
+#[test]
+fn snapshot_is_not_overwritten_with_another_accounts_sign_in() {
+    let env = Env::new(&["acc-a"]);
+    let dir = env.store.join("accounts/acc-b");
+    write_file(&dir.join("config.json"), config_of("acc-b").as_bytes());
+
+    assert!(save_profile_for(&env.desktop, &dir, "acc-b").is_err());
+    assert_eq!(snapshot_account(&dir).unwrap().as_deref(), Some("acc-b"));
 }

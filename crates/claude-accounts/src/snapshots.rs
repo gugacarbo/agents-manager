@@ -25,6 +25,67 @@ pub fn save_profile(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The account a saved sign-in belongs to.
+pub fn snapshot_account(dir: &Path) -> io::Result<Option<String>> {
+    let cfg = JsonObject::read_from(&dir.join("config.json"))?;
+    Ok(cfg.get_str("lastKnownAccountUuid").map(str::to_owned))
+}
+
+/// [`save_profile`] for account `uuid`: the previous snapshot is only replaced
+/// once the copy is complete and Desktop was signed in to `uuid` throughout.
+pub fn save_profile_for(desktop: &ClaudeDesktopDir, dir: &Path, uuid: &str) -> io::Result<()> {
+    heal_profile(dir)?;
+    let staging = sibling(dir, ".staging");
+    let old = sibling(dir, ".old");
+    remove_dir_if_present(&staging)?;
+    save_profile(desktop, &staging)?;
+    if snapshot_account(&staging)?.as_deref() != Some(uuid)
+        || desktop.active_account()?.as_deref() != Some(uuid)
+    {
+        remove_dir_if_present(&staging)?;
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the signed-in account changed",
+        ));
+    }
+    remove_dir_if_present(&old)?;
+    if dir.exists() {
+        fs::rename(dir, &old)?;
+    }
+    fs::rename(&staging, dir)?;
+    remove_dir_if_present(&old)
+}
+
+/// Brings back a snapshot left aside by an interrupted [`save_profile_for`].
+pub fn heal_profile(dir: &Path) -> io::Result<()> {
+    let old = sibling(dir, ".old");
+    if !dir.exists() && old.exists() {
+        fs::rename(old, dir)?;
+    }
+    Ok(())
+}
+
+/// Deletes a snapshot together with any leftover of an interrupted save.
+pub fn remove_profile(dir: &Path) -> io::Result<()> {
+    remove_dir_if_present(&sibling(dir, ".staging"))?;
+    remove_dir_if_present(&sibling(dir, ".old"))?;
+    remove_dir_if_present(dir)
+}
+
+// Account ids never contain a dot, so these cannot collide with another account.
+fn sibling(dir: &Path, suffix: &str) -> PathBuf {
+    let mut name = dir.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
 /// Restores a saved sign-in from `dir` into `desktop` while preserving shared settings.
 pub fn restore_profile(desktop: &ClaudeDesktopDir, dir: &Path) -> io::Result<()> {
     let saved = JsonObject::read_from(&dir.join("config.json"))?;

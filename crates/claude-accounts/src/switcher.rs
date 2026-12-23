@@ -4,7 +4,10 @@ use crate::desktop::{
 };
 use crate::quota_icon::{QuotaIconPlan, QuotaThresholds, resolve_weekly_bottleneck};
 use crate::sessions::sync_sessions;
-use crate::snapshots::{backup, clear_sign_in, restore_backup, restore_profile, save_profile};
+use crate::snapshots::{
+    backup, clear_sign_in, heal_profile, remove_profile, restore_backup, restore_profile,
+    save_profile_for, snapshot_account,
+};
 use crate::source::{
     AccountProfile, QuotaApiClient, QuotaWindows, SourceError, access_token_from_config,
 };
@@ -728,7 +731,7 @@ impl ClaudeDesktopSwitcher {
                 if !is_registered(&state, uuid) {
                     return Err(SwitcherError::InvalidConfig);
                 }
-                save_profile(&self.desktop, &self.profile_dir(uuid))
+                save_profile_for(&self.desktop, &self.profile_dir(uuid), uuid)
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
             }
             self.begin_journal(&bk, None)?;
@@ -772,7 +775,14 @@ impl ClaudeDesktopSwitcher {
         if current_active.as_deref() == Some(account_id) {
             return Ok(self.build_view(&state, current_active.as_deref()));
         }
+        heal_profile(&self.profile_dir(account_id))
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
         if !self.profile_dir(account_id).join("config.json").is_file() {
+            return Err(SwitcherError::ProfileSnapshotMissing);
+        }
+        if let Ok(owner) = snapshot_account(&self.profile_dir(account_id))
+            && owner.as_deref() != Some(account_id)
+        {
             return Err(SwitcherError::ProfileSnapshotMissing);
         }
 
@@ -806,7 +816,7 @@ impl ClaudeDesktopSwitcher {
                     if !is_registered(&state, prev) {
                         return Err(SwitcherError::InvalidConfig);
                     }
-                    save_profile(&self.desktop, &self.profile_dir(prev))
+                    save_profile_for(&self.desktop, &self.profile_dir(prev), prev)
                         .map_err(|_| SwitcherError::StorageUnavailable)?;
                 }
                 self.begin_journal(&bk, Some(account_id))?;
@@ -1048,7 +1058,7 @@ impl ClaudeDesktopSwitcher {
             if !is_valid_account_id(&acct.uuid) || !is_valid_account_id(&acct.org_uuid) {
                 return Err(SwitcherError::InvalidConfig);
             }
-            save_profile(&self.desktop, &self.profile_dir(&active))
+            save_profile_for(&self.desktop, &self.profile_dir(&active), &active)
                 .map_err(|_| SwitcherError::StorageUnavailable)?;
             self.sync_target_chats(&acct)?;
             self.import_ssh_and_tidy(state.ssh_import, &acct)?;
@@ -1106,12 +1116,8 @@ impl ClaudeDesktopSwitcher {
         // Persist state before deleting the snapshot: if saving fails,
         // nothing is removed and state.json never points at a missing dir.
         self.save_state(&state)?;
-        let dir = self.profile_dir(account_id);
-        match fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return Err(SwitcherError::StorageUnavailable),
-        }
+        remove_profile(&self.profile_dir(account_id))
+            .map_err(|_| SwitcherError::StorageUnavailable)?;
         Ok(self.build_view(&state, active.as_deref()))
     }
 }
