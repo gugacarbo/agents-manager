@@ -15,7 +15,6 @@ pub mod openrouter_accounts;
 pub mod platon_accounts;
 mod preferences;
 mod projects;
-pub mod remote;
 mod ssh;
 pub mod system_monitor;
 mod tray;

@@ -16,7 +16,6 @@ mod platon_accounts;
 mod preferences_state;
 #[cfg(unix)]
 mod quota_freshness;
-mod remote_state;
 #[cfg(unix)]
 mod secret_store;
 #[cfg(unix)]
@@ -126,11 +125,6 @@ macro_rules! build_specta {
                 commands::remove_ssh_environment,
                 commands::test_ssh_connection,
                 commands::inspect_ssh_environment,
-                commands::remote::list_remote_config_files,
-                commands::remote::open_remote_config,
-                commands::remote::review_remote_config,
-                commands::remote::save_remote_config,
-                commands::remote::verify_remote_config,
                 commands::get_app_preferences,
                 commands::get_system_metrics,
                 commands::get_system_metrics_history,
@@ -200,7 +194,6 @@ fn configure_app<R: tauri::Runtime>(
         .manage(sync_preview::PreviewState::default())
         .manage(monitor_state)
         .manage(monitor_storage)
-        .manage(remote_state::RemoteState::default())
         .manage(preferences_state::PreferencesState::new(
             commands::load_initial_preferences().unwrap_or_else(|err| {
                 eprintln!("preferences could not be loaded at startup: {err}");

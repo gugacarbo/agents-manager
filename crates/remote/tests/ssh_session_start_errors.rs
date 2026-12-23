@@ -52,21 +52,21 @@ mod linux {
     fn auth_failure_is_reported_as_authentication() {
         let (_dir, transport) =
             fake_ssh_failing_with("user@remote: Permission denied (publickey).", 255);
-        let result = remote_config::list_files(&transport, &draft());
+        let result = remote_config::discover_library_sources(&transport, &draft());
         assert_eq!(ssh_kind(result), Some(SshErrorKind::Authentication));
     }
 
     #[test]
     fn unknown_host_key_is_reported_as_host_key() {
         let (_dir, transport) = fake_ssh_failing_with("Host key verification failed.", 255);
-        let result = remote_config::list_files(&transport, &draft());
+        let result = remote_config::discover_library_sources(&transport, &draft());
         assert_eq!(ssh_kind(result), Some(SshErrorKind::HostKey));
     }
 
     #[test]
     fn missing_remote_python_is_reported_as_protocol_error() {
         let (_dir, transport) = fake_ssh_failing_with("sh: 1: /usr/bin/python3: not found", 127);
-        let result = remote_config::list_files(&transport, &draft());
+        let result = remote_config::discover_library_sources(&transport, &draft());
         match result {
             Err(CoreError::SshError { kind, message }) => {
                 assert_eq!(kind, SshErrorKind::Protocol);
