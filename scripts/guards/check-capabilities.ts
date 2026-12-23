@@ -15,9 +15,11 @@ import {
 export const CAPABILITY_ALLOWLIST: ReadonlySet<string> = new Set([
 	"core:app:allow-version",
 	"core:path:allow-resolve-directory",
+	"core:resources:allow-close",
 	"core:event:allow-listen",
 	"core:event:allow-unlisten",
 	"core:window:allow-close",
+	"core:window:allow-internal-toggle-maximize",
 	"core:window:allow-is-fullscreen",
 	"core:window:allow-is-maximized",
 	"core:window:allow-minimize",
