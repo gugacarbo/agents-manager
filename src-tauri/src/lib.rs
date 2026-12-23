@@ -140,7 +140,7 @@ macro_rules! build_specta {
                 commands::remove_ssh_environment,
                 commands::test_ssh_connection,
                 commands::inspect_ssh_environment,
-                commands::get_app_preferences,
+                commands::get_app_preferences::<$runtime>,
                 commands::get_system_metrics,
                 commands::get_system_metrics_history,
                 commands::get_system_monitor_storage_info,

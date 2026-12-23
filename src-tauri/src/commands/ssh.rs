@@ -1,4 +1,4 @@
-use super::{data_dir, home, registry_lock};
+use super::{data_dir, home, registry_lock, run_blocking};
 use agents_manager_core::domain::{SshEnvironment, SshEnvironmentDraft, SshInventory};
 use agents_manager_core::error::CoreError;
 use serde::Serialize;
@@ -49,31 +49,40 @@ pub async fn list_ssh_aliases() -> Result<SshAliasDiscovery, CoreError> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn list_ssh_environments() -> Result<Vec<SshEnvironment>, CoreError> {
-    let _guard = registry_lock()?;
-    agents_manager_remote::ssh::list_environments(&ssh_registry()?)
+pub async fn list_ssh_environments() -> Result<Vec<SshEnvironment>, CoreError> {
+    run_blocking(|| {
+        let _guard = registry_lock()?;
+        agents_manager_remote::ssh::list_environments(&ssh_registry()?)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn save_ssh_environment(
+pub async fn save_ssh_environment(
     id: Option<String>,
     draft: SshEnvironmentDraft,
 ) -> Result<SshEnvironment, CoreError> {
-    let _guard = registry_lock()?;
-    let result =
-        agents_manager_remote::ssh::save_environment(&ssh_registry()?, id.as_deref(), &draft)?;
-    SSH_REVISION.fetch_add(1, Ordering::Relaxed);
-    Ok(result)
+    run_blocking(move || {
+        let _guard = registry_lock()?;
+        let result =
+            agents_manager_remote::ssh::save_environment(&ssh_registry()?, id.as_deref(), &draft)?;
+        SSH_REVISION.fetch_add(1, Ordering::Relaxed);
+        Ok(result)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn remove_ssh_environment(id: String) -> Result<(), CoreError> {
-    let _guard = registry_lock()?;
-    agents_manager_remote::ssh::remove_environment(&ssh_registry()?, &id)?;
-    SSH_REVISION.fetch_add(1, Ordering::Relaxed);
-    Ok(())
+pub async fn remove_ssh_environment(id: String) -> Result<(), CoreError> {
+    run_blocking(move || {
+        let _guard = registry_lock()?;
+        agents_manager_remote::ssh::remove_environment(&ssh_registry()?, &id)?;
+        SSH_REVISION.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

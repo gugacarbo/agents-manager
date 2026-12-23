@@ -12,7 +12,6 @@ export const MAX_RUST_FILE_LINES = 600;
  */
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/core/src/projects.rs": 799,
-	"src-tauri/src/commands/preferences.rs": 637,
 };
 
 export function isRustSizeCheckedFile(relPath: string): boolean {
