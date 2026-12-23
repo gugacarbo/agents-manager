@@ -295,7 +295,7 @@
     "path": "docs/adr/0023-sincronizar-regras-como-blocos-marcados-no-arquivo-do-agente.md",
     "layer": "adr",
     "title": "Sincronizar regras como blocos marcados no arquivo do agente",
-    "status": "proposed",
+    "status": "accepted",
     "builds-on": [
       "ADR-0002"
     ],

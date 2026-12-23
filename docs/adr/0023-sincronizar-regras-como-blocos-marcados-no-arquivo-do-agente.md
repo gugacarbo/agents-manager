@@ -1,9 +1,9 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-23
 builds-on: [ADR-0002]
 superseded-by: null
-deciders: []
+deciders: [gugacarbo]
 ---
 
 # Sincronizar regras como blocos marcados no arquivo do agente
