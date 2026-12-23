@@ -446,3 +446,65 @@ fn ssh_targets_get_the_same_blocks() {
     fs::write(fx.lib.join("sync-state.json"), state.to_string()).unwrap();
     assert_eq!(preview(Some("older")).proposed_content, block(&id, "body"));
 }
+
+#[test]
+fn markers_shown_in_a_code_fence_are_the_users_text() {
+    let example = block("rules--one", "example");
+    for original in [
+        format!("# Doc\n```text\n{example}```\n"),
+        format!("\u{feff}~~~~\r\n{}~~~~\r\n", example.replace('\n', "\r\n")),
+    ] {
+        let fx = Fixture::new();
+        fs::write(&fx.dest, &original).unwrap();
+        let id = fx.rule("one", "body").id;
+        assert_eq!(id, "rules--one");
+        fx.sync(&id);
+        assert!(fx.read().starts_with(&original), "{:?}", fx.read());
+        assert_eq!(fx.status(&id), SyncTargetStatus::InSync);
+        fx.unlink(&id).unwrap();
+        assert_eq!(fx.read(), original);
+    }
+}
+
+#[test]
+fn an_unclosed_fence_of_the_user_does_not_hide_blocks() {
+    let fx = Fixture::new();
+    let original = "```\nnever closed\n";
+    fs::write(&fx.dest, original).unwrap();
+    // The fence inside the rule body must not pair with the user's one.
+    let one = fx.rule("one", "```\ncode\n```\n").id;
+    let two = fx.rule("two", "```\nmore\n```\n").id;
+    fx.sync(&one);
+    fx.sync(&two);
+    assert!(!fx.preview(&one).unwrap().changed);
+    assert!(!fx.preview(&two).unwrap().changed);
+    fx.unlink(&one).unwrap();
+    fx.unlink(&two).unwrap();
+    assert_eq!(fx.read(), original);
+}
+
+#[test]
+fn an_item_id_with_spaces_names_a_block() {
+    let path = "/home/remote/.codex/AGENTS.md";
+    let id = "rules--My Rules";
+    let synced = "mine\n<!-- agents-manager:rule rules--My Rules start -->\nx\n\
+                  <!-- agents-manager:rule rules--My Rules end -->\n";
+    assert_eq!(
+        library::remove_rule_block(synced, id, path).unwrap(),
+        Some("mine\n".to_owned())
+    );
+}
+
+#[test]
+fn an_unreadable_target_is_named_and_keeps_the_item() {
+    let fx = Fixture::new();
+    let id = fx.rule("one", "body").id;
+    fx.sync(&id);
+    fs::write(&fx.dest, [0xff, 0xfe, 0x00]).unwrap();
+    let Err(CoreError::IoError { message }) = library::delete_item(&fx.lib, &id) else {
+        panic!("expected an I/O error");
+    };
+    assert!(message.contains("AGENTS.md"), "{message}");
+    assert_eq!(fs::read(&fx.dest).unwrap(), [0xff, 0xfe, 0x00]);
+    assert_eq!(library::list_items(&fx.lib).unwrap().len(), 1);
+}

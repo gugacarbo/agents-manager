@@ -78,6 +78,8 @@ conteúdo da regra
 ```
 
 - `strategy` de Regras é sempre `merge`; a opção de symlink não se aplica.
+- Marcadores completos dentro de um bloco de código cercado (` ``` ` ou `~~~`) já fechado são texto
+  do usuário, não um bloco.
 - O texto fora dos blocos permanece byte a byte (terminadores de linha, BOM, presença ou ausência de
   newline final e modo do arquivo). O bloco usa CRLF quando o arquivo já usa CRLF.
 - Status e drift comparam apenas o bloco (terminadores de linha à parte). `expectedSha256` continua
@@ -135,6 +137,7 @@ conteúdo da regra
 | 19  | A Rule target was written whole by an older version and still has the recorded hash                          | Turn that text into the block of the rule that wrote it, without duplicating it                                                                                                  |
 | 20  | A Rule target is a symlink the app did not make                                                              | Do not write through it: fail with `PathNotAllowed`                                                                                                                              |
 | 21  | An SSH target cannot be reached while unlinking or deleting a Rule whose SSH environment is still registered | Report the error and keep the item and link; an environment no longer registered is skipped                                                                                      |
+| 22  | Complete marker pairs appear inside a closed code fence of a rules file                                      | Treat them as the user's text: sync, unlink, deletion and import leave the fenced example as it is                                                                               |
 
 ## Out of scope
 
