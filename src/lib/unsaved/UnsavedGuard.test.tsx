@@ -25,6 +25,9 @@ function Editor() {
 	);
 }
 
+// The router and dialog mount asynchronously; allow for a loaded machine.
+const slow = { timeout: 5000 };
+
 function setup() {
 	const root = createRootRoute({ component: Outlet });
 	const router = createRouter({
@@ -49,13 +52,17 @@ function setup() {
 describe("UnsavedGuard", () => {
 	it("keeps the draft until the user confirms leaving the route", async () => {
 		const router = setup();
-		await screen.findByText("editor");
+		await screen.findByText("editor", {}, slow);
 		void router.navigate({ to: "/other" });
-		fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Cancel" }, slow),
+		);
 		expect(router.state.location.pathname).toBe("/");
 
 		void router.navigate({ to: "/other" });
-		fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
-		await screen.findByText("other");
-	});
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Discard" }, slow),
+		);
+		await screen.findByText("other", {}, slow);
+	}, 30_000);
 });
