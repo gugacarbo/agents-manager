@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+	baselineNoRaiseViolations,
 	checkBaselineNotRaised,
 	checkRustFileSize,
 	isRustSizeCheckedFile,
@@ -59,4 +60,25 @@ test("rejects new baseline entries and raised ceilings relative to the base", ()
 	expect(
 		checkBaselineNotRaised({ "crates/core/src/new.rs": 700 }, base)[0],
 	).toMatch(/new RUST_SIZE_BASELINE entry is not allowed/);
+});
+
+test("fails in CI when the base baseline cannot be read, instead of skipping", () => {
+	const current = { "crates/core/src/a.rs": 900 };
+	const violations = baselineNoRaiseViolations(current, null, true);
+	expect(violations).toHaveLength(1);
+	expect(violations[0]).toMatch(/fetch-depth: 0/);
+});
+
+test("only warns outside CI when the base baseline cannot be read", () => {
+	expect(
+		baselineNoRaiseViolations({ "crates/core/src/a.rs": 900 }, null, false),
+	).toEqual([]);
+});
+
+test("delegates to the no-raise check when the base baseline is available", () => {
+	const base = { "crates/core/src/a.rs": 900 };
+	const current = { "crates/core/src/a.rs": 901 };
+	expect(baselineNoRaiseViolations(current, base, true)).toEqual(
+		checkBaselineNotRaised(current, base),
+	);
 });

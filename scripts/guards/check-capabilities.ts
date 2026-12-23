@@ -35,6 +35,7 @@ export const CAPABILITY_ALLOWLIST: ReadonlySet<string> = new Set([
 type CapabilityFile = {
 	identifier?: string;
 	windows?: string[];
+	webviews?: string[];
 	permissions?: string[];
 	remote?: unknown;
 };
@@ -141,6 +142,9 @@ export function checkCapabilityPermissions(
 	return violations;
 }
 
+/** Tauri matches window and webview labels as globs: `*`, `?` and `[...]` are all patterns. */
+const GLOB_CHARACTERS = /[*?[\]]/;
+
 export function checkCapabilityWindowSplit(
 	files: { relPath: string; capability: CapabilityFile }[],
 ): string[] {
@@ -150,8 +154,15 @@ export function checkCapabilityWindowSplit(
 		if (!capability.identifier) {
 			violations.push(`${relPath}: capability is missing an identifier.`);
 		}
+		for (const label of capability.webviews ?? []) {
+			if (GLOB_CHARACTERS.test(label)) {
+				violations.push(
+					`${relPath}: webview pattern "${label}" is forbidden; name each webview explicitly.`,
+				);
+			}
+		}
 		for (const windowLabel of capability.windows ?? []) {
-			if (windowLabel.includes("*")) {
+			if (GLOB_CHARACTERS.test(windowLabel)) {
 				violations.push(
 					`${relPath}: window pattern "${windowLabel}" is forbidden; name each window explicitly.`,
 				);

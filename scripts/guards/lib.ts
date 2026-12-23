@@ -37,29 +37,41 @@ export function countLines(content: string): number {
 /**
  * Blanks `/* *\/` and `//` comments while keeping line numbers stable. Comment markers inside
  * string or template literals (e.g. `"https://..."`) are kept, so code after them is still checked.
+ * Template literals may nest: `${...}` opens code that can hold further literals, and the template
+ * resumes after its closing brace.
  */
 export function stripCommentsPreservingLines(source: string): string {
+	type Frame =
+		| { kind: "string"; quote: string }
+		| { kind: "interpolation"; depth: number };
+	const stack: Frame[] = [];
 	let out = "";
-	let quote: string | null = null;
 	let i = 0;
 	while (i < source.length) {
 		const ch = source[i] ?? "";
 		const next = source[i + 1];
-		if (quote !== null) {
+		const top = stack[stack.length - 1];
+		if (top?.kind === "string") {
 			if (ch === "\\") {
 				out += ch + (next ?? "");
 				i += 2;
 				continue;
 			}
-			if (ch === quote || (ch === "\n" && quote !== "`")) {
-				quote = null;
+			if (top.quote === "`" && ch === "$" && next === "{") {
+				stack.push({ kind: "interpolation", depth: 0 });
+				out += "${";
+				i += 2;
+				continue;
+			}
+			if (ch === top.quote || (ch === "\n" && top.quote !== "`")) {
+				stack.pop();
 			}
 			out += ch;
 			i++;
 			continue;
 		}
 		if (ch === '"' || ch === "'" || ch === "`") {
-			quote = ch;
+			stack.push({ kind: "string", quote: ch });
 			out += ch;
 			i++;
 			continue;
@@ -76,6 +88,17 @@ export function stripCommentsPreservingLines(source: string): string {
 			out += source.slice(i, stop).replace(/[^\n]/g, " ");
 			i = stop;
 			continue;
+		}
+		if (top?.kind === "interpolation") {
+			if (ch === "{") {
+				top.depth++;
+			} else if (ch === "}") {
+				if (top.depth === 0) {
+					stack.pop();
+				} else {
+					top.depth--;
+				}
+			}
 		}
 		out += ch;
 		i++;
