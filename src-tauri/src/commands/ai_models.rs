@@ -129,6 +129,7 @@ pub async fn save_ai_key(api_key: String) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::{MAX_API_KEY_BYTES, read_limited, validate_api_key};
 
