@@ -57,6 +57,19 @@ pub(crate) fn registry_lock() -> Result<MutexGuard<'static, ()>, CoreError> {
     })
 }
 
+/// Runs blocking filesystem or lock work off the main thread.
+pub(crate) async fn run_blocking<T, F>(f: F) -> Result<T, CoreError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CoreError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|err| CoreError::IoError {
+            message: err.to_string(),
+        })?
+}
+
 pub(crate) fn data_dir() -> Result<PathBuf, CoreError> {
     directories::ProjectDirs::from("", "", "agents-manager")
         .map(|dirs| dirs.data_dir().to_owned())
@@ -112,29 +125,52 @@ pub(crate) fn codex_home() -> Result<PathBuf, CoreError> {
     Ok(resolve_codex_home(std::env::var_os("CODEX_HOME"), &home()?))
 }
 
+/// The roots that decide whether a config path may be read or saved: the
+/// home, the registry, and the Claude/Codex config dirs that discovery lists.
+/// Every config command authorizes through `ConfigRoots::authorize`, so a
+/// file listed from `CLAUDE_CONFIG_DIR` or `CODEX_HOME` also opens and saves.
+pub(crate) struct ConfigRoots {
+    pub(crate) home: PathBuf,
+    pub(crate) registry: PathBuf,
+    pub(crate) claude_config_dir: Option<PathBuf>,
+    pub(crate) codex_home: PathBuf,
+}
+
+impl ConfigRoots {
+    pub(crate) fn current() -> Result<Self, CoreError> {
+        Ok(Self {
+            home: home()?,
+            registry: registry()?,
+            claude_config_dir: claude_config_dir()?,
+            codex_home: codex_home()?,
+        })
+    }
+
+    pub(crate) fn authorize(&self, path: &Path) -> Result<ConfigFileEntry, CoreError> {
+        authorized_in_with_config_dirs(
+            &self.home,
+            &self.registry,
+            path,
+            self.claude_config_dir.as_deref(),
+            Some(&self.codex_home),
+        )
+    }
+}
+
+/// Authorizes `path` with the current roots. The caller holds `registry_lock`.
+pub(crate) fn authorized_entry(path: &Path) -> Result<ConfigFileEntry, CoreError> {
+    ConfigRoots::current()?.authorize(path)
+}
+
 pub(crate) fn authorized(path: &str) -> Result<ConfigFileEntry, CoreError> {
     let _guard = registry_lock()?;
-    authorized_in_with_config_dirs(
-        &home()?,
-        &registry()?,
-        Path::new(path),
-        claude_config_dir()?.as_deref(),
-        Some(&codex_home()?),
-    )
+    authorized_entry(Path::new(path))
 }
 
 fn account_private_path(path: &Path) -> Result<bool, CoreError> {
     #[cfg(unix)]
     {
-        let data = data_dir()?;
-        let stores = [
-            claude_switcher::private_store()?,
-            data.join("claude-accounts"),
-            data.join("claude-desktop-quotas"),
-            data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
-            data.join("meta-accounts"),
-            data.join("platon-accounts"),
-        ];
+        let stores = private_stores(&data_dir()?, claude_switcher::private_store()?);
         Ok(matches_private_store(path, &stores))
     }
     #[cfg(not(unix))]
@@ -142,6 +178,20 @@ fn account_private_path(path: &Path) -> Result<bool, CoreError> {
         let _ = path;
         Ok(false)
     }
+}
+
+/// Account stores under the app data dir, plus the Claude switcher store.
+#[cfg(unix)]
+fn private_stores(data: &Path, claude_switcher_store: PathBuf) -> Vec<PathBuf> {
+    vec![
+        claude_switcher_store,
+        data.join("claude-accounts"),
+        data.join("claude-desktop-quotas"),
+        data.join(crate::codex_accounts::PRIVATE_STORE_NAME),
+        data.join("meta-accounts"),
+        data.join("platon-accounts"),
+        data.join("openrouter-accounts"),
+    ]
 }
 
 #[cfg(unix)]
@@ -290,6 +340,21 @@ mod tests {
             &temp.path().join("config.toml"),
             &stores
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_account_store_is_private() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let stores = private_stores(&data, temp.path().join("switcher"));
+        for store in ["openrouter-accounts", "codex-accounts", "platon-accounts"] {
+            let file = data.join(store).join("account.json");
+            assert!(
+                matches_private_store(&file, &stores),
+                "{store} must be private"
+            );
+        }
     }
 
     #[test]

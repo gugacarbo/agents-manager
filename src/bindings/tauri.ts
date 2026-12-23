@@ -1098,6 +1098,8 @@ export type SaveLibraryItemRequest_Deserialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets?: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256?: string | null,
 };
 
 export type SaveLibraryItemRequest_Serialize = {
@@ -1107,6 +1109,8 @@ export type SaveLibraryItemRequest_Serialize = {
 	name: string,
 	content: string,
 	confirmLiteralSecrets: boolean | null,
+	/**  SHA-256 of the item content the editor started from, as read. */
+	expectedSha256: string | null,
 };
 
 export type SecretSpan = {
@@ -1376,7 +1380,7 @@ export type SyncStrategy = "symlink" | "copy" | "merge";
 
 export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 
-export type SyncTargetStatus = "in-sync" | "drifted" | "not-linked" | "broken-symlink" | "unknown";
+export type SyncTargetStatus = "in-sync" | "drifted" | "outdated" | "not-linked" | "broken-symlink" | "unknown";
 
 export type SyncTarget_Deserialize = {
 	agent: AgentKind,

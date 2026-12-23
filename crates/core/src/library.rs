@@ -1,12 +1,22 @@
-use crate::{config::detect_secrets, domain::*, error::CoreError, structured};
+use crate::{config::detect_secrets, domain::*, error::CoreError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
-    io::Write,
     path::{Component, Path, PathBuf},
 };
+
+mod atomic;
+mod backup;
+mod disk_content;
+mod mcp_translate;
+mod proposed;
+mod status;
+use atomic::atomic;
+use backup::{backup_file, backup_skill_tree};
+pub use proposed::compute_proposed_content;
+use status::{source_hash, status};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +36,10 @@ struct Link {
     agent: AgentKind,
     scope: ConfigScope,
     project_id: Option<String>,
+    /// Library source the item belongs to: `LOCAL_SOURCE_ID` or an SSH env id.
+    /// Independent of `ssh_env_id`, which is where the target lives.
+    #[serde(default = "default_link_source_id")]
+    source_id: String,
     #[serde(default)]
     ssh_env_id: Option<String>,
     strategy: SyncStrategy,
@@ -34,8 +48,19 @@ struct Link {
     #[serde(default)]
     skill: bool,
     last_synced_sha256: String,
+    /// Hash of the item source that was applied.
+    #[serde(default)]
+    source_sha256: Option<String>,
     synced_at: String,
 }
+/// Source id of the local library. State files written before `source_id`
+/// existed contain only local-library links, so they default to it.
+pub const LOCAL_SOURCE_ID: &str = "local";
+
+fn default_link_source_id() -> String {
+    LOCAL_SOURCE_ID.to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalLibraryItem {
     pub id: String,
@@ -104,27 +129,11 @@ fn slug(name: &str) -> Result<String, CoreError> {
     }
     Ok(s)
 }
-fn read_json<T: serde::de::DeserializeOwned>(p: &Path) -> Result<Vec<T>, CoreError> {
-    match fs::read(p) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(e.into()),
-    }
-}
-fn atomic(p: &Path, bytes: &[u8]) -> Result<(), CoreError> {
-    let parent = p.parent().ok_or_else(|| io("missing parent"))?;
-    fs::create_dir_all(parent)?;
-    let mut f = tempfile::NamedTempFile::new_in(parent)?;
-    f.write_all(bytes)?;
-    f.as_file().sync_all()?;
-    f.persist(p).map_err(|e| CoreError::from(e.error))?;
-    Ok(())
-}
 fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<(), CoreError> {
     atomic(p, &serde_json::to_vec_pretty(v)?)
 }
 fn raw_index(dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
-    read_json(&dir.join("index.json"))
+    read_state_list(dir, "index.json")
 }
 fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
     let iter = match fs::read_dir(dir) {
@@ -135,6 +144,14 @@ fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
     let mut entries = iter.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(std::fs::DirEntry::file_name);
     Ok(entries)
+}
+/// Entries of a library category folder. Hidden entries are skipped:
+/// leftovers such as `.import-stage-*` from an interrupted import are not items.
+fn scan_entries(dir: &Path) -> Result<Vec<fs::DirEntry>, CoreError> {
+    Ok(sorted_dir_entries(dir)?
+        .into_iter()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .collect())
 }
 fn push_disk_file_meta(
     out: &mut BTreeMap<String, ItemMeta>,
@@ -165,21 +182,21 @@ fn push_disk_file_meta(
 }
 fn scan_disk_items(source_dir: &Path) -> Result<BTreeMap<String, ItemMeta>, CoreError> {
     let mut discovered = BTreeMap::new();
-    for entry in sorted_dir_entries(&source_dir.join("mcps"))? {
+    for entry in scan_entries(&source_dir.join("mcps"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if !ty.is_symlink() && ty.is_file() && is_ext(&path, "json") {
             push_disk_file_meta(&mut discovered, &path, ConfigCategory::Mcps, None);
         }
     }
-    for entry in sorted_dir_entries(&source_dir.join("rules"))? {
+    for entry in scan_entries(&source_dir.join("rules"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if !ty.is_symlink() && ty.is_file() && is_ext(&path, "md") {
             push_disk_file_meta(&mut discovered, &path, ConfigCategory::Rules, None);
         }
     }
-    for entry in sorted_dir_entries(&source_dir.join("skills"))? {
+    for entry in scan_entries(&source_dir.join("skills"))? {
         let ty = entry.file_type()?;
         let dir = entry.path();
         if ty.is_symlink() || !ty.is_dir() {
@@ -202,7 +219,7 @@ fn scan_disk_items(source_dir: &Path) -> Result<BTreeMap<String, ItemMeta>, Core
             source_path: skill_md.to_string_lossy().into_owned(),
         });
     }
-    for entry in sorted_dir_entries(&source_dir.join("settings"))? {
+    for entry in scan_entries(&source_dir.join("settings"))? {
         let ty = entry.file_type()?;
         let path = entry.path();
         if ty.is_symlink() {
@@ -334,28 +351,21 @@ fn metas(source_dir: &Path) -> Result<Vec<ItemMeta>, CoreError> {
     }
     Ok(merged)
 }
-/// Quarantines a corrupt `sync-state.json` by renaming it aside with a
-/// dated suffix and logs the warning, so a single corrupt state file
-/// never locks the whole catalog: reads restart from an empty link set.
-///
-/// The file is re-read right before the rename and moved only when its
-/// bytes are still exactly the ones that failed to parse (`failed_bytes`):
-/// a concurrent instance that rewrote a valid state in between must not
-/// lose it to an unconditional rename. Returns `Ok(None)` when the bytes
-/// changed (or the file vanished) so the caller re-reads instead of
-/// starting empty. A rename failure is propagated as an error rather
-/// than silently restarting from an empty link set over corrupt bytes.
-fn quarantine_corrupt_sync_state(
-    state_dir: &Path,
+/// Moves a corrupt state file aside so the library keeps working. Returns
+/// `None` when the file changed since the failed read (the caller retries).
+/// A rename failure is propagated, never silently restarting over corrupt bytes.
+fn quarantine_corrupt_json(
+    dir: &Path,
+    file_name: &str,
     parse_error: &str,
     failed_bytes: &[u8],
 ) -> Result<Option<PathBuf>, CoreError> {
-    let path = state_dir.join("sync-state.json");
+    let path = dir.join(file_name);
     match fs::read(&path) {
         Ok(current) if current.as_slice() != failed_bytes => {
             eprintln!(
-                "warning: sync-state.json in {} changed since the corrupt read ({parse_error}); preserving the current file instead of quarantining it",
-                state_dir.display()
+                "warning: {file_name} in {} changed since the corrupt read ({parse_error}); preserving the current file instead of quarantining it",
+                dir.display()
             );
             return Ok(None);
         }
@@ -364,38 +374,46 @@ fn quarantine_corrupt_sync_state(
         Err(e) => return Err(e.into()),
     }
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
-    let quarantine = state_dir.join(format!("sync-state.json.quarantine-{stamp}.bak"));
+    let quarantine = dir.join(format!("{file_name}.quarantine-{stamp}.bak"));
     fs::rename(&path, &quarantine)?;
     eprintln!(
-        "warning: sync-state.json in {} is corrupt ({parse_error}); quarantined to {} and starting from an empty link set",
-        state_dir.display(),
+        "warning: {file_name} in {} is corrupt ({parse_error}); quarantined to {} and starting empty",
+        dir.display(),
         quarantine.display()
     );
     Ok(Some(quarantine))
 }
 
-fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
-    let path = state_dir.join("sync-state.json");
-    // Bounded retries: when the bytes changed between the failed parse
-    // and the quarantine re-read, loop around and parse the current
-    // contents (a valid rewrite is preserved and returned).
+/// Reads a JSON list of state records. Corrupt contents are quarantined and
+/// read as empty, so one bad file cannot block the whole library.
+fn read_state_list<T: serde::de::DeserializeOwned>(
+    dir: &Path,
+    file_name: &str,
+) -> Result<Vec<T>, CoreError> {
+    let path = dir.join(file_name);
+    // Bounded retries: when the bytes changed between the failed parse and
+    // the quarantine re-read, loop around and parse the current contents.
     for _ in 0..3 {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
             Err(e) => return Err(e.into()),
         };
-        match serde_json::from_slice::<Vec<Link>>(&bytes) {
+        match serde_json::from_slice::<Vec<T>>(&bytes) {
             Ok(parsed) => return Ok(parsed),
-            Err(err) => match quarantine_corrupt_sync_state(state_dir, &err.to_string(), &bytes)? {
+            Err(err) => match quarantine_corrupt_json(dir, file_name, &err.to_string(), &bytes)? {
                 Some(_quarantine) => return Ok(vec![]),
                 None => continue,
             },
         }
     }
-    Err(io(
-        "sync-state.json kept changing while quarantining its corrupt contents",
-    ))
+    Err(io(format!(
+        "{file_name} kept changing while quarantining its corrupt contents"
+    )))
+}
+
+fn links(state_dir: &Path) -> Result<Vec<Link>, CoreError> {
+    read_state_list(state_dir, "sync-state.json")
 }
 
 /// Cross-process guards for the library state files. Acquired in a
@@ -523,25 +541,6 @@ fn target_hash(path: &Path, skill: bool) -> Result<Option<String>, CoreError> {
         }
     }
 }
-fn status(link: &Link) -> SyncTargetStatus {
-    if link.ssh_env_id.is_some() {
-        return SyncTargetStatus::Unknown;
-    }
-    let p = Path::new(&link.target_path);
-    if (fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
-        || p.parent()
-            .is_some_and(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())))
-        && !p.exists()
-    {
-        return SyncTargetStatus::BrokenSymlink;
-    }
-    match target_hash(p, link.skill) {
-        Ok(Some(digest)) if digest == link.last_synced_sha256 => SyncTargetStatus::InSync,
-        Ok(Some(_)) => SyncTargetStatus::Drifted,
-        Ok(None) => SyncTargetStatus::NotLinked,
-        Err(_) => SyncTargetStatus::Drifted,
-    }
-}
 fn link_to_sync_target(l: &Link) -> SyncTarget {
     SyncTarget {
         agent: l.agent,
@@ -564,12 +563,12 @@ pub fn list_state_targets(state_dir: &Path, item_id: &str) -> Result<Vec<SyncTar
 pub fn list_state_targets_for_ssh(
     state_dir: &Path,
     item_id: &str,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<Vec<SyncTarget>, CoreError> {
     let all = links(state_dir)?;
     Ok(all
         .iter()
-        .filter(|l| l.item_id == item_id && l.ssh_env_id.as_deref() == Some(ssh_env_id))
+        .filter(|l| l.item_id == item_id && l.source_id == source_id)
         .map(link_to_sync_target)
         .collect())
 }
@@ -589,7 +588,7 @@ pub fn list_items_from_external(
             has_literal_secrets: entry.has_literal_secrets,
             targets: all
                 .iter()
-                .filter(|l| l.item_id == entry.id && l.ssh_env_id.is_some())
+                .filter(|l| l.item_id == entry.id && l.source_id != LOCAL_SOURCE_ID)
                 .map(link_to_sync_target)
                 .collect(),
             source_missing: false,
@@ -599,7 +598,7 @@ pub fn list_items_from_external(
 pub fn list_items_from_external_scoped(
     entries: &[ExternalLibraryItem],
     state_dir: &Path,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<Vec<LibraryItem>, CoreError> {
     let all = links(state_dir)?;
     Ok(entries
@@ -613,7 +612,7 @@ pub fn list_items_from_external_scoped(
             has_literal_secrets: entry.has_literal_secrets,
             targets: all
                 .iter()
-                .filter(|l| l.item_id == entry.id && l.ssh_env_id.as_deref() == Some(ssh_env_id))
+                .filter(|l| l.item_id == entry.id && l.source_id == source_id)
                 .map(link_to_sync_target)
                 .collect(),
             source_missing: false,
@@ -687,7 +686,7 @@ fn item(_dir: &Path, meta: &ItemMeta, all: &[Link]) -> Result<LibraryItem, CoreE
         has_literal_secrets,
         targets: all
             .iter()
-            .filter(|l| l.item_id == meta.id && l.ssh_env_id.is_none())
+            .filter(|l| l.item_id == meta.id && l.source_id == LOCAL_SOURCE_ID)
             .map(link_to_sync_target)
             .collect(),
         source_missing,
@@ -709,10 +708,18 @@ pub fn list_items_with_state(
     // Ghost items (source file missing) stay listed, flagged via
     // `source_missing`, so the UI can offer deletion instead of losing track
     // of them. They remain excluded from sync/preview (source reads fail).
-    metas(source_dir)?
+    // One unreadable item (a non-UTF-8 file, an unsupported symlink) must not
+    // hide the rest of the library, so it is skipped with a logged reason.
+    Ok(metas(source_dir)?
         .iter()
-        .map(|m| item(source_dir, m, &links))
-        .collect()
+        .filter_map(|m| match item(source_dir, m, &links) {
+            Ok(item) => Some(item),
+            Err(error) => {
+                eprintln!("library item {} skipped: {error}", m.id);
+                None
+            }
+        })
+        .collect())
 }
 pub fn list_items(dir: &Path) -> Result<Vec<LibraryItem>, CoreError> {
     list_items_with_state(dir, dir)
@@ -732,6 +739,26 @@ pub fn read_item_with_state(
 }
 pub fn read_item(dir: &Path, id: &str) -> Result<LibraryItemContent, CoreError> {
     read_item_with_state(dir, dir, id)
+}
+/// First slug (`base`, then `base-2`, ...) whose id and file are unused.
+fn free_item_slug(
+    merged: &[ItemMeta],
+    dir: &Path,
+    category: ConfigCategory,
+    agent: Option<AgentKind>,
+    base: &str,
+) -> String {
+    let taken = |candidate: &str| {
+        let id = item_id_for(category, agent, candidate);
+        merged.iter().any(|m| m.id == id) || path_for(dir, category, agent, candidate).exists()
+    };
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| base.to_owned())
 }
 fn path_for(dir: &Path, c: ConfigCategory, agent: Option<AgentKind>, s: &str) -> PathBuf {
     match (c, agent) {
@@ -797,6 +824,14 @@ pub fn save_item_with_state(
         }) {
             return Err(io("library item already exists"));
         }
+        if let Some(expected) = &request.expected_sha256
+            && read_item_source_content(&m)
+                .ok()
+                .map(|c| hash(c.as_bytes()))
+                != Some(expected.clone())
+        {
+            return Err(CoreError::ExternalConflict);
+        }
         m.name = request.name.clone();
         m
     } else {
@@ -805,11 +840,24 @@ pub fn save_item_with_state(
         } else {
             None
         };
-        let item_slug = slug(&request.name)?;
-        let id = item_id_for(request.category, effective_agent, &item_slug);
-        if merged.iter().any(|m| m.id == id) {
+        let base_slug = slug(&request.name)?;
+        // A name is taken only by an item with that name. A renamed item keeps
+        // its id and file, so its old slug can still be in use: pick a free one.
+        if merged.iter().any(|m| {
+            m.category == request.category
+                && m.agent == effective_agent
+                && slug(&m.name).is_ok_and(|existing| existing == base_slug)
+        }) {
             return Err(io("library item already exists"));
         }
+        let item_slug = free_item_slug(
+            &merged,
+            source_dir,
+            request.category,
+            effective_agent,
+            &base_slug,
+        );
+        let id = item_id_for(request.category, effective_agent, &item_slug);
         ItemMeta {
             id,
             category: request.category,
@@ -831,6 +879,7 @@ pub fn save_item_with_state(
         request.content.clone()
     };
     ensure_contained(source_dir, Path::new(&meta.source_path))?;
+    backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
     atomic(Path::new(&meta.source_path), disk_content.as_bytes())?;
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());
@@ -1046,6 +1095,7 @@ pub fn promote_with_state(
             name: name.into(),
             content,
             confirm_literal_secrets: confirm,
+            expected_sha256: None,
         },
     )?;
     if entry.category == ConfigCategory::Skills {
@@ -1072,12 +1122,12 @@ pub fn promote(
 pub fn clear_item_links_for_ssh(
     state_dir: &Path,
     id: &str,
-    ssh_env_id: &str,
+    source_id: &str,
 ) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let mut state = links(state_dir)?;
     let before = state.len();
-    state.retain(|l| !(l.item_id == id && l.ssh_env_id.as_deref() == Some(ssh_env_id)));
+    state.retain(|l| !(l.item_id == id && l.source_id == source_id));
     if state.len() != before {
         write_json(&state_dir.join("sync-state.json"), &state)?;
     }
@@ -1095,12 +1145,14 @@ pub fn delete_item_with_state(
     let mut state = links(state_dir)?;
     if meta.category == ConfigCategory::Skills {
         let parent = path.parent().ok_or_else(|| io("missing skill directory"))?;
+        backup_skill_tree(&state_dir.join("backups"), parent)?;
         match fs::remove_dir_all(parent) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
     } else {
+        backup_file(&state_dir.join("backups"), path)?;
         match fs::remove_file(path) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -1117,7 +1169,7 @@ pub fn delete_item_with_state(
         }
     }
     let before = state.len();
-    state.retain(|l| !(l.item_id == id && l.ssh_env_id.is_none()));
+    state.retain(|l| !(l.item_id == id && l.source_id == LOCAL_SOURCE_ID));
     if state.len() != before {
         write_json(&state_dir.join("sync-state.json"), &state)?;
     }
@@ -1260,9 +1312,12 @@ pub fn is_managed_target_with_state(
 ) -> Result<bool, CoreError> {
     let target = path.to_string_lossy();
     let state = links(state_dir)?;
-    for link in state.iter().filter(|l| {
-        l.ssh_env_id.is_none() && l.target_path == target && l.strategy == SyncStrategy::Symlink
-    }) {
+    // The recorded strategy is not consulted: a link pointing at the library
+    // item is ours even if the state says copy.
+    for link in state
+        .iter()
+        .filter(|l| l.ssh_env_id.is_none() && l.target_path == target)
+    {
         let actual = if link.skill {
             path.parent().unwrap_or(path)
         } else {
@@ -1307,53 +1362,6 @@ fn resolve_sync_strategy(category: ConfigCategory, copy: bool, is_ssh: bool) -> 
                 SyncStrategy::Symlink
             }
         }
-    }
-}
-pub fn compute_proposed_content(
-    category: ConfigCategory,
-    source_content: &str,
-    format: ConfigFormat,
-    target_path: &str,
-    current_content: Option<&str>,
-) -> Result<String, CoreError> {
-    if !matches!(category, ConfigCategory::Mcps | ConfigCategory::Settings) {
-        return Ok(source_content.to_owned());
-    }
-    let mut patch: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(source_content).map_err(|e| CoreError::SyntaxError {
-            message: format!("Library item: {e}"),
-        })?;
-    if category == ConfigCategory::Mcps
-        && format == ConfigFormat::Toml
-        && let Some(servers) = patch.remove("mcpServers")
-    {
-        patch.insert("mcp_servers".into(), servers);
-    }
-    let req = StructuredSaveRequest {
-        path: target_path.to_owned(),
-        expected_sha256: String::new(),
-        mcp_servers: None,
-        settings_patch: Some(patch),
-        settings_remove: Vec::new(),
-        force_overwrite: None,
-    };
-    let annotate_syntax = |err: CoreError| match err {
-        CoreError::SyntaxError { message } => CoreError::SyntaxError {
-            message: format!("{target_path}: {message}"),
-        },
-        other => other,
-    };
-    match format {
-        ConfigFormat::Json => {
-            let base = current_content
-                .filter(|content| !content.trim().is_empty())
-                .unwrap_or("{}");
-            structured::json_content(base, &req, None).map_err(annotate_syntax)
-        }
-        ConfigFormat::Toml => {
-            structured::toml_content(current_content.unwrap_or(""), &req).map_err(annotate_syntax)
-        }
-        ConfigFormat::Markdown => Err(io("unsupported merge format")),
     }
 }
 pub fn detect_item_secrets(
@@ -1533,10 +1541,11 @@ pub fn preview_sync_with_state(
         let changed = if strategy == SyncStrategy::Symlink {
             !linked
         } else if is_skill {
-            expected_sha256.as_deref()
-                != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
+            linked
+                || expected_sha256.as_deref()
+                    != Some(item_fingerprint_with_state(source_dir, state_dir, id)?.as_str())
         } else {
-            current.as_deref() != Some(content.as_str())
+            linked || current.as_deref() != Some(content.as_str())
         };
         let skill_aux_files = if is_skill {
             let proposed_aux = read_skill_payload(source_dir, id)?.1;
@@ -1652,6 +1661,30 @@ pub fn record_remote_sync_link(
     target_path: &str,
     digest: &str,
 ) -> Result<(), CoreError> {
+    record_remote_sync_link_from(
+        LOCAL_SOURCE_ID,
+        source_dir,
+        state_dir,
+        item_id,
+        ssh_env_id,
+        agent,
+        target_path,
+        digest,
+    )
+}
+
+/// Records a link to an SSH target for an item of the library source `source_id`.
+#[allow(clippy::too_many_arguments)]
+pub fn record_remote_sync_link_from(
+    source_id: &str,
+    source_dir: &Path,
+    state_dir: &Path,
+    item_id: &str,
+    ssh_env_id: &str,
+    agent: AgentKind,
+    target_path: &str,
+    digest: &str,
+) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let (category, source_path) = match get(source_dir, item_id) {
         Ok(meta) => (meta.category, meta.source_path),
@@ -1664,6 +1697,7 @@ pub fn record_remote_sync_link(
         l.item_id != item_id
             || l.target_path != target_path
             || l.ssh_env_id.as_deref() != Some(ssh_env_id)
+            || l.source_id != source_id
     });
     state.push(Link {
         item_id: item_id.to_owned(),
@@ -1671,48 +1705,16 @@ pub fn record_remote_sync_link(
         agent,
         scope: ConfigScope::Global,
         project_id: None,
+        source_id: source_id.to_owned(),
         ssh_env_id: Some(ssh_env_id.to_owned()),
         strategy,
         source_path,
         skill: category == ConfigCategory::Skills,
         last_synced_sha256: digest.to_owned(),
+        source_sha256: None,
         synced_at: chrono::Utc::now().to_rfc3339(),
     });
     write_json(&state_dir.join("sync-state.json"), &state)
-}
-fn backup_file(dir: &Path, target: &Path) -> Result<Option<String>, CoreError> {
-    let bytes = match fs::read(target) {
-        Ok(v) => v,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    fs::create_dir_all(dir)?;
-    let prefix = hash(target.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let mut f = tempfile::Builder::new()
-        .prefix(&format!("{prefix}-{nanos:039}-"))
-        .tempfile_in(dir)?;
-    f.write_all(&bytes)?;
-    f.as_file().sync_all()?;
-    let (_, path) = f.keep().map_err(|e| CoreError::from(e.error))?;
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .starts_with(&format!("{prefix}-"))
-        })
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        fs::remove_file(old)?;
-    }
-    Ok(Some(path.to_string_lossy().into_owned()))
 }
 fn copy_tree_into(source: &Path, target: &Path) -> Result<(), CoreError> {
     copy_tree_into_inner(source, target, true)
@@ -1747,31 +1749,6 @@ fn copy_tree_into_inner(source: &Path, target: &Path, skill_root: bool) -> Resul
         }
     }
     Ok(())
-}
-fn backup_skill_tree(dir: &Path, skill_dir: &Path) -> Result<Option<String>, CoreError> {
-    if fs::symlink_metadata(skill_dir).is_err() {
-        return Ok(None);
-    }
-    fs::create_dir_all(dir)?;
-    let prefix = hash(skill_dir.to_string_lossy().as_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| io(e.to_string()))?
-        .as_nanos();
-    let bucket = dir.join(format!("skill-{prefix}-{nanos:039}"));
-    copy_tree_into(skill_dir, &bucket)?;
-    let bucket_prefix = format!("skill-{prefix}-");
-    let mut all = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&bucket_prefix))
-        .map(|e| e.path())
-        .collect::<Vec<_>>();
-    all.sort();
-    let excess = all.len().saturating_sub(20);
-    for old in all.into_iter().take(excess) {
-        let _ = fs::remove_dir_all(&old);
-    }
-    Ok(Some(bucket.to_string_lossy().into_owned()))
 }
 fn unique_sibling(parent: &Path, prefix: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -1810,6 +1787,12 @@ fn replace_dir_with(staging: &Path, target: &Path) -> Result<(), CoreError> {
         }
     }
 }
+fn recheck_target(path: &Path, skill: bool, expected: Option<&str>) -> Result<(), CoreError> {
+    if target_hash(path, skill)?.as_deref() != expected {
+        return Err(CoreError::ExternalConflict);
+    }
+    Ok(())
+}
 fn write_target(
     state_dir: &Path,
     backups: &Path,
@@ -1843,9 +1826,6 @@ fn write_target(
         Ok(None)
     } else {
         if meta.category == ConfigCategory::Skills {
-            if is_symlink(&actual) {
-                return Err(io("unlink managed skill before copying"));
-            }
             // Back up the whole previous tree (SKILL.md + auxiliaries) before
             // the staging swap discards it.
             let backup = backup_skill_tree(backups, &actual)?;
@@ -1865,13 +1845,18 @@ fn write_target(
                 let _ = fs::remove_dir_all(&staging_path);
                 return Err(err);
             }
-            if let Err(err) = replace_dir_with(&staging_path, &actual) {
+            if let Err(err) = recheck_target(p, true, preview.expected_sha256.as_deref())
+                .and_then(|()| replace_dir_with(&staging_path, &actual))
+            {
                 let _ = fs::remove_dir_all(&staging_path);
                 return Err(err);
             }
             return Ok(backup);
         }
         let backup = backup_file(backups, p)?;
+        // Re-check after the backup: the rename below must not replace a file
+        // another writer changed since the preview.
+        recheck_target(p, false, preview.expected_sha256.as_deref())?;
         atomic(p, preview.proposed_content.as_bytes())?;
         Ok(backup)
     }
@@ -1941,6 +1926,7 @@ pub fn apply_sync_with_state(
                         l.item_id != id
                             || l.target_path != target.entry.path
                             || l.ssh_env_id != target.ssh_env_id
+                            || l.source_id != LOCAL_SOURCE_ID
                     });
                     state.push(Link {
                         item_id: id.into(),
@@ -1948,11 +1934,16 @@ pub fn apply_sync_with_state(
                         agent: target.entry.agent,
                         scope: target.scope,
                         project_id: target.project_id.clone(),
+                        source_id: LOCAL_SOURCE_ID.to_owned(),
                         ssh_env_id: target.ssh_env_id.clone(),
                         strategy,
                         source_path: meta.source_path.clone(),
                         skill: meta.category == ConfigCategory::Skills,
                         last_synced_sha256: digest,
+                        source_sha256: source_hash(
+                            &meta.source_path,
+                            meta.category == ConfigCategory::Skills,
+                        ),
                         synced_at: chrono::Utc::now().to_rfc3339(),
                     });
                     write_json(&state_dir.join("sync-state.json"), &state)
@@ -2011,15 +2002,32 @@ pub fn unlink_with_state_scoped(
     path: &Path,
     ssh_env_id: Option<&str>,
 ) -> Result<(), CoreError> {
+    unlink_with_state_from(LOCAL_SOURCE_ID, source_dir, state_dir, id, path, ssh_env_id)
+}
+
+/// Removes the link of item `id` from library source `source_id` to `path`
+/// on the target `ssh_env_id` (`None` = local target).
+pub fn unlink_with_state_from(
+    source_id: &str,
+    source_dir: &Path,
+    state_dir: &Path,
+    id: &str,
+    path: &Path,
+    ssh_env_id: Option<&str>,
+) -> Result<(), CoreError> {
     let _locks = acquire_library_locks(None, state_dir)?;
     let mut state = links(state_dir)?;
     let target = path.to_string_lossy();
-    // Link identity is (item_id, target_path, ssh_env_id): an SSH link with
-    // the same path must never satisfy a local unlink and vice versa.
+    // Link identity is (source_id, item_id, target_path, ssh_env_id): a link
+    // from another library source or an SSH link with the same path must
+    // never satisfy this unlink.
     let entry = state
         .iter()
         .find(|l| {
-            l.item_id == id && l.target_path == target && l.ssh_env_id.as_deref() == ssh_env_id
+            l.source_id == source_id
+                && l.item_id == id
+                && l.target_path == target
+                && l.ssh_env_id.as_deref() == ssh_env_id
         })
         .cloned();
     // Legacy (unscoped) unlink with no local link but SSH link(s) for the same
@@ -2027,9 +2035,12 @@ pub fn unlink_with_state_scoped(
     // the caller must specify `ssh_env_id`.
     if entry.is_none()
         && ssh_env_id.is_none()
-        && state
-            .iter()
-            .any(|l| l.item_id == id && l.target_path == target && l.ssh_env_id.is_some())
+        && state.iter().any(|l| {
+            l.source_id == source_id
+                && l.item_id == id
+                && l.target_path == target
+                && l.ssh_env_id.is_some()
+        })
     {
         return Err(io(
             "ambiguous unlink: target is linked over SSH; specify sshEnvId",
@@ -2066,10 +2077,7 @@ pub fn unlink_with_state_scoped(
         }
         return Err(not_found(&target));
     };
-    if entry.ssh_env_id.is_none()
-        && entry.strategy == SyncStrategy::Symlink
-        && is_managed_target_with_state(source_dir, state_dir, path)?
-    {
+    if entry.ssh_env_id.is_none() && is_managed_target_with_state(source_dir, state_dir, path)? {
         let actual = if entry.skill {
             path.parent().ok_or_else(|| io("missing skill target"))?
         } else {
@@ -2077,8 +2085,12 @@ pub fn unlink_with_state_scoped(
         };
         fs::remove_file(actual)?;
     }
-    state
-        .retain(|l| l.item_id != id || l.target_path != target || l.ssh_env_id != entry.ssh_env_id);
+    state.retain(|l| {
+        l.item_id != id
+            || l.target_path != target
+            || l.ssh_env_id != entry.ssh_env_id
+            || l.source_id != entry.source_id
+    });
     write_json(&state_dir.join("sync-state.json"), &state)
 }
 pub fn unlink(dir: &Path, id: &str, path: &Path) -> Result<(), CoreError> {
@@ -2682,7 +2694,9 @@ fn import_single_item_inner(
         if status == LibraryImportItemStatus::Overwritten {
             backup_file(&state_dir.join("backups"), Path::new(&meta.source_path))?;
         }
-        atomic(Path::new(&meta.source_path), content.as_bytes())?;
+        let disk =
+            disk_content::disk_content(selection.category, Path::new(&meta.source_path), content)?;
+        atomic(Path::new(&meta.source_path), disk.as_bytes())?;
     }
     index.retain(|m| m.id != meta.id);
     index.push(meta.clone());
@@ -2742,534 +2756,6 @@ pub fn import_single_item(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod import_tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    fn base_selection(
-        category: ConfigCategory,
-        name: &str,
-        conflict_action: ImportConflictAction,
-        confirm_literal_secrets: Option<bool>,
-    ) -> LibraryImportSelection {
-        LibraryImportSelection {
-            candidate_id: format!("cand-{name}"),
-            category,
-            agent: None,
-            name: name.into(),
-            source_kind: ImportSourceKind::Global,
-            source_path: "/tmp/source".into(),
-            project_id: None,
-            ssh_env_id: None,
-            mcp_server_name: None,
-            conflict_action,
-            confirm_literal_secrets,
-            source_sha256: None,
-        }
-    }
-
-    #[test]
-    fn builds_one_candidate_per_mcp_server_from_json_and_codex_toml_without_duplicates() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-        let sources = vec![
-            ImportSourceEntry {
-                agent: AgentKind::ClaudeCode,
-                category: ConfigCategory::Mcps,
-                format: ConfigFormat::Json,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.claude.json".into(),
-                label: ".claude.json".into(),
-                content: r#"{"mcpServers":{"zeta":{"command":"npx"},"alpha":{"command":"uvx","env":{"API_KEY":"sk-live-secret"}}}}"#.into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            },
-            ImportSourceEntry {
-                agent: AgentKind::Codex,
-                category: ConfigCategory::Settings,
-                format: ConfigFormat::Toml,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.codex/config.toml".into(),
-                label: "config.toml".into(),
-                content: "model = \"gpt-5\"\n[mcp_servers.docs]\ncommand = \"npx\"\n[mcp_servers.git]\ncommand = \"uvx\"\n".into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            },
-            // Duplicate Codex MCP source entry for the same file (as CodexAdapter emits both)
-            ImportSourceEntry {
-                agent: AgentKind::Codex,
-                category: ConfigCategory::Mcps,
-                format: ConfigFormat::Toml,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.codex/config.toml".into(),
-                label: "config.toml".into(),
-                content: "model = \"gpt-5\"\n[mcp_servers.docs]\ncommand = \"npx\"\n[mcp_servers.git]\ncommand = \"uvx\"\n".into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            },
-        ];
-
-        let candidates = build_import_candidates(&lib, &sources).unwrap();
-        let mcps: Vec<&LibraryImportCandidate> = candidates
-            .iter()
-            .filter(|c| c.category == ConfigCategory::Mcps)
-            .collect();
-        assert_eq!(mcps.len(), 4);
-        assert_eq!(mcps[0].name, "alpha");
-        assert!(mcps[0].has_literal_secrets);
-        assert_eq!(mcps[0].mcp_server_name.as_deref(), Some("alpha"));
-        assert!(mcps[0].preview_content.contains("\"mcpServers\""));
-        assert!(mcps[0].preview_content.contains("\"alpha\""));
-        assert!(!mcps[0].preview_content.contains("\"zeta\""));
-        assert_eq!(mcps[1].name, "zeta");
-        assert!(!mcps[1].has_literal_secrets);
-        assert_eq!(mcps[2].name, "docs");
-        assert_eq!(mcps[3].name, "git");
-
-        let settings: Vec<&LibraryImportCandidate> = candidates
-            .iter()
-            .filter(|c| c.category == ConfigCategory::Settings)
-            .collect();
-        assert_eq!(settings.len(), 1);
-        assert_eq!(settings[0].name, "config");
-        assert!(settings[0].preview_content.contains("\"model\": \"gpt-5\""));
-    }
-
-    #[test]
-    fn promote_extracts_single_mcp_server_or_all_and_errors_when_missing() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-        let mcp_file = tmp.path().join("mcp.json");
-        fs::write(
-            &mcp_file,
-            r#"{"mcpServers":{"one":{"command":"npx"},"two":{"command":"uvx"}}}"#,
-        )
-        .unwrap();
-
-        let entry = ConfigFileEntry {
-            agent: AgentKind::ClaudeCode,
-            category: ConfigCategory::Mcps,
-            label: "mcp.json".into(),
-            path: mcp_file.display().to_string(),
-            format: ConfigFormat::Json,
-            exists: true,
-        };
-
-        let single = promote(&lib, entry.clone(), "one", None, Some("one")).unwrap();
-        let single_content = read_item(&lib, &single.id).unwrap().content;
-        assert!(single_content.contains("\"one\""));
-        assert!(!single_content.contains("\"two\""));
-
-        let missing = promote(&lib, entry.clone(), "missing", None, Some("does-not-exist"));
-        assert!(matches!(missing, Err(CoreError::NotFound { .. })));
-
-        let all = promote(&lib, entry, "all-servers", None, None).unwrap();
-        let all_content = read_item(&lib, &all.id).unwrap().content;
-        assert!(all_content.contains("\"one\""));
-        assert!(all_content.contains("\"two\""));
-    }
-
-    #[test]
-    fn import_handles_skip_overwrite_rename_and_never_touches_sync_state() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-
-        let first = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Rules,
-                "global-rule",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            "v1",
-            None,
-            None,
-        );
-        assert_eq!(first.status, LibraryImportItemStatus::Imported);
-        assert!(!lib.join("sync-state.json").exists());
-
-        // Candidate discovery now flags conflictStatus as Existing
-        let candidates = build_import_candidates(
-            &lib,
-            &[ImportSourceEntry {
-                agent: AgentKind::ClaudeCode,
-                category: ConfigCategory::Rules,
-                format: ConfigFormat::Markdown,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.claude/global-rule.md".into(),
-                label: "global-rule.md".into(),
-                content: "v2".into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            }],
-        )
-        .unwrap();
-        assert_eq!(
-            candidates[0].conflict_status,
-            ImportConflictStatus::Existing
-        );
-
-        // Skip leaves v1 untouched
-        let skipped = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Rules,
-                "global-rule",
-                ImportConflictAction::Skip,
-                None,
-            ),
-            "v2",
-            None,
-            None,
-        );
-        assert_eq!(skipped.status, LibraryImportItemStatus::Skipped);
-        assert_eq!(read_item(&lib, "rules--global-rule").unwrap().content, "v1");
-
-        // Rename with existing name fails
-        let rename_conflict = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Rules,
-                "global-rule",
-                ImportConflictAction::Rename,
-                None,
-            ),
-            "v2",
-            None,
-            None,
-        );
-        assert_eq!(rename_conflict.status, LibraryImportItemStatus::Failed);
-
-        // Rename with new name creates new item
-        let renamed = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Rules,
-                "global-rule-copy",
-                ImportConflictAction::Rename,
-                None,
-            ),
-            "v2",
-            None,
-            None,
-        );
-        assert_eq!(renamed.status, LibraryImportItemStatus::Imported);
-        assert_eq!(
-            read_item(&lib, "rules--global-rule-copy").unwrap().content,
-            "v2"
-        );
-        assert_eq!(read_item(&lib, "rules--global-rule").unwrap().content, "v1");
-
-        // Overwrite replaces existing content
-        let overwritten = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Rules,
-                "global-rule",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            "v3",
-            None,
-            None,
-        );
-        assert_eq!(overwritten.status, LibraryImportItemStatus::Overwritten);
-        assert_eq!(read_item(&lib, "rules--global-rule").unwrap().content, "v3");
-        assert!(!lib.join("sync-state.json").exists());
-    }
-
-    #[test]
-    fn import_blocks_unconfirmed_secrets_and_allows_when_confirmed() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-        let secret_mcp = r#"{"mcpServers":{"s":{"env":{"API_TOKEN":"literal-secret"}}}}"#;
-
-        let blocked = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Mcps,
-                "s",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            secret_mcp,
-            None,
-            None,
-        );
-        assert_eq!(blocked.status, LibraryImportItemStatus::Failed);
-        assert!(matches!(
-            blocked.error,
-            Some(CoreError::SecretConfirmationRequired)
-        ));
-        assert!(list_items(&lib).unwrap().is_empty());
-
-        let allowed = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Mcps,
-                "s",
-                ImportConflictAction::Overwrite,
-                Some(true),
-            ),
-            secret_mcp,
-            None,
-            None,
-        );
-        assert_eq!(allowed.status, LibraryImportItemStatus::Imported);
-        assert!(allowed.item.unwrap().has_literal_secrets);
-    }
-
-    #[test]
-    fn import_skill_copies_aux_files_from_local_and_bytes_and_rejects_traversal_and_symlinks() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-
-        // 1) Local skill directory with aux files
-        let local_skill = tmp.path().join("local-skill");
-        fs::create_dir_all(local_skill.join("scripts")).unwrap();
-        fs::write(local_skill.join("SKILL.md"), "# Local Skill").unwrap();
-        fs::write(local_skill.join("scripts/run.sh"), "echo ok").unwrap();
-
-        let local_res = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Skills,
-                "local-skill",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            "# Local Skill",
-            None,
-            Some(&local_skill),
-        );
-        assert_eq!(local_res.status, LibraryImportItemStatus::Imported);
-        assert_eq!(
-            fs::read_to_string(lib.join("skills/local-skill/scripts/run.sh")).unwrap(),
-            "echo ok"
-        );
-
-        // 2) Remote skill bytes with aux files
-        let aux = vec![ImportSkillFile {
-            relative_path: "references/guide.md".into(),
-            bytes: b"# Guide".to_vec(),
-        }];
-        let remote_res = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Skills,
-                "remote-skill",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            "# Remote Skill",
-            Some(&aux),
-            None,
-        );
-        assert_eq!(remote_res.status, LibraryImportItemStatus::Imported);
-        assert_eq!(
-            fs::read_to_string(lib.join("skills/remote-skill/references/guide.md")).unwrap(),
-            "# Guide"
-        );
-
-        // 3) Reject path traversal in aux bytes
-        let bad_aux = vec![ImportSkillFile {
-            relative_path: "../escape.txt".into(),
-            bytes: b"nope".to_vec(),
-        }];
-        let bad_res = import_single_item(
-            &lib,
-            &base_selection(
-                ConfigCategory::Skills,
-                "bad-skill",
-                ImportConflictAction::Overwrite,
-                None,
-            ),
-            "# Bad",
-            Some(&bad_aux),
-            None,
-        );
-        assert_eq!(bad_res.status, LibraryImportItemStatus::Failed);
-        assert!(matches!(
-            bad_res.error,
-            Some(CoreError::PathNotAllowed { .. })
-        ));
-        assert!(!lib.join("skills/bad-skill").exists());
-
-        // 4) Reject symlink in local skill dir
-        #[cfg(unix)]
-        {
-            let sym_skill = tmp.path().join("sym-skill");
-            fs::create_dir_all(&sym_skill).unwrap();
-            fs::write(sym_skill.join("SKILL.md"), "# Sym").unwrap();
-            std::os::unix::fs::symlink("/etc/hosts", sym_skill.join("link.txt")).unwrap();
-            let sym_res = import_single_item(
-                &lib,
-                &base_selection(
-                    ConfigCategory::Skills,
-                    "sym-skill",
-                    ImportConflictAction::Overwrite,
-                    None,
-                ),
-                "# Sym",
-                None,
-                Some(&sym_skill),
-            );
-            assert_eq!(sym_res.status, LibraryImportItemStatus::Failed);
-            assert!(!lib.join("skills/sym-skill").exists());
-        }
-    }
-
-    #[test]
-    fn import_preserves_agent_on_settings_candidates_and_items() {
-        let tmp = tempdir().unwrap();
-        let lib = tmp.path().join("library");
-        let state = tmp.path().join("state");
-        let sources = vec![
-            ImportSourceEntry {
-                agent: AgentKind::ClaudeCode,
-                category: ConfigCategory::Settings,
-                format: ConfigFormat::Json,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.claude/settings.json".into(),
-                label: "settings.json".into(),
-                content: r#"{"theme":"dark"}"#.into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            },
-            ImportSourceEntry {
-                agent: AgentKind::Codex,
-                category: ConfigCategory::Settings,
-                format: ConfigFormat::Toml,
-                source_kind: ImportSourceKind::Global,
-                source_label: "Global".into(),
-                project_id: None,
-                ssh_env_id: None,
-                source_path: "/home/u/.codex/config.toml".into(),
-                label: "config.toml".into(),
-                content: "model = \"gpt-5\"\n".into(),
-                has_aux_secrets: false,
-                source_fingerprint: None,
-            },
-        ];
-
-        let candidates = build_import_candidates_with_state(&lib, &state, &sources).unwrap();
-        assert_eq!(candidates.len(), 2);
-        assert_eq!(
-            candidates[0].target_item_id,
-            "settings--claude-code--settings"
-        );
-        assert_eq!(candidates[1].target_item_id, "settings--codex--config");
-
-        let mut sel = base_selection(
-            ConfigCategory::Settings,
-            "settings",
-            ImportConflictAction::Rename,
-            None,
-        );
-        sel.agent = Some(AgentKind::ClaudeCode);
-        let imported =
-            import_single_item_with_state(&lib, &state, &sel, r#"{"theme":"dark"}"#, None, None);
-        assert_eq!(imported.status, LibraryImportItemStatus::Imported);
-        let item = imported.item.unwrap();
-        assert_eq!(item.id, "settings--claude-code--settings");
-        assert_eq!(item.agent, Some(AgentKind::ClaudeCode));
-        assert!(lib.join("settings/claude-code/settings.json").is_file());
-
-        let after = build_import_candidates_with_state(&lib, &state, &sources).unwrap();
-        assert_eq!(after[0].conflict_status, ImportConflictStatus::Existing);
-        assert_eq!(after[1].conflict_status, ImportConflictStatus::New);
-    }
-}
-
+mod import_tests;
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod quarantine_and_lock_tests {
-    use super::*;
-    use std::sync::mpsc;
-    use std::time::Duration;
-    use tempfile::tempdir;
-
-    #[test]
-    fn quarantine_preserves_file_rewritten_since_the_failed_parse() {
-        let tmp = tempdir().unwrap();
-        let state = tmp.path().join("state");
-        fs::create_dir_all(&state).unwrap();
-        // Another instance replaced the corrupt bytes with a valid state
-        // between the failed parse and the quarantine rename.
-        let valid = b"[]".to_vec();
-        fs::write(state.join("sync-state.json"), &valid).unwrap();
-        let result = quarantine_corrupt_sync_state(&state, "corrupt", b"{not valid json").unwrap();
-        assert!(result.is_none(), "changed bytes must not be quarantined");
-        assert_eq!(fs::read(state.join("sync-state.json")).unwrap(), valid);
-        let names: Vec<String> = fs::read_dir(&state)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert!(
-            !names.iter().any(|name| name.contains("quarantine")),
-            "no quarantine file may be created for the preserved state: {names:?}"
-        );
-        // And the preserved contents are what links() returns.
-        assert!(links(&state).unwrap().is_empty());
-    }
-
-    #[test]
-    fn quarantine_moves_file_still_holding_the_failed_bytes() {
-        let tmp = tempdir().unwrap();
-        let state = tmp.path().join("state");
-        fs::create_dir_all(&state).unwrap();
-        let corrupt = b"{not valid json".to_vec();
-        fs::write(state.join("sync-state.json"), &corrupt).unwrap();
-        let quarantined = quarantine_corrupt_sync_state(&state, "corrupt", &corrupt).unwrap();
-        let quarantined = quarantined.expect("unchanged corrupt bytes are quarantined");
-        assert_eq!(fs::read(&quarantined).unwrap(), corrupt);
-        assert!(!state.join("sync-state.json").exists());
-    }
-
-    #[test]
-    fn two_library_state_lock_handles_contend_until_the_holder_releases() {
-        // Two independent handles on the same on-disk lock file model two
-        // processes: while the first holds sync-state.json.lock, the
-        // second must block; once released, it acquires. (The lock is an
-        // O_EXCL file protocol, so handle contention is the interprocess
-        // contention surface.)
-        let tmp = tempdir().unwrap();
-        let state = tmp.path().join("state");
-        fs::create_dir_all(&state).unwrap();
-        let holder = acquire_library_locks(None, &state).unwrap();
-        assert!(state.join("sync-state.json.lock").exists());
-        let contender_state = state.clone();
-        let (tx, rx) = mpsc::channel::<bool>();
-        let contender = std::thread::spawn(move || {
-            let acquired = acquire_library_locks(None, &contender_state).is_ok();
-            let _ = tx.send(acquired);
-        });
-        assert!(
-            rx.recv_timeout(Duration::from_millis(300)).is_err(),
-            "second handle must wait while the first holder owns the lock"
-        );
-        drop(holder);
-        assert!(
-            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
-            "second handle must acquire after the holder releases"
-        );
-        contender.join().unwrap();
-    }
-}
+mod quarantine_tests;

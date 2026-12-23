@@ -62,6 +62,7 @@ export function LinkedTargets({
 								</div>
 								<ButtonGroup>
 									{(target.status === "drifted" ||
+										target.status === "outdated" ||
 										target.status === "broken-symlink") && (
 										<Button
 											variant="outline"

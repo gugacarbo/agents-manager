@@ -997,6 +997,7 @@
 		"previewmismatch": "A prévia não correspondeu aos destinos selecionados. Tente novamente.",
 		"targetstatusinsync": "Em sincronia",
 		"targetstatusdrifted": "Divergente",
+		"targetstatusoutdated": "Desatualizado",
 		"targetstatusnotlinked": "Não vinculado",
 		"targetstatusbrokensymlink": "Link simbólico quebrado",
 		"targetstatusnotverified": "Não verificado",

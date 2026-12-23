@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used)]
 use agents_manager_core::{
     domain::{
-        AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope, LibrarySourceConfig,
-        LibrarySourceKind, ResolvedSyncTarget, SaveLibraryItemRequest, SyncStrategy,
-        SyncTargetStatus,
+        AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, ConfigScope, LibraryItem,
+        LibrarySourceConfig, LibrarySourceKind, ResolvedSyncTarget, SaveLibraryItemRequest,
+        SyncStrategy, SyncTargetStatus,
     },
     error::CoreError,
     library::{self, ExternalLibraryItem, ImportSkillFile},
@@ -21,6 +21,7 @@ fn literal_secrets_require_confirmation() {
         name: "server".into(),
         content: r#"{"mcpServers":{"x":{"env":{"TOKEN":"literal"}}}}"#.into(),
         confirm_literal_secrets: Some(false),
+        expected_sha256: None,
     };
     assert!(library::save_item(tmp.path(), &req).is_err());
     assert!(library::list_items(tmp.path()).unwrap().is_empty());
@@ -40,6 +41,7 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
             name: "rule".into(),
             content: "hello".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -87,6 +89,7 @@ fn rule_symlink_opt_in_and_skill_symlink_sync_and_broken_status() {
             name: "my-skill".into(),
             content: "# Skill".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -170,9 +173,129 @@ fn create(
             name: "example".into(),
             content: content.into(),
             confirm_literal_secrets: Some(true),
+            expected_sha256: None,
         },
     )
     .unwrap()
+}
+
+fn save_named(dir: &std::path::Path, item_id: Option<String>, name: &str) -> LibraryItem {
+    library::save_item(
+        dir,
+        &SaveLibraryItemRequest {
+            item_id,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: name.into(),
+            content: "body".into(),
+            confirm_literal_secrets: Some(true),
+            expected_sha256: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn corrupt_index_is_quarantined_and_library_still_lists() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    fs::write(dir.join("index.json"), b"{not json").unwrap();
+
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(!dir.join("index.json").exists());
+    let quarantined = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("index.json.quarantine-")
+        });
+    assert!(quarantined);
+}
+
+#[test]
+fn import_stage_leftovers_are_not_listed_as_items() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    let leftover = dir.join("skills").join(".import-stage-abc123");
+    fs::create_dir_all(&leftover).unwrap();
+    fs::write(leftover.join("SKILL.md"), "partial").unwrap();
+
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed
+            .iter()
+            .all(|item| !item.source_path.contains(".import-stage-"))
+    );
+}
+
+#[test]
+fn backup_manifest_maps_backup_files_back_to_their_origin() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    let item = save_named(&dir, None, "Foo");
+    library::delete_item(&dir, &item.id).unwrap();
+
+    let backups = dir.join("backups");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(backups.join("manifest.json")).unwrap()).unwrap();
+    let entries = manifest.as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["originalPath"], item.source_path.as_str());
+    let file = entries[0]["file"].as_str().unwrap();
+    assert!(backups.join(file).is_file());
+    assert!(entries[0]["createdAt"].as_str().is_some());
+}
+
+#[test]
+fn name_freed_by_rename_can_be_reused() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    let first = save_named(&dir, None, "Foo");
+    save_named(&dir, Some(first.id.clone()), "Bar");
+
+    // "Foo" is free again: creating it must not collide with the renamed item's id/file.
+    let reused = save_named(&dir, None, "Foo");
+    assert_ne!(reused.id, first.id);
+    assert_ne!(reused.source_path, first.source_path);
+    let listed = library::list_items(&dir).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(
+        listed
+            .iter()
+            .any(|item| item.name == "Bar" && item.id == first.id)
+    );
+    assert!(
+        listed
+            .iter()
+            .any(|item| item.name == "Foo" && item.id == reused.id)
+    );
+}
+
+#[test]
+fn duplicate_name_is_still_rejected() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("library");
+    save_named(&dir, None, "Foo");
+    let result = library::save_item(
+        &dir,
+        &SaveLibraryItemRequest {
+            item_id: None,
+            category: ConfigCategory::Rules,
+            agent: None,
+            name: "foo".into(),
+            content: "body".into(),
+            confirm_literal_secrets: Some(true),
+            expected_sha256: None,
+        },
+    );
+    assert!(result.is_err());
 }
 
 #[test]
@@ -600,6 +723,7 @@ fn source_dir_and_state_dir_stay_isolated() {
             name: "team-rule".into(),
             content: "# Always test".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -655,6 +779,7 @@ fn discovers_external_git_files_and_normalizes_toml_settings_without_duplicates(
             name: "Shared Rule".into(),
             content: "v1".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -782,6 +907,7 @@ fn per_agent_settings_are_stored_and_listed_separately() {
             name: "default".into(),
             content: r#"{"theme":"dark"}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -795,6 +921,7 @@ fn per_agent_settings_are_stored_and_listed_separately() {
             name: "default".into(),
             content: r#"{"model":"gpt-5"}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -883,7 +1010,8 @@ fn ssh_sync_helpers_preview_record_and_assemble_without_local_stat() {
     assert!(!remote_skill_unchanged.changed);
 
     // 2) Record remote link with a path that does NOT exist locally -> status is Unknown (unverified)
-    library::record_remote_sync_link(
+    library::record_remote_sync_link_from(
+        "env-lib",
         &source_dir,
         &state_dir,
         &skill_item.id,
@@ -952,6 +1080,7 @@ fn empty_and_whitespace_json_targets_merge_cleanly_and_invalid_json_reports_path
             name: "playwright".into(),
             content: r#"{"mcpServers":{"playwright":{"command":"npx"}}}"#.into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1111,6 +1240,7 @@ fn index_source_path_outside_library_is_repaired_and_phantom_is_flagged_missing(
             name: "evil".into(),
             content: "inside-content".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1148,6 +1278,7 @@ fn index_source_path_outside_library_is_repaired_and_phantom_is_flagged_missing(
             name: "evil".into(),
             content: "inside-again".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1202,6 +1333,7 @@ fn save_rejects_source_path_escaping_via_symlinked_parent() {
             name: "evil".into(),
             content: "inside-content".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1252,6 +1384,7 @@ fn links_are_scoped_to_their_source() {
     let source_dir = tmp.path().join("source");
     let state_dir = tmp.path().join("state");
     let item = create(&source_dir, ConfigCategory::Rules, "content");
+    // A link from the local library to an SSH target belongs to the local source.
     library::record_remote_sync_link(
         &source_dir,
         &state_dir,
@@ -1263,10 +1396,10 @@ fn links_are_scoped_to_their_source() {
     )
     .unwrap();
 
-    // Local listing must not claim the SSH link.
     let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
     assert_eq!(local.len(), 1);
-    assert!(local[0].targets.is_empty());
+    assert_eq!(local[0].targets.len(), 1);
+    assert_eq!(local[0].targets[0].ssh_env_id.as_deref(), Some("env-1"));
 
     let external = [ExternalLibraryItem {
         id: item.id.clone(),
@@ -1276,12 +1409,106 @@ fn links_are_scoped_to_their_source() {
         source_path: "/remote/lib/rules/example.md".into(),
         has_literal_secrets: false,
     }];
-    let scoped = library::list_items_from_external_scoped(&external, &state_dir, "env-1").unwrap();
-    assert_eq!(scoped[0].targets.len(), 1);
-    assert_eq!(scoped[0].targets[0].status, SyncTargetStatus::Unknown);
-    let other_env =
-        library::list_items_from_external_scoped(&external, &state_dir, "env-2").unwrap();
-    assert!(other_env[0].targets.is_empty());
+    let other_source =
+        library::list_items_from_external_scoped(&external, &state_dir, "env-1").unwrap();
+    assert!(other_source[0].targets.is_empty());
+}
+
+#[test]
+fn ssh_library_lists_and_unlinks_only_its_own_links() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    let shared_path = "/remote/CLAUDE.md";
+    library::record_remote_sync_link_from(
+        "env-lib",
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-target",
+        AgentKind::ClaudeCode,
+        shared_path,
+        "deadbeef",
+    )
+    .unwrap();
+
+    let external = [ExternalLibraryItem {
+        id: item.id.clone(),
+        category: ConfigCategory::Rules,
+        agent: None,
+        name: "content".into(),
+        source_path: "/remote/lib/rules/example.md".into(),
+        has_literal_secrets: false,
+    }];
+    let owner = library::list_items_from_external_scoped(&external, &state_dir, "env-lib").unwrap();
+    assert_eq!(owner[0].targets.len(), 1);
+    let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert!(local[0].targets.is_empty());
+
+    // The local source cannot remove the SSH library's link.
+    assert!(
+        library::unlink_with_state_from(
+            "local",
+            &source_dir,
+            &state_dir,
+            &item.id,
+            std::path::Path::new(shared_path),
+            Some("env-target"),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    library::unlink_with_state_from(
+        "env-lib",
+        &source_dir,
+        &state_dir,
+        &item.id,
+        std::path::Path::new(shared_path),
+        Some("env-target"),
+    )
+    .unwrap();
+    assert!(
+        library::list_state_targets(&state_dir, &item.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn state_without_source_id_defaults_to_the_local_library() {
+    let tmp = tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let state_dir = tmp.path().join("state");
+    let item = create(&source_dir, ConfigCategory::Rules, "content");
+    library::record_remote_sync_link(
+        &source_dir,
+        &state_dir,
+        &item.id,
+        "env-1",
+        AgentKind::ClaudeCode,
+        "/remote/CLAUDE.md",
+        "deadbeef",
+    )
+    .unwrap();
+
+    // Rewrite the file as an older build wrote it: no `sourceId` key.
+    let path = state_dir.join("sync-state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for link in state.as_array_mut().unwrap() {
+        link.as_object_mut().unwrap().remove("sourceId");
+    }
+    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    let local = library::list_items_with_state(&source_dir, &state_dir).unwrap();
+    assert_eq!(local[0].targets.len(), 1);
+    assert_eq!(local[0].targets[0].ssh_env_id.as_deref(), Some("env-1"));
 }
 
 #[test]
@@ -1576,6 +1803,7 @@ fn legacy_unlink_with_only_ssh_link_is_explicit_error_and_retains_link() {
             name: "scoped".into(),
             content: "body".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1656,6 +1884,7 @@ fn symlinked_root_skill_md_syncs_end_to_end_and_preview_carries_project_id() {
             name: "linked-sync".into(),
             content: "# Original".into(),
             confirm_literal_secrets: Some(true),
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1814,6 +2043,7 @@ fn corrupt_sync_state_is_quarantined_and_listing_starts_empty() {
             name: "survivor".into(),
             content: "body".into(),
             confirm_literal_secrets: None,
+            expected_sha256: None,
         },
     )
     .unwrap();
@@ -1931,6 +2161,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: name.into(),
         content: "body".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     let alpha = library::save_item(&lib, &mk("alpha")).unwrap();
     let beta = library::save_item(&lib, &mk("beta")).unwrap();
@@ -1942,6 +2173,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: "Alpha".into(),
         content: "body2".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     assert!(library::save_item(&lib, &dup).is_err());
     // Renaming to its own name (any case) still works.
@@ -1952,6 +2184,7 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
         name: "ALPHA".into(),
         content: "body3".into(),
         confirm_literal_secrets: None,
+        expected_sha256: None,
     };
     library::save_item(&lib, &own).unwrap();
 }

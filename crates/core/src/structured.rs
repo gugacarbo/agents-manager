@@ -5,6 +5,7 @@ use crate::{
         SaveConfigRequest, SaveConfigResult, StructuredPreviewResult, StructuredSaveRequest,
     },
     error::CoreError,
+    server_entry,
 };
 use serde_json::{Map, Value};
 use std::{collections::HashSet, path::Path};
@@ -103,7 +104,7 @@ fn detect_indent(content: &str) -> String {
     }
     "  ".to_owned()
 }
-fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
+pub(crate) fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
     let indent = detect_indent(content);
     let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
     let mut out = Vec::new();
@@ -116,30 +117,6 @@ fn serialize_json(content: &str, doc: &Value) -> Result<String, CoreError> {
     })?;
     text.push('\n');
     Ok(text)
-}
-fn server_patch(server: &McpServerConfig) -> Value {
-    let mut map = Map::new();
-    if let Some(command) = &server.command {
-        map.insert("command".into(), Value::String(command.clone()));
-    }
-    if let Some(args) = &server.args {
-        map.insert("args".into(), serde_json::json!(args));
-    }
-    if let Some(url) = &server.url {
-        map.insert("url".into(), Value::String(url.clone()));
-    }
-    map.insert("enabled".into(), Value::Bool(server.enabled));
-    map.insert(
-        "env".into(),
-        Value::Object(
-            server
-                .env
-                .iter()
-                .map(|e| (e.key.clone(), Value::String(e.value.clone())))
-                .collect(),
-        ),
-    );
-    Value::Object(map)
 }
 /// Claude Code skips `url` servers without a `type`, and `command` servers
 /// that still carry a remote one. A remote type already there is kept.
@@ -189,7 +166,8 @@ pub(crate) fn json_content(
         }
     }
     if let Some(servers) = &request.mcp_servers {
-        validate_servers(servers)?;
+        let servers = server_entry::adopt_server_urls(servers, doc.get("mcpServers"));
+        validate_servers(&servers)?;
         let root = doc
             .as_object_mut()
             .ok_or_else(|| invalid("JSON root must be an object"))?;
@@ -202,27 +180,26 @@ pub(crate) fn json_content(
         // (covers removal and rename, which is delete-old + add-new).
         let retain: HashSet<&str> = servers.iter().map(|s| s.name.as_str()).collect();
         server_map.retain(|name, _| retain.contains(name.as_str()));
-        for server in servers {
+        for server in &servers {
             let existing = server_map
                 .entry(server.name.clone())
                 .or_insert_with(|| Value::Object(Map::new()));
             if !existing.is_object() {
                 return Err(invalid("server must be an object"));
             }
-            if let Some(object) = existing.as_object_mut() {
-                match server.transport {
-                    McpTransport::Http => {
-                        object.remove("command");
-                        object.remove("args");
-                    }
-                    McpTransport::Stdio => {
-                        object.remove("url");
-                    }
-                }
+            let Some(object) = existing.as_object_mut() else {
+                continue;
+            };
+            if server_entry::is_unchanged(object, server, agent, false) {
+                continue;
             }
-            merge_json(existing, &server_patch(server));
-            // env is a complete edited list, allowing users to remove a variable.
-            existing["env"] = server_patch(server)["env"].clone();
+            let patch = server_entry::patch(server, object, false);
+            for key in server_entry::stale_keys(server, false) {
+                object.remove(key);
+            }
+            // Each patched key is replaced whole: `env` is a complete edited
+            // list, allowing users to remove a variable.
+            object.extend(patch);
             match agent {
                 Some(AgentKind::Antigravity) => use_disabled_flag(existing, server.enabled),
                 // Claude Code ignores the flag: on/off lives in
@@ -279,7 +256,10 @@ fn json_item(value: &Value) -> Result<Item, CoreError> {
         )),
     }
 }
-fn merge_toml_like(table: &mut dyn TableLike, patch: &Map<String, Value>) -> Result<(), CoreError> {
+pub(crate) fn merge_toml_like(
+    table: &mut dyn TableLike,
+    patch: &Map<String, Value>,
+) -> Result<(), CoreError> {
     for (key, v) in patch {
         // `null` is written via `json_item`, which rejects it for TOML with
         // a clear error; deletion is explicit via `settings_remove`.
@@ -335,6 +315,8 @@ pub(crate) fn toml_content(
     }
     if let Some(servers) = &request.mcp_servers {
         validate_servers(servers)?;
+        let original: toml::Value = toml::from_str(content).map_err(|e| invalid(e.to_string()))?;
+        let original = serde_json::to_value(original)?;
         let root = doc.as_table_mut();
         if !root.contains_key("mcp_servers") {
             root.insert("mcp_servers", Item::Table(Table::new()));
@@ -354,6 +336,13 @@ pub(crate) fn toml_content(
             tables.remove(&name);
         }
         for server in servers {
+            let existing = original
+                .get("mcp_servers")
+                .and_then(|all| all.get(&server.name))
+                .and_then(Value::as_object);
+            if existing.is_some_and(|e| server_entry::is_unchanged(e, server, None, true)) {
+                continue;
+            }
             if !tables.contains_key(&server.name) {
                 tables.insert(&server.name, Item::Table(Table::new()));
             }
@@ -361,25 +350,16 @@ pub(crate) fn toml_content(
                 .get_mut(&server.name)
                 .and_then(Item::as_table_like_mut)
                 .ok_or_else(|| invalid("server must be a table"))?;
-            match server.transport {
-                McpTransport::Http => {
-                    table.remove("command");
-                    table.remove("args");
-                }
-                McpTransport::Stdio => {
-                    table.remove("url");
-                }
+            let empty = Map::new();
+            let patch = server_entry::patch(server, existing.unwrap_or(&empty), true);
+            for key in server_entry::stale_keys(server, true) {
+                table.remove(key);
             }
-            let patch = server_patch(server);
-            let object = patch
-                .as_object()
-                .ok_or_else(|| invalid("server must be an object"))?;
-            merge_toml_like(table, object)?;
-            let retained = patch["env"]
-                .as_object()
-                .ok_or_else(|| invalid("env must be an object"))?;
+            merge_toml_like(table, &patch)?;
             // env may be an inline table; reach it via TableLike as well.
-            if let Some(env) = table.get_mut("env").and_then(Item::as_table_like_mut) {
+            if let Some(retained) = patch.get("env").and_then(Value::as_object)
+                && let Some(env) = table.get_mut("env").and_then(Item::as_table_like_mut)
+            {
                 let stale_env: Vec<String> = env
                     .iter()
                     .map(|(key, _)| key.to_owned())
