@@ -3,7 +3,14 @@
 //! The guard never leaves these methods, so a caller cannot re-enter the lock
 //! or write back a registry copy loaded before slow work.
 
-use std::sync::{Mutex, MutexGuard};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::Path,
+    sync::{Mutex, MutexGuard},
+};
+
+use serde::de::DeserializeOwned;
 
 pub(crate) struct AccountStore<'a, T> {
     pub lock: &'a Mutex<()>,
@@ -34,5 +41,76 @@ impl<T> AccountStore<'_, T> {
         let result = change(&mut registry)?;
         (self.save)(&registry)?;
         Ok(result)
+    }
+}
+
+/// Reads a provider registry file. A missing file is an empty registry. A file
+/// that does not parse is moved aside as `accounts.corrupt-<timestamp>.json`
+/// so the next save cannot overwrite it, and an empty registry is returned.
+/// The move is reported on stderr. `unreadable` is the error for I/O failures.
+pub(crate) fn read_registry_file<T: DeserializeOwned + Default>(
+    path: &Path,
+    unreadable: &str,
+) -> Result<T, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(T::default()),
+        Err(_) => return Err(unreadable.to_owned()),
+    };
+    if let Ok(registry) = serde_json::from_slice(&bytes) {
+        return Ok(registry);
+    }
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
+    let quarantined = path.with_file_name(format!("accounts.corrupt-{stamp}.json"));
+    fs::rename(path, &quarantined).map_err(|_| unreadable.to_owned())?;
+    eprintln!(
+        "moved an unreadable account registry to {}",
+        quarantined.display()
+    );
+    Ok(T::default())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::read_registry_file;
+
+    #[derive(Debug, Default, serde::Deserialize, PartialEq)]
+    struct Sample {
+        accounts: Vec<String>,
+    }
+
+    #[test]
+    fn corrupt_registry_is_moved_aside_and_an_empty_one_is_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("accounts.json");
+        std::fs::write(&path, b"{ not json").unwrap();
+
+        let registry: Sample = read_registry_file(&path, "unreadable").unwrap();
+
+        assert_eq!(registry, Sample::default());
+        assert!(!path.exists());
+        let moved: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("accounts.corrupt-") && name.ends_with(".json"))
+            .collect();
+        assert_eq!(
+            moved.len(),
+            1,
+            "expected one quarantined file, got {moved:?}"
+        );
+    }
+
+    #[test]
+    fn missing_and_valid_registries_are_read_without_quarantine() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("accounts.json");
+        let missing: Sample = read_registry_file(&path, "unreadable").unwrap();
+        assert_eq!(missing, Sample::default());
+        std::fs::write(&path, br#"{"accounts":["a"]}"#).unwrap();
+        let valid: Sample = read_registry_file(&path, "unreadable").unwrap();
+        assert_eq!(valid.accounts, vec!["a".to_owned()]);
+        assert!(path.exists());
     }
 }

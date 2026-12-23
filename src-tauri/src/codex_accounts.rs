@@ -362,23 +362,17 @@ fn load_registry(root: &Path) -> Result<Registry, String> {
     {
         return Err("Codex account data could not be read.".to_owned());
     }
-    match fs::read(path) {
-        Ok(bytes) => {
-            let mut registry: Registry = serde_json::from_slice(&bytes)
-                .map_err(|_| "Codex account data could not be read.".to_owned())?;
-            for account in &mut registry.accounts {
-                if account.profile_id.is_empty() {
-                    account.profile_id.clone_from(&account.id);
-                }
-                if !safe_account_id(&account.id) || !safe_account_id(&account.profile_id) {
-                    return Err("Codex account data could not be read.".to_owned());
-                }
-            }
-            Ok(registry)
+    let mut registry: Registry =
+        crate::account_store::read_registry_file(&path, "Codex account data could not be read.")?;
+    for account in &mut registry.accounts {
+        if account.profile_id.is_empty() {
+            account.profile_id.clone_from(&account.id);
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
-        Err(_) => Err("Codex account data could not be read.".to_owned()),
+        if !safe_account_id(&account.id) || !safe_account_id(&account.profile_id) {
+            return Err("Codex account data could not be read.".to_owned());
+        }
     }
+    Ok(registry)
 }
 
 fn save_registry(root: &Path, registry: &Registry) -> Result<(), String> {

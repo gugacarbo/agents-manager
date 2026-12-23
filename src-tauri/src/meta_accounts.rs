@@ -624,13 +624,10 @@ fn set_private_permissions(path: &Path, directory: bool) -> Result<(), String> {
 fn read_registry_at(store: &Path) -> Result<Registry, String> {
     fs::create_dir_all(store).map_err(|_| "Could not open the Meta account store.".to_owned())?;
     set_private_permissions(store, true)?;
-    let path = store.join(REGISTRY_FILE);
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|_| "The Meta account store is unreadable.".to_owned()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
-        Err(_) => Err("Could not open the Meta account store.".to_owned()),
-    }
+    crate::account_store::read_registry_file(
+        &store.join(REGISTRY_FILE),
+        "Could not open the Meta account store.",
+    )
 }
 
 fn write_registry_at(store: &Path, registry: &Registry) -> Result<(), String> {
