@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-03
 builds-on: [ADR-0015]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src-tauri/src/codex_accounts.rs, src-tauri/src/codex_accounts/quota.rs, src-tauri/src/codex_accounts/refresh.rs, src-tauri/src/commands/codex_accounts.rs, src/features/codex-accounts/CodexAccountsSection.tsx, src/features/codex-accounts/use-codex-accounts.ts]
 ---
 
 # Cadastrar e monitorar cotas de contas do Codex

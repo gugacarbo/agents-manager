@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-11-26
 builds-on: [ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src-tauri/src/commands/configs.rs, crates/core/src/config.rs, crates/core/src/structured.rs, crates/adapters/src/claude_code.rs, crates/adapters/src/codex.rs, crates/adapters/src/antigravity.rs, src/features/configs/AgentConfigsPage.tsx, src/features/configs/StructuredEditor.tsx]
 design-ref: docs/UI-PLAN.md
 ---
 

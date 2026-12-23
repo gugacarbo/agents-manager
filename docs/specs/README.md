@@ -26,3 +26,6 @@
 | [SPEC-0020](0020-internacionalizar-a-interface-react-com-ingles-e-portugues-brasileiro.md) | Internacionalizar a interface React com inglês e português brasileiro | accepted |
 | [SPEC-0021](0021-monitor-de-sistema-configuravel-no-footer-da-sidebar.md) | Monitor de sistema configurável no footer da sidebar | accepted |
 | [SPEC-0022](0022-historico-em-sqlite-e-visualizacao-em-graficos-do-system-monitor.md) | Histórico em SQLite e visualização em gráficos do System Monitor | accepted |
+| [SPEC-0023](0023-gerenciar-mcps-globais-e-por-projeto.md) | Gerenciar MCPs globais e por projeto | draft |
+| [SPEC-0024](0024-catalogo-de-modelos-de-ia.md) | Catálogo de modelos de IA | draft |
+| [SPEC-0025](0025-contas-openrouter.md) | Contas OpenRouter | draft |

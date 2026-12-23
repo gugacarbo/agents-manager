@@ -41,7 +41,8 @@ a hosted service.
 - Local state lives under XDG directories: project registry, preferences, backups, the shared
   library, its sync state, account snapshots, and local system-monitor history.
 - The app talks to local files, OpenSSH for configured remote environments, local SQLite for
-  telemetry history, provider APIs for quota and login flows, and GitHub Releases for app updates.
+  telemetry history, provider APIs for quota and login flows, the Artificial Analysis API for the
+  model catalogue (with a key the user supplies), and GitHub Releases for app updates.
 - The interface supports English and Brazilian Portuguese, following the system language by default.
 - The app packages for Linux and macOS and supports in-app updates.
 
@@ -56,6 +57,10 @@ a hosted service.
   Structured modes. JSON and TOML writes preserve unknown keys, TOML comments, and ordering where
   the backend allows it. Saves use atomic writes, a hash check for external conflicts, and rotated
   backups. Secret-like values are masked by default and can be revealed deliberately.
+- **MCP management:** a dedicated **MCPs** screen (`/mcps`, `src/features/mcps`) lists servers from
+  the global and project native files of all three agents and the shared library. Each server can be
+  enabled or disabled per agent (Codex and Antigravity by flag; Claude Code through its deny list),
+  saved with a preview, and removed from one agent without deleting its library copy. See SPEC-0023.
 - **Shared library and synchronization:** promotes or imports configuration items into a local
   library, previews destination diffs, and synchronizes items to agents and scopes. MCPs and
   Settings merge structurally (JSON and TOML); Skills and Rules copy by default and support explicit
@@ -67,6 +72,13 @@ a hosted service.
 - **Accounts and quotas:** manages isolated accounts and quota windows for Claude Desktop and Codex,
   plus coding-plan providers (Platon, Meta, and OpenRouter). Claude Desktop includes profile/session
   switching and chat import; provider credentials are stored outside the rendered configuration.
+  Quota windows appear in the accounts screens, the sidebar, and the tray, with a preference for
+  showing used or remaining quota. OpenRouter accounts are added by OAuth or by pasting a key, and
+  removing one is local only. Meta subscription windows are read from an endpoint without a public
+  contract; see the proposed ADR-0022.
+- **AI models catalogue:** `/ai-models` lists, filters, charts, and compares models from the
+  Artificial Analysis catalogue, using a key the user saves in Settings and a local cache
+  (SPEC-0024).
 - **System monitor:** shows host CPU, RAM, swap, GPU, network, storage, and power metrics in the
   sidebar and a configurable history view backed by local SQLite sampling.
 - **Desktop integration and preferences:** system tray (including quota widgets and a tray menu),
@@ -75,16 +87,6 @@ a hosted service.
 - **Internationalization and accessibility checks:** English and Brazilian Portuguese catalogs,
   semantic design tokens with light/dark themes, keyboard and role-based tests, and Playwright axe
   checks for WCAG A/AA on the main routes.
-
-### Confirmed direction
-
-- **Dedicated MCPs screen** (implemented in `src/features/mcps`, route `/mcps`): a top-level
-  **MCPs** section in the main navigation, for all three supported agents and both Global and
-  project scopes. It will gather MCP servers from the native files, grouped by agent/file, and use a
-  cleaner panel with dynamic forms for the fields the app already knows how to edit: server name,
-  transport (`stdio` or `http`), command and arguments or URL, environment variables, and enabled
-  state. The form fields follow the chosen transport. Only MCPs are in scope for this screen; the
-  other configuration categories stay in the existing agent configuration pages for now.
 
 ### Constraints
 
@@ -102,6 +104,8 @@ a hosted service.
 - A formal accessibility conformance target (for example, a required WCAG level) has not been
   confirmed; automated axe checks are evidence, not a formal compliance claim.
 - Additional languages beyond English and Brazilian Portuguese are undecided.
+- Meta subscription quota reads depend on an endpoint without a public contract; the terms-of-use
+  review that ADR-0022 requires is still open.
 - A broader distribution or community strategy beyond the current repository and release setup is
   undecided.
 
@@ -121,7 +125,8 @@ brand campaign, or additional product identity has been confirmed.
   sources.
 - `docs/specs/`: accepted specifications for native configuration inspection/editing, project scope,
   structured MCP/Settings editors, library synchronization, SSH environments, account/quota flows,
-  import flows, app settings, i18n, and system-monitor history.
+  import flows, app settings, i18n, and system-monitor history; plus draft specifications for MCP
+  management (SPEC-0023), the AI models catalogue (SPEC-0024), and OpenRouter accounts (SPEC-0025).
 - `crates/adapters/`, `crates/core/`, `crates/remote/`, `src-tauri/src/commands/`, and
   `src/lib/ipc/`: the implementation and typed IPC boundary for the behaviors listed above.
 - `src/features/`: agent inventory, configuration editors, library sync, projects, SSH environments,

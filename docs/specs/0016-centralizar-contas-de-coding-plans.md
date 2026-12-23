@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-03
 builds-on: [ADR-0013, ADR-0015]
-implemented-by: []
+# prettier-ignore
+implemented-by: [src/features/coding-plans/CodingPlansPage.tsx, src/features/coding-plans/use-coding-plans-page.ts, src/lib/hooks/provider-account-queries.ts, src/features/coding-plans/index.ts]
 ---
 
 # Centralizar contas de coding plans
