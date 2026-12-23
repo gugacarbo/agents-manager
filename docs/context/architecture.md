@@ -41,7 +41,8 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   estado em runtime (`watcher.rs`, `sync_preview.rs`, `remote_state.rs`, `preferences_state.rs`),
   bandeja do sistema (`tray.rs`, `sni_tray.rs`, persistência de posição em `tray-position.json` e
   extensão opcional GNOME Shell 50 em `extras/gnome-extension/`), resolução XDG via `directories` e
-  capabilities restritas em `src-tauri/capabilities/default.json`.
+  capabilities restritas em `src-tauri/capabilities/main.json` e
+  `src-tauri/capabilities/tray-menu.json`.
 
 ## Fronteira IPC Tauri v2 e `tauri-specta`
 
