@@ -15,16 +15,22 @@ use serde_json::{Value, json};
 use specta::Type;
 
 use crate::account_store::{AccountStore, StoreLocks};
+use crate::secret_store::{Keyring, SecretIo};
 
 const API_ORIGIN: &str = "https://inference.platoncloud.com";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_ENVIRONMENT_NAME: &str = "PLATON_LLM_KEY";
 const SECRET_APPLICATION: &str = "agents-manager-platon";
+const KEY_LABEL: &str = "Platon API key";
 static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 
 fn session_cache() -> &'static Mutex<HashMap<String, SessionAccount>> {
     static CACHE: OnceLock<Mutex<HashMap<String, SessionAccount>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn keyring() -> Keyring {
+    Keyring(SECRET_APPLICATION)
 }
 
 fn validate_environment_name(name: &str) -> Result<(), String> {
@@ -95,7 +101,7 @@ fn credential_for(account: &StoredAccount) -> Result<String, String> {
                     )
                 })
         }
-        PlatonCredentialSource::SecretService => lookup_secret(&account.id),
+        PlatonCredentialSource::SecretService => keyring().lookup(&account.id),
     }
 }
 
@@ -221,7 +227,7 @@ pub(crate) fn add_account(
     };
     let mut secret_stored = false;
     if account.credential_source == PlatonCredentialSource::SecretService {
-        store_secret(&id, &credential)?;
+        keyring().store(&id, KEY_LABEL, &credential)?;
         secret_stored = true;
     }
     let write_result = registry_store()?.update(|registry| {
@@ -230,7 +236,7 @@ pub(crate) fn add_account(
     });
     if let Err(error) = write_result {
         if secret_stored {
-            discard_secret(&id);
+            let _ = keyring().remove(&id);
         }
         return Err(error);
     }
@@ -367,8 +373,8 @@ pub(crate) fn test_account_rate_limits(
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     let account = get_account(&registry_store()?.read()?, account_id)?;
     let secret = if account.credential_source == PlatonCredentialSource::SecretService {
-        let secret = lookup_secret_optional(account_id)?;
-        remove_secret(account_id)?;
+        let secret = keyring().lookup_optional(account_id)?;
+        keyring().remove(account_id)?;
         secret
     } else {
         None
@@ -380,7 +386,7 @@ pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
     });
     if let Err(error) = write_result {
         if let Some(secret) = secret
-            && store_secret(account_id, &secret).is_err()
+            && keyring().store(account_id, KEY_LABEL, &secret).is_err()
         {
             return Err("Could not save the account removal, and its key could not be restored. Remove this account and add the key again.".to_owned());
         }

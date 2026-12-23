@@ -13,6 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod io;
+pub(crate) use io::{Keyring, SecretIo};
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use agents_manager_core::host_command::HostCommandExt;
 
@@ -43,13 +46,6 @@ pub(crate) fn lookup_optional(
         let _ = (application, account_id);
         Err("System keyring is unavailable on this operating system.".to_owned())
     }
-}
-
-/// Looks up a secret for `(application, account_id)`, failing when it is missing.
-pub(crate) fn lookup(application: &str, account_id: &str) -> Result<String, String> {
-    lookup_optional(application, account_id)?.ok_or_else(|| {
-        "System keyring does not contain this key. Add the account again.".to_owned()
-    })
 }
 
 /// Stores or replaces a secret for `(application, account_id)` with human-readable `label`.

@@ -43,7 +43,8 @@ pub(super) fn add_with(
                 saved.environment_name == environment_name
             }
             (MetaCredentialSource::SecretService, MetaCredentialSource::SecretService) => env
-                .lookup_secret(&saved.id)
+                .secrets
+                .lookup(&saved.id)
                 .is_ok_and(|secret| secret.trim() == credential.trim()),
             _ => false,
         }

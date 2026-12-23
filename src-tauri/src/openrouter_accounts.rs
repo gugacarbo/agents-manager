@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use specta::Type;
 
 use crate::account_store::{AccountStore, StoreLocks};
+use crate::secret_store::{Keyring, SecretIo};
 use uuid::Uuid;
 
 const API_ORIGIN: &str = "https://openrouter.ai";
@@ -35,6 +36,7 @@ const CALLBACK_PATH: &str = "/callback";
 const CONNECT_DEADLINE: Duration = Duration::from_secs(600);
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const SECRET_APPLICATION: &str = "agents-manager-openrouter";
+const KEY_LABEL: &str = "OpenRouter API key";
 static REGISTRY_LOCKS: StoreLocks = StoreLocks::new();
 
 fn now_rfc3339() -> String {
@@ -135,7 +137,7 @@ fn register_key(
     if let Some(generation) = connect_generation {
         connect_gate().check(generation)?;
     }
-    secrets.store(&id, credential)?;
+    secrets.store(&id, KEY_LABEL, credential)?;
     if let Some(generation) = connect_generation
         && let Err(error) = connect_gate().check(generation)
     {
@@ -181,7 +183,7 @@ pub(crate) fn add_account(name: Option<String>, key: &str) -> Result<OpenRouterA
         OpenRouterCredentialSource::ApiKey,
         snapshot,
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         None,
     )
 }
@@ -237,7 +239,7 @@ fn run_connect(name: Option<String>, generation: u64) -> Result<OpenRouterAccoun
         OpenRouterCredentialSource::OAuth,
         snapshot,
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         Some(generation),
     )
 }
@@ -275,7 +277,7 @@ pub(crate) fn refresh_account_forced(account_id: &str) -> Result<OpenRouterAccou
 fn refresh_with_forced(account_id: &str, force: bool) -> Result<OpenRouterAccount, String> {
     refresh_with_inner(
         &private_store()?,
-        &SecretServiceStore,
+        &Keyring(SECRET_APPLICATION),
         &HttpOpenRouterApi::new()?,
         account_id,
         force,
@@ -389,7 +391,7 @@ fn fetch_account(
 }
 
 pub(crate) fn remove_account(account_id: &str) -> Result<(), String> {
-    remove_with(&private_store()?, &SecretServiceStore, account_id)
+    remove_with(&private_store()?, &Keyring(SECRET_APPLICATION), account_id)
 }
 
 fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result<(), String> {
@@ -409,7 +411,7 @@ fn remove_with(store: &Path, secrets: &dyn SecretIo, account_id: &str) -> Result
     });
     if let Err(error) = write_result {
         if let Some(secret) = secret
-            && secrets.store(account_id, &secret).is_err()
+            && secrets.store(account_id, KEY_LABEL, &secret).is_err()
         {
             return Err("Could not save the account removal, and its key could not be restored. Remove this account and add the key again.".to_owned());
         }
@@ -431,7 +433,7 @@ use api::{HttpOpenRouterApi, OpenRouterApi};
 pub(crate) use oauth::cancel_connection;
 use oauth::*;
 pub(crate) use storage::private_store;
-use storage::{SecretIo, SecretServiceStore, store_at};
+use storage::store_at;
 use types::{KeySnapshot, Registry, SessionAccount, StoredAccount};
 pub use types::{OpenRouterAccount, OpenRouterCredentialSource, OpenRouterUsage};
 mod parse;

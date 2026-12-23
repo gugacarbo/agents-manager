@@ -4,33 +4,12 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::account_store::AccountStore;
-
-pub(super) trait MetaSecrets: Send + Sync {
-    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String>;
-    fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), String>;
-    fn remove(&self, key: &str) -> Result<(), String>;
-}
-
-struct KeyringSecrets;
-
-impl MetaSecrets for KeyringSecrets {
-    fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
-        crate::secret_store::lookup_optional(SECRET_APPLICATION, key)
-    }
-
-    fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), String> {
-        crate::secret_store::store(SECRET_APPLICATION, key, label, secret)
-    }
-
-    fn remove(&self, key: &str) -> Result<(), String> {
-        crate::secret_store::remove(SECRET_APPLICATION, key)
-    }
-}
+use crate::secret_store::{Keyring, SecretIo};
 
 pub(super) struct MetaEnv<'a> {
     pub dir: PathBuf,
     pub api: &'a dyn MetaApi,
-    pub secrets: &'a dyn MetaSecrets,
+    pub secrets: &'a dyn SecretIo,
 }
 
 impl<'a> MetaEnv<'a> {
@@ -38,7 +17,7 @@ impl<'a> MetaEnv<'a> {
         Ok(Self {
             dir: private_store()?,
             api,
-            secrets: &KeyringSecrets,
+            secrets: &Keyring(SECRET_APPLICATION),
         })
     }
 
@@ -76,12 +55,6 @@ impl<'a> MetaEnv<'a> {
             .ok_or_else(|| "Meta account was not found.".to_owned())
     }
 
-    pub(super) fn lookup_secret(&self, key: &str) -> Result<String, String> {
-        self.secrets.lookup_optional(key)?.ok_or_else(|| {
-            "System keyring does not contain this key. Add the account again.".to_owned()
-        })
-    }
-
     pub(super) fn credential_for(&self, account: &StoredAccount) -> Result<String, String> {
         match account.credential_source {
             MetaCredentialSource::Environment => {
@@ -97,7 +70,7 @@ impl<'a> MetaEnv<'a> {
                 })
             }
             MetaCredentialSource::SecretService | MetaCredentialSource::OAuth => {
-                self.lookup_secret(&account.id)
+                self.secrets.lookup(&account.id)
             }
         }
     }

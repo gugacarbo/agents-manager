@@ -47,7 +47,7 @@ impl OpenRouterApi for MockApi {
 struct MemorySecrets(Mutex<std::collections::HashMap<String, String>>);
 
 impl SecretIo for MemorySecrets {
-    fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
+    fn store(&self, account_id: &str, _: &str, secret: &str) -> Result<(), String> {
         self.0
             .lock()
             .map_err(|_| "lock poisoned".to_owned())?

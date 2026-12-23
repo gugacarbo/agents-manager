@@ -4,9 +4,10 @@ use std::path::Path;
 use std::sync::{Mutex, mpsc};
 
 use super::super::add::add_with;
-use super::super::env::{MetaEnv, MetaSecrets};
+use super::super::env::MetaEnv;
 use super::super::refresh::refresh_with;
 use super::super::*;
+use crate::secret_store::SecretIo;
 
 type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
@@ -61,7 +62,7 @@ struct MemorySecrets(
     Mutex<bool>,
 );
 
-impl MetaSecrets for MemorySecrets {
+impl SecretIo for MemorySecrets {
     fn lookup_optional(&self, key: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
     }
@@ -314,7 +315,7 @@ fn environment_account_is_removable_without_a_keyring() {
 #[derive(Default)]
 struct LockProbe(Mutex<Vec<bool>>);
 
-impl MetaSecrets for LockProbe {
+impl SecretIo for LockProbe {
     fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
@@ -412,7 +413,7 @@ fn renewed_tokens_the_keyring_refused_are_saved_by_the_next_refresh() {
 /// Blocks inside `store`, like a keyring waiting for the user to unlock it.
 struct GatedSecrets(Mutex<Option<Gate>>);
 
-impl MetaSecrets for GatedSecrets {
+impl SecretIo for GatedSecrets {
     fn lookup_optional(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }

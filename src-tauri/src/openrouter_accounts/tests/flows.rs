@@ -186,8 +186,8 @@ struct CancelOnStoreSecrets {
 }
 
 impl SecretIo for CancelOnStoreSecrets {
-    fn store(&self, account_id: &str, secret: &str) -> Result<(), String> {
-        self.inner.store(account_id, secret)?;
+    fn store(&self, account_id: &str, label: &str, secret: &str) -> Result<(), String> {
+        self.inner.store(account_id, label, secret)?;
         connect_gate().cancel();
         Ok(())
     }
