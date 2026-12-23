@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-11-26
 builds-on: [ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005]
-implemented-by: []
+# prettier-ignore
+implemented-by: [crates/core/src/projects.rs, crates/core/src/structured.rs, crates/core/src/backups.rs, src-tauri/src/commands/projects.rs, src-tauri/src/commands/configs.rs, src/features/configs, src/components/widgets/PreviousVersions.tsx]
 design-ref: docs/UI-PLAN.md
 ---
 
