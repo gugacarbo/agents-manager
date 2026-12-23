@@ -434,6 +434,13 @@ pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes a rename durable. Best effort: not every filesystem allows it.
+fn sync_dir(dir: &Path) {
+    if let Ok(handle) = fs::File::open(dir) {
+        let _ = handle.sync_all();
+    }
+}
+
 /// Atomically writes `data` to `path` with `0o600` file permissions and `0o700` parent dirs.
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let parent = path
@@ -450,6 +457,7 @@ pub fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     tmp.flush()?;
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 
@@ -483,6 +491,7 @@ pub fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
         let _ = tmp.as_file().set_modified(mtime);
     }
     tmp.persist(dst).map_err(|err| err.error)?;
+    sync_dir(parent);
     Ok(())
 }
 

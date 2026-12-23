@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 mod closed;
 mod discovery;
+mod journal;
 mod rollback;
 
 use rollback::{MutationSnapshot, prune_quarantine_buckets};
@@ -530,8 +531,18 @@ impl ClaudeDesktopSwitcher {
         let now = self.now();
         self.notice_sign_in(active.as_deref(), now);
 
+        if self.has_pending_journal()
+            && !self.desktop_running()
+            && let Some(_lock) = self.try_operation_lock()?
+        {
+            // Operations retry and report a failed recovery.
+            let _ = self.recover_interrupted();
+        }
+        let active = self.read_active_account()?;
+
         let mut state = self.load_state()?;
         if let Some(ref uuid) = active
+            && !self.has_pending_journal()
             && !state.accounts.iter().any(|a| a.uuid == *uuid)
             && let Some(_lock) = self.try_operation_lock()?
         {
@@ -676,6 +687,9 @@ impl ClaudeDesktopSwitcher {
             Some(snapshot) => snapshot.restore(),
             None => Ok(()),
         };
+        if restored.is_ok() {
+            let _ = self.clear_journal();
+        }
         // Relaunch even when the restore failed so Desktop is not stranded.
         let _ = self.restart_desktop(launch, fallback_exe);
         if restored.is_err() || side_restored.is_err() {
@@ -687,6 +701,7 @@ impl ClaudeDesktopSwitcher {
     /// Saves the currently signed-in account snapshot, clears Desktop sign-in, and relaunches Desktop.
     pub fn add_account(&self) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         let mut state = self.load_state()?;
 
         if let Some(uuid) = self.read_active_account()? {
@@ -716,6 +731,7 @@ impl ClaudeDesktopSwitcher {
                 save_profile(&self.desktop, &self.profile_dir(uuid))
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
             }
+            self.begin_journal(&bk, None)?;
             clear_sign_in(&self.desktop).map_err(|_| SwitcherError::StorageUnavailable)?;
             Ok(())
         })();
@@ -727,6 +743,8 @@ impl ClaudeDesktopSwitcher {
             };
         }
 
+        // Should this fail, the next operation undoes the change: still consistent.
+        let _ = self.clear_journal();
         // The mutation is already effective; a relaunch failure leaves
         // Desktop closed but must not be reported as a failed switch.
         let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
@@ -738,6 +756,7 @@ impl ClaudeDesktopSwitcher {
     /// Switches Claude Desktop to `account_id`, backing up and rolling back on error.
     pub fn switch_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         if !is_valid_account_id(account_id) {
             return Err(SwitcherError::AccountNotFound);
         }
@@ -790,6 +809,7 @@ impl ClaudeDesktopSwitcher {
                     save_profile(&self.desktop, &self.profile_dir(prev))
                         .map_err(|_| SwitcherError::StorageUnavailable)?;
                 }
+                self.begin_journal(&bk, Some(account_id))?;
                 restore_profile(&self.desktop, &self.profile_dir(account_id))
                     .map_err(|_| SwitcherError::StorageUnavailable)?;
                 self.sync_target_chats(&target)?;
@@ -810,6 +830,7 @@ impl ClaudeDesktopSwitcher {
             };
         }
 
+        let _ = self.clear_journal();
         state.last_switch_at = Some(format_rfc3339(self.now()));
         let persist_result = self.save_state(&state);
 
@@ -929,6 +950,7 @@ impl ClaudeDesktopSwitcher {
 
         let mut discovered_uuid: Option<String> = None;
         if let Some(ref uuid) = active
+            && !self.has_pending_journal()
             && self.auto_discover_active(&mut state, uuid)?.changed
         {
             discovered_uuid = Some(uuid.clone());
@@ -977,6 +999,7 @@ impl ClaudeDesktopSwitcher {
     /// Syncs sessions, spaces, and optional SSH chats into the currently signed-in account.
     pub fn import_chats(&self) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         let mut state = self.load_state()?;
 
         self.settle_sign_in();
@@ -1064,6 +1087,7 @@ impl ClaudeDesktopSwitcher {
     /// Rejects removing the currently active account.
     pub fn remove_account(&self, account_id: &str) -> Result<SwitcherStateView, SwitcherError> {
         let _lock = self.acquire_operation_lock()?;
+        self.settle_interrupted()?;
         if !is_valid_account_id(account_id) {
             return Err(SwitcherError::AccountNotFound);
         }
