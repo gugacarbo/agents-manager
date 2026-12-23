@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-01
 builds-on: [ADR-0001, ADR-0004, ADR-0005, ADR-0006]
 superseded-by: null

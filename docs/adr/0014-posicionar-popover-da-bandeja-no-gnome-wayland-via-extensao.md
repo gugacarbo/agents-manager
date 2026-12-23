@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-02
 builds-on: [ADR-0001, ADR-0005]
 superseded-by: null
@@ -69,6 +69,10 @@ diretório de dados XDG (`ADR-0005`).
   reabre na última posição salva por `ContextMenu`, `SecondaryActivate` ou arrasto.
 - **Negativas:** Mudanças futuras em propriedades internas de `ubuntu-appindicators` (`_indicator`)
   exigem atualização da extensão em `extras/gnome-extension/`.
+- **Negativas:** Em sessões Wayland com XWayland, o app roda em X11, porque o Wayland não deixa um
+  cliente posicionar a própria janela. Quem define `GDK_BACKEND` ou não tem servidor X mantém o
+  backend nativo, e nesse caso o compositor decide onde o popover abre.
+- **Obrigatório:** Sem uma bandeja disponível, fechar a janela encerra o app em vez de escondê-lo.
 - **Obrigatório:** Manter o fallback `dbusmenu` `"opened"` e a persistência de `tray-position.json`
   funcionais independentemente da presença da extensão; desconectar todos os sinais e fontes GLib em
   `disable()`.

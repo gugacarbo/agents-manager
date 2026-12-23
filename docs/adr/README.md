@@ -15,9 +15,9 @@
 | [ADR-0009](0009-consultar-a-cota-da-conta-ativa-do-claude-desktop.md) | Consultar cotas de contas do Claude Desktop por perfil isolado | superseded |
 | [ADR-0010](0010-sincronizar-configuracoes-do-claude-desktop-por-projecao-explicita.md) | Sincronizar configurações do Claude Desktop por projeção explícita | deprecated |
 | [ADR-0011](0011-importar-sessoes-do-claude-code-entre-perfis-do-desktop.md) | Importar sessões do Claude Code entre perfis do Desktop | superseded |
-| [ADR-0012](0012-separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados.md) | Separar infraestrutura SSH e contas Claude em crates dedicados | proposed |
-| [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md) | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | proposed |
-| [ADR-0014](0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md) | Posicionar popover da bandeja no GNOME Wayland via extensão | proposed |
+| [ADR-0012](0012-separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados.md) | Separar infraestrutura SSH e contas Claude em crates dedicados | accepted |
+| [ADR-0013](0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md) | Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop | accepted |
+| [ADR-0014](0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md) | Posicionar popover da bandeja no GNOME Wayland via extensão | accepted |
 | [ADR-0015](0015-integrar-contas-do-codex-pelo-app-server-com-perfis-isolados.md) | Integrar contas do Codex pelo App Server com perfis isolados | accepted |
 | [ADR-0016](0016-centralizar-estado-e-apresentacao-de-cotas.md) | Centralizar estado e apresentação de cotas | accepted |
 | [ADR-0017](0017-descobrir-aliases-openssh.md) | Descobrir aliases OpenSSH | accepted |

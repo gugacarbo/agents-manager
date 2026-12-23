@@ -147,7 +147,7 @@
     "path": "docs/adr/0012-separar-infraestrutura-ssh-e-contas-claude-em-crates-dedicados.md",
     "layer": "adr",
     "title": "Separar infraestrutura SSH e contas Claude em crates dedicados",
-    "status": "proposed",
+    "status": "accepted",
     "builds-on": [
       "ADR-0001",
       "ADR-0006",
@@ -162,7 +162,7 @@
     "path": "docs/adr/0013-adotar-modelo-de-snapshots-de-credenciais-no-diretorio-padrao-do-claude-desktop.md",
     "layer": "adr",
     "title": "Adotar modelo de snapshots de credenciais no diretório padrão do Claude Desktop",
-    "status": "proposed",
+    "status": "accepted",
     "builds-on": [
       "ADR-0001",
       "ADR-0004",
@@ -177,7 +177,7 @@
     "path": "docs/adr/0014-posicionar-popover-da-bandeja-no-gnome-wayland-via-extensao.md",
     "layer": "adr",
     "title": "Posicionar popover da bandeja no GNOME Wayland via extensão",
-    "status": "proposed",
+    "status": "accepted",
     "builds-on": [
       "ADR-0001",
       "ADR-0005"
