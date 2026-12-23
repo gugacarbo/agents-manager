@@ -30,72 +30,67 @@ export default defineConfig({
 				"src/components/ui/**",
 			],
 			thresholds: {
-				statements: 74,
-				branches: 68,
-				functions: 69,
-				lines: 75,
-				// Per-directory floors for critical paths (conservative vs.
-				// measured subset runs; not perFile). Raising these is a
-				// ratchet: only increase after a green full-suite run.
+				statements: 76,
+				branches: 69,
+				functions: 72,
+				lines: 78,
+				// Per-directory floors for critical paths (not perFile). Raising these is a
+				// ratchet: only increase after a green full-suite run. Floors are measured − 3 pts
+				// from the full-suite run of 2026-12-23 (global: 79.43/72.81/75.14/81.19).
 				"src/lib/ipc/**": {
-					statements: 28,
-					branches: 20,
-					functions: 12,
-					lines: 28,
+					statements: 60,
+					branches: 67,
+					functions: 39,
+					lines: 62,
 				},
 				"src/features/configs/**": {
-					statements: 65,
-					branches: 50,
-					functions: 60,
-					lines: 65,
-				},
-				"src/features/library/**": {
-					statements: 64,
-					branches: 60,
-					functions: 60,
-					lines: 64,
-				},
-				// Measured full-suite subset (2026-12-15, 488 tests green):
-				// agents 84.21/83.54/90.9/84.21, coding-plans
-				// 85.3/67.25/78.65/85.49, app-settings 66.76/66.01/59.48/68.73,
-				// system-monitor 85.29/77.9/75/87.23, claude-accounts
-				// 93.47/75.28/92.85/95.14, openrouter-accounts
-				// 88.88/77.17/90.19/92.74. Floors are measured − ~5pts.
-				"src/features/agents/**": {
-					statements: 79,
-					branches: 78,
-					functions: 85,
-					lines: 79,
-				},
-				"src/features/coding-plans/**": {
-					statements: 80,
-					branches: 62,
-					functions: 73,
+					statements: 77,
+					branches: 64,
+					functions: 77,
 					lines: 80,
 				},
+				"src/features/library/**": {
+					statements: 79,
+					branches: 76,
+					functions: 79,
+					lines: 79,
+				},
+				// Full-suite measurement (2026-12-23, 605 tests green): floors are measured − 3 pts.
+				"src/features/agents/**": {
+					statements: 81,
+					branches: 80,
+					functions: 87,
+					lines: 81,
+				},
+				"src/features/coding-plans/**": {
+					statements: 81,
+					branches: 65,
+					functions: 74,
+					lines: 81,
+				},
 				"src/features/app-settings/**": {
-					statements: 61,
-					branches: 61,
-					functions: 54,
-					lines: 63,
+					statements: 65,
+					branches: 63,
+					functions: 58,
+					lines: 67,
 				},
 				"src/features/system-monitor/**": {
-					statements: 80,
-					branches: 72,
-					functions: 70,
-					lines: 82,
+					statements: 87,
+					branches: 79,
+					functions: 81,
+					lines: 87,
 				},
 				"src/features/claude-accounts/**": {
-					statements: 88,
-					branches: 70,
+					statements: 89,
+					branches: 71,
 					functions: 87,
-					lines: 90,
+					lines: 91,
 				},
 				"src/features/openrouter-accounts/**": {
-					statements: 83,
-					branches: 72,
-					functions: 85,
-					lines: 87,
+					statements: 85,
+					branches: 74,
+					functions: 87,
+					lines: 89,
 				},
 			},
 		},
