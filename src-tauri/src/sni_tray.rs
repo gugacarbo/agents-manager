@@ -41,6 +41,9 @@ struct TrayData {
     icons: Vec<ArgbIcon>,
     tooltip: String,
     status: String,
+    /// Which of the two changed since the last announcement.
+    icons_changed: bool,
+    tooltip_changed: bool,
 }
 
 enum TrayMsg {
@@ -371,6 +374,8 @@ impl SniTrayHandle {
             icons: initial_icons,
             tooltip: initial_tooltip,
             status: "Active".to_owned(),
+            icons_changed: false,
+            tooltip_changed: false,
         }));
         let shared_data = Arc::clone(&data);
 
@@ -417,14 +422,27 @@ impl SniTrayHandle {
             while let Some(msg) = rx.recv().await {
                 match msg {
                     TrayMsg::Refresh => {
+                        let (icons, tooltip) = data
+                            .lock()
+                            .map(|mut data| {
+                                (
+                                    std::mem::take(&mut data.icons_changed),
+                                    std::mem::take(&mut data.tooltip_changed),
+                                )
+                            })
+                            .unwrap_or((true, true));
                         if let Ok(iface) = conn
                             .object_server()
                             .interface::<_, StatusNotifierItem>("/StatusNotifierItem")
                             .await
                         {
                             let emitter = iface.signal_emitter();
-                            let _ = StatusNotifierItem::new_icon(emitter).await;
-                            let _ = StatusNotifierItem::new_tool_tip(emitter).await;
+                            if icons {
+                                let _ = StatusNotifierItem::new_icon(emitter).await;
+                            }
+                            if tooltip {
+                                let _ = StatusNotifierItem::new_tool_tip(emitter).await;
+                            }
                         }
                     }
                     TrayMsg::DismissNativeAndToggle => {
@@ -498,16 +516,36 @@ impl SniTrayHandle {
         self.registered.load(Ordering::SeqCst)
     }
 
-    /// Publishes new icons and tooltip, announcing them only when they differ. The data is
-    /// stored here, so a full channel cannot leave the icon stale: a queued message reads it.
+    /// Publishes new icons and tooltip, announcing only what differs. The data is stored
+    /// here, so a full channel cannot leave the icon stale: a queued message reads it.
     pub fn update(&self, icons: Vec<ArgbIcon>, tooltip: String) {
         if let Ok(mut data) = self.data.lock() {
-            if data.icons == icons && data.tooltip == tooltip {
+            let icons_changed = data.icons != icons;
+            let tooltip_changed = data.tooltip != tooltip;
+            if !icons_changed && !tooltip_changed {
                 return;
             }
+            data.icons_changed |= icons_changed;
+            data.tooltip_changed |= tooltip_changed;
             data.icons = icons;
             data.tooltip = tooltip;
         }
+        self.announce();
+    }
+
+    /// Publishes a new tooltip and leaves the icon as it is.
+    pub fn set_tooltip(&self, tooltip: String) {
+        if let Ok(mut data) = self.data.lock() {
+            if data.tooltip == tooltip {
+                return;
+            }
+            data.tooltip_changed = true;
+            data.tooltip = tooltip;
+        }
+        self.announce();
+    }
+
+    fn announce(&self) {
         if self.tx.try_send(TrayMsg::Refresh).is_err() {
             eprintln!("tray icon refresh not queued: channel full or closed");
         }
@@ -535,43 +573,4 @@ impl SniTrayHandle {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn update_keeps_the_latest_icon_and_announces_only_changes() {
-        let (tx, mut rx) = tauri::async_runtime::channel::<TrayMsg>(1);
-        let handle = SniTrayHandle {
-            tx,
-            registered: Arc::default(),
-            data: Arc::new(Mutex::new(TrayData {
-                icons: Vec::new(),
-                tooltip: "a".to_owned(),
-                status: "Active".to_owned(),
-            })),
-        };
-
-        handle.update(Vec::new(), "a".to_owned());
-        assert!(rx.try_recv().is_err(), "unchanged data is not announced");
-
-        handle.update(Vec::new(), "b".to_owned());
-        handle.update(Vec::new(), "c".to_owned());
-        assert!(rx.try_recv().is_ok());
-        assert_eq!(
-            handle.data.lock().map(|d| d.tooltip.clone()).ok(),
-            Some("c".to_owned())
-        );
-    }
-
-    #[test]
-    fn rgba_to_argb_icon_converts_pixel_order() {
-        let rgba = vec![0x11, 0x22, 0x33, 0xff, 0xaa, 0xbb, 0xcc, 0x00];
-        let icon = rgba_to_argb_icon(rgba, 2);
-        assert_eq!(icon.width, 2);
-        assert_eq!(icon.height, 2);
-        assert_eq!(
-            icon.data,
-            vec![0xff, 0x11, 0x22, 0x33, 0x00, 0xaa, 0xbb, 0xcc]
-        );
-    }
-}
+mod tests;

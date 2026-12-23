@@ -348,6 +348,8 @@ fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
                 .push((rgba, tooltip.to_owned()));
         }
 
+        fn set_tooltip(&self, _tooltip: &str) {}
+
         fn is_closed(&self) -> bool {
             false
         }
@@ -369,9 +371,11 @@ fn native_tray_controller_renders_rgba_icon_and_tooltip_on_state_sync() {
         Some("acct-1"),
     );
     controller.sync_state(active_state);
+    controller.redraw();
 
     let offline_state = make_state(vec![], None);
     controller.sync_state(offline_state);
+    controller.redraw();
 
     let updates = sink.updates.lock().unwrap();
     assert_eq!(updates.len(), 2);

@@ -8,6 +8,8 @@ use tauri::image::Image;
 
 #[cfg(not(target_os = "linux"))]
 use super::TRAY_ID;
+use agents_manager_claude_accounts::quota_icon::QuotaThresholds;
+
 use crate::tray_icon::TrayUsageSnapshot;
 #[cfg(not(target_os = "linux"))]
 use crate::tray_icon::{
@@ -27,18 +29,8 @@ pub(super) struct PrimaryTrayTarget(pub(super) crate::sni_tray::SniTrayHandle);
 
 #[cfg(target_os = "linux")]
 impl PrimaryTrayTarget {
-    pub(super) fn update_snapshot(
-        &self,
-        snapshot: &TrayUsageSnapshot,
-        bottleneck: bool,
-        tooltip: String,
-        palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
-        thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
-    ) {
-        let icons = crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
-            snapshot, bottleneck, palette, thresholds,
-        ));
-        self.0.update(icons, tooltip);
+    pub(super) fn set_tooltip(&self, tooltip: String) {
+        self.0.set_tooltip(tooltip);
     }
 
     pub(super) fn update_frame(&self, frame: &TrayFrame, tooltip: &str) {
@@ -48,6 +40,18 @@ impl PrimaryTrayTarget {
     pub(super) fn is_closed(&self) -> bool {
         self.0.is_closed()
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn render_primary_frame(
+    snapshot: &TrayUsageSnapshot,
+    bottleneck: bool,
+    palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+    thresholds: QuotaThresholds,
+) -> TrayFrame {
+    crate::sni_tray::rgba_set_to_argb_icons(render_tray_icon_set_with_palette(
+        snapshot, bottleneck, palette, thresholds,
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -66,6 +70,7 @@ pub(super) type TrayFrame = Vec<u8>;
 #[cfg(all(unix, not(target_os = "linux")))]
 pub(super) trait NativeTraySink: Send + Sync {
     fn update_rgba(&self, rgba: Vec<u8>, tooltip: &str);
+    fn set_tooltip(&self, tooltip: &str);
     fn is_closed(&self) -> bool;
 }
 
@@ -90,6 +95,16 @@ impl<R: tauri::Runtime> NativeTraySink for TauriTraySink<R> {
         });
     }
 
+    fn set_tooltip(&self, tooltip: &str) {
+        let app = self.app.clone();
+        let tooltip = tooltip.to_owned();
+        let _ = self.app.run_on_main_thread(move || {
+            if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                let _ = tray.set_tooltip(Some(tooltip));
+            }
+        });
+    }
+
     fn is_closed(&self) -> bool {
         self.app.tray_by_id(TRAY_ID).is_none()
     }
@@ -101,16 +116,8 @@ pub(super) struct PrimaryTrayTarget(pub(super) Arc<dyn NativeTraySink>);
 
 #[cfg(all(unix, not(target_os = "linux")))]
 impl PrimaryTrayTarget {
-    pub(super) fn update_snapshot(
-        &self,
-        snapshot: &TrayUsageSnapshot,
-        bottleneck: bool,
-        tooltip: String,
-        palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
-        thresholds: agents_manager_claude_accounts::quota_icon::QuotaThresholds,
-    ) {
-        let rgba = render_tray_icon_rgba_with_palette(snapshot, bottleneck, palette, thresholds);
-        self.0.update_rgba(rgba, &tooltip);
+    pub(super) fn set_tooltip(&self, tooltip: String) {
+        self.0.set_tooltip(&tooltip);
     }
 
     pub(super) fn update_frame(&self, frame: &TrayFrame, tooltip: &str) {
@@ -120,6 +127,16 @@ impl PrimaryTrayTarget {
     pub(super) fn is_closed(&self) -> bool {
         self.0.is_closed()
     }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+pub(super) fn render_primary_frame(
+    snapshot: &TrayUsageSnapshot,
+    bottleneck: bool,
+    palette: Option<&crate::tray_accounts::ProviderGaugePalette>,
+    thresholds: QuotaThresholds,
+) -> TrayFrame {
+    render_tray_icon_rgba_with_palette(snapshot, bottleneck, palette, thresholds)
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]

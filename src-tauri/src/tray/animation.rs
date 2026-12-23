@@ -9,6 +9,10 @@ use std::sync::{
 use std::time::Duration;
 
 #[cfg(unix)]
+use super::ledger::Slot;
+#[cfg(unix)]
+use super::publish::update_controller;
+#[cfg(unix)]
 use super::{
     TRAY_CONTROLLER, TrayFrame, render_loading_cached_frame, render_switching_cached_frame,
 };
@@ -88,18 +92,17 @@ pub(super) fn loading_animation_frames() -> &'static [TrayFrame] {
 pub(super) fn sync_tray_animation() {
     let token = ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(kind) = active_anim_kind() else {
-        if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-            && let Some(controller) = guard.as_mut()
-        {
-            controller.reconcile_all();
-        }
+        update_controller(|_| ());
         return;
     };
 
-    let primary = TRAY_CONTROLLER
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|c| c.primary.clone()));
+    let primary = TRAY_CONTROLLER.lock().ok().and_then(|mut guard| {
+        guard.as_mut().map(|controller| {
+            // The frames overwrite the gauge, so it has to be drawn again afterwards.
+            controller.ledger.forget(&Slot::Primary);
+            controller.primary.clone()
+        })
+    });
 
     if let Some(handle) = primary {
         tauri::async_runtime::spawn(async move {
@@ -121,8 +124,16 @@ pub(super) fn sync_tray_animation() {
                 return;
             }
             let mut idx = 0usize;
-            while ANIM_GEN.load(Ordering::SeqCst) == token && !handle.is_closed() {
-                handle.update_frame(&frames[idx % frames.len()], tooltip);
+            while !handle.is_closed() {
+                // Checked and written under the lock so a late frame cannot land on top of
+                // the gauge published when the animation ends.
+                {
+                    let _guard = TRAY_CONTROLLER.lock();
+                    if ANIM_GEN.load(Ordering::SeqCst) != token {
+                        break;
+                    }
+                    handle.update_frame(&frames[idx % frames.len()], tooltip);
+                }
                 idx = idx.wrapping_add(1);
                 let _ = tauri::async_runtime::spawn_blocking(|| {
                     std::thread::sleep(ANIMATION_FRAME_INTERVAL);

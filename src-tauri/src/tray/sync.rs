@@ -2,6 +2,8 @@
 //! preference syncs (primary account, favorites, palettes, weekly bottleneck).
 
 #[cfg(unix)]
+use super::publish::update_controller;
+#[cfg(unix)]
 use super::{
     TRAY_CONTROLLER, emit_tray_icon_state, load_tray_icons_config, persist_tray_icons_config,
 };
@@ -45,11 +47,11 @@ pub fn set_primary_tray_account<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     account_key: Option<String>,
 ) -> crate::tray_accounts::TrayIconState {
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_primary_account(account_key);
+    let state = if let Some(state) = update_controller(|controller| {
+        controller.set_primary_account(account_key.clone());
         controller.current_icon_state()
+    }) {
+        state
     } else {
         let mut config = load_tray_icons_config();
         config.primary_account_key = crate::tray_accounts::normalize_account_key(account_key);
@@ -83,11 +85,11 @@ pub fn sync_tray_favorites<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     favorites: Vec<String>,
 ) -> crate::tray_accounts::TrayIconState {
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_favorites(favorites);
+    let state = if let Some(state) = update_controller(|controller| {
+        controller.set_favorites(favorites.clone());
         controller.current_icon_state()
+    }) {
+        state
     } else {
         let mut config = load_tray_icons_config();
         config.favorite_account_keys = crate::tray_accounts::normalize_favorite_keys(favorites);
@@ -112,11 +114,7 @@ pub fn sync_tray_gauge_palettes<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     palettes: std::collections::HashMap<String, crate::tray_accounts::ProviderGaugePalette>,
 ) {
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_gauge_palettes(palettes);
-    } else {
+    if update_controller(|controller| controller.set_gauge_palettes(palettes.clone())).is_none() {
         let mut config = load_tray_icons_config();
         config.gauge_palettes = crate::tray_accounts::normalize_gauge_palettes(palettes);
         persist_tray_icons_config(&config);
@@ -137,11 +135,7 @@ pub fn sync_tray_gauge_thresholds<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     thresholds: crate::tray_accounts::ProviderGaugeThresholds,
 ) {
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_gauge_thresholds(thresholds);
-    } else {
+    if update_controller(|controller| controller.set_gauge_thresholds(thresholds)).is_none() {
         let mut config = load_tray_icons_config();
         let normalized = thresholds.normalized();
         config.gauge_thresholds = if normalized.is_default() {
@@ -167,11 +161,9 @@ pub fn sync_tray_weekly_bottleneck_providers<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     providers: Vec<String>,
 ) {
-    if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
+    if update_controller(|controller| controller.set_weekly_bottleneck_providers(providers.clone()))
+        .is_none()
     {
-        controller.set_weekly_bottleneck_providers(providers);
-    } else {
         let mut config = load_tray_icons_config();
         config.weekly_bottleneck_providers = Some(
             crate::tray_accounts::normalize_weekly_bottleneck_providers(providers),
@@ -213,9 +205,7 @@ pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
         None
     };
 
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
+    let state = update_controller(|controller| {
         if controller.store.claude.is_none()
             && let Some(state) = fallback_state
         {
@@ -223,9 +213,8 @@ pub fn toggle_extra_tray_icons<R: tauri::Runtime>(
         }
         controller.toggle_extras();
         controller.current_icon_state()
-    } else {
-        get_tray_icon_state()
-    };
+    })
+    .unwrap_or_else(get_tray_icon_state);
     emit_tray_icon_state(app, &state);
     state
 }
@@ -237,11 +226,11 @@ pub fn sync_tray_monitor_metrics<R: tauri::Runtime>(
     metrics: Vec<String>,
 ) -> crate::tray_accounts::TrayIconState {
     let normalized = crate::tray_accounts::normalize_monitor_metric_keys(metrics);
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
-        controller.set_monitor_metrics(normalized);
+    let state = if let Some(state) = update_controller(|controller| {
+        controller.set_monitor_metrics(normalized.clone());
         controller.current_icon_state()
+    }) {
+        state
     } else {
         let mut config = load_tray_icons_config();
         config.monitor_metric_keys = normalized;
@@ -266,11 +255,11 @@ pub fn sync_tray_monitor_metrics<R: tauri::Runtime>(
 pub fn toggle_monitor_tray_icons<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> crate::tray_accounts::TrayIconState {
-    let state = if let Ok(mut guard) = TRAY_CONTROLLER.lock()
-        && let Some(controller) = guard.as_mut()
-    {
+    let state = if let Some(state) = update_controller(|controller| {
         controller.toggle_monitor_icons();
         controller.current_icon_state()
+    }) {
+        state
     } else {
         let mut config = load_tray_icons_config();
         config.monitor_icons_expanded = !config.monitor_icons_expanded;

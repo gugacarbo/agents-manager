@@ -13,12 +13,18 @@ mod controller;
 #[cfg(all(debug_assertions, target_os = "linux"))]
 mod dev_entry;
 mod geometry;
+#[cfg(unix)]
+mod ledger;
 #[cfg(target_os = "linux")]
 mod legacy_entries;
 mod notify;
 mod popover;
 mod position;
 mod position_save;
+#[cfg(unix)]
+mod publish;
+#[cfg(unix)]
+mod reconcile;
 mod sync;
 #[cfg(unix)]
 mod targets;

@@ -10,11 +10,7 @@ const ORANGE: [u8; 4] = [249, 115, 22, 255];
 const RED: [u8; 4] = [239, 68, 68, 255];
 
 /// Renders one sensor-specific icon per supported StatusNotifier pixmap size.
-pub(crate) fn render_metric_icon_set(
-    metric: &str,
-    snapshot: &SystemMetricsSnapshot,
-) -> Vec<(u32, Vec<u8>)> {
-    let percent = metric_percent(metric, snapshot);
+pub(crate) fn render_metric_icon_set(metric: &str, percent: Option<f64>) -> Vec<(u32, Vec<u8>)> {
     TRAY_ICON_SIZES
         .iter()
         .copied()
@@ -25,6 +21,36 @@ pub(crate) fn render_metric_icon_set(
             (size, canvas.pixels)
         })
         .collect()
+}
+
+/// What the pixels of a sensor icon depend on: the usage bar's right edge at each size and
+/// its colour. Readings that map to the same edges and colour draw the same picture.
+pub(crate) fn metric_image_key(metric: &str, percent: Option<f64>) -> (String, Vec<i32>, [u8; 4]) {
+    let Some(percent) = percent.filter(|value| value.is_finite()) else {
+        return (metric.to_owned(), Vec::new(), TRACK);
+    };
+    let fraction = percent.clamp(0.0, 100.0) / 100.0;
+    let edges = TRAY_ICON_SIZES
+        .iter()
+        .map(|&size| (usage_bar_right(fraction) * (f64::from(size) / 22.0)).ceil() as i32)
+        .collect();
+    (metric.to_owned(), edges, usage_color(fraction))
+}
+
+fn usage_bar_right(fraction: f64) -> f64 {
+    2.0 + 18.0 * fraction
+}
+
+fn usage_color(fraction: f64) -> [u8; 4] {
+    if fraction >= 0.9 {
+        RED
+    } else if fraction >= 0.75 {
+        ORANGE
+    } else if fraction >= 0.4 {
+        GOLD
+    } else {
+        GREEN
+    }
 }
 
 /// Formats a concise tooltip title and reading for a system-monitor sensor.
@@ -100,7 +126,7 @@ fn metric_label(metric: &str) -> &'static str {
     }
 }
 
-fn metric_percent(metric: &str, snapshot: &SystemMetricsSnapshot) -> Option<f64> {
+pub(crate) fn metric_percent(metric: &str, snapshot: &SystemMetricsSnapshot) -> Option<f64> {
     match metric {
         "cpu" => snapshot.cpu.as_ref()?.usage_percent,
         "ram" => Some(snapshot.ram.as_ref()?.usage_percent),
@@ -246,16 +272,8 @@ impl Canvas {
             return;
         };
         let fraction = percent.clamp(0.0, 100.0) / 100.0;
-        let color = if fraction >= 0.9 {
-            RED
-        } else if fraction >= 0.75 {
-            ORANGE
-        } else if fraction >= 0.4 {
-            GOLD
-        } else {
-            GREEN
-        };
-        self.fill_rect(2.0, 19.5, 2.0 + 18.0 * fraction, 21.0, color);
+        let right = usage_bar_right(fraction);
+        self.fill_rect(2.0, 19.5, right, 21.0, usage_color(fraction));
     }
 
     fn rect(&mut self, left: f64, top: f64, right: f64, bottom: f64) {
@@ -334,5 +352,27 @@ impl Canvas {
         }
         let index = ((y as u32 * self.size + x as u32) * 4) as usize;
         self.pixels[index..index + 4].copy_from_slice(&color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readings_that_paint_the_same_bar_share_a_picture() {
+        let key = |percent| metric_image_key("cpu", Some(percent));
+        assert_eq!(key(52.0), key(52.01));
+        assert_ne!(key(50.0), key(60.0));
+        assert_ne!(key(74.99), key(75.0));
+        assert_ne!(metric_image_key("cpu", None), key(0.0));
+    }
+
+    #[test]
+    fn equal_keys_mean_equal_pixels() {
+        assert_eq!(
+            render_metric_icon_set("ram", Some(52.0)),
+            render_metric_icon_set("ram", Some(52.01))
+        );
     }
 }
