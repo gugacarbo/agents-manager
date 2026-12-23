@@ -26,7 +26,8 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   A lista de agentes vem de `all_adapters()`. O adapter só declara identidade (`kind`, `name`), os
   diretórios próprios (`config_dirs`) e, se houver, o que o override substitui (`config_prefix`);
   detecção (`detect.rs`), descoberta, fallback e sincronização (`discovery.rs`) saem da tabela, sem
-  `match` por agente. `FallbackFile` é listado e sincronizado, mas não prova que o agente existe.
+  `match` por agente. `FallbackFile` é listado e sincronizado, mas não prova que o agente existe; as
+  linhas `shared()` (pastas lidas por várias ferramentas, como `~/.agents/skills`) também não.
 - Na tela MCPs, desligar um servidor o remove do arquivo do agente. Antes de sair do último agente,
   a definição vai para a biblioteca (`src/features/mcps/mcp-library.ts`), e a lista une arquivos e
   biblioteca. Só "Remover" no escopo Global apaga também a cópia. O estado "desativado" que já

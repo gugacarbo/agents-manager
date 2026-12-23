@@ -26,8 +26,15 @@ fn resolves_native_mcp_and_skill_destinations_by_agent_and_scope() {
             A::Antigravity,
             S::Project,
             C::Skills,
-            ".gemini/skills/example/SKILL.md",
+            ".agents/skills/example/SKILL.md",
         ),
+        (
+            A::Antigravity,
+            S::Project,
+            C::Mcps,
+            ".agents/mcp_config.json",
+        ),
+        (A::Antigravity, S::Project, C::Rules, "GEMINI.md"),
     ] {
         let target = resolve_sync_target(agent, scope, root.path(), category, "example").unwrap();
         assert_eq!(target.path, root.path().join(relative).to_str().unwrap());

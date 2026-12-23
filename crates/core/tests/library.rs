@@ -2206,3 +2206,32 @@ fn save_update_rename_rejects_duplicate_name_in_same_scope() {
     };
     library::save_item(&lib, &own).unwrap();
 }
+
+/// Codex and Antigravity read the same `.agents/skills` folder of a project.
+#[test]
+fn one_sync_can_send_a_skill_to_two_agents_that_share_the_folder() {
+    for copy in [true, false] {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path().join("lib");
+        let item = create(&dir, ConfigCategory::Skills, "content");
+        let dest = tmp.path().join(".agents/skills/item/SKILL.md");
+        let codex = target(&dest, ConfigCategory::Skills, ConfigFormat::Markdown, copy);
+        let mut antigravity = codex.clone();
+        antigravity.entry.agent = AgentKind::Antigravity;
+        let targets = [codex, antigravity];
+        let previews = library::preview_sync(&dir, &item.id, &targets).unwrap();
+        let results = library::apply_sync(
+            &dir,
+            &tmp.path().join("backup"),
+            &item.id,
+            &targets,
+            &previews,
+        )
+        .unwrap();
+        assert!(
+            results.iter().all(|result| result.applied),
+            "copy: {copy}, {results:?}"
+        );
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "content");
+    }
+}

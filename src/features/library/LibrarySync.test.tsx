@@ -344,6 +344,53 @@ describe("sync review", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("offers no project destination for Antigravity settings", async () => {
+		state.listProjects.mockResolvedValue([
+			{ id: "proj-a", name: "App", rootPath: "/work/app", available: true },
+		]);
+		const item = {
+			id: "settings--antigravity--defaults",
+			name: "defaults",
+			category: "settings" as const,
+			agent: "antigravity" as const,
+			sourcePath: "/lib/settings/antigravity/defaults.json",
+			hasLiteralSecrets: false,
+			targets: [],
+		};
+		const props = {
+			onEdit: () => {},
+			onRefresh: async () => {},
+			onClose: () => {},
+		};
+		renderWithQuery(<LibrarySync item={item} {...props} />);
+		expect(
+			await screen.findByRole("checkbox", { name: "Antigravity · Global" }),
+		).toBeInTheDocument();
+		await waitFor(() => expect(state.listProjects).toHaveBeenCalled());
+		cleanup();
+
+		renderWithQuery(
+			<LibrarySync
+				item={{ ...item, agent: undefined, category: "mcps" }}
+				{...props}
+			/>,
+		);
+		expect(
+			await screen.findByRole("checkbox", { name: "Antigravity · App" }),
+		).toBeInTheDocument();
+		cleanup();
+
+		renderWithQuery(
+			<LibrarySync item={{ ...item, agent: undefined }} {...props} />,
+		);
+		expect(
+			await screen.findByRole("checkbox", { name: "Codex · App" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("checkbox", { name: "Antigravity · App" }),
+		).not.toBeInTheDocument();
+	});
+
 	it("applies sync using the selected targets and preview hashes", async () => {
 		state.preview.mockResolvedValue([
 			{

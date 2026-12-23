@@ -13,11 +13,13 @@ use crate::probe::{
 use crate::{AgentAdapter, AgentRoots};
 
 /// Detected only when at least one managed file is usable: an empty config directory is not
-/// evidence, and neither is a [`RowKind::FallbackFile`], which another tool may own.
+/// evidence, and neither is a [`RowKind::FallbackFile`], which another tool may own, nor a
+/// [`ConfigRow::shared`] location. Shared locations are not probed for problems either.
 pub(crate) fn detect<A: AgentAdapter + ?Sized>(adapter: &A, roots: AgentRoots<'_>) -> AgentSummary {
     let home = roots.home;
     let custom = adapter.config_prefix().zip(roots.config_dir);
-    let table: Vec<&ConfigRow> = rows(adapter.kind(), ConfigScope::Global).collect();
+    let (shared, table): (Vec<&ConfigRow>, Vec<&ConfigRow>) =
+        rows(adapter.kind(), ConfigScope::Global).partition(|row| row.shared);
     let of_kind = |kind: RowKind| table.iter().copied().filter(move |row| row.kind == kind);
     let absolute = |path: &str| {
         let (base, relative) = locate(custom, home, path);
@@ -54,14 +56,19 @@ pub(crate) fn detect<A: AgentAdapter + ?Sized>(adapter: &A, roots: AgentRoots<'_
         })
     });
 
-    let fallbacks: Vec<PathBuf> = of_kind(RowKind::FallbackFile)
+    let not_evidence: Vec<PathBuf> = of_kind(RowKind::FallbackFile)
+        .chain(shared)
         .map(|row| absolute(row.path))
         .collect();
     detect_from_usable_global_entries(
         adapter.kind(),
         adapter.name(),
         &adapter.list_global_configs(roots),
-        |entry| !fallbacks.iter().any(|path| path == Path::new(&entry.path)),
+        |entry| {
+            !not_evidence
+                .iter()
+                .any(|path| Path::new(&entry.path).starts_with(path))
+        },
         |entry| {
             config_dirs
                 .iter()

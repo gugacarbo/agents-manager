@@ -32,6 +32,7 @@ mod tests {
     use agents_manager_core::domain::AgentDetection;
     use agents_manager_core::domain::{ConfigCategory as C, ConfigScope as S};
     use std::fs;
+    use std::path::Path;
     use tempfile::tempdir;
 
     #[test]
@@ -59,6 +60,32 @@ mod tests {
 
         let summary = CodexAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
+    }
+
+    #[test]
+    fn shared_skills_are_listed_but_are_not_evidence_of_codex() {
+        let temp = tempdir().unwrap();
+        let skill = temp.path().join(".agents/skills/demo/SKILL.md");
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(&skill, "skill").unwrap();
+
+        let custom = temp.path().join("custom-codex");
+        for config_dir in [None, Some(custom.as_path())] {
+            let roots = AgentRoots {
+                home: temp.path(),
+                config_dir,
+            };
+            assert_eq!(
+                CodexAdapter.detect(roots).detection,
+                AgentDetection::Missing
+            );
+            assert!(
+                CodexAdapter
+                    .list_global_configs(roots)
+                    .iter()
+                    .any(|entry| entry.exists && Path::new(&entry.path) == skill)
+            );
+        }
     }
 
     #[test]

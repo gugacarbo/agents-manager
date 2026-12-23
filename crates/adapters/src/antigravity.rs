@@ -26,6 +26,7 @@ mod tests {
     use super::*;
     use agents_manager_core::domain::AgentDetection;
     use std::fs;
+    use std::path::Path;
     use tempfile::tempdir;
 
     #[test]
@@ -65,6 +66,23 @@ mod tests {
 
         let summary = AntigravityAdapter.detect(temp.path().into());
         assert_eq!(summary.detection, AgentDetection::Missing);
+    }
+
+    #[test]
+    fn shared_skills_are_listed_but_are_not_evidence_of_antigravity() {
+        let temp = tempdir().unwrap();
+        let skill = temp.path().join(".agents/skills/demo/SKILL.md");
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(&skill, "skill").unwrap();
+
+        let summary = AntigravityAdapter.detect(temp.path().into());
+        assert_eq!(summary.detection, AgentDetection::Missing);
+        assert!(
+            AntigravityAdapter
+                .list_global_configs(temp.path().into())
+                .iter()
+                .any(|entry| entry.exists && Path::new(&entry.path) == skill)
+        );
     }
 
     #[test]
