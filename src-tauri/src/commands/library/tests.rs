@@ -489,3 +489,26 @@ fn import_lists_registered_ssh_environments_without_open_sessions() {
     assert_eq!(envs.len(), 1);
     assert_eq!(envs[0].id, "a");
 }
+
+#[test]
+fn partially_listed_remote_skill_is_neither_synced_nor_deleted() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut entry = agents_manager_remote::remote_config::RemoteSourceEntry {
+        id_hint: "skills--big".into(),
+        category: ConfigCategory::Skills,
+        agent: None,
+        name: "big".into(),
+        rel_path: "skills/big/SKILL.md".into(),
+        path: "/lib/skills/big/SKILL.md".into(),
+        content: "body".into(),
+        aux_files: Vec::new(),
+        executables: Vec::new(),
+        incomplete: true,
+    };
+    let entries = std::slice::from_ref(&entry);
+    assert!(ssh_write::require_complete(entries, "skills--big").is_err());
+    assert!(ssh_write::require_complete(entries, "skills--other").is_ok());
+    assert!(ssh_write::backup_before_delete(temp.path(), "env", &entry).is_err());
+    entry.incomplete = false;
+    assert!(ssh_write::backup_before_delete(temp.path(), "env", &entry).is_ok());
+}
