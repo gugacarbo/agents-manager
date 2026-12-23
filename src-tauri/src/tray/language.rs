@@ -14,11 +14,14 @@ pub(crate) fn apply_language<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if !preferences.os_shortcut_sync_enabled() {
         return;
     }
-    if let Some(shortcut) = preferences.tray_shortcut() {
+    if preferences.tray_shortcut().is_some() {
+        let app = app.clone();
         let _ = std::thread::Builder::new()
             .name("tray-shortcut-rename".to_owned())
             .spawn(move || {
-                let _ = crate::tray_shortcut::sync_tray_shortcut(Some(&shortcut));
+                let _ = crate::tray_shortcut::sync_latest_tray_shortcut(|| {
+                    app.state::<PreferencesState>().tray_shortcut()
+                });
             });
     }
 }

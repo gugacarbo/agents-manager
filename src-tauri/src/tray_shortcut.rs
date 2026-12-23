@@ -77,55 +77,83 @@ const GSETTINGS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5)
 /// the process is killed once `GSETTINGS_TIMEOUT` passes.
 #[cfg(target_os = "linux")]
 fn run_gsettings(args: &[&str]) -> Result<String, CoreError> {
+    let mut command = std::process::Command::new("gsettings");
+    command.host_env().args(args);
+    run_bounded(command, "gsettings", GSETTINGS_TIMEOUT)
+}
+
+/// Runs `command` for at most `timeout`. Both pipes are drained while it runs, so output larger
+/// than the pipe buffer cannot stall the child, and the child is killed on every error path.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn run_bounded(
+    mut command: std::process::Command,
+    program: &str,
+    timeout: std::time::Duration,
+) -> Result<String, CoreError> {
     use std::process::Stdio;
 
-    let mut command = std::process::Command::new("gsettings");
-    command
-        .host_env()
-        .args(args)
+    let io_error = |message: String| CoreError::IoError { message };
+    let mut child = command
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|err| CoreError::IoError {
-        message: format!("failed to run gsettings: {err}"),
-    })?;
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| io_error(format!("failed to run {program}: {err}")))?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
 
-    let deadline = std::time::Instant::now() + GSETTINGS_TIMEOUT;
-    loop {
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            Ok(None) => {
+            result => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(CoreError::IoError {
-                    message: "gsettings did not answer in time".to_owned(),
-                });
-            }
-            Err(err) => {
-                return Err(CoreError::IoError {
-                    message: format!("failed to wait for gsettings: {err}"),
-                });
+                return Err(io_error(match result {
+                    Err(err) => format!("failed to wait for {program}: {err}"),
+                    _ => format!("{program} did not answer in time"),
+                }));
             }
         }
+    };
+
+    // Bounded too: a grandchild may keep a pipe open after the child exits.
+    let read = |pipe: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>| {
+        pipe.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .map_err(|_| io_error(format!("{program} did not answer in time")))?
+            .map_err(|err| io_error(format!("failed to read {program} output: {err}")))
+    };
+    let stdout = read(stdout)?;
+    let stderr = read(stderr)?;
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
+        return Err(io_error(if stderr.is_empty() {
+            format!("{program} exited with status {status}")
+        } else {
+            stderr
+        }));
     }
 
-    let output = child.wait_with_output().map_err(|err| CoreError::IoError {
-        message: format!("failed to read gsettings output: {err}"),
-    })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(CoreError::IoError {
-            message: if stderr.is_empty() {
-                format!("gsettings exited with status {}", output.status)
-            } else {
-                stderr
-            },
-        });
-    }
+    Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
+}
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+/// Reads `pipe` to the end on its own thread.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn drain(
+    pipe: Option<impl std::io::Read + Send + 'static>,
+) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let result = match pipe {
+            Some(mut pipe) => pipe.read_to_end(&mut output).map(|_| output),
+            None => Ok(output),
+        };
+        let _ = tx.send(result);
+    });
+    rx
 }
 
 #[cfg(target_os = "linux")]
@@ -184,8 +212,33 @@ fn sync_gnome_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Serializes every write of the OS keybinding.
+static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Synchronizes the configured global tray shortcut with the desktop environment.
 pub(crate) fn sync_tray_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
+    sync_latest_tray_shortcut(|| shortcut.map(str::to_owned))
+}
+
+/// Like [`sync_tray_shortcut`], but reads the shortcut only once no other sync is running, so a
+/// background sync that waited cannot write back a value that has since been replaced.
+pub(crate) fn sync_latest_tray_shortcut(
+    read: impl FnOnce() -> Option<String>,
+) -> Result<(), CoreError> {
+    serialized(read, |shortcut| apply_tray_shortcut(shortcut.as_deref()))
+}
+
+fn serialized<T>(
+    read: impl FnOnce() -> T,
+    apply: impl FnOnce(T) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    let _guard = SYNC_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    apply(read())
+}
+
+fn apply_tray_shortcut(shortcut: Option<&str>) -> Result<(), CoreError> {
     #[cfg(target_os = "linux")]
     {
         sync_gnome_shortcut(shortcut)
@@ -265,5 +318,61 @@ mod tests {
             format_gsettings_strv(&["a".to_owned(), "b".to_owned()]),
             "['a', 'b']"
         );
+    }
+
+    #[cfg(unix)]
+    fn shell(script: &str) -> std::process::Command {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drains_output_larger_than_the_pipe_buffer() {
+        let script = "head -c 300000 /dev/zero | tr '\\0' a; head -c 300000 /dev/zero >&2";
+        let output = run_bounded(shell(script), "sh", std::time::Duration::from_secs(10));
+        assert_eq!(output.map(|out| out.len()).ok(), Some(300_000));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gives_up_at_the_timeout_on_a_hung_command() {
+        let started = std::time::Instant::now();
+        let result = run_bounded(
+            shell("exec sleep 30"),
+            "sh",
+            std::time::Duration::from_millis(100),
+        );
+        assert!(result.is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_sync_that_waited_applies_the_value_current_when_it_runs() {
+        let current = std::sync::Arc::new(std::sync::Mutex::new("old"));
+        let (applied_tx, applied_rx) = std::sync::mpsc::channel();
+        let guard = SYNC_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let thread = std::thread::spawn({
+            let current = std::sync::Arc::clone(&current);
+            move || {
+                serialized(
+                    || current.lock().map(|value| *value).ok(),
+                    |value| {
+                        let _ = applied_tx.send(value);
+                        Ok(())
+                    },
+                )
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Ok(mut value) = current.lock() {
+            *value = "new";
+        }
+        drop(guard);
+        assert!(thread.join().is_ok_and(|result| result.is_ok()));
+        assert_eq!(applied_rx.recv().ok().flatten(), Some("new"));
     }
 }

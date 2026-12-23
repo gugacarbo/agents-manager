@@ -100,7 +100,7 @@ macro_rules! build_specta {
             Builder::<$runtime>::new(),
             $runtime,
             [
-                smoke_ready::report_smoke_ready,
+                commands::report_smoke_ready,
                 commands::list_agents,
                 commands::fetch_ai_models,
                 commands::ai_key_configured,
@@ -112,7 +112,7 @@ macro_rules! build_specta {
                 commands::read_config_backup,
                 commands::restore_config_backup,
                 commands::watch_config_file,
-                watcher::unwatch_config_file,
+                commands::unwatch_config_file,
                 commands::list_projects,
                 commands::register_project,
                 commands::remove_project,
@@ -294,7 +294,6 @@ fn nudge_main_window_input_region<R: tauri::Runtime>(app: &tauri::AppHandle<R>) 
 #[cfg(all(test, unix))]
 #[allow(clippy::expect_used)]
 mod ipc_smoke;
-mod smoke_ready;
 
 /// Returns the canonical path for generated TypeScript IPC bindings.
 pub fn default_bindings_path() -> PathBuf {
