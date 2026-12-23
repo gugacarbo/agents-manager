@@ -12,7 +12,8 @@ use serde_json::json;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
     File,
-    /// Second location of the preceding file, used by sync when only it exists.
+    /// Second location of the preceding file, used by sync when only it is valid. Another tool may
+    /// own it, so alone it does not prove the agent is installed.
     FallbackFile,
     /// Directory of `*.md` rules.
     RuleDir,
@@ -44,6 +45,8 @@ pub struct ConfigRow {
     pub sync: bool,
     /// Reported by remote discovery.
     pub remote_listed: bool,
+    /// Read by several tools, so what is there does not prove the agent is installed.
+    pub shared: bool,
 }
 
 impl ConfigRow {
@@ -59,6 +62,11 @@ impl ConfigRow {
 
     const fn not_listed_remotely(mut self) -> Self {
         self.remote_listed = false;
+        self
+    }
+
+    const fn shared(mut self) -> Self {
+        self.shared = true;
         self
     }
 
@@ -84,6 +92,7 @@ const fn file(
         path,
         sync: false,
         remote_listed: true,
+        shared: false,
     }
 }
 
@@ -123,7 +132,7 @@ pub const MANIFEST: &[ConfigRow] = &[
     file(CODEX, S::Global, C::Mcps, F::Toml, ".codex/config.toml").synced().not_listed_remotely(),
     file(CODEX, S::Global, C::Rules, F::Markdown, ".codex/AGENTS.md").synced(),
     skills(CODEX, S::Global, ".codex/skills").synced(),
-    skills(CODEX, S::Global, ".agents/skills"),
+    skills(CODEX, S::Global, ".agents/skills").shared(),
     file(CODEX, S::Project, C::Settings, F::Toml, ".codex/config.toml").synced(),
     file(CODEX, S::Project, C::Mcps, F::Toml, ".codex/config.toml").synced(),
     file(CODEX, S::Project, C::Rules, F::Markdown, "AGENTS.md").synced(),
@@ -137,7 +146,7 @@ pub const MANIFEST: &[ConfigRow] = &[
     file(AGY, S::Global, C::Rules, F::Markdown, ".gemini/GEMINI.md").synced(),
     rules(AGY, S::Global, ".gemini/config/rules"),
     skills(AGY, S::Global, ".gemini/config/skills").synced(),
-    skills(AGY, S::Global, ".agents/skills"),
+    skills(AGY, S::Global, ".agents/skills").shared(),
     skills(AGY, S::Global, ".gemini/skills"),
     // Antigravity has no project settings file.
     file(AGY, S::Project, C::Mcps, F::Json, ".agents/mcp_config.json").synced(),

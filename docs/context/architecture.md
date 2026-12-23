@@ -23,9 +23,11 @@ estritos (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `expect_used = "deny
   seu agente) e nunca leem `$HOME` diretamente.
 - `crates/adapters/src/manifest.rs` é a tabela única (agente, escopo, categoria, path relativo,
   tipo) da descoberta local, dos alvos de sincronização e do script remoto. Path novo entra só ali.
-  A lista de agentes vem de `all_adapters()`; o que é particular de um agente (detecção, diretório
-  substituído pelo override, preferência entre arquivo e fallback) é método do adapter, sem `match`
-  por agente no código compartilhado.
+  A lista de agentes vem de `all_adapters()`. O adapter só declara identidade (`kind`, `name`), os
+  diretórios próprios (`config_dirs`) e, se houver, o que o override substitui (`config_prefix`);
+  detecção (`detect.rs`), descoberta, fallback e sincronização (`discovery.rs`) saem da tabela, sem
+  `match` por agente. `FallbackFile` é listado e sincronizado, mas não prova que o agente existe; as
+  linhas `shared()` (pastas lidas por várias ferramentas, como `~/.agents/skills`) também não.
 - Na tela MCPs, desligar um servidor o remove do arquivo do agente. Antes de sair do último agente,
   a definição vai para a biblioteca (`src/features/mcps/mcp-library.ts`), e a lista une arquivos e
   biblioteca. Só "Remover" no escopo Global apaga também a cópia. O estado "desativado" que já

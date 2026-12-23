@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::entries::entry_from_path;
+use crate::probe::{unavailable_reason, usable_file};
 use agents_manager_core::domain::{AgentDetection, ConfigFormat};
 use std::fs;
 use tempfile::tempdir;
@@ -382,5 +383,31 @@ fn manifest_gives_at_most_one_sync_destination_per_scope_and_category() {
                 (pair[1].agent, pair[1].scope, pair[1].category),
             );
         }
+    }
+}
+
+#[test]
+fn a_custom_config_dir_replaces_one_of_the_agents_own_directories() {
+    for adapter in all_adapters() {
+        let dirs = adapter.config_dirs();
+        assert!(!dirs.is_empty(), "{:?}", adapter.kind());
+        if let Some(prefix) = adapter.config_prefix() {
+            assert!(dirs.contains(&prefix), "{:?}", adapter.kind());
+        }
+    }
+}
+
+#[test]
+fn a_broken_shared_skills_folder_does_not_make_an_agent_unavailable() {
+    let home = tempdir().unwrap();
+    fs::create_dir(home.path().join(".agents")).unwrap();
+    fs::write(home.path().join(".agents/skills"), "not a folder").unwrap();
+    for adapter in all_adapters() {
+        assert_eq!(
+            adapter.detect(home.path().into()).detection,
+            AgentDetection::Missing,
+            "{:?}",
+            adapter.kind()
+        );
     }
 }

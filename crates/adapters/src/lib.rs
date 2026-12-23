@@ -2,6 +2,7 @@ pub mod antigravity;
 mod authorize;
 pub mod claude_code;
 pub mod codex;
+mod detect;
 mod discovery;
 mod entries;
 pub mod manifest;
@@ -18,14 +19,11 @@ pub use authorize::{
     allowed_config, allowed_config_with_config_dirs, allowed_project_config, safe_sync_target,
 };
 pub(crate) use entries::is_valid_slug;
-pub(crate) use probe::{
-    detect_from_usable_global_entries, non_utf8_usable_child_reason, unavailable_reason,
-    usable_file,
-};
 pub use roots::{AgentRoots, ConfigDirs};
 
 /// Adapter interface for detecting and inspecting a specific coding agent's configuration.
-/// The paths come from [`manifest`]; an adapter answers only for what is particular to it.
+/// The paths come from [`manifest`]; an adapter only declares its identity and its directories, and
+/// the provided methods work from the table.
 pub trait AgentAdapter: Send + Sync {
     /// Returns the enum identifier for this agent.
     fn kind(&self) -> AgentKind;
@@ -33,33 +31,19 @@ pub trait AgentAdapter: Send + Sync {
     /// Returns the human-readable display name for this agent.
     fn name(&self) -> &'static str;
 
+    /// Directories under home that belong to this agent alone. Detection reports the one holding
+    /// the evidence.
+    fn config_dirs(&self) -> &'static [&'static str];
+
     /// Directory under home that a custom config directory replaces, if the agent has one.
     fn config_prefix(&self) -> Option<&'static str> {
         None
     }
 
-    /// Which of a file and its fallback location discovery lists.
-    fn listed_files(
-        &self,
-        _home: &Path,
-        primary: &'static str,
-        fallback: &'static str,
-    ) -> Vec<&'static str> {
-        vec![primary, fallback]
-    }
-
-    /// Which of a file and its fallback location sync writes.
-    fn sync_file(
-        &self,
-        _home: &Path,
-        primary: &'static str,
-        _fallback: &'static str,
-    ) -> &'static str {
-        primary
-    }
-
     /// Detects the agent's configuration under `roots`.
-    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary;
+    fn detect(&self, roots: AgentRoots<'_>) -> AgentSummary {
+        detect::detect(self, roots)
+    }
 
     /// Discovers native global configuration files.
     fn list_global_configs(&self, roots: AgentRoots<'_>) -> Vec<ConfigFileEntry> {
