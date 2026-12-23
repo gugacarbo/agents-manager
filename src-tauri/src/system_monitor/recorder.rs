@@ -7,13 +7,24 @@ use super::{SystemMonitorState, SystemMonitorStorage, storage::now_ms};
 
 const RECORD_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Advances the retention clock by the monotonic time elapsed since the last tick.
+/// Advances the retention clock by the time elapsed since the last tick, never past the wall
+/// clock.
 ///
 /// Retention must not follow the wall clock: a forward step (manual change, bad RTC, NTP
 /// correction) would otherwise age out the whole history at once. Rows are still stamped with
-/// wall time; only the expiry decision uses this clock.
-pub fn advance_retention_clock(retention_ms: i64, elapsed: Duration) -> i64 {
-    retention_ms.saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+/// wall time; only the expiry decision uses this clock. A backward step is followed at once:
+/// otherwise the rows stamped after it would look expired and be deleted as they arrive.
+pub fn advance_retention_clock(retention_ms: i64, elapsed: Duration, wall_ms: i64) -> i64 {
+    retention_ms
+        .saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .min(wall_ms)
+}
+
+/// Time since boot including suspend, which `Instant` leaves out on Linux.
+fn since_boot() -> Option<Duration> {
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
+    let secs = uptime.split_whitespace().next()?.parse().ok()?;
+    Duration::try_from_secs_f64(secs).ok()
 }
 
 pub fn spawn(storage: Arc<SystemMonitorStorage>) {
@@ -27,12 +38,18 @@ pub fn spawn(storage: Arc<SystemMonitorStorage>) {
             let mut sample_counter: u32 = 0;
             let mut retention_clock_ms = now_ms();
             let mut last_tick = Instant::now();
+            let mut last_boot = since_boot();
             loop {
                 std::thread::sleep(RECORD_INTERVAL);
                 let now = now_ms();
-                retention_clock_ms =
-                    advance_retention_clock(retention_clock_ms, last_tick.elapsed());
+                let boot = since_boot();
+                let elapsed = match (boot, last_boot) {
+                    (Some(boot), Some(last)) => boot.saturating_sub(last),
+                    _ => last_tick.elapsed(),
+                };
+                retention_clock_ms = advance_retention_clock(retention_clock_ms, elapsed, now);
                 last_tick = Instant::now();
+                last_boot = boot;
                 let snapshot = state.snapshot();
                 crate::tray::notify_system_monitor_snapshot(&snapshot);
                 if let Err(err) = storage.insert_snapshot(now, &snapshot) {
@@ -54,10 +71,23 @@ mod tests {
 
     #[test]
     fn retention_clock_advances_by_elapsed_time_only_so_a_wall_clock_jump_cannot_expire_history() {
+        let week_ahead = 1_000 + 8 * 86_400_000;
         assert_eq!(
-            advance_retention_clock(1_000, Duration::from_secs(5)),
+            advance_retention_clock(1_000, Duration::from_secs(5), week_ahead),
             6_000
         );
-        assert_eq!(advance_retention_clock(1_000, Duration::ZERO), 1_000);
+        assert_eq!(
+            advance_retention_clock(1_000, Duration::ZERO, week_ahead),
+            1_000
+        );
+    }
+
+    #[test]
+    fn retention_clock_follows_a_backward_wall_clock_step() {
+        let corrected = 2_000;
+        assert_eq!(
+            advance_retention_clock(700_000_000, Duration::from_secs(5), corrected),
+            corrected
+        );
     }
 }
