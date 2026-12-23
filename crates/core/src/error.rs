@@ -9,8 +9,6 @@ pub enum CoreError {
     RemoteDestinationChanged,
     #[error("remote save could not be confirmed")]
     RemoteUnconfirmed,
-    #[error("project data cannot be modified")]
-    ProtectedField,
     #[error("SSH error: {message}")]
     SshError {
         kind: crate::domain::SshErrorKind,

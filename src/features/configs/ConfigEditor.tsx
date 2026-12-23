@@ -58,10 +58,8 @@ export function ConfigEditor({
 	useEffect(() => onBaseChange?.(base), [base, onBaseChange]);
 	// Only unsaved work counts: opening the form or a preview that changed
 	// nothing must not prompt on the way out.
-	useReportDirty(
-		draft !== base.content || (structuredDirty && formTouched),
-		onDirtyChange,
-	);
+	const unsaved = draft !== base.content || (structuredDirty && formTouched);
+	useReportDirty(unsaved, onDirtyChange);
 	const syntax = validateConfig(
 		draft,
 		base.entry.format,
@@ -167,7 +165,7 @@ export function ConfigEditor({
 					<PreviousVersions
 						base={base}
 						reveal={reveal}
-						disabled={busy || conflict || draft !== base.content}
+						disabled={busy || conflict || unsaved}
 						onRestored={() => reload(false)}
 					/>
 					<Button disabled={!canSave} onClick={() => void save()}>

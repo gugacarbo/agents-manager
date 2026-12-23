@@ -14,7 +14,6 @@ describe("coreErrorSchema", () => {
 		for (const variant of [
 			"RemoteDestinationChanged",
 			"RemoteUnconfirmed",
-			"ProtectedField",
 			"SecretConfirmationRequired",
 			"ExternalConflict",
 		]) {

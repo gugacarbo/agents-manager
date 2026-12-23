@@ -175,7 +175,15 @@ export function useConfigEditorActions(args: {
 			const saved = { ...base, content: draft, sha256: result.sha256 };
 			baseRef.current = saved;
 			setBase(saved);
-			const current = await reloadMutation.mutateAsync();
+			const current = await reloadMutation.mutateAsync().catch((err) => {
+				// A structured save may hold changes the draft never saw: keep the
+				// old hash so the next save conflicts instead of dropping them.
+				if (structured) {
+					baseRef.current = base;
+					setBase(base);
+				}
+				throw err;
+			});
 			if (current.sha256 !== result.sha256) {
 				setConflict(true);
 				setNeedsReview(true);

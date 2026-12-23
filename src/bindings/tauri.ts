@@ -374,7 +374,7 @@ export type ConfigFormat = "json" | "toml" | "markdown";
 export type ConfigScope = "global" | "project";
 
 /**  Domain-level errors produced by `agents-manager-core`. */
-export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | "ProtectedField" | ({ SshError: {
+export type CoreError = "RemoteDestinationChanged" | "RemoteUnconfirmed" | ({ SshError: {
 	kind: SshErrorKind,
 	message: string,
 } }) & { DuplicateProject?: never; InvalidPath?: never; IoError?: never; MalformedRuleMarkers?: never; NotFound?: never; PathNotAllowed?: never; PermissionDenied?: never; Serialization?: never; SyntaxError?: never } | "SecretConfirmationRequired" | ({ DuplicateProject: {
