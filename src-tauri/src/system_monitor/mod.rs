@@ -1,11 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
+mod history;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 mod linux_sensors;
+pub mod recorder;
+mod recovery;
 pub mod storage;
+
+#[cfg(test)]
+#[path = "published_tests.rs"]
+mod published_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -104,7 +112,7 @@ pub(crate) struct CpuTicksSample {
 pub(crate) struct NetworkSample {
     pub(crate) rx_bytes: u64,
     pub(crate) tx_bytes: u64,
-    pub(crate) at: std::time::Instant,
+    pub(crate) at: Instant,
 }
 
 #[cfg(target_os = "linux")]
@@ -112,14 +120,14 @@ pub(crate) struct NetworkSample {
 pub(crate) struct DiskSample {
     pub(crate) read_sectors: u64,
     pub(crate) write_sectors: u64,
-    pub(crate) at: std::time::Instant,
+    pub(crate) at: Instant,
 }
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RaplSample {
     pub(crate) energy_uj: u64,
-    pub(crate) at: std::time::Instant,
+    pub(crate) at: Instant,
 }
 
 #[derive(Debug, Default)]
@@ -134,12 +142,43 @@ pub(crate) struct SampleHistory {
     pub(crate) rapl: std::collections::BTreeMap<String, RaplSample>,
 }
 
+/// How long a published snapshot is reused, just under the shortest UI poll interval.
+const SNAPSHOT_MAX_AGE: Duration = Duration::from_millis(900);
+
+/// One owner of delta history. The recorder and the UI each have their own, so neither
+/// shortens the window the other one measures.
 #[derive(Debug, Default)]
 pub struct SystemMonitorState {
     history: Mutex<SampleHistory>,
+    published: Mutex<Option<(Instant, SystemMetricsSnapshot)>>,
 }
 
 impl SystemMonitorState {
+    /// Returns the published snapshot, sampling only when it is stale. Several windows
+    /// polling at once would otherwise measure deltas over a few milliseconds.
+    pub fn read(&self) -> SystemMetricsSnapshot {
+        self.read_at(Instant::now(), || self.snapshot())
+    }
+
+    fn read_at(
+        &self,
+        now: Instant,
+        sample: impl FnOnce() -> SystemMetricsSnapshot,
+    ) -> SystemMetricsSnapshot {
+        let mut published = self
+            .published
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, snapshot)) = published.as_ref()
+            && now.saturating_duration_since(*at) < SNAPSHOT_MAX_AGE
+        {
+            return snapshot.clone();
+        }
+        let snapshot = sample();
+        *published = Some((now, snapshot.clone()));
+        snapshot
+    }
+
     /// Collects a point-in-time system telemetry snapshot, updating delta history.
     pub fn snapshot(&self) -> SystemMetricsSnapshot {
         #[cfg(target_os = "linux")]
@@ -148,7 +187,7 @@ impl SystemMonitorState {
                 .history
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            linux::collect_snapshot(&mut history, std::time::Instant::now())
+            linux::collect_snapshot(&mut history, Instant::now())
         }
         #[cfg(not(target_os = "linux"))]
         {

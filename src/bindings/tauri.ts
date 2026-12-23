@@ -5,6 +5,7 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
+	reportSmokeReady: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("report_smoke_ready", undefined, options),
 	/**  Lists all supported coding agents and their detection status under the user's home directory. */
 	listAgents: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSummary[]>("list_agents", undefined, options),
 	fetchAiModels: (options?: InvokeOptions) => __TAURI_INVOKE<string>("fetch_ai_models", undefined, options),
@@ -20,6 +21,12 @@ export const commands = {
 	 *  dropped by `WatchState::unwatch` when its editor closes it.
 	 */
 	watchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("watch_config_file", { path }, options),
+	/**
+	 *  Releases one watch reference for a config file when its editor closes it.
+	 *  Only paths already being watched are affected, so a file whose project was
+	 *  removed meanwhile is released too.
+	 */
+	unwatchConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("unwatch_config_file", { path }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("list_projects", undefined, options),
 	registerProject: (rootPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary>("register_project", { rootPath }, options),
 	removeProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { projectId }, options),

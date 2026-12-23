@@ -1,9 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Instant;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use agents_manager_core::host_command::HostCommandExt;
 
 use super::{GpuMetrics, PowerMetrics, PowerSensorReading, RaplSample};
 
@@ -78,20 +82,52 @@ fn read_gpu_hwmon(hwmon_root: &Path) -> (Option<String>, Option<f64>) {
     (None, None)
 }
 
+/// A wedged driver can leave `nvidia-smi` hanging forever.
+const NVIDIA_SMI_TIMEOUT: Duration = Duration::from_secs(2);
+
 fn query_nvidia_smi() -> Option<GpuMetrics> {
     let bin = find_executable_in_path("nvidia-smi")?;
-    let output = Command::new(bin)
-        .args([
-            "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
+    let mut command = Command::new(bin);
+    command.host_env().args([
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+        "--format=csv,noheader,nounits",
+    ]);
+    let output = output_within(command, NVIDIA_SMI_TIMEOUT)?;
+    parse_nvidia_smi_output(&String::from_utf8_lossy(&output))
+}
+
+/// Stdout of a successful run, or `None` after killing a command that exceeds `timeout`.
+pub(crate) fn output_within(mut command: Command, timeout: Duration) -> Option<Vec<u8>> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .ok()?;
-    if !output.status.success() {
-        return None;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                // Reap in the background: a process stuck in the driver ignores the signal.
+                std::thread::spawn(move || child.wait());
+                return None;
+            }
+        }
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_nvidia_smi_output(&stdout)
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
 }
 
 fn find_executable_in_path(name: &str) -> Option<PathBuf> {

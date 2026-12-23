@@ -84,7 +84,11 @@ export const configs = {
 			unlisten();
 			throw formatCoreError(error);
 		}
-		return unlisten;
+		return () => {
+			unlisten();
+			// Release the backend watcher; a leftover one only costs memory.
+			void ipcCall(() => commands.unwatchConfigFile(path)).catch(() => {});
+		};
 	},
 	message: (error: unknown) => formatCoreError(error).message,
 };

@@ -1,9 +1,14 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    pin::Pin,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
+use zbus::export::futures_core::Stream;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Str, Value};
 
 #[derive(Clone)]
@@ -44,6 +49,8 @@ enum TrayMsg {
         tooltip: String,
     },
     DismissNativeAndToggle,
+    /// The `StatusNotifierWatcher` name gained (`true`) or lost its owner.
+    Watcher(bool),
     Shutdown,
 }
 
@@ -285,6 +292,48 @@ impl DbusMenu {
 #[derive(Clone)]
 pub struct SniTrayHandle {
     tx: tauri::async_runtime::Sender<TrayMsg>,
+    registered: Arc<AtomicBool>,
+}
+
+const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
+
+async fn register(conn: &zbus::Connection, bus_name: &str) -> bool {
+    let result = conn
+        .call_method(
+            Some(WATCHER_NAME),
+            "/StatusNotifierWatcher",
+            Some(WATCHER_NAME),
+            "RegisterStatusNotifierItem",
+            &(bus_name,),
+        )
+        .await;
+    if let Err(err) = &result {
+        eprintln!("failed to register StatusNotifierItem: {err}");
+    }
+    result.is_ok()
+}
+
+/// Reports every time the watcher appears or disappears (late autostart, panel restart).
+async fn follow_watcher(
+    conn: &zbus::Connection,
+    tx: tauri::async_runtime::Sender<TrayMsg>,
+) -> zbus::Result<()> {
+    let mut changes = zbus::fdo::DBusProxy::new(conn)
+        .await?
+        .receive_name_owner_changed_with_args(&[(0, WATCHER_NAME)])
+        .await?;
+    tauri::async_runtime::spawn(async move {
+        while let Some(change) =
+            std::future::poll_fn(|cx| Pin::new(&mut changes).poll_next(cx)).await
+        {
+            let Ok(args) = change.args() else { continue };
+            let present = args.new_owner().is_some();
+            if tx.send(TrayMsg::Watcher(present)).await.is_err() {
+                break;
+            }
+        }
+    });
+    Ok(())
 }
 
 impl SniTrayHandle {
@@ -316,6 +365,9 @@ impl SniTrayHandle {
     ) -> Self {
         let (tx, mut rx) = tauri::async_runtime::channel::<TrayMsg>(16);
         let menu_tx = tx.clone();
+        let watcher_tx = tx.clone();
+        let registered = Arc::new(AtomicBool::new(false));
+        let is_registered = Arc::clone(&registered);
         let data = Arc::new(Mutex::new(TrayData {
             icons: initial_icons,
             tooltip: initial_tooltip,
@@ -356,18 +408,11 @@ impl SniTrayHandle {
                 }
             };
 
-            if let Err(err) = conn
-                .call_method(
-                    Some("org.kde.StatusNotifierWatcher"),
-                    "/StatusNotifierWatcher",
-                    Some("org.kde.StatusNotifierWatcher"),
-                    "RegisterStatusNotifierItem",
-                    &(bus_name.as_str(),),
-                )
-                .await
-            {
-                eprintln!("failed to register StatusNotifierItem: {err}");
+            // Subscribe first so a watcher appearing during registration is not missed.
+            if let Err(err) = follow_watcher(&conn, watcher_tx).await {
+                eprintln!("failed to follow the tray watcher: {err}");
             }
+            is_registered.store(register(&conn, &bus_name).await, Ordering::SeqCst);
 
             while let Some(msg) = rx.recv().await {
                 match msg {
@@ -420,6 +465,10 @@ impl SniTrayHandle {
 
                         (on_toggle)(None);
                     }
+                    TrayMsg::Watcher(present) => {
+                        let ok = present && register(&conn, &bus_name).await;
+                        is_registered.store(ok, Ordering::SeqCst);
+                    }
                     TrayMsg::Shutdown => {
                         if let Ok(mut guard) = data.lock() {
                             guard.status = "Passive".to_owned();
@@ -441,7 +490,12 @@ impl SniTrayHandle {
             let _ = conn.close().await;
         });
 
-        Self { tx }
+        Self { tx, registered }
+    }
+
+    /// Whether a tray host currently shows this item.
+    pub fn is_registered(&self) -> bool {
+        self.registered.load(Ordering::SeqCst)
     }
 
     pub fn update(&self, icons: Vec<ArgbIcon>, tooltip: String) {

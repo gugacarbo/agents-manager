@@ -17,7 +17,10 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        mpsc::{self, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -31,7 +34,7 @@ const ENV_SCRIPT: &str =
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const MAX_OUTPUT_BYTES: u64 = 2 * 1024 * 1024;
-const CACHE_TTL: Duration = Duration::from_secs(5);
+const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 
 const FALLBACK_SHELLS: [&str; 3] = ["/bin/zsh", "/bin/bash", "/bin/sh"];
 const USER_BIN_FALLBACKS: [&str; 5] = [
@@ -159,35 +162,38 @@ fn run_shell_probe(
 
     let mut child = command.spawn().ok()?;
     let stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.take(MAX_OUTPUT_BYTES).read_to_end(&mut buf);
-        buf
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    // Detached: a background child that inherited stdout keeps this reader alive, so the probe
+    // never waits for EOF. It stops on its own once the pipe closes.
+    thread::spawn(move || {
+        let mut reader = stdout.take(MAX_OUTPUT_BYTES);
+        let mut chunk = [0u8; 8192];
+        while let Ok(read) = reader.read(&mut chunk) {
+            if read == 0 || tx.send(chunk[..read].to_vec()).is_err() {
+                break;
+            }
+        }
     });
 
     let deadline = Instant::now() + timeout;
-    let exited = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    stop_process_group(&mut child);
-                    break None;
-                }
-                thread::sleep(POLL_INTERVAL);
-            }
-            Err(_) => {
-                stop_process_group(&mut child);
-                break None;
-            }
+    let mut output = Vec::new();
+    loop {
+        if find_subslice(&output, END_SENTINEL).is_some() {
+            break;
         }
-    };
-
-    let output = reader.join().ok()?;
-    let status = exited?;
-    if !status.success() {
-        return None;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining.min(POLL_INTERVAL)) {
+            Ok(chunk) => output.extend_from_slice(&chunk),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
     }
+
+    // Stop leftovers in the probe's process group on every path, not only on timeout.
+    stop_process_group(&mut child);
     parse_sentinel_env(&output)
 }
 
@@ -446,6 +452,31 @@ mod tests {
             Duration::from_millis(100),
         );
         assert!(result.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn probe_returns_at_its_timeout_when_a_background_child_keeps_stdout_open() {
+        let dir = tempdir().unwrap();
+        let shell = dir.path().join("background-shell.sh");
+        fs::write(
+            &shell,
+            "#!/bin/sh\n\
+             printf '__AGENTS_MANAGER_ENV_START__\\0'\n\
+             printf 'PATH=/custom/bin\\0'\n\
+             printf '__AGENTS_MANAGER_ENV_END__\\0'\n\
+             sleep 30 &\n",
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let started = Instant::now();
+        let env = run_shell_probe(&shell, &["-l", "-c", "true"], Duration::from_secs(2))
+            .expect("sentinel was printed before the background child");
+        assert_eq!(
+            env.get(OsStr::new("PATH")),
+            Some(&OsString::from("/custom/bin"))
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

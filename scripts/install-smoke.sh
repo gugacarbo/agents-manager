@@ -9,6 +9,7 @@ set -euo pipefail
 PACKAGE="$(cd "$(dirname "${1:?Usage: install-smoke.sh <package>}")" && pwd)/$(basename "$1")"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STARTUP_SECONDS="${SMOKE_STARTUP_SECONDS:-15}"
+READY_TIMEOUT_SECONDS="${SMOKE_READY_TIMEOUT_SECONDS:-60}"
 DESKTOP_ID="dev.agentsmanager.app"
 
 SMOKE_HOME="$(mktemp -d)"
@@ -35,17 +36,30 @@ run_installer() {
     AGENTS_MANAGER_LOCAL_ASSET="${PACKAGE}" bash "${REPO_ROOT}/install.sh" "$@"
 }
 
-# Launches the installed binary, waits, and fails if it exited or logged a loader error.
+# Launches the installed binary, waits for the UI to report ready, and fails if it exited, never
+# became ready, or logged a loader error.
 expect_stays_up() {
   local binary="$1" log_file="${SMOKE_HOME}/app.log"
+  local ready_file="${SMOKE_HOME}/ui-ready"
   log "Launching ${binary} for ${STARTUP_SECONDS}s..."
   env HOME="${SMOKE_HOME}" XDG_DATA_HOME="${SMOKE_HOME}/.local/share" \
-    XDG_CONFIG_HOME="${SMOKE_HOME}/.config" "${binary}" > "${log_file}" 2>&1 &
+    XDG_CONFIG_HOME="${SMOKE_HOME}/.config" AGENTS_MANAGER_SMOKE_FILE="${ready_file}" \
+    "${binary}" > "${log_file}" 2>&1 &
   APP_PID=$!
   sleep "${STARTUP_SECONDS}"
   if ! kill -0 "${APP_PID}" 2> /dev/null; then
     cat "${log_file}" >&2
     fail "app exited during startup"
+  fi
+  local waited=0
+  while [[ ! -f "${ready_file}" ]] && ((waited < READY_TIMEOUT_SECONDS)); do
+    kill -0 "${APP_PID}" 2> /dev/null || break
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ ! -f "${ready_file}" ]]; then
+    cat "${log_file}" >&2
+    fail "UI did not mount and receive list_agents within ${READY_TIMEOUT_SECONDS}s"
   fi
   kill "${APP_PID}" 2> /dev/null || true
   wait "${APP_PID}" 2> /dev/null || true

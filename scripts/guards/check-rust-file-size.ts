@@ -12,7 +12,7 @@ export const MAX_RUST_FILE_LINES = 600;
  */
 export const RUST_SIZE_BASELINE: Readonly<Record<string, number>> = {
 	"crates/core/src/library.rs": 2618,
-	"src-tauri/src/tray.rs": 1863,
+	"src-tauri/src/tray.rs": 1710,
 	"crates/remote/src/remote_config.rs": 1220,
 	"src-tauri/src/commands/library.rs": 1904,
 	"src-tauri/src/codex_accounts.rs": 748,

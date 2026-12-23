@@ -26,21 +26,32 @@ pub fn handle_run_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
             ) else {
                 return;
             };
-            if let Err(err) = std::process::Command::new(&appimage)
-                .args(std::env::args_os().skip(1))
-                .host_env()
-                .spawn()
-            {
-                eprintln!(
-                    "failed to restart AppImage {}: {err}",
-                    appimage.to_string_lossy()
-                );
-            }
+            relaunch(
+                // Otherwise the new process finds the instance name taken and exits.
+                || tauri_plugin_single_instance::destroy(app),
+                || {
+                    if let Err(err) = std::process::Command::new(&appimage)
+                        .args(std::env::args_os().skip(1))
+                        .host_env()
+                        .spawn()
+                    {
+                        eprintln!(
+                            "failed to restart AppImage {}: {err}",
+                            appimage.to_string_lossy()
+                        );
+                    }
+                },
+            );
             app.cleanup_before_exit();
             std::process::exit(0);
         }
         _ => {}
     }
+}
+
+fn relaunch(release_instance: impl FnOnce(), spawn: impl FnOnce()) {
+    release_instance();
+    spawn();
 }
 
 /// The AppImage to relaunch, when a restart was requested and we run from an AppImage.
@@ -50,8 +61,18 @@ fn restart_target(requested: bool, appimage: Option<OsString>) -> Option<OsStrin
 
 #[cfg(test)]
 mod tests {
-    use super::restart_target;
+    use super::{relaunch, restart_target};
     use std::ffi::OsString;
+
+    #[test]
+    fn releases_the_instance_name_before_spawning() {
+        let order = std::cell::RefCell::new(Vec::new());
+        relaunch(
+            || order.borrow_mut().push("release"),
+            || order.borrow_mut().push("spawn"),
+        );
+        assert_eq!(*order.borrow(), ["release", "spawn"]);
+    }
 
     #[test]
     fn relaunches_only_requested_restarts_from_an_appimage() {
