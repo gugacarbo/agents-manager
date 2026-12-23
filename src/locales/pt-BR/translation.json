@@ -485,6 +485,8 @@
 		},
 		"platon": {
 			"blocked": "Bloqueado",
+			"removeaccount": "Remover conta",
+			"removeaccountdescription": "Remover {{name}} deste app? Isso não revoga a chave na Platon.",
 			"removeplatonaccount": "Remover conta Platon?",
 			"addplatonaccount": "Adicionar conta Platon",
 			"verifyusagewithanenvironment": "Verifique o uso com uma variável de ambiente ou uma chave guardada no chaveiro do sistema.",

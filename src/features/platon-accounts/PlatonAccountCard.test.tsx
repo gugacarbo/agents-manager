@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setQuotaDisplay } from "@/lib/hooks/quota-display";
+import { i18n } from "@/lib/i18n";
 import type { PlatonAccount } from "@/lib/ipc/platon-accounts";
 import { PlatonAccountCard } from "./PlatonAccountCard";
 
@@ -211,6 +212,37 @@ describe("PlatonAccountCard", () => {
 			screen.getByText(`Pay as you go balance: ${moneyText(1.7)}`),
 		).toBeVisible();
 		expect(screen.queryByText(/Resets/)).not.toBeInTheDocument();
+	});
+
+	it("asks before removing a Platon account in pt-BR", async () => {
+		await i18n.changeLanguage("pt-BR");
+		try {
+			const onRemove = vi.fn();
+			render(
+				<PlatonAccountCard
+					account={account}
+					isBusy={false}
+					isRateTestBusy={false}
+					rateTestError={null}
+					onRefresh={vi.fn()}
+					onRemove={onRemove}
+					onTestRateLimits={vi.fn()}
+				/>,
+			);
+			fireEvent.click(
+				screen.getByRole("button", { name: "Remover team-key-7f2a" }),
+			);
+			const dialog = screen.getByRole("alertdialog");
+			expect(dialog).toHaveTextContent(
+				"Remover team-key-7f2a deste app? Isso não revoga a chave na Platon.",
+			);
+			expect(
+				within(dialog).getByRole("button", { name: "Remover conta" }),
+			).toBeVisible();
+			expect(onRemove).not.toHaveBeenCalled();
+		} finally {
+			await i18n.changeLanguage("en");
+		}
 	});
 
 	it("confirms the explicit rate test and labels missing sample values unavailable", () => {
