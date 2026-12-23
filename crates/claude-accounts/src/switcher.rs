@@ -16,6 +16,7 @@ use crate::ssh_import::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+mod discovery;
 mod rollback;
 
 use rollback::{MutationSnapshot, collect_snapshot_files, prune_quarantine_buckets};
@@ -513,63 +514,6 @@ impl ClaudeDesktopSwitcher {
         access_token_from_config(&config_path, uuid, now_ms)
     }
 
-    fn auto_discover_active(
-        &self,
-        state: &mut PersistedState,
-        active_uuid: &str,
-    ) -> Result<bool, SwitcherError> {
-        if !is_valid_account_id(active_uuid) || state.accounts.iter().any(|a| a.uuid == active_uuid)
-        {
-            return Ok(false);
-        }
-        let now_ms = self.now_ms()?;
-        if self.is_rate_limited(state, active_uuid, now_ms) {
-            return Ok(false);
-        }
-        let Ok(token) = self.token_for(active_uuid, Some(active_uuid)) else {
-            return Ok(false);
-        };
-        let profile = match self.api.fetch_profile(&token) {
-            Ok(profile) => profile,
-            Err(SourceError::RateLimited { retry_after_secs }) => {
-                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
-                return Ok(true);
-            }
-            Err(_) => return Ok(false),
-        };
-        if profile.uuid != active_uuid || !is_valid_account_id(&profile.org_uuid) {
-            return Ok(false);
-        }
-
-        let mut usage = None;
-        let mut problem = None;
-        match self.api.fetch_usage(&token) {
-            Ok(windows) => {
-                usage = Some(AccountUsage::from_windows(windows, self.now()));
-                self.clear_rate_limit(state, active_uuid);
-            }
-            Err(SourceError::RateLimited { retry_after_secs }) => {
-                self.record_rate_limit(state, active_uuid, retry_after_secs, now_ms);
-            }
-            Err(SourceError::Unauthenticated) => {
-                problem = Some(SIGNED_OUT_PROBLEM.to_owned());
-            }
-            Err(_) => {}
-        }
-
-        // Copying cookies while Desktop is still flushing a fresh sign-in
-        // can capture a torn snapshot; wait for the commit like switches do.
-        self.settle_sign_in();
-        if save_profile(&self.desktop, &self.profile_dir(active_uuid)).is_err() {
-            return Err(SwitcherError::StorageUnavailable);
-        }
-
-        state
-            .accounts
-            .push(account_from_profile(profile, usage, problem));
-        Ok(true)
-    }
-
     /// Reads current switcher state and active Desktop account; auto-discovers any newly
     /// signed-in account via `/api/oauth/profile`, saves its initial snapshot, and fetches usage.
     pub fn get_state(&self) -> Result<SwitcherStateView, SwitcherError> {
@@ -583,7 +527,7 @@ impl ClaudeDesktopSwitcher {
             && let Some(_lock) = self.try_operation_lock()?
         {
             state = self.load_state()?;
-            if self.auto_discover_active(&mut state, uuid)? {
+            if self.auto_discover_active(&mut state, uuid)?.changed {
                 self.save_state(&state)?;
             }
         }
@@ -748,11 +692,8 @@ impl ClaudeDesktopSwitcher {
         let _lock = self.acquire_operation_lock()?;
         let mut state = self.load_state()?;
 
-        if let Some(uuid) = self.read_active_account()?
-            && !state.accounts.iter().any(|a| a.uuid == uuid)
-            && self.auto_discover_active(&mut state, &uuid)?
-        {
-            self.save_state(&state)?;
+        if let Some(uuid) = self.read_active_account()? {
+            self.require_registered(&mut state, &uuid)?;
         }
 
         self.settle_sign_in();
@@ -772,7 +713,7 @@ impl ClaudeDesktopSwitcher {
             self.ensure_desktop_quit()?;
             let active = self.read_active_account()?;
             if let Some(ref uuid) = active {
-                if !is_valid_account_id(uuid) {
+                if !is_registered(&state, uuid) {
                     return Err(SwitcherError::InvalidConfig);
                 }
                 save_profile(&self.desktop, &self.profile_dir(uuid))
@@ -819,6 +760,10 @@ impl ClaudeDesktopSwitcher {
             return Err(SwitcherError::ProfileSnapshotMissing);
         }
 
+        if let Some(ref uuid) = current_active {
+            self.require_registered(&mut state, uuid)?;
+        }
+
         self.settle_sign_in();
         if state.ssh_import {
             self.run_ssh_fetch(SSH_SWITCH_WAIT);
@@ -842,7 +787,7 @@ impl ClaudeDesktopSwitcher {
             let active = self.read_active_account()?;
             if active.as_deref() != Some(account_id) {
                 if let Some(ref prev) = active {
-                    if !is_valid_account_id(prev) {
+                    if !is_registered(&state, prev) {
                         return Err(SwitcherError::InvalidConfig);
                     }
                     save_profile(&self.desktop, &self.profile_dir(prev))
@@ -987,7 +932,7 @@ impl ClaudeDesktopSwitcher {
 
         let mut discovered_uuid: Option<String> = None;
         if let Some(ref uuid) = active
-            && self.auto_discover_active(&mut state, uuid)?
+            && self.auto_discover_active(&mut state, uuid)?.changed
         {
             discovered_uuid = Some(uuid.clone());
         }
@@ -1164,6 +1109,10 @@ fn account_from_profile(
         usage,
         problem,
     }
+}
+
+fn is_registered(state: &PersistedState, uuid: &str) -> bool {
+    state.accounts.iter().any(|a| a.uuid == uuid)
 }
 
 fn is_valid_account_id(id: &str) -> bool {
