@@ -267,10 +267,22 @@
           "markdownDescription": "Enables the discover_library_import_candidates command without any pre-configured scope."
         },
         {
+          "description": "Enables the dismiss_account_registry_notice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dismiss-account-registry-notice",
+          "markdownDescription": "Enables the dismiss_account_registry_notice command without any pre-configured scope."
+        },
+        {
           "description": "Enables the fetch_ai_models command without any pre-configured scope.",
           "type": "string",
           "const": "allow-fetch-ai-models",
           "markdownDescription": "Enables the fetch_ai_models command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_account_registry_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-account-registry-notices",
+          "markdownDescription": "Enables the get_account_registry_notices command without any pre-configured scope."
         },
         {
           "description": "Enables the get_app_preferences command without any pre-configured scope.",
@@ -831,10 +843,22 @@
           "markdownDescription": "Denies the discover_library_import_candidates command without any pre-configured scope."
         },
         {
+          "description": "Denies the dismiss_account_registry_notice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dismiss-account-registry-notice",
+          "markdownDescription": "Denies the dismiss_account_registry_notice command without any pre-configured scope."
+        },
+        {
           "description": "Denies the fetch_ai_models command without any pre-configured scope.",
           "type": "string",
           "const": "deny-fetch-ai-models",
           "markdownDescription": "Denies the fetch_ai_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_account_registry_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-account-registry-notices",
+          "markdownDescription": "Denies the get_account_registry_notices command without any pre-configured scope."
         },
         {
           "description": "Denies the get_app_preferences command without any pre-configured scope.",
