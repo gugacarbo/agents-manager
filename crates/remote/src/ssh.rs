@@ -397,6 +397,23 @@ fn proxy_kind(resolved: &str) -> Option<&'static str> {
 
 /// Classifies ssh stderr (pinned to `LC_MESSAGES=C`) into typed error kinds.
 /// Raw stderr text is never surfaced; only these generic messages are.
+/// Maps the captured stderr of a failed remote session start to the error the
+/// user can act on. `msg` must be lowercase. Returns `None` when stderr says
+/// nothing usable, so the caller keeps its own message.
+pub(crate) fn classify_session_failure(msg: &str) -> Option<CoreError> {
+    let msg = msg.trim();
+    if msg.is_empty() {
+        return None;
+    }
+    if msg.contains("python3") && (msg.contains("not found") || msg.contains("no such file")) {
+        return Some(error(
+            SshErrorKind::Protocol,
+            "Remote host has no /usr/bin/python3, which the remote library requires.",
+        ));
+    }
+    Some(classify_stderr(msg))
+}
+
 fn classify_stderr(msg: &str) -> CoreError {
     if msg.contains("host key")
         || msg.contains("remote host identification")

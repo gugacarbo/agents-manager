@@ -295,6 +295,21 @@ impl Drop for Session {
         ssh::terminate(&mut self.child);
     }
 }
+/// Stops a session that never came up and explains why: the captured stderr
+/// (auth failure, unknown host key, missing python3) wins over `fallback`.
+fn fail_session_start(
+    child: &mut std::process::Child,
+    stderr_reader: thread::JoinHandle<String>,
+    fallback: &str,
+) -> CoreError {
+    ssh::terminate(child);
+    let captured = stderr_reader
+        .join()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ssh::classify_session_failure(&captured).unwrap_or_else(|| err(fallback))
+}
+
 impl Session {
     fn start(transport: &SshTransport, draft: &SshEnvironmentDraft) -> Result<Self, CoreError> {
         let port = transport.resolved_port(draft)?;
@@ -339,14 +354,16 @@ impl Session {
             }
         });
         let (key_tx, key_rx) = mpsc::channel();
-        thread::spawn(move || {
+        let stderr_reader = thread::spawn(move || {
             let mut reader = BufReader::new(std::io::Read::take(stderr, MAX_OUTPUT));
             let mut connected_port = None;
+            let mut captured = String::new();
             loop {
                 let mut line = String::new();
                 match reader.read_line(&mut line) {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
+                        captured.push_str(&line);
                         if line.contains("Connecting to ")
                             && let Some((_, suffix)) = line.rsplit_once(" port ")
                         {
@@ -362,14 +379,18 @@ impl Session {
                     }
                 }
             }
+            captured
         });
         let deadline = Instant::now() + transport.operation_timeout();
         let (host_key, connected_port) =
             match key_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(key) => key,
                 Err(_) => {
-                    ssh::terminate(&mut child);
-                    return Err(err("Unable to verify authenticated SSH host identity."));
+                    return Err(fail_session_start(
+                        &mut child,
+                        stderr_reader,
+                        "Unable to verify authenticated SSH host identity.",
+                    ));
                 }
             };
         if connected_port != Some(port) {
@@ -379,8 +400,11 @@ impl Session {
         let line = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(line) => line,
             Err(_) => {
-                ssh::terminate(&mut child);
-                return Err(err("Remote SSH session did not start."));
+                return Err(fail_session_start(
+                    &mut child,
+                    stderr_reader,
+                    "Remote SSH session did not start.",
+                ));
             }
         };
         let hello: Hello = match serde_json::from_slice(&line) {
