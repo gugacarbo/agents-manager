@@ -203,6 +203,7 @@ pub enum SyncStrategy {
 pub enum SyncTargetStatus {
     InSync,
     Drifted,
+    Outdated,
     NotLinked,
     BrokenSymlink,
     Unknown,

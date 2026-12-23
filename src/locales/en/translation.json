@@ -914,6 +914,7 @@
 		"previewmismatch": "The preview did not match the selected destinations. Please try again.",
 		"targetstatusinsync": "In sync",
 		"targetstatusdrifted": "Drifted",
+		"targetstatusoutdated": "Outdated",
 		"targetstatusnotlinked": "Not linked",
 		"targetstatusbrokensymlink": "Broken symlink",
 		"targetstatusnotverified": "Not verified",

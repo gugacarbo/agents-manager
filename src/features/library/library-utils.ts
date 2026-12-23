@@ -82,6 +82,7 @@ export function getSourceBadge(
 export const TARGET_STATUS_KEYS = {
 	"in-sync": "library.targetstatusinsync",
 	drifted: "library.targetstatusdrifted",
+	outdated: "library.targetstatusoutdated",
 	"not-linked": "library.targetstatusnotlinked",
 	"broken-symlink": "library.targetstatusbrokensymlink",
 	unknown: "library.targetstatusnotverified",
@@ -109,6 +110,9 @@ export function summarizeTargetDrift(targets: LibraryItem["targets"]): {
 		)
 	) {
 		return { labelKey: TARGET_STATUS_KEYS.drifted, tone: "default" };
+	}
+	if (targets.some((target) => target.status === "outdated")) {
+		return { labelKey: TARGET_STATUS_KEYS.outdated, tone: "default" };
 	}
 	return { labelKey: TARGET_STATUS_KEYS["in-sync"], tone: "success" };
 }

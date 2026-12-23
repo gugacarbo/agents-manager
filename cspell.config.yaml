@@ -167,6 +167,7 @@ words:
   - sshsourcebadge
   - targetstatusbrokensymlink
   - targetstatusdrifted
+  - targetstatusoutdated
   - targetstatusinsync
   - targetstatusnotlinked
   - targetstatusnotverified

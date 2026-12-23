@@ -57,6 +57,7 @@ const target = z.object({
 	status: z.enum([
 		"in-sync",
 		"drifted",
+		"outdated",
 		"not-linked",
 		"broken-symlink",
 		"unknown",

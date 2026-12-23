@@ -1376,7 +1376,7 @@ export type SyncStrategy = "symlink" | "copy" | "merge";
 
 export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 
-export type SyncTargetStatus = "in-sync" | "drifted" | "not-linked" | "broken-symlink" | "unknown";
+export type SyncTargetStatus = "in-sync" | "drifted" | "outdated" | "not-linked" | "broken-symlink" | "unknown";
 
 export type SyncTarget_Deserialize = {
 	agent: AgentKind,

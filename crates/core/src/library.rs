@@ -10,7 +10,9 @@ use std::{
 
 mod mcp_translate;
 mod proposed;
+mod status;
 pub use proposed::compute_proposed_content;
+use status::{source_hash, status};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +40,9 @@ struct Link {
     #[serde(default)]
     skill: bool,
     last_synced_sha256: String,
+    /// Hash of the item source that was applied.
+    #[serde(default)]
+    source_sha256: Option<String>,
     synced_at: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -525,25 +530,6 @@ fn target_hash(path: &Path, skill: bool) -> Result<Option<String>, CoreError> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
-    }
-}
-fn status(link: &Link) -> SyncTargetStatus {
-    if link.ssh_env_id.is_some() {
-        return SyncTargetStatus::Unknown;
-    }
-    let p = Path::new(&link.target_path);
-    if (fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
-        || p.parent()
-            .is_some_and(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())))
-        && !p.exists()
-    {
-        return SyncTargetStatus::BrokenSymlink;
-    }
-    match target_hash(p, link.skill) {
-        Ok(Some(digest)) if digest == link.last_synced_sha256 => SyncTargetStatus::InSync,
-        Ok(Some(_)) => SyncTargetStatus::Drifted,
-        Ok(None) => SyncTargetStatus::NotLinked,
-        Err(_) => SyncTargetStatus::Drifted,
     }
 }
 fn link_to_sync_target(l: &Link) -> SyncTarget {
@@ -1633,6 +1619,7 @@ pub fn record_remote_sync_link(
         source_path,
         skill: category == ConfigCategory::Skills,
         last_synced_sha256: digest.to_owned(),
+        source_sha256: None,
         synced_at: chrono::Utc::now().to_rfc3339(),
     });
     write_json(&state_dir.join("sync-state.json"), &state)
@@ -1910,6 +1897,10 @@ pub fn apply_sync_with_state(
                         source_path: meta.source_path.clone(),
                         skill: meta.category == ConfigCategory::Skills,
                         last_synced_sha256: digest,
+                        source_sha256: source_hash(
+                            &meta.source_path,
+                            meta.category == ConfigCategory::Skills,
+                        ),
                         synced_at: chrono::Utc::now().to_rfc3339(),
                     });
                     write_json(&state_dir.join("sync-state.json"), &state)
