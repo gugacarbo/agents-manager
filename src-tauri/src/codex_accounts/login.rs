@@ -176,7 +176,7 @@ fn other_account() -> CodexLoginCompletion {
     }
 }
 
-type QuotaResult = Result<(CodexQuotaSnapshot, CodexIdentity), String>;
+type QuotaResult = Result<(CodexQuotaSnapshot, CodexIdentity), ProviderFailure>;
 
 fn apply_reconnect(
     entry: &mut StoredAccount,
@@ -213,16 +213,12 @@ fn apply_reconnect(
             entry.error = None;
             entry.retry_after = None;
         }
-        Err(message) => {
-            entry.status = if message.contains("needs a new login") {
-                CodexAccountStatus::LoginRequired
-            } else {
-                CodexAccountStatus::Unavailable
-            };
+        Err(failure) => {
+            entry.status = failed_status(failure.kind);
             entry.quota = None;
             entry.stale = false;
-            entry.retry_after = cooldown_until(&message);
-            entry.error = Some(message);
+            entry.retry_after = cooldown_until(failure.kind);
+            entry.error = Some(failure.message);
         }
     }
 }
@@ -258,21 +254,14 @@ fn add_to(
             None,
             None,
         ),
-        Err(message) => {
-            let status = if message.contains("needs a new login") {
-                CodexAccountStatus::LoginRequired
-            } else {
-                CodexAccountStatus::Unavailable
-            };
-            (
-                None,
-                candidate,
-                status,
-                false,
-                Some(message.clone()),
-                cooldown_until(&message),
-            )
-        }
+        Err(failure) => (
+            None,
+            candidate,
+            failed_status(failure.kind),
+            false,
+            Some(failure.message),
+            cooldown_until(failure.kind),
+        ),
     };
     let account = StoredAccount {
         id: account_id,

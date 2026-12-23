@@ -18,10 +18,12 @@ pub(super) fn retire_profile(root: &Path, profile_id: &str, executable: &OsStr) 
     {
         return;
     }
-    let _ = RpcClient::spawn_with(&profile, executable).and_then(|mut client| {
-        client.initialize()?;
-        client.request("account/logout", Value::Null).map(|_| ())
-    });
+    let _ = RpcClient::spawn_with(&profile, executable)
+        .map_err(ProviderFailure::from)
+        .and_then(|mut client| {
+            client.initialize()?;
+            client.request("account/logout", Value::Null).map(|_| ())
+        });
     let _ = fs::remove_dir_all(profile);
 }
 

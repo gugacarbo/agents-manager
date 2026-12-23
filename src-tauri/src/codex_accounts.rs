@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use specta::Type;
 
 use crate::account_store::{AccountStore, StoreLocks};
+use crate::provider_failure::{FailureKind, ProviderFailure};
 
 pub(crate) const PRIVATE_STORE_NAME: &str = "codex-accounts";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -193,10 +194,16 @@ fn is_auth_required_error(detail: &str, code: Option<i64>) -> bool {
         || detail.contains("login required")
 }
 
-fn cooldown_until(message: &str) -> Option<i64> {
-    message
-        .contains("rate limiting")
-        .then(|| chrono::Utc::now().timestamp() + 60)
+fn cooldown_until(kind: FailureKind) -> Option<i64> {
+    (kind == FailureKind::RateLimited).then(|| chrono::Utc::now().timestamp() + 60)
+}
+
+fn failed_status(kind: FailureKind) -> CodexAccountStatus {
+    if kind == FailureKind::AuthRejected {
+        CodexAccountStatus::LoginRequired
+    } else {
+        CodexAccountStatus::Unavailable
+    }
 }
 
 /// Reads the persisted tray-icons config to resolve the Codex weekly-bottleneck
@@ -260,11 +267,11 @@ fn identity_from(account: &Value, quota: &Value) -> CodexIdentity {
     }
 }
 
-fn read_chatgpt_account(client: &mut RpcClient) -> Result<Value, String> {
+fn read_chatgpt_account(client: &mut RpcClient) -> Result<Value, ProviderFailure> {
     let response = client.request("account/read", json!({"refreshToken":false}))?;
     // requiresOpenaiAuth describes the provider, including for signed-in accounts.
     if response.pointer("/account/type").and_then(Value::as_str) != Some("chatgpt") {
-        return Err("This account needs a new login. Reconnect to continue.".to_owned());
+        return Err(rpc::needs_new_login());
     }
     Ok(response)
 }
@@ -277,7 +284,9 @@ fn read_identity(client: &mut RpcClient) -> Result<CodexIdentity, String> {
     Ok(identity_from(&response, &quota))
 }
 
-fn quota_snapshot(client: &mut RpcClient) -> Result<(CodexQuotaSnapshot, CodexIdentity), String> {
+fn quota_snapshot(
+    client: &mut RpcClient,
+) -> Result<(CodexQuotaSnapshot, CodexIdentity), ProviderFailure> {
     let account = read_chatgpt_account(client)?;
     let response = client.request(
         "account/rateLimits/read",
@@ -383,7 +392,7 @@ impl CodexAccountsState {
             } else {
                 validate_auth_url(&auth_url)?;
             }
-            Ok((client, auth_url, login_id))
+            Ok::<_, String>((client, auth_url, login_id))
         })();
         let (client, auth_url, login_id) = match started {
             Ok(values) => values,
@@ -478,10 +487,12 @@ impl CodexAccountsState {
         inner.refreshing.insert(account_id.to_owned());
         drop(inner);
         let profile = root.join("profiles").join(&profile_id);
-        let result = RpcClient::spawn_with(&profile, &self.executable).and_then(|mut client| {
-            client.initialize()?;
-            quota_snapshot(&mut client)
-        });
+        let result = RpcClient::spawn_with(&profile, &self.executable)
+            .map_err(ProviderFailure::from)
+            .and_then(|mut client| {
+                client.initialize()?;
+                quota_snapshot(&mut client)
+            });
         let updated = self.update_registry(&root, |registry| {
             let Some(account) = registry
                 .accounts
@@ -507,15 +518,11 @@ impl CodexAccountsState {
                     account.error = None;
                     account.retry_after = None;
                 }
-                Err(message) => {
+                Err(failure) => {
                     account.stale = account.quota.is_some();
-                    account.status = if message.contains("needs a new login") {
-                        CodexAccountStatus::LoginRequired
-                    } else {
-                        CodexAccountStatus::Unavailable
-                    };
-                    account.retry_after = cooldown_until(&message);
-                    account.error = Some(message);
+                    account.status = failed_status(failure.kind);
+                    account.retry_after = cooldown_until(failure.kind);
+                    account.error = Some(failure.message);
                 }
             }
             Ok(account_view(account))

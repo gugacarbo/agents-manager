@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use specta::Type;
 
 use crate::account_store::StoreLocks;
+use crate::provider_failure::{FailureKind, ProviderFailure};
 
 const API_ORIGIN: &str = "https://api.meta.ai";
 const AUTH_ORIGIN: &str = "https://auth.meta.com";
@@ -46,9 +47,9 @@ mod refresh;
 mod remove;
 mod storage;
 mod types;
-#[cfg(test)]
-use api::parse_device_poll;
 use api::{DevicePoll, HttpMetaApi, MetaApi};
+#[cfg(test)]
+use api::{key_check_failure, mint_failure, parse_device_poll};
 use browser::{open_browser, validate_verification_url};
 use env::MetaEnv;
 use parse::*;
@@ -79,7 +80,7 @@ struct DeviceAttempt {
 struct MetaStateInner {
     attempts: HashMap<String, DeviceAttempt>,
     last_key_call: HashMap<String, Instant>,
-    last_key_error: HashMap<String, String>,
+    last_key_error: HashMap<String, ProviderFailure>,
     last_key_success: HashMap<String, Instant>,
     sign_in_generations: HashMap<String, u64>,
 }
@@ -129,15 +130,6 @@ fn now_rfc3339() -> String {
 
 fn refresh_secret_key(account_id: &str) -> String {
     format!("{account_id}-refresh")
-}
-
-/// Whether a refresh failure means the credential itself was rejected
-/// (HTTP 401/403 from the mint/validate endpoints), as opposed to a
-/// throttle, network or billing problem. Matched on the canonical
-/// rejected-key messages those endpoints produce, not loose substrings:
-/// the 429 mint message mentions "sign-in" but is not a login failure.
-fn is_login_required_error(message: &str) -> bool {
-    message.starts_with("Meta rejected")
 }
 
 fn oauth_expiry(expires_in: Option<u64>) -> Option<String> {

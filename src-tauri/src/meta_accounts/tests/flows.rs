@@ -7,19 +7,20 @@ use super::super::add::add_with;
 use super::super::env::MetaEnv;
 use super::super::refresh::refresh_with;
 use super::super::*;
+use crate::provider_failure::ProviderFailure;
 use crate::secret_store::SecretIo;
 
 type Gate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
 #[derive(Default)]
 struct FakeApi {
-    mint_error: Mutex<Option<String>>,
+    mint_error: Mutex<Option<ProviderFailure>>,
     validate_gate: Mutex<Option<Gate>>,
     renew_gate: Mutex<Option<Gate>>,
 }
 
 impl MetaApi for FakeApi {
-    fn validate_api_key(&self, _: &str) -> Result<(), String> {
+    fn validate_api_key(&self, _: &str) -> Result<(), ProviderFailure> {
         if let Some((entered, release)) = self.validate_gate.lock().unwrap().as_ref() {
             entered.send(()).unwrap();
             release.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -43,7 +44,7 @@ impl MetaApi for FakeApi {
             expires_in: Some(3600),
         })
     }
-    fn mint_key(&self, _: &str) -> Result<(String, MetaUsageSnapshot), String> {
+    fn mint_key(&self, _: &str) -> Result<(String, MetaUsageSnapshot), ProviderFailure> {
         if let Some(error) = self.mint_error.lock().unwrap().clone() {
             return Err(error);
         }
@@ -188,8 +189,9 @@ fn signing_in_again_discards_the_cached_rejection() {
     let env = env(dir.path(), &api, &secrets);
     let state = MetaAccountsState::default();
     let account = sign_in(&env, &state);
-    *api.mint_error.lock().unwrap() =
-        Some("Meta rejected this sign-in. Start sign-in again.".into());
+    *api.mint_error.lock().unwrap() = Some(ProviderFailure::auth_rejected(
+        "Meta rejected this sign-in. Start sign-in again.",
+    ));
     let rejected = refresh_with(&env, &state, &account.id, true).unwrap();
     assert_eq!(rejected.status, MetaAccountStatus::LoginRequired);
 

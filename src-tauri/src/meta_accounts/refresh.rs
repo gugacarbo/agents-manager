@@ -136,9 +136,10 @@ fn fetch_quota(
     let pending_saved = save_pending_tokens(env, state, account_id, generation);
     let account = get_account(&env.read()?, account_id)?;
     let previous = previous_session(account_id);
-    let fail = |message: String| -> Result<MetaAccount, String> {
+    let fail = |failure: ProviderFailure| -> Result<MetaAccount, String> {
         let stale = previous.usage.is_some();
-        let login_required = is_login_required_error(&message);
+        let login_required = failure.kind == FailureKind::AuthRejected;
+        let message = failure.message;
         let current = write_if_current(env, state, account_id, generation, |registry| {
             let _ = save_session(
                 account_id,
@@ -180,11 +181,11 @@ fn fetch_quota(
     };
 
     if let Err(message) = pending_saved {
-        return fail(message);
+        return fail(message.into());
     }
     let credential = match env.credential_for(&account) {
         Ok(credential) => credential,
-        Err(message) => return fail(message),
+        Err(message) => return fail(message.into()),
     };
     match account.credential_source {
         MetaCredentialSource::OAuth => {
@@ -209,8 +210,7 @@ fn fetch_quota(
                         return env.find(account_id);
                     }
                     return fail(
-                        last_error
-                            .unwrap_or_else(|| "Meta usage was refreshed recently.".to_owned()),
+                        last_error.unwrap_or_else(|| "Meta usage was refreshed recently.".into()),
                     );
                 }
                 inner
@@ -246,9 +246,9 @@ fn fetch_quota(
                                     inner.last_key_success.remove(account_id);
                                     inner
                                         .last_key_error
-                                        .insert(account_id.to_owned(), message.clone());
+                                        .insert(account_id.to_owned(), message.clone().into());
                                 }
-                                return fail(message);
+                                return fail(message.into());
                             }
                         }
                     }

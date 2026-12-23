@@ -1,14 +1,15 @@
 //! Calls to the fixed Meta hosts.
 
 use super::*;
+use crate::provider_failure::ProviderFailure;
 use crate::provider_http::ProviderHttp;
 
 pub(super) trait MetaApi: Send + Sync {
-    fn validate_api_key(&self, credential: &str) -> Result<(), String>;
+    fn validate_api_key(&self, credential: &str) -> Result<(), ProviderFailure>;
     fn start_device_flow(&self) -> Result<(String, String, String, u64, u64), String>;
     fn poll_device_token(&self, device_code: &str) -> Result<DevicePoll, String>;
     fn refresh_access_token(&self, refresh_token: &str) -> Result<DevicePoll, String>;
-    fn mint_key(&self, access_token: &str) -> Result<(String, MetaUsageSnapshot), String>;
+    fn mint_key(&self, access_token: &str) -> Result<(String, MetaUsageSnapshot), ProviderFailure>;
 }
 
 pub(super) enum DevicePoll {
@@ -123,20 +124,43 @@ impl HttpMetaApi {
     }
 }
 
+fn is_auth_status(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN
+}
+
+/// The failure a `GET /v1/models` status stands for.
+pub(super) fn key_check_failure(status: reqwest::StatusCode) -> Option<ProviderFailure> {
+    Some(if is_auth_status(status) {
+        ProviderFailure::auth_rejected("Meta rejected this key. Check the key and try again.")
+    } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        ProviderFailure::rate_limited("Meta is rate limiting this key. Try again later.")
+    } else if status == reqwest::StatusCode::PAYMENT_REQUIRED {
+        "Meta billing needs attention for this key.".into()
+    } else if !status.is_success() {
+        "Meta could not verify this key. Try again later.".into()
+    } else {
+        return None;
+    })
+}
+
+/// The failure a subscription key mint status stands for.
+pub(super) fn mint_failure(status: reqwest::StatusCode) -> Option<ProviderFailure> {
+    Some(if is_auth_status(status) {
+        ProviderFailure::auth_rejected("Meta rejected this sign-in. Start sign-in again.")
+    } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        ProviderFailure::rate_limited("Meta is rate limiting sign-in checks. Try again later.")
+    } else if !status.is_success() {
+        "Meta could not read this account. Try again later.".into()
+    } else {
+        return None;
+    })
+}
+
 impl MetaApi for HttpMetaApi {
-    fn validate_api_key(&self, credential: &str) -> Result<(), String> {
+    fn validate_api_key(&self, credential: &str) -> Result<(), ProviderFailure> {
         let (status, body) = self.get_json(&format!("{API_ORIGIN}{MODELS_PATH}"), credential)?;
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-            return Err("Meta rejected this key. Check the key and try again.".into());
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err("Meta is rate limiting this key. Try again later.".into());
-        }
-        if status == reqwest::StatusCode::PAYMENT_REQUIRED {
-            return Err("Meta billing needs attention for this key.".into());
-        }
-        if !status.is_success() {
-            return Err("Meta could not verify this key. Try again later.".into());
+        if let Some(failure) = key_check_failure(status) {
+            return Err(failure);
         }
         if !models_response_acceptable(&body) {
             return Err("Meta returned an incompatible response for this key.".into());
@@ -197,20 +221,14 @@ impl MetaApi for HttpMetaApi {
         parse_device_poll(status, &value)
     }
 
-    fn mint_key(&self, access_token: &str) -> Result<(String, MetaUsageSnapshot), String> {
+    fn mint_key(&self, access_token: &str) -> Result<(String, MetaUsageSnapshot), ProviderFailure> {
         let (status, value) = self.post_json(
             &format!("{API_ORIGIN}{KEY_PATH}"),
             access_token,
             &json!({"onboard": true, "dca_token": access_token}),
         )?;
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-            return Err("Meta rejected this sign-in. Start sign-in again.".into());
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err("Meta is rate limiting sign-in checks. Try again later.".into());
-        }
-        if !status.is_success() {
-            return Err("Meta could not read this account. Try again later.".into());
+        if let Some(failure) = mint_failure(status) {
+            return Err(failure);
         }
         let mint = parse_mint_response(&value)?;
         if !mint.subscription_active {
