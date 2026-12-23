@@ -329,19 +329,22 @@ def discover_library():
     add_file("antigravity", "mcps", "json", (".gemini", "config", "mcp_config.json"))
     add_file("antigravity", "rules", "markdown", (".gemini", "GEMINI.md"))
 
-    # Antigravity global rules directory (.gemini/config/rules/*.md)
-    try:
-        rules_fd = open_dir_chain((".gemini", "config", "rules"))
-    except OSError:
-        rules_fd = None
-    if rules_fd is not None:
+    # Global rules directories (<dir>/rules/*.md), same as the local adapters
+    for agent, rules_parts in (
+        ("claude-code", (".claude", "rules")),
+        ("antigravity", (".gemini", "config", "rules")),
+    ):
         try:
-            for name in sorted(utf8_names(rules_fd)):
-                if not name.endswith(".md"):
-                    continue
-                add_file("antigravity", "rules", "markdown", (".gemini", "config", "rules", name))
-        finally:
-            os.close(rules_fd)
+            rules_fd = open_dir_chain(rules_parts)
+        except OSError:
+            rules_fd = None
+        if rules_fd is not None:
+            try:
+                for name in sorted(utf8_names(rules_fd)):
+                    if name.endswith(".md"):
+                        add_file(agent, "rules", "markdown", rules_parts + (name,))
+            finally:
+                os.close(rules_fd)
 
     # Skills directories for all 3 agents
     skill_roots = (
