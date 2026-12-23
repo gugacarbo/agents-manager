@@ -35,6 +35,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const MAX_OUTPUT_BYTES: u64 = 2 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
+/// How soon a failed probe is tried again while the previous environment is still served.
+const RETRY_TTL: Duration = Duration::from_secs(5);
 
 const FALLBACK_SHELLS: [&str; 3] = ["/bin/zsh", "/bin/bash", "/bin/sh"];
 const USER_BIN_FALLBACKS: [&str; 5] = [
@@ -48,7 +50,7 @@ const USER_BIN_FALLBACKS: [&str; 5] = [
 #[derive(Default)]
 struct ShellEnvCache {
     vars: Option<HashMap<OsString, OsString>>,
-    last_probe: Option<Instant>,
+    next_probe: Option<Instant>,
 }
 
 fn cache() -> &'static Mutex<ShellEnvCache> {
@@ -111,16 +113,28 @@ fn with_cached_shell_env<T>(
     read: impl FnOnce(&HashMap<OsString, OsString>) -> Option<T>,
 ) -> Option<T> {
     let mut guard = cache().lock().ok()?;
-    let expired = guard
-        .last_probe
-        .is_none_or(|instant| instant.elapsed() >= CACHE_TTL);
-    if guard.vars.is_none() || expired {
-        if let Some(probed) = probe_user_shell() {
-            guard.vars = Some(probed);
-        }
-        guard.last_probe = Some(Instant::now());
-    }
+    refresh_cache(&mut guard, Instant::now(), probe_user_shell);
     guard.vars.as_ref().and_then(read)
+}
+
+fn refresh_cache(
+    cache: &mut ShellEnvCache,
+    now: Instant,
+    probe: impl FnOnce() -> Option<HashMap<OsString, OsString>>,
+) {
+    let expired = cache.next_probe.is_none_or(|next| now >= next);
+    if cache.vars.is_some() && !expired {
+        return;
+    }
+    let ttl = match probe() {
+        Some(probed) => {
+            cache.vars = Some(probed);
+            CACHE_TTL
+        }
+        None => RETRY_TTL,
+    };
+    // Counted from the end of the probe, which can itself take several seconds.
+    cache.next_probe = Some(now.max(Instant::now()) + ttl);
 }
 
 fn resolve_user_shell() -> Option<PathBuf> {
@@ -436,6 +450,20 @@ mod tests {
             env.get(OsStr::new("PATH")),
             Some(&OsString::from("/custom/bin:/usr/bin"))
         );
+    }
+
+    #[test]
+    fn a_failed_refresh_is_retried_soon_instead_of_after_the_full_ttl() {
+        let env = |value: &str| HashMap::from([(OsString::from("A"), OsString::from(value))]);
+        let mut cache = ShellEnvCache::default();
+        refresh_cache(&mut cache, Instant::now(), || Some(env("first")));
+
+        let expired = Instant::now() + CACHE_TTL;
+        refresh_cache(&mut cache, expired, || None);
+        assert_eq!(cache.vars, Some(env("first")), "the old environment stays");
+
+        refresh_cache(&mut cache, expired + RETRY_TTL, || Some(env("second")));
+        assert_eq!(cache.vars, Some(env("second")));
     }
 
     #[test]

@@ -184,6 +184,19 @@ pub async fn watch_config_file(
     Ok(())
 }
 
+/// Releases one watch reference for a config file when its editor closes it.
+/// Only paths already being watched are affected, so a file whose project was
+/// removed meanwhile is released too.
+#[tauri::command]
+#[specta::specta]
+pub fn unwatch_config_file(
+    state: tauri::State<'_, WatchState>,
+    path: String,
+) -> Result<(), CoreError> {
+    state.unwatch(Path::new(&path))?;
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
