@@ -14,6 +14,9 @@ export const commands = {
 	listAgentConfigs: (kind: AgentKind, options?: InvokeOptions) => __TAURI_INVOKE<ConfigFileEntry[]>("list_agent_configs", { kind }, options),
 	readConfigFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigDocument>("read_config_file", { path }, options),
 	saveConfigFile: (request: SaveConfigRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("save_config_file", { request }, options),
+	listConfigBackups: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackup[]>("list_config_backups", { path }, options),
+	readConfigBackup: (path: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<ConfigBackupPreview>("read_config_backup", { path, id }, options),
+	restoreConfigBackup: (path: string, id: string, expectedSha256: string, options?: InvokeOptions) => __TAURI_INVOKE<SaveConfigResult>("restore_config_backup", { path, id, expectedSha256 }, options),
 	/**
 	 *  Watches a file (see `WatchState`): each path gets its own watcher,
 	 *  so opening a second file keeps change events flowing for the first.
@@ -322,6 +325,17 @@ export type CodexQuotaWindow_Serialize = {
 	usedPercent: number,
 	windowDurationMins: number | null,
 	resetsAt: number | null,
+};
+
+/**  A version of a config file replaced by an earlier save. */
+export type ConfigBackup = {
+	id: string,
+	createdAt: string,
+};
+
+export type ConfigBackupPreview = {
+	content: string,
+	secretSpans: SecretSpan[],
 };
 
 export type ConfigCategory = "mcps" | "skills" | "rules" | "settings";

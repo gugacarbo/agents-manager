@@ -730,6 +730,13 @@
 		"providerremaining": "{{provider}} · remaining"
 	},
 	"configs": {
+		"previousversions": "Previous versions",
+		"previousversionsdescription": "Versions replaced by earlier saves. Restoring one keeps the current version in this list.",
+		"nopreviousversions": "No previous versions yet.",
+		"restoreversion": "Restore this version",
+		"confirmrestore": "Confirm restore",
+		"confirmrestorehint": "The current file will be replaced by the selected version.",
+		"versionrestored": "Version restored",
 		"nestedremovalunsupported": "Nested keys cannot be removed here. Remove them in Raw: {{items}}",
 		"couldnotopenconfiguration": "Could not open configuration",
 		"nofilesfound": "No files found.",

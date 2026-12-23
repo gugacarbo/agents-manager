@@ -1,6 +1,7 @@
 import { parse } from "smol-toml";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import { library } from "@/lib/ipc/library";
+import { stripJsonComments } from "@/lib/utils/jsonc";
 import { parseStructured, type Server } from "@/lib/utils/structured";
 import type { McpDestination } from "./mcp-data";
 import { isDevPreviewEnabled, previewLibrary } from "./mcp-preview";
@@ -64,7 +65,7 @@ export function rawServer(
 	if (!destination || !name || destination.content.trim() === "") return {};
 	const root = record(
 		destination.format === "json"
-			? JSON.parse(destination.content)
+			? JSON.parse(stripJsonComments(destination.content))
 			: parse(destination.content),
 	);
 	return record(record(root.mcpServers ?? root.mcp_servers)[name]);

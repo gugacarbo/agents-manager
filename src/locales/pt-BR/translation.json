@@ -730,6 +730,13 @@
 		"providerremaining": "{{provider}} · restante"
 	},
 	"configs": {
+		"previousversions": "Versões anteriores",
+		"previousversionsdescription": "Versões substituídas por salvamentos anteriores. Ao restaurar uma, a versão atual passa a constar nesta lista.",
+		"nopreviousversions": "Ainda não há versões anteriores.",
+		"restoreversion": "Restaurar esta versão",
+		"confirmrestore": "Confirmar restauração",
+		"confirmrestorehint": "O arquivo atual será substituído pela versão selecionada.",
+		"versionrestored": "Versão restaurada",
 		"nestedremovalunsupported": "Chaves aninhadas não podem ser removidas aqui. Remova-as no modo Raw: {{items}}",
 		"couldnotopenconfiguration": "Não foi possível abrir a configuração",
 		"nofilesfound": "Nenhum arquivo encontrado.",

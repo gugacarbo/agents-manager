@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)]
+use agents_manager_core::config::disk_sha256;
 use agents_manager_core::{
     domain::{
         AgentKind, ConfigCategory, ConfigFileEntry, ConfigFormat, McpEnvVar, McpServerConfig,
@@ -811,5 +812,56 @@ fn claude_code_remote_servers_carry_a_type() {
         let preview = structured::preview_structured(target, &req, None).unwrap();
         let json: serde_json::Value = serde_json::from_str(&preview.content).unwrap();
         assert_eq!(json["mcpServers"]["sample"]["type"].as_str(), expected);
+    }
+}
+
+#[test]
+fn unrelated_changes_on_disk_do_not_conflict_a_structured_mcp_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups = dir.path().join("backups");
+    for (name, format, seen, unrelated, related) in [
+        (
+            ".claude.json",
+            ConfigFormat::Json,
+            "{\n  \"tokens\": 1,\n  \"mcpServers\": {\"a\": {\"command\": \"x\"}}\n}\n",
+            ("\"tokens\": 1", "\"tokens\": 2"),
+            ("\"x\"", "\"changed\""),
+        ),
+        (
+            "config.toml",
+            ConfigFormat::Toml,
+            "tokens = 1\n[mcp_servers.a]\ncommand = \"x\"\n",
+            ("tokens = 1", "tokens = 2"),
+            ("\"x\"", "\"changed\""),
+        ),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, seen).unwrap();
+        let mut req = request(&path, disk_sha256(&path).unwrap());
+        req.mcp_servers = Some(vec![McpServerConfig {
+            name: "b".into(),
+            transport: McpTransport::Stdio,
+            command: Some("y".into()),
+            args: None,
+            url: None,
+            env: Vec::new(),
+            enabled: true,
+        }]);
+
+        std::fs::write(&path, seen.replace(related.0, related.1)).unwrap();
+        assert!(matches!(
+            structured::save_structured(entry(&path, format), &req, &backups, Some(seen)),
+            Err(CoreError::ExternalConflict)
+        ));
+        std::fs::write(&path, seen.replace(unrelated.0, unrelated.1)).unwrap();
+        // A draft that is not what was read cannot be rebased.
+        assert!(matches!(
+            structured::save_structured(entry(&path, format), &req, &backups, Some("{}")),
+            Err(CoreError::ExternalConflict)
+        ));
+        structured::save_structured(entry(&path, format), &req, &backups, Some(seen)).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        assert!(out.contains(unrelated.1), "{out}");
+        assert!(out.contains("\"y\""), "{out}");
     }
 }

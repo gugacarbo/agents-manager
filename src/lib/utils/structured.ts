@@ -1,4 +1,5 @@
 import { parse } from "smol-toml";
+import { stripJsonComments } from "./jsonc";
 export type EnvVar = {
 	key: string;
 	value: string;
@@ -46,7 +47,9 @@ export function parseStructured(
 ) {
 	// Antigravity ignores `enabled` and only honors `disabled: true`.
 	const flag = agent === "antigravity" ? "disabled" : "enabled";
-	const root = object(format === "json" ? JSON.parse(content) : parse(content));
+	const root = object(
+		format === "json" ? JSON.parse(stripJsonComments(content)) : parse(content),
+	);
 	const key = format === "json" ? "mcpServers" : "mcp_servers";
 	const unsupported: string[] = [];
 	const servers = Object.entries(object(root[key])).map(

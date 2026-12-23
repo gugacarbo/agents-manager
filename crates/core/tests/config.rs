@@ -83,7 +83,8 @@ fn retains_twenty_backups_per_target() {
         )
         .unwrap();
     }
-    assert_eq!(fs::read_dir(backups).unwrap().count(), 20);
+    // Twenty snapshots plus the manifest.
+    assert_eq!(fs::read_dir(backups).unwrap().count(), 21);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
@@ -304,4 +305,71 @@ fn masks_escaped_quotes_in_secret_values() {
         &content[span.start_byte as usize..span.end_byte as usize],
         r#"abc\"secret"#
     );
+}
+
+fn request(path: &std::path::Path, content: &str, expected: &str) -> SaveConfigRequest {
+    SaveConfigRequest {
+        path: path.to_string_lossy().into_owned(),
+        content: content.into(),
+        expected_sha256: expected.into(),
+        force_overwrite: None,
+    }
+}
+
+#[test]
+fn previous_versions_can_be_listed_read_and_restored() {
+    use agents_manager_core::backups;
+    let dir = tempfile::tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    let dirs = [backups_dir.clone()];
+    let path = dir.path().join("settings.json");
+    let text = path.to_string_lossy().into_owned();
+    std::fs::write(&path, "{\"env\":{\"API_KEY\":\"sk-old-secret\"}}").unwrap();
+    let hash = agents_manager_core::config::disk_sha256(&path).unwrap();
+    let saved = save_config(&request(&path, "{\"a\":2}", &hash), &backups_dir).unwrap();
+
+    let listed = backups::list(&dirs, &text);
+    assert_eq!(listed.len(), 1);
+    let preview = backups::read(&dirs, &text, &listed[0].id).unwrap();
+    assert!(preview.content.contains("sk-old-secret"));
+    assert!(!preview.secret_spans.is_empty());
+
+    // Ids outside the manifest, and backups of another file, are refused.
+    let other = dir.path().join("other.json");
+    for (target, id) in [
+        (text.as_str(), "../settings.json"),
+        (text.as_str(), "manifest.json"),
+        (other.to_str().unwrap(), listed[0].id.as_str()),
+    ] {
+        assert!(backups::read(&dirs, target, id).is_err(), "{target} {id}");
+    }
+    assert!(matches!(
+        backups::restore(&dirs, &backups_dir, &text, &listed[0].id, "stale"),
+        Err(CoreError::ExternalConflict)
+    ));
+
+    backups::restore(&dirs, &backups_dir, &text, &listed[0].id, &saved.sha256).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("sk-old-secret")
+    );
+    assert_eq!(
+        backups::list(&dirs, &text).len(),
+        2,
+        "replaced version is kept"
+    );
+}
+
+#[test]
+fn comments_are_accepted_only_where_the_file_already_has_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    let path = dir.path().join("settings.json");
+    for (disk, accepted) in [("{}", false), ("{ /* mine */ }", true)] {
+        std::fs::write(&path, disk).unwrap();
+        let hash = agents_manager_core::config::disk_sha256(&path).unwrap();
+        let result = save_config(&request(&path, "// note\n{}", &hash), &backups_dir);
+        assert_eq!(result.is_ok(), accepted, "{disk}");
+    }
 }
