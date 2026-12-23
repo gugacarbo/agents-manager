@@ -1,3 +1,4 @@
+import { i18n } from "@/lib/i18n";
 import { isTauriRuntime, listAgents } from "@/lib/ipc/agents";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import { configs } from "@/lib/ipc/configs";
@@ -82,15 +83,25 @@ function entryScore(entry: ConfigEntry): number {
 	return score;
 }
 
+/**
+ * An unreadable or malformed deny file leaves the enabled state of every
+ * server unknown. It must surface as an error, not as "no servers denied".
+ */
 async function readDenyFile(
 	entry: ConfigEntry | undefined,
-): Promise<McpDenyFile | undefined> {
-	if (!entry) return undefined;
+): Promise<{ file?: McpDenyFile; error?: string }> {
+	if (!entry) return {};
 	try {
 		const doc = await configs.read(entry.path, entry);
-		return parseDenyFile(entry.path, doc.content, doc.sha256);
-	} catch {
-		return undefined;
+		const file = parseDenyFile(entry.path, doc.content, doc.sha256);
+		if (!file) {
+			return {
+				error: i18n.t("mcps.denyfileinvalid", { path: entry.path }),
+			};
+		}
+		return { file };
+	} catch (err) {
+		return { error: configs.message(err) };
 	}
 }
 
@@ -115,11 +126,22 @@ async function readDestination(
 		unsupported: [],
 		error: "",
 	};
+	let denyError = "";
 	if (plan.agent.kind === "claude-code") {
-		base.denyFile = await readDenyFile(settingsEntry);
+		const deny = await readDenyFile(settingsEntry);
+		base.denyFile = deny.file;
+		denyError = deny.error ?? "";
 	}
 	try {
 		const doc = await configs.read(entry.path, entry);
+		if (denyError) {
+			return {
+				...base,
+				content: doc.content,
+				sha256: doc.sha256,
+				error: i18n.t("mcps.readerror", { message: denyError }),
+			};
+		}
 		if (doc.content.trim() === "") {
 			return { ...base, content: doc.content, sha256: doc.sha256 };
 		}

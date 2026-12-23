@@ -1,4 +1,5 @@
 import { parse } from "smol-toml";
+import { i18n } from "@/lib/i18n";
 
 export function validateConfig(
 	content: string,
@@ -8,7 +9,7 @@ export function validateConfig(
 		if (format === "json") {
 			const root: unknown = JSON.parse(content);
 			if (typeof root !== "object" || root === null || Array.isArray(root)) {
-				return "JSON root must be an object.";
+				return i18n.t("configs.jsonrootnotobject");
 			}
 		}
 		if (format === "toml") parse(content);

@@ -5,6 +5,19 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
+import { detectSecretSpans, maskedConfig } from "@/lib/utils/editor-secrets";
+
+/**
+ * Composite values (JSON objects) can hold secrets, e.g. `env` in
+ * settings.json. Mask them with the same detector the editor uses so the
+ * hidden state covers them too, not only plain scalar inputs.
+ */
+function maskedComposite(name: string, value: string) {
+	const prefix = `${JSON.stringify(name)}: `;
+	const source = `${prefix}${value}`;
+	const masked = maskedConfig(source, detectSecretSpans(source));
+	return masked.startsWith(prefix) ? masked.slice(prefix.length) : "••••••";
+}
 
 function isComposite(value: string) {
 	try {
@@ -57,7 +70,8 @@ export function SettingsForm({
 							id={`${id}-setting-${name}`}
 							className="font-mono"
 							rows={4}
-							value={value}
+							readOnly={!reveal}
+							value={reveal ? value : maskedComposite(name, value)}
 							onChange={(event) =>
 								onChange({ ...settings, [name]: event.target.value })
 							}

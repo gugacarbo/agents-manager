@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { i18n } from "@/lib/i18n";
 import {
 	type ConfigDocument,
 	type ConfigEntry,
-	configDocumentQueryKey,
 	configs,
 	configsScopeQueryKey,
 } from "@/lib/ipc/configs";
@@ -21,6 +21,7 @@ export function useAgentConfigs(
 	const scopeRef = useRef(scopeKey);
 	scopeRef.current = scopeKey;
 	const prevScopeRef = useRef(scopeKey);
+	const openRequestRef = useRef(0);
 
 	useEffect(() => {
 		if (prevScopeRef.current !== scopeKey) {
@@ -49,22 +50,28 @@ export function useAgentConfigs(
 	});
 
 	const openMutation = useMutation({
-		mutationFn: async ({ entry }: { entry: ConfigEntry; scope: string }) => {
+		mutationFn: async ({
+			entry,
+		}: {
+			entry: ConfigEntry;
+			scope: string;
+			request: number;
+		}) => {
 			const document = await configs.read(entry.path);
 			return { ...document, entry };
 		},
 		onMutate: () => {
 			setActionError("");
 		},
-		onSuccess: (document, { scope }) => {
-			queryClient.setQueryData(
-				configDocumentQueryKey(document.entry.path),
-				document,
-			);
+		onSuccess: (document, { scope, request }) => {
+			// Only the latest click may win: a slower read for an earlier file
+			// must not replace the document the user is looking at.
+			if (request !== openRequestRef.current) return;
 			if (scopeRef.current !== scope) return;
 			setDoc(document);
 		},
-		onError: (err, { scope }) => {
+		onError: (err, { scope, request }) => {
+			if (request !== openRequestRef.current) return;
 			if (scopeRef.current !== scope) return;
 			setActionError(configs.message(err));
 		},
@@ -128,15 +135,26 @@ export function useAgentConfigs(
 	const entries = configsQuery.data ?? [];
 	const loading =
 		(Boolean(projectId) && projectsQuery.isLoading) || configsQuery.isLoading;
+	// A project id that is not in the registry must not show empty categories
+	// as if the agent had no configuration.
+	const projectMissing =
+		Boolean(projectId) && projectsQuery.isSuccess && project === null;
 	const queryError = projectsQuery.isError
 		? projects.message(projectsQuery.error)
 		: configsQuery.isError
 			? configs.message(configsQuery.error)
-			: "";
+			: projectMissing
+				? i18n.t("configs.projectnotfound")
+				: "";
 	const error = actionError || queryError;
 
 	function open(entry: ConfigEntry) {
-		openMutation.mutate({ entry, scope: scopeKey });
+		openRequestRef.current += 1;
+		openMutation.mutate({
+			entry,
+			scope: scopeKey,
+			request: openRequestRef.current,
+		});
 	}
 
 	function removeProject(id: string) {
@@ -148,11 +166,18 @@ export function useAgentConfigs(
 		});
 	}
 
+	function retry() {
+		if (projectId) void projectsQuery.refetch();
+		if (!projectId || project?.available) void configsQuery.refetch();
+	}
+
 	return {
 		project,
 		entries,
 		doc,
 		error,
+		loadFailed: queryError !== "",
+		retry,
 		loading,
 		open,
 		removeProject,

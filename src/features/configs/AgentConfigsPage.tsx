@@ -6,10 +6,16 @@ import {
 	SlidersHorizontal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ErrorState, LoadingState, PageShell } from "@/components/patterns";
+import {
+	ErrorState,
+	LoadingState,
+	PageShell,
+	SplitWorkspace,
+} from "@/components/patterns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProjectAgentMcps } from "@/features/mcps";
+import { useIsWideLayout } from "@/hooks/use-wide-layout";
 import type { ConfigEntry } from "@/lib/ipc/configs";
 import type { AgentSummary } from "@/lib/ipc/schemas";
 import { ConfigEditor } from "./ConfigEditor";
@@ -43,16 +49,67 @@ export function AgentConfigsPage({
 	projectId?: string;
 }) {
 	const { t } = useTranslation();
+	const isWide = useIsWideLayout();
 	const {
 		project,
 		entries,
 		doc,
 		error,
+		loadFailed,
+		retry,
 		loading,
 		open,
 		removeProject,
 		removingProject,
 	} = useAgentConfigs(agentKind, projectId);
+	const renderListing = (layout: string) => (
+		<div className={layout}>
+			{categories.map((category) => {
+				const Icon = categoryIcons[category];
+				const files = entries.filter((entry) => entry.category === category);
+				return (
+					<section
+						key={category}
+						aria-label={labels[category]}
+						className="min-w-0 rounded-xl border border-border bg-card"
+					>
+						<h2 className="flex items-center gap-2.5 border-b border-border px-4 py-3 text-sm font-semibold">
+							<Icon
+								className="size-4 text-muted-foreground"
+								aria-hidden="true"
+							/>
+							{labels[category]}
+						</h2>
+						{files.length === 0 ? (
+							<p className="px-4 py-5 text-sm text-muted-foreground">
+								{t("configs.nofilesfound")}
+							</p>
+						) : (
+							<ul className="divide-y divide-border">
+								{files.map((entry) => (
+									<ConfigFileRow
+										key={entry.path}
+										entry={entry}
+										selected={entry.path === doc?.entry.path}
+										onOpen={() => open(entry)}
+									/>
+								))}
+							</ul>
+						)}
+					</section>
+				);
+			})}
+		</div>
+	);
+	const editorPanel = doc ? (
+		<div
+			key={`${doc.entry.category}:${doc.entry.path}:${doc.sha256}`}
+			className="space-y-3"
+		>
+			<ConfigEditor initial={doc} />
+			<PromoteButton document={doc} />
+		</div>
+	) : null;
 	return (
 		<PageShell
 			title={t("configs.agenttitle", {
@@ -72,6 +129,13 @@ export function AgentConfigsPage({
 				<ErrorState
 					title={t("configs.couldnotopenconfiguration")}
 					message={error}
+					action={
+						loadFailed ? (
+							<Button variant="outline" onClick={retry}>
+								{t("configs.retry")}
+							</Button>
+						) : undefined
+					}
 				/>
 			)}
 			{projectId && project && !project.available && (
@@ -100,55 +164,17 @@ export function AgentConfigsPage({
 			)}
 			{loading ? (
 				<LoadingState message={t("configs.loadingconfigurationfiles")} />
+			) : loadFailed ? null : isWide && doc ? (
+				<SplitWorkspace
+					defaultPrimarySize={40}
+					primary={renderListing("grid gap-4 p-4")}
+					secondary={<div className="p-4">{editorPanel}</div>}
+				/>
 			) : (
-				<div className="grid gap-4 sm:grid-cols-2">
-					{categories.map((category) => {
-						const Icon = categoryIcons[category];
-						const files = entries.filter(
-							(entry) => entry.category === category,
-						);
-						return (
-							<section
-								key={category}
-								aria-label={labels[category]}
-								className="min-w-0 rounded-xl border border-border bg-card"
-							>
-								<h2 className="flex items-center gap-2.5 border-b border-border px-4 py-3 text-sm font-semibold">
-									<Icon
-										className="size-4 text-muted-foreground"
-										aria-hidden="true"
-									/>
-									{labels[category]}
-								</h2>
-								{files.length === 0 ? (
-									<p className="px-4 py-5 text-sm text-muted-foreground">
-										{t("configs.nofilesfound")}
-									</p>
-								) : (
-									<ul className="divide-y divide-border">
-										{files.map((entry) => (
-											<ConfigFileRow
-												key={entry.path}
-												entry={entry}
-												selected={entry.path === doc?.entry.path}
-												onOpen={() => open(entry)}
-											/>
-										))}
-									</ul>
-								)}
-							</section>
-						);
-					})}
-				</div>
-			)}
-			{doc && (
-				<div
-					key={`${doc.entry.category}:${doc.entry.path}:${doc.sha256}`}
-					className="space-y-3"
-				>
-					<ConfigEditor initial={doc} />
-					<PromoteButton document={doc} />
-				</div>
+				<>
+					{renderListing("grid gap-4 sm:grid-cols-2")}
+					{editorPanel}
+				</>
 			)}
 		</PageShell>
 	);

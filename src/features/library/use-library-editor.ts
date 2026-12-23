@@ -14,6 +14,9 @@ import {
 	libraryItemsQueryKey,
 } from "@/lib/ipc/library";
 
+// Stable reference: a fresh [] per render re-creates the editor view on every keystroke.
+const EMPTY_SPANS: never[] = [];
+
 interface UseLibraryEditorArgs {
 	item: LibraryItem | null;
 	onSaved: () => Promise<void>;
@@ -41,7 +44,7 @@ export function useLibraryEditor({ item, onSaved }: UseLibraryEditorArgs) {
 	});
 
 	const content = draftContent ?? itemQuery.data?.content ?? "";
-	const spans = itemQuery.data?.secretSpans ?? [];
+	const spans = itemQuery.data?.secretSpans ?? EMPTY_SPANS;
 	const displayError =
 		error || (itemQuery.error ? library.message(itemQuery.error) : "");
 

@@ -180,6 +180,16 @@ export function McpsPage() {
 				}
 			>
 				<TabsContent value={activeScope} className="space-y-4">
+					{mcps.libraryError ? (
+						<ErrorState
+							message={mcps.libraryError}
+							action={
+								<Button variant="outline" onClick={mcps.retryLibrary}>
+									{t("mcps.tryagain")}
+								</Button>
+							}
+						/>
+					) : null}
 					{mcps.actionError ? (
 						<ErrorState
 							message={mcps.actionError}

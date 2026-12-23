@@ -349,7 +349,7 @@ describe("LibraryImportPanel", () => {
 
 		renderWithQuery(<LibraryPage />);
 		const openButton = await screen.findByRole("button", {
-			name: /pull from agents/i,
+			name: /import from agents/i,
 		});
 		fireEvent.click(openButton);
 

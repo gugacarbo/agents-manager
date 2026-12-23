@@ -127,13 +127,13 @@
 		},
 		"systemMonitor": {
 			"heading": "Monitor do sistema",
-			"description": "Configure a telemetria de recursos exibida no rodapé da sidebar.",
+			"description": "Configure a telemetria de recursos exibida no rodapé da barra lateral.",
 			"enabledLabel": "Mostrar monitor do sistema",
-			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na sidebar.",
+			"enabledDescription": "Exibir uso em tempo real de CPU, memória, GPU, rede, armazenamento e energia na barra lateral.",
 			"intervalLabel": "Intervalo de atualização",
-			"intervalDescription": "Frequência com que o backend desktop coleta a telemetria local.",
+			"intervalDescription": "Frequência com que o aplicativo desktop coleta a telemetria local.",
 			"metricsLabel": "Métricas visíveis",
-			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da sidebar.",
+			"metricsDescription": "Escolha quais linhas de recurso aparecem no monitor da barra lateral.",
 			"historyLabel": "Histórico de telemetria",
 			"historyDescription": "Visualize gráficos básicos do histórico salvo em SQLite."
 		},
@@ -248,7 +248,7 @@
 			"errorTitle": "Erro na conta do Claude Desktop",
 			"never": "Nunca",
 			"savedAccounts": "Contas salvas",
-			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar o primeiro snapshot de conta.",
+			"emptyDescription": "Entre no Claude Desktop ou clique em Adicionar conta para salvar a primeira cópia da conta.",
 			"actions": {
 				"switch": "Trocar",
 				"switchTo": "Trocar para {{account}}"
@@ -718,6 +718,8 @@
 		"projectconfiguration": "{{path}} · Configuração do projeto",
 		"inspectnativeconfiguration": "Inspecione e edite os arquivos de configuração nativos.",
 		"projectunavailable": "Projeto indisponível",
+		"projectnotfound": "Projeto não encontrado",
+		"retry": "Tentar novamente",
 		"projectunavailabledescription": "Este projeto está indisponível — a pasta dele pode ter sido movida ou excluída.",
 		"loadingconfigurationfiles": "Carregando arquivos de configuração…",
 		"structuredunsupported": "Alguns valores estão fora do modelo estruturado ({{items}}). Use o modo Raw para editá-los com segurança.",
@@ -730,7 +732,12 @@
 		"serverenvkeyunique": "Servidor \"{{name}}\": as chaves de ambiente devem ser únicas.",
 		"structuredjsonnote": "Nota: salvamentos JSON estruturados preservam chaves desconhecidas, ordem das chaves e indentação detectada.",
 		"previewchanges": "Pré-visualizar alterações",
-		"switchtoraw": "Alternar para Raw"
+		"switchtoraw": "Alternar para Raw",
+		"jsonrootnotobject": "A raiz do JSON deve ser um objeto.",
+		"remotesaveconfirmed": "Gravação remota confirmada. Reabra o arquivo para editar novamente.",
+		"remotematchesdraft": "O conteúdo remoto atual é igual ao rascunho. O resultado da gravação anterior não foi confirmado.",
+		"remotedifferssdraft": "O conteúdo remoto atual é diferente do rascunho. Revise novamente antes de gravar.",
+		"remoteloadedpreserved": "Versão remota atual carregada; seu rascunho foi preservado."
 	},
 	"diff": {
 		"changesfromoriginal": "Alterações em relação ao original",
@@ -768,7 +775,16 @@
 		"somesshaliasesmaybemissing": "Alguns alias SSH podem estar faltando: {{warnings}}",
 		"editsshenvironment": "Editar ambiente SSH",
 		"sshenvironment": "Ambiente SSH",
-		"agentdetectionstatus": "{{name}}: {{status}}"
+		"agentdetectionstatus": "{{name}}: {{status}}",
+		"validation": {
+			"displayname": "Informe um nome de exibição.",
+			"alias": "Informe um alias válido, sem espaços nem hífen no início.",
+			"hostuser": "Informe um host e um usuário válidos, sem espaços nem hífen no início.",
+			"port": "Informe uma porta entre 1 e 65535.",
+			"sshconnect": "Não foi possível conectar ao ambiente SSH."
+		},
+		"removeconfirmdescription": "Remover {{name}} deste aplicativo? O servidor não será alterado.",
+		"confirmremoval": "Confirmar remoção"
 	},
 	"library": {
 		"confirmdeletion": "Confirmar exclusão",
@@ -826,7 +842,7 @@
 		"clearfilters": "Limpar filtros",
 		"selectanitem": "Selecione um item",
 		"library": "Biblioteca",
-		"pullfromagents": "Baixar dos agentes",
+		"pullfromagents": "Importar dos agentes",
 		"newitem": "Novo item",
 		"couldnotloadlibrary": "Não foi possível carregar a biblioteca",
 		"tryagain": "Tentar novamente",
@@ -968,6 +984,7 @@
 		"blockeddestination": "A edição de {{path}} está bloqueada porque o arquivo tem campos que este formulário não preserva ({{items}}). Edite esse arquivo diretamente.",
 		"blockedtitle": "Edição indisponível",
 		"readerror": "Não foi possível ler este arquivo: {{message}}",
+		"denyfileinvalid": "{{path}} tem um formato inesperado, então os servidores negados são desconhecidos.",
 		"sampledata": "Dados de exemplo",
 		"noinstalledagentshint": "Instale um agente ou abra o app desktop para salvar servidores MCP.",
 		"nameinvalid": "Informe um nome para o servidor.",
@@ -1074,18 +1091,18 @@
 		"mcps": "MCPs",
 		"projects": "Projetos",
 		"library": "Biblioteca",
-		"codingplans": "Planos de codificação",
+		"codingplans": "Planos e cotas",
 		"diffdemo": "Demo de diff",
 		"systemmonitor": "Monitor do sistema",
 		"aiModels": "Modelos de IA"
 	},
 	"ipc": {
-		"invaliddata": "Dados inválidos recebidos do backend do app."
+		"invaliddata": "Dados inválidos recebidos do aplicativo."
 	},
 	"systemMonitor": {
 		"title": "Monitor do sistema",
 		"configure": "Configurar monitor do sistema",
-		"enabled": "Mostrar na sidebar",
+		"enabled": "Mostrar na barra lateral",
 		"interval": "Intervalo de atualização",
 		"intervalSeconds": "{{seconds}}s",
 		"metricsHeading": "Métricas visíveis",

@@ -11,6 +11,7 @@ import {
 	structuredConfigs,
 } from "@/lib/ipc/configs";
 import { maskedConfig } from "@/lib/utils/editor-secrets";
+import { invalidateAgentFiles } from "./invalidate-agent-state";
 import type { StructuredPatch } from "./StructuredEditor";
 
 type StructuredState = {
@@ -93,7 +94,7 @@ export function useConfigEditorActions(args: {
 			await queryClient.cancelQueries({ queryKey: ["configs"] });
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+			void invalidateAgentFiles(queryClient);
 		},
 	});
 
@@ -109,7 +110,7 @@ export function useConfigEditorActions(args: {
 			await queryClient.cancelQueries({ queryKey: ["configs"] });
 		},
 		onSettled: () => {
-			void queryClient.invalidateQueries({ queryKey: ["configs"] });
+			void invalidateAgentFiles(queryClient);
 		},
 	});
 

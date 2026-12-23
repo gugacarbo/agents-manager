@@ -674,6 +674,15 @@ describe("McpsPage", () => {
 		expect(mocks.save).not.toHaveBeenCalled();
 	});
 
+	it("shows a library read failure on the MCPs page", async () => {
+		mocks.libraryList.mockRejectedValue(new Error("ssh host offline"));
+		renderPage();
+		expect(await screen.findByText("ssh host offline")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Try again" }),
+		).toBeInTheDocument();
+	});
+
 	it("does not confirm literal secrets for a library on an SSH host", async () => {
 		mocks.librarySource.mockResolvedValue({ kind: "ssh" });
 		renderPage();
