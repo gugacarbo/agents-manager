@@ -2,7 +2,8 @@
 status: accepted
 date: 2026-12-02
 builds-on: [ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0006]
-implemented-by: []
+implemented-by:
+  [crates/core/src/domain.rs, crates/remote/src/remote_config.rs, src-tauri/src/commands/library.rs]
 design-ref: docs/UI-PLAN.md
 ---
 

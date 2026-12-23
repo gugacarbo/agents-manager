@@ -94,4 +94,4 @@ bun run validate           # Full local validation suite
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

@@ -4,10 +4,27 @@ import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
 const ALLOWLIST = new Set(["src/components/shell/BrandMark.tsx"]);
 
-const TAILWIND_PALETTE_CLASS_RE =
-	/\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g;
+const PALETTE_NAMES =
+	"slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+/**
+ * Any utility or variant prefix (`bg-`, `divide-`, `shadow-`, `border-l-`, `accent-`, `hover:`...)
+ * followed by a palette step, with optional opacity. The `(?<![\w-])` guard keeps CSS variable
+ * names such as `--color-red-500` out of scope.
+ */
+const TAILWIND_PALETTE_CLASS_RE = new RegExp(
+	`(?<![\\w-])(?:[a-z]+(?:-[a-z]+)*-)?(?:${PALETTE_NAMES})-\\d{2,3}(?:\\/\\d+)?(?![\\w-])`,
+	"g",
+);
 const TAILWIND_BLACK_WHITE_CLASS_RE =
-	/\b(?:bg|text|border|ring|fill|stroke|outline)-(?:white|black)\b/g;
+	/(?<![\w-])[a-z]+(?:-[a-z]+)*-(?:white|black)(?:\/\d+)?(?![\w-])/g;
+const COLOR_ATTRIBUTE_RE =
+	/\b(?:color|fill|stroke|stopColor|backgroundColor|borderColor)=\{?["'`]([a-zA-Z]+)["'`]/g;
+/** CSS named colors (keywords other than `transparent`/`currentColor`). */
+const CSS_NAMED_COLORS = new Set(
+	"aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen".split(
+		" ",
+	),
+);
 const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/g;
 const CSS_COLOR_FN_RE = /\b(?:rgb|rgba|hsl|hsla|oklch|oklab|color-mix)\(/g;
 
@@ -194,6 +211,15 @@ export function findRawColorViolations(
 			violations.push(
 				`${relPath}:${lineNumber}: raw Tailwind color class "${match[0]}" is forbidden; ${TOKEN_HINT}`,
 			);
+		}
+
+		for (const match of line.matchAll(COLOR_ATTRIBUTE_RE)) {
+			const name = (match[1] ?? "").toLowerCase();
+			if (CSS_NAMED_COLORS.has(name)) {
+				violations.push(
+					`${relPath}:${lineNumber}: named CSS color "${match[1]}" is forbidden; ${TOKEN_HINT}`,
+				);
+			}
 		}
 
 		for (const match of line.matchAll(HEX_COLOR_RE)) {

@@ -34,11 +34,53 @@ export function countLines(content: string): number {
 	return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
 }
 
-/** Blanks `/* *\/` and `//` comments while keeping line numbers stable. */
+/**
+ * Blanks `/* *\/` and `//` comments while keeping line numbers stable. Comment markers inside
+ * string or template literals (e.g. `"https://..."`) are kept, so code after them is still checked.
+ */
 export function stripCommentsPreservingLines(source: string): string {
-	return source
-		.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "))
-		.replace(/\/\/[^\n]*/g, "");
+	let out = "";
+	let quote: string | null = null;
+	let i = 0;
+	while (i < source.length) {
+		const ch = source[i] ?? "";
+		const next = source[i + 1];
+		if (quote !== null) {
+			if (ch === "\\") {
+				out += ch + (next ?? "");
+				i += 2;
+				continue;
+			}
+			if (ch === quote || (ch === "\n" && quote !== "`")) {
+				quote = null;
+			}
+			out += ch;
+			i++;
+			continue;
+		}
+		if (ch === '"' || ch === "'" || ch === "`") {
+			quote = ch;
+			out += ch;
+			i++;
+			continue;
+		}
+		if (ch === "/" && next === "/") {
+			while (i < source.length && source[i] !== "\n") {
+				i++;
+			}
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			const end = source.indexOf("*/", i + 2);
+			const stop = end === -1 ? source.length : end + 2;
+			out += source.slice(i, stop).replace(/[^\n]/g, " ");
+			i = stop;
+			continue;
+		}
+		out += ch;
+		i++;
+	}
+	return out;
 }
 
 /**

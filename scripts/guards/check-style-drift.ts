@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { failIfNoFilesChecked, ROOT, toPosix, walkFiles } from "./lib";
 
-const INLINE_STYLE_RE = /\bstyle=\{\{/;
+/** Any `style={...}` prop, including variables and expressions split across lines. */
+const INLINE_STYLE_RE = /(?<![\w-])style\s*=\s*\{/g;
 const RAW_BUTTON_RE = /<button\b/;
 
 /**
@@ -168,15 +169,16 @@ export function findStyleDriftViolations(
 	const violations: string[] = [];
 	const lines = content.split(/\r?\n/);
 
+	for (const match of content.matchAll(INLINE_STYLE_RE)) {
+		const lineNumber = content.slice(0, match.index).split("\n").length;
+		violations.push(
+			`${relPath}:${lineNumber}: inline style={...} is forbidden; use semantic Tailwind classes.`,
+		);
+	}
+
 	for (let idx = 0; idx < lines.length; idx++) {
 		const line = lines[idx] ?? "";
 		const lineNumber = idx + 1;
-
-		if (INLINE_STYLE_RE.test(line)) {
-			violations.push(
-				`${relPath}:${lineNumber}: inline style={{...}} is forbidden; use semantic Tailwind classes.`,
-			);
-		}
 
 		// Generic arbitrary-value detection: every `-[...]` occurrence (any
 		// utility prefix, responsive/state variants included), with balanced

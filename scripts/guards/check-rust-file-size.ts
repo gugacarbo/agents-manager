@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { countLines, failIfNoFilesChecked, ROOT, walkFiles } from "./lib";
@@ -65,6 +66,68 @@ export function checkRustFileSize(
 	return null;
 }
 
+const BASELINE_FILE = "scripts/guards/check-rust-file-size.ts";
+const BASE_REF = "origin/main";
+
+/** Extracts the `"path": ceiling` entries from the RUST_SIZE_BASELINE source text. */
+export function parseRustSizeBaseline(source: string): Record<string, number> {
+	const baseline: Record<string, number> = {};
+	for (const [, relPath, ceiling] of source.matchAll(
+		/"([^"]+\.rs)":\s*(\d+)/g,
+	)) {
+		if (relPath !== undefined && ceiling !== undefined) {
+			baseline[relPath] = Number(ceiling);
+		}
+	}
+	return baseline;
+}
+
+/**
+ * Ceilings may only go down relative to the base branch: no new entries and no raised ceilings.
+ */
+export function checkBaselineNotRaised(
+	current: Readonly<Record<string, number>>,
+	base: Readonly<Record<string, number>>,
+): string[] {
+	const violations: string[] = [];
+	for (const [relPath, ceiling] of Object.entries(current)) {
+		const baseCeiling = base[relPath];
+		if (baseCeiling === undefined) {
+			violations.push(
+				`${relPath}: new RUST_SIZE_BASELINE entry is not allowed. Split the file instead.`,
+			);
+		} else if (ceiling > baseCeiling) {
+			violations.push(
+				`${relPath}: ceiling raised from ${baseCeiling} to ${ceiling}. Ceilings may only be lowered.`,
+			);
+		}
+	}
+	return violations;
+}
+
+/** Reads RUST_SIZE_BASELINE as committed at the merge base with origin/main, or null if unavailable. */
+function readBaseBaseline(): Record<string, number> | null {
+	try {
+		const mergeBase = execFileSync("git", ["merge-base", "HEAD", BASE_REF], {
+			cwd: ROOT,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		const source = execFileSync(
+			"git",
+			["show", `${mergeBase}:${BASELINE_FILE}`],
+			{
+				cwd: ROOT,
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+			},
+		);
+		return parseRustSizeBaseline(source);
+	} catch {
+		return null;
+	}
+}
+
 function main(): void {
 	const files = [
 		...walkFiles(path.join(ROOT, "crates"), isRustSizeCheckedFile),
@@ -90,6 +153,14 @@ function main(): void {
 				`${relPath}: listed in RUST_SIZE_BASELINE but not found. Remove it.`,
 			);
 		}
+	}
+	const base = readBaseBaseline();
+	if (base === null) {
+		console.warn(
+			`check-rust-file-size: notice: ${BASE_REF} merge base unavailable; skipping the no-raise check.`,
+		);
+	} else {
+		violations.push(...checkBaselineNotRaised(RUST_SIZE_BASELINE, base));
 	}
 
 	if (violations.length > 0) {

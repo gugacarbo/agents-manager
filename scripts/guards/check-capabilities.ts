@@ -107,6 +107,11 @@ export function checkCapabilityWindowSplit(
 			violations.push(`${relPath}: capability is missing an identifier.`);
 		}
 		for (const windowLabel of capability.windows ?? []) {
+			if (windowLabel.includes("*")) {
+				violations.push(
+					`${relPath}: window pattern "${windowLabel}" is forbidden; name each window explicitly.`,
+				);
+			}
 			const existing = windowOwners.get(windowLabel);
 			if (existing) {
 				violations.push(
