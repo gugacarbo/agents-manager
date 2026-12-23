@@ -80,11 +80,13 @@ export function TrayClaudeAccounts({
 
 	return (
 		<div className="grid gap-1.5">
-			<p className="text-2xs text-muted-foreground">
-				{t("accounts.quota.shown", {
-					meaning: quotaMeaningLabel(quotaMeaning(preference, "claude")),
-				})}
-			</p>
+			{accounts.length > 0 && (
+				<p className="text-2xs text-muted-foreground">
+					{t("accounts.quota.shown", {
+						meaning: quotaMeaningLabel(quotaMeaning(preference, "claude")),
+					})}
+				</p>
+			)}
 			<ul
 				aria-label={t("accounts.claude.tray.accountsLabel")}
 				className="space-y-1.5"
