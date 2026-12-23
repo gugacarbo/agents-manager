@@ -87,7 +87,7 @@ fn json_servers(
     if servers.is_empty() {
         return Ok(base.to_owned());
     }
-    let mut doc: Value = serde_json::from_str(base)?;
+    let mut doc = crate::jsonc::parse(base)?;
     let all = doc
         .as_object_mut()
         .ok_or_else(|| io("JSON root must be an object"))?

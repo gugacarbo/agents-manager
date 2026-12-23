@@ -138,6 +138,7 @@ conteúdo da regra
 | 20  | A Rule target is a symlink the app did not make                                                              | Do not write through it: fail with `PathNotAllowed`                                                                                                                              |
 | 21  | An SSH target cannot be reached while unlinking or deleting a Rule whose SSH environment is still registered | Report the error and keep the item and link; an environment no longer registered is skipped                                                                                      |
 | 22  | Complete marker pairs appear inside a closed code fence of a rules file                                      | Treat them as the user's text: sync, unlink, deletion and import leave the fenced example as it is                                                                               |
+| 23  | A JSON target of an MCP or Settings item already has comments                                                | Edit it in place, keeping comments and untouched text; its status compares the parsed values                                                                                     |
 
 ## Out of scope
 
