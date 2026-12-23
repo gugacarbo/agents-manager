@@ -62,6 +62,17 @@ fn validate(path: &Path, content: &str) -> Result<(), CoreError> {
 
 /// Hash sentinel indicating "the file did not exist when read": either the
 /// empty string or the SHA-256 of empty content.
+/// Mode for a newly created config file. Structured files can hold `env`
+/// values (MCP servers, settings), so only Markdown rules stay world-readable.
+#[cfg(unix)]
+fn new_file_mode(path: &Path) -> u32 {
+    let is_markdown = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if is_markdown { 0o644 } else { 0o600 }
+}
+
 pub fn indicates_absent(expected_sha256: &str) -> bool {
     expected_sha256.is_empty() || expected_sha256 == hash(b"")
 }
@@ -206,7 +217,7 @@ pub fn save_config(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::Permissions::from_mode(0o644)
+                std::fs::Permissions::from_mode(new_file_mode(path))
             }
             #[cfg(not(unix))]
             {
@@ -286,6 +297,32 @@ pub fn save_config(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn new_structured_config_is_created_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        for (name, content, expected) in [
+            ("settings.json", "{\"env\":{\"A\":\"1\"}}", 0o600),
+            ("CLAUDE.md", "# rules\n", 0o644),
+        ] {
+            let path = dir.path().join(name);
+            save_config(
+                &SaveConfigRequest {
+                    path: path.to_string_lossy().into_owned(),
+                    content: content.into(),
+                    expected_sha256: String::new(),
+                    force_overwrite: None,
+                },
+                &backups,
+            )
+            .unwrap();
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, expected, "{name}");
+        }
+    }
 
     #[test]
     fn sync_dir_surfaces_missing_directory_as_error() {
