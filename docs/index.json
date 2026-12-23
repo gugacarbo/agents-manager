@@ -428,7 +428,7 @@
     "path": "docs/specs/0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md",
     "layer": "specs",
     "title": "Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão",
-    "status": "draft",
+    "status": "accepted",
     "builds-on": [
       "ADR-0013"
     ],

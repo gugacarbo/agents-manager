@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 date: 2026-12-01
 builds-on: [ADR-0013]
 implemented-by: []

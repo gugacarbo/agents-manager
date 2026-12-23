@@ -14,7 +14,7 @@
 | [SPEC-0008](0008-trocar-contas-do-claude-desktop-por-perfil-isolado.md) | Trocar contas do Claude Desktop por perfil isolado | deprecated |
 | [SPEC-0009](0009-importar-conversas-locais-e-ssh-ao-trocar-contas-do-claude-desktop.md) | Importar conversas locais e SSH ao trocar contas do Claude Desktop | deprecated |
 | [SPEC-0010](0010-aplicar-preferencias-de-interface-e-mcps-entre-perfis-do-claude-desktop.md) | Aplicar preferências de interface e MCPs entre perfis do Claude Desktop | deprecated |
-| [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md) | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | draft |
+| [SPEC-0011](0011-alternar-contas-monitorar-cotas-e-importar-sessoes-do-claude-desktop-no-diretorio-padrao.md) | Alternar contas, monitorar cotas e importar sessões do Claude Desktop no diretório padrão | accepted |
 | [SPEC-0012](0012-importar-configuracoes-de-agentes-para-biblioteca.md) | Importar configurações de agentes locais e SSH para a biblioteca compartilhada | accepted |
 | [SPEC-0013](0013-cadastrar-e-monitorar-cotas-de-contas-do-codex.md) | Cadastrar e monitorar cotas de contas do Codex | accepted |
 | [SPEC-0014](0014-dialogo-de-configuracoes-do-app.md) | Diálogo de configurações do app | accepted |
