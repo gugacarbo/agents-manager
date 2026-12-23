@@ -858,15 +858,9 @@ pub async fn preview_sync(
             return Err(CoreError::ExternalConflict);
         }
         drop(staged);
-
         let apply = build_apply_request(&request.item_id, &plans, &previews);
-        Ok((
-            apply,
-            fingerprint,
-            preview_keys(&plans),
-            previews,
-            aux_snapshots,
-        ))
+        let paths = preview_keys(&plans);
+        Ok((apply, fingerprint, paths, previews, aux_snapshots))
     })
     .await?;
 
