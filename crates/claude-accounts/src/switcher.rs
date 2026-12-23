@@ -712,7 +712,7 @@ impl ClaudeDesktopSwitcher {
             }
             self.begin_journal(&bk, None)?;
             clear_sign_in(&self.desktop).map_err(|_| SwitcherError::StorageUnavailable)?;
-            Ok(())
+            self.commit_journal()
         })();
 
         if let Err(err) = mutation {
@@ -722,8 +722,6 @@ impl ClaudeDesktopSwitcher {
             };
         }
 
-        // Should this fail, the next operation undoes the change: still consistent.
-        let _ = self.clear_journal();
         // The mutation is already effective; a relaunch failure leaves
         // Desktop closed but must not be reported as a failed switch.
         let _ = self.restart_desktop(&launch, state.app_exe.as_deref());
@@ -803,7 +801,7 @@ impl ClaudeDesktopSwitcher {
                 self.sync_target_chats(&target)?;
                 self.import_ssh_and_tidy(state.ssh_import, &target)?;
             }
-            Ok(())
+            self.commit_journal()
         })();
 
         if let Err(err) = mutation {
@@ -818,7 +816,6 @@ impl ClaudeDesktopSwitcher {
             };
         }
 
-        let _ = self.clear_journal();
         state.last_switch_at = Some(format_rfc3339(self.now()));
         let persist_result = self.save_state(&state);
 

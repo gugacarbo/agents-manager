@@ -52,6 +52,13 @@ impl ClaudeDesktopSwitcher {
         }
     }
 
+    /// Last step of a sign-in change: a journal left behind would make the next
+    /// operation undo it, so failing to remove it fails the change now.
+    pub(super) fn commit_journal(&self) -> Result<(), SwitcherError> {
+        self.clear_journal()
+            .map_err(|_| SwitcherError::StorageUnavailable)
+    }
+
     /// Recovers before an operation, quitting and reopening Desktop around it.
     /// A journal that cannot be applied is set aside and reported once.
     pub(super) fn settle_interrupted(&self) -> Result<(), SwitcherError> {
@@ -115,7 +122,6 @@ impl ClaudeDesktopSwitcher {
                 return Err(SwitcherError::RollbackFailed);
             }
         }
-        self.clear_journal()
-            .map_err(|_| SwitcherError::StorageUnavailable)
+        self.commit_journal()
     }
 }
