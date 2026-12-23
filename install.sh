@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# cspell:ignore minisig
 # Installs or updates Agents Manager from GitHub Releases (Linux & macOS).
 #
 # Usage:
@@ -15,6 +16,10 @@ VERSION="${AGENTS_MANAGER_VERSION:-latest}"
 LOCAL_ASSET="${AGENTS_MANAGER_LOCAL_ASSET:-}"
 INSTALL_DIR=""
 LINUX_FORMAT="appimage"
+# Updater public key; must match plugins.updater.pubkey in src-tauri/tauri.conf.json.
+# cspell:disable-next-line
+UPDATER_PUBKEY="dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4Rjc2QjY4QzBFQTg3MjkKUldRcGgrckFhR3YzR092V216YzdFdUJwVG1rVzdsdWgxQjRQZzNHTmlzVUYyRi9pWDZCR2JLQngK"
+REQUIRE_SIGNATURE="${AGENTS_MANAGER_REQUIRE_SIGNATURE:-0}"
 UNINSTALL=0
 
 usage() {
@@ -36,6 +41,11 @@ Options:
 Environment:
   AGENTS_MANAGER_LOCAL_ASSET
                          Install this local package instead of downloading a release
+  AGENTS_MANAGER_REQUIRE_SIGNATURE=1
+                         Abort when the release signature cannot be verified
+
+Downloads are checked against the release signature when minisign is installed;
+without it the script warns that the package is unverified.
 EOF
 }
 
@@ -161,6 +171,28 @@ fetch_asset() {
   curl -fL --progress-bar "${source}" -o "${dest}"
 }
 
+# Checks the downloaded asset against the .sig published next to it.
+verify_asset() {
+  local source="$1" path="$2"
+  if [[ -n "${LOCAL_ASSET}" ]]; then
+    log "Local package: signature not checked."
+    return
+  fi
+  if ! command -v minisign > /dev/null 2>&1; then
+    [[ "${REQUIRE_SIGNATURE}" != 1 ]] || fail "minisign is required to verify the download. Install minisign and run again."
+    log "WARNING: signature NOT verified, minisign is not installed." >&2
+    log "WARNING: install minisign and re-run to verify the download." >&2
+    return
+  fi
+  require_cmd base64
+  curl -fsSL "${source}.sig" -o "${TMP_DIR}/asset.sig" || fail "Could not download the signature ${source}.sig; not installing."
+  base64 --decode < "${TMP_DIR}/asset.sig" > "${TMP_DIR}/asset.minisig" || fail "Malformed signature file; not installing."
+  printf '%s' "${UPDATER_PUBKEY}" | base64 --decode > "${TMP_DIR}/updater.pub"
+  minisign -V -q -p "${TMP_DIR}/updater.pub" -x "${TMP_DIR}/asset.minisig" -m "${path}" \
+    || fail "Signature verification FAILED for ${source}; not installing."
+  log "Signature verified."
+}
+
 install_linux() {
   case "${ARCH}" in
     x86_64 | amd64) ;;
@@ -179,6 +211,7 @@ install_linux() {
       mkdir -p "${DEST_DIR}"
 
       fetch_asset "${ASSET_URL}" "${TMP_DIR}/${APP_NAME}.AppImage"
+      verify_asset "${ASSET_URL}" "${TMP_DIR}/${APP_NAME}.AppImage"
       chmod +x "${TMP_DIR}/${APP_NAME}.AppImage"
       mv -f "${TMP_DIR}/${APP_NAME}.AppImage" "${DEST_BIN}"
 
@@ -224,6 +257,7 @@ EOF
 
       DEB_PATH="${TMP_DIR}/${APP_NAME}.deb"
       fetch_asset "${ASSET_URL}" "${DEB_PATH}"
+      verify_asset "${ASSET_URL}" "${DEB_PATH}"
 
       if command -v apt-get > /dev/null 2>&1; then
         sudo apt-get install -y "${DEB_PATH}"
@@ -262,6 +296,7 @@ install_macos() {
 
   ARCHIVE_PATH="${TMP_DIR}/${APP_NAME}.app.tar.gz"
   fetch_asset "${ASSET_URL}" "${ARCHIVE_PATH}"
+  verify_asset "${ASSET_URL}" "${ARCHIVE_PATH}"
 
   EXTRACT_DIR="${TMP_DIR}/extract"
   mkdir -p "${EXTRACT_DIR}"
