@@ -26,6 +26,7 @@ use crate::preferences_state::PreferencesState;
 
 #[cfg(target_os = "linux")]
 mod legacy_entries;
+mod position_save;
 #[cfg(unix)]
 mod provider_sync;
 mod quota_schedule;
@@ -73,7 +74,6 @@ const SCREEN_EDGE_MARGIN: i32 = 12;
 const POPOVER_ANCHOR_GAP: i32 = 6;
 const TRAY_POSITION_FILE: &str = "tray-position.json";
 const TRAY_POS_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
-static TRAY_POS_SAVE_GEN: AtomicU64 = AtomicU64::new(0);
 const BLUR_REOPEN_COOLDOWN: Duration = Duration::from_millis(250);
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(400);
 const PROGRAMMATIC_HIDE_BLUR_GUARD: Duration = Duration::from_millis(150);
@@ -172,26 +172,22 @@ fn save_pinned_tray_pos(pos: (i32, i32)) {
     };
 
     if changed {
-        schedule_tray_pos_save();
+        TRAY_POS_SAVE.schedule(TRAY_POS_SAVE_DEBOUNCE, write_pinned_tray_pos);
     }
 }
 
-/// Writes the pinned position once the drag has been still for `TRAY_POS_SAVE_DEBOUNCE`, so a
-/// drag does not rewrite the file on every move event. The latest in-memory position is saved.
-fn schedule_tray_pos_save() {
-    let generation = TRAY_POS_SAVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    let _ = std::thread::Builder::new()
-        .name("tray-position-save".to_owned())
-        .spawn(move || {
-            std::thread::sleep(TRAY_POS_SAVE_DEBOUNCE);
-            if TRAY_POS_SAVE_GEN.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            let latest = PINNED_TRAY_POS.lock().ok().and_then(|guard| *guard);
-            if let (Some(pos), Some(path)) = (latest, tray_position_path()) {
-                let _ = save_tray_pos_to(&path, pos);
-            }
-        });
+static TRAY_POS_SAVE: position_save::Debounced = position_save::Debounced::new();
+
+fn write_pinned_tray_pos() {
+    let latest = PINNED_TRAY_POS.lock().ok().and_then(|guard| *guard);
+    if let (Some(pos), Some(path)) = (latest, tray_position_path()) {
+        let _ = save_tray_pos_to(&path, pos);
+    }
+}
+
+/// Writes a position still waiting for its debounce; call before the process exits.
+pub fn flush_pinned_tray_pos() {
+    TRAY_POS_SAVE.flush(write_pinned_tray_pos);
 }
 
 fn record_tray_blur_hide() {
