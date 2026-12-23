@@ -4,7 +4,7 @@ use std::{
     process::{Child, ChildStdin},
     sync::mpsc::{self, Receiver},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use agents_manager_adapters::manifest::global_manifest_json;
@@ -47,6 +47,10 @@ impl Drop for Session {
     }
 }
 
+/// How long a failed start waits for the captured stderr before giving up on it.
+/// A descendant that inherited the pipe can keep it open after the kill.
+const STDERR_GRACE: Duration = Duration::from_millis(500);
+
 /// Stops a session that never came up and explains why: the captured stderr
 /// (auth failure, unknown host key, missing python3) wins over `fallback`.
 pub(super) fn fail_session_start(
@@ -55,10 +59,16 @@ pub(super) fn fail_session_start(
     fallback: &str,
 ) -> CoreError {
     ssh::terminate(child);
-    let captured = stderr_reader
-        .join()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let deadline = Instant::now() + STDERR_GRACE;
+    while !stderr_reader.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let captured = if stderr_reader.is_finished() {
+        stderr_reader.join().unwrap_or_default()
+    } else {
+        String::new()
+    }
+    .to_ascii_lowercase();
     ssh::classify_session_failure(&captured).unwrap_or_else(|| err(fallback))
 }
 

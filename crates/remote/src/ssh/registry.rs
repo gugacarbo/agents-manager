@@ -190,13 +190,23 @@ pub fn remove_environment(registry: &Path, id: &str) -> Result<(), CoreError> {
     // every other entry verbatim, so a fixable entry is never discarded.
     // Listing/saving still refuse a corrupt registry wholesale.
     let values = read_registry_values(registry)?;
-    let before = values.len();
+    let matches = values
+        .iter()
+        .filter(|value| registry_entry_id(value) == Some(id))
+        .count();
+    // Listing shows only the first well-formed entry with an id, so removing every match
+    // would delete environments the user never saw. Refuse instead.
+    if matches > 1 {
+        return Err(registry_error(
+            "More than one SSH environment shares this id; fix the registry file and try again.",
+        ));
+    }
+    if matches == 0 {
+        return Err(CoreError::NotFound { target: id.into() });
+    }
     let remaining: Vec<serde_json::Value> = values
         .into_iter()
         .filter(|value| registry_entry_id(value) != Some(id))
         .collect();
-    if before == remaining.len() {
-        return Err(CoreError::NotFound { target: id.into() });
-    }
     store(registry, &remaining)
 }
