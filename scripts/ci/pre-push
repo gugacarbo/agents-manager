@@ -12,6 +12,11 @@ trap on_err ERR
 top="$(git rev-parse --show-toplevel)"
 cd "$top"
 
+# Git exports GIT_DIR to hooks run from a linked worktree. Tests that create their own
+# repositories would then change this one, so let git find the repository from here.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 current_step="git diff --check"
 git diff --check
 
