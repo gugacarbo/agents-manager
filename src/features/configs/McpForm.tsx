@@ -14,8 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Toggle } from "@/components/ui/toggle";
-import { envVar, type Server } from "@/lib/utils/structured";
+import type { Server } from "@/lib/utils/structured";
 import { McpEnvRows } from "./McpEnvRows";
 
 export function McpForm({
@@ -123,7 +122,11 @@ export function McpForm({
 									update(index, {
 										transport: transport as Server["transport"],
 										...(transport === "http"
-											? { command: undefined, args: undefined }
+											? {
+													command: undefined,
+													args: undefined,
+													...(agent === "codex" ? { env: [] } : {}),
+												}
 											: { url: undefined }),
 									})
 								}
@@ -197,45 +200,14 @@ export function McpForm({
 								</Label>
 							</div>
 						) : null}
-						<div className="flex items-center justify-between">
-							<span className="text-sm font-medium">
-								{t("configs.environment")}
-							</span>
-							<div className="flex gap-2">
-								<Toggle
-									variant="outline"
-									size="sm"
-									pressed={reveal}
-									onPressedChange={setReveal}
-								>
-									{reveal ? t("configs.hide") : t("configs.reveal")}
-								</Toggle>
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() =>
-										update(index, { env: [...server.env, envVar("", "")] })
-									}
-								>
-									{t("configs.addvariable")}
-								</Button>
-							</div>
-						</div>
 						<McpEnvRows
 							prefix={prefix}
 							server={server}
+							codexHttp={agent === "codex" && server.transport === "http"}
 							reveal={reveal}
+							onRevealChange={setReveal}
 							onPatch={(patch) => update(index, patch)}
 						/>
-						{server.env.some(
-							(variable) => variable.value && !variable.isEnvRef,
-						) && (
-							<FieldDescription className="text-xs">
-								{t("configs.considerenvvarreference", {
-									example: `${"$"}VAR`,
-								})}
-							</FieldDescription>
-						)}
 					</FieldSet>
 				);
 			})}

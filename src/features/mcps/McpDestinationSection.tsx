@@ -173,6 +173,7 @@ export function McpDestinationSection({
 						value={draft}
 						errors={errors}
 						disabled={pending}
+						codexHttpEnv={destination.agent === "codex" ? "hide" : "none"}
 						onChange={setDraft}
 					/>
 				) : (

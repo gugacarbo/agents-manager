@@ -221,3 +221,16 @@ export function initialEnabled(
 		]),
 	);
 }
+
+/** Codex rejects `env` on HTTP servers: hide when Codex-only, warn when mixed. */
+export function codexHttpEnvMode(
+	targets: Array<{ enabled: boolean; destination: { agent: string } }>,
+): "none" | "hide" | "warn" {
+	const active = targets.filter((target) => target.enabled);
+	if (!active.some((target) => target.destination.agent === "codex")) {
+		return "none";
+	}
+	return active.every((target) => target.destination.agent === "codex")
+		? "hide"
+		: "warn";
+}

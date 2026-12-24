@@ -651,7 +651,6 @@ describe("McpsPage", () => {
 				sentry: {
 					url: "https://sentry.example/sse",
 					startup_timeout_sec: 20,
-					env: {},
 				},
 			},
 		});
@@ -878,6 +877,26 @@ describe("McpsPage", () => {
 		selectTab("Claude Code");
 		expect(
 			await screen.findByText(/Editing \/home\/u\/\.claude\.json is blocked/),
+		).toBeVisible();
+	});
+
+	it("hides environment variables on Codex HTTP servers and warns in global mode", async () => {
+		renderPage();
+		await selectGithub();
+		expect(
+			screen.getByText("Codex omits environment variables on HTTP servers."),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Add variable" }),
+		).toBeInTheDocument();
+
+		selectTab("Codex");
+		await selectGithub();
+		expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
+		expect(
+			screen.getByText(
+				"Codex does not support environment variables on HTTP servers.",
+			),
 		).toBeVisible();
 	});
 });

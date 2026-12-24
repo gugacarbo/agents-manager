@@ -765,6 +765,8 @@
 		"url": "URL",
 		"enabled": "Ativado",
 		"claudetogglehint": "Para ativar ou desativar servidores do Claude Code, use a tela MCPs. Este arquivo não controla isso.",
+		"codexhttpenvhint": "O Codex não suporta variáveis de ambiente em servidores HTTP.",
+		"codexhttpenvignored": "O Codex omite variáveis de ambiente em servidores HTTP.",
 		"environment": "Ambiente",
 		"addvariable": "Adicionar variável",
 		"key": "Chave",

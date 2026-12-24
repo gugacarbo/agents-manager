@@ -52,13 +52,35 @@ fn validate(path: &Path, content: &str, allow_comments: bool) -> Result<(), Core
             }
         }
         "toml" => {
-            content
+            let table = content
                 .parse::<toml::Table>()
                 .map_err(|e| CoreError::SyntaxError {
                     message: e.message().to_owned(),
                 })?;
+            validate_codex_mcp_servers(&table)?;
         }
         _ => {}
+    }
+    Ok(())
+}
+
+/// Codex rejects any `env` table (even empty) on `streamable_http` (`url`) MCP
+/// servers, failing before a new chat can start. Reject it before writing.
+fn validate_codex_mcp_servers(root: &toml::Table) -> Result<(), CoreError> {
+    let Some(servers) = root.get("mcp_servers").and_then(toml::Value::as_table) else {
+        return Ok(());
+    };
+    for (name, value) in servers {
+        let Some(server) = value.as_table() else {
+            continue;
+        };
+        if server.contains_key("url") && server.contains_key("env") {
+            return Err(CoreError::SyntaxError {
+                message: format!(
+                    "mcp_servers.{name}: env is not supported for HTTP (url) servers in Codex; use bearer_token_env_var or env_http_headers"
+                ),
+            });
+        }
     }
     Ok(())
 }
