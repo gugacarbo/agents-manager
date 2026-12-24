@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { FieldSet } from "@/components/ui/field";
+import { FieldDescription, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
 	Select,
@@ -19,6 +19,8 @@ interface McpServerFieldsProps {
 	value: Server;
 	errors: ServerFieldErrors;
 	disabled?: boolean;
+	/** Hide env fields when targeting only Codex HTTP servers, or warn when Codex is one of the targets. */
+	codexHttpEnv?: "none" | "hide" | "warn";
 	onChange: (next: Server) => void;
 }
 
@@ -26,6 +28,7 @@ export function McpServerFields({
 	value,
 	errors,
 	disabled = false,
+	codexHttpEnv = "none",
 	onChange,
 }: McpServerFieldsProps) {
 	const { t } = useTranslation();
@@ -74,6 +77,7 @@ export function McpServerFields({
 										command: undefined,
 										args: undefined,
 										url: value.url ?? "",
+										...(codexHttpEnv === "hide" ? { env: [] } : {}),
 									}
 								: {
 										transport: "stdio",
@@ -132,12 +136,25 @@ export function McpServerFields({
 					/>
 				</McpFieldRow>
 			)}
-			<McpEnvFields
-				variables={value.env}
-				error={errors.env}
-				disabled={disabled}
-				onChange={(env) => update({ env })}
-			/>
+			{value.transport === "http" && codexHttpEnv === "hide" ? (
+				<FieldDescription className="text-xs">
+					{t("configs.codexhttpenvhint")}
+				</FieldDescription>
+			) : (
+				<>
+					<McpEnvFields
+						variables={value.env}
+						error={errors.env}
+						disabled={disabled}
+						onChange={(env) => update({ env })}
+					/>
+					{value.transport === "http" && codexHttpEnv === "warn" ? (
+						<FieldDescription className="text-xs">
+							{t("configs.codexhttpenvignored")}
+						</FieldDescription>
+					) : null}
+				</>
+			)}
 		</FieldSet>
 	);
 }

@@ -11,6 +11,7 @@ import { McpStaleDraft } from "./McpStaleDraft";
 import type { McpDestination } from "./mcp-data";
 import {
 	changesFile,
+	codexHttpEnvMode,
 	emptyServer,
 	hasErrors,
 	initialEnabled,
@@ -216,6 +217,7 @@ export function McpGlobalSection({
 					value={draft}
 					errors={errors}
 					disabled={fieldsDisabled}
+					codexHttpEnv={codexHttpEnvMode(targets)}
 					onChange={setDraft}
 				/>
 			</div>

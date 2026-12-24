@@ -78,6 +78,7 @@ function libraryContent(server: Server, raw: Record<string, unknown>): string {
 		command: _command,
 		args: _args,
 		url: _url,
+		env: _env,
 		...extra
 	} = raw;
 	const definition =
@@ -87,11 +88,11 @@ function libraryContent(server: Server, raw: Record<string, unknown>): string {
 	const env = Object.fromEntries(
 		server.env.map((variable) => [variable.key, variable.value]),
 	);
-	return JSON.stringify(
-		{ mcpServers: { [server.name]: { ...extra, ...definition, env } } },
-		null,
-		2,
-	);
+	const entry =
+		server.transport === "http" && server.env.length === 0
+			? { ...extra, ...definition }
+			: { ...extra, ...definition, env };
+	return JSON.stringify({ mcpServers: { [server.name]: entry } }, null, 2);
 }
 
 /**

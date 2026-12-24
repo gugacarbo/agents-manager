@@ -137,4 +137,32 @@ describe("MCP form", () => {
 		expect(screen.queryByRole("switch")).toBeNull();
 		expect(screen.getByText(/use the MCPs screen/)).toBeVisible();
 	});
+
+	it("hides environment variables for Codex HTTP servers", () => {
+		const servers = [
+			{
+				name: "docs",
+				transport: "http" as const,
+				url: "https://example.test/mcp",
+				env: [],
+				enabled: true,
+			},
+		];
+		const { rerender } = render(
+			<McpForm servers={servers} agent="codex" onChange={vi.fn()} />,
+		);
+		expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
+		expect(
+			screen.getByText(
+				"Codex does not support environment variables on HTTP servers.",
+			),
+		).toBeVisible();
+
+		rerender(
+			<McpForm servers={servers} agent="claude-code" onChange={vi.fn()} />,
+		);
+		expect(
+			screen.getByRole("button", { name: "Add variable" }),
+		).toBeInTheDocument();
+	});
 });

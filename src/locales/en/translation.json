@@ -738,6 +738,8 @@
 		"url": "URL",
 		"enabled": "Enabled",
 		"claudetogglehint": "To turn Claude Code servers on or off, use the MCPs screen. This file does not control that.",
+		"codexhttpenvhint": "Codex does not support environment variables on HTTP servers.",
+		"codexhttpenvignored": "Codex omits environment variables on HTTP servers.",
 		"environment": "Environment",
 		"addvariable": "Add variable",
 		"key": "Key",
