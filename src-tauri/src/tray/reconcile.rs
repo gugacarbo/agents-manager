@@ -149,7 +149,9 @@ impl TrayController {
 
     #[cfg(target_os = "linux")]
     fn plan_monitor_icons(&mut self, jobs: &mut Vec<Job>) {
-        use crate::tray_monitor_icon::{metric_image_key, metric_percent, metric_tooltip};
+        use crate::tray_monitor_icon::{
+            metric_image_key, metric_percent, metric_tooltip, metric_value,
+        };
 
         let enabled = self
             .monitor_switch
@@ -180,14 +182,19 @@ impl TrayController {
                 &self.monitor_snapshot,
                 crate::native_text::current(),
             );
+            let value = metric_value(&metric, &self.monitor_snapshot).unwrap_or_default();
             let slot = Slot::Monitor(metric.clone());
-            let image = image_key(&metric_image_key(&metric, percent));
+            let image = image_key(&metric_image_key(&metric, percent, &value));
             match self.ledger.request(&slot, image, &tooltip) {
                 Change::Draw => jobs.push(Job::Draw {
                     slot,
                     image,
                     title: format!("Agents Manager — {}", metric.to_uppercase()),
-                    art: Art::Metric { metric, percent },
+                    art: Art::Metric {
+                        metric,
+                        percent,
+                        value,
+                    },
                 }),
                 Change::Tooltip => jobs.push(Job::Tooltip { slot, image }),
                 Change::Nothing => {}

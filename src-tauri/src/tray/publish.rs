@@ -28,6 +28,7 @@ pub(super) enum Art {
     Metric {
         metric: String,
         percent: Option<f64>,
+        value: String,
     },
 }
 
@@ -41,8 +42,12 @@ impl Art {
                 thresholds,
             } => render_primary_frame(snapshot, *bottleneck, palette.as_deref(), *thresholds),
             #[cfg(target_os = "linux")]
-            Self::Metric { metric, percent } => crate::sni_tray::rgba_set_to_argb_icons(
-                crate::tray_monitor_icon::render_metric_icon_set(metric, *percent),
+            Self::Metric {
+                metric,
+                percent,
+                value,
+            } => crate::sni_tray::rgba_rect_set_to_argb_icons(
+                crate::tray_monitor_icon::render_metric_icon_set(metric, *percent, value),
             ),
         }
     }
