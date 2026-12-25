@@ -783,8 +783,7 @@
       "src/features/service-usage/ServiceUsagePage.tsx",
       "src/locales/en/translation.json",
       "src/locales/pt-BR/translation.json",
-      "src/router.tsx",
-      "src-tauri/capabilities/tray-menu.json"
+      "src/router.tsx"
     ]
   }
 ]

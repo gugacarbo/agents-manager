@@ -367,6 +367,10 @@ const CodingPlansPage = lazyRouteComponent(
 	() => import("@/features/coding-plans"),
 	"CodingPlansPage",
 );
+const ServiceUsagePage = lazyRouteComponent(
+	() => import("@/features/service-usage"),
+	"ServiceUsagePage",
+);
 
 const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({
@@ -409,7 +413,7 @@ const aiModelsRoute = createRoute({
 const serviceUsageRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/service-usage",
-	component: () => import("@/features/service-usage"),
+	component: ServiceUsagePage,
 });
 const projectsRoute = createRoute({
 	getParentRoute: () => rootRoute,

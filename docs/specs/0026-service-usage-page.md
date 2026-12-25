@@ -3,7 +3,7 @@ status: implemented # draft | accepted | implemented | deprecated
 date: 2026-12-25
 builds-on: [] # foundational ADRs. A spec CONSUMES decisions; it does not redefine them.
 # prettier-ignore
-implemented-by: [src/features/service-usage/ServiceUsagePage.tsx, src/locales/en/translation.json, src/locales/pt-BR/translation.json, src/router.tsx, src-tauri/capabilities/tray-menu.json]
+implemented-by: [src/features/service-usage/ServiceUsagePage.tsx, src/locales/en/translation.json, src/locales/pt-BR/translation.json, src/router.tsx]
 # design-ref: <url-or-path> # UI feature: NON-normative design reference (ADR-0014).
 #                             Code+snapshots win on divergence; aesthetic review is human.
 ---

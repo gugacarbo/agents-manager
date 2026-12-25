@@ -1410,42 +1410,42 @@
 		"catalogEmptyHint": "Refresh data to load the model catalog."
 	},
 	"service-usage": {
-		"title": "Uso de serviços",
-		"pageDescription": "Quanto resta nos runners, quando renova e o que está perto do limite — lido só de APIs oficiais.",
+		"title": "Service Usage",
+		"pageDescription": "How much runner usage remains, when it renews, and what is near the limit - read only from official APIs.",
 		"toolbar": {
-			"all": "Todos",
-			"favorites": "Favoritos",
+			"all": "All",
+			"favorites": "Favorites",
 			"runzivo": "Runzivo",
 			"runners": "runners.io",
 			"sengi": "Sengi",
-			"refresh": "Atualizar serviços"
+			"refresh": "Refresh services"
 		},
-		"addConnection": "Adicionar conexão",
-		"remove": "Remover",
-		"removeDescription": "Remover esta conexão apaga só o acesso local. Nada muda no provedor.",
-		"nearLimit": "1 conexão perto do limite.",
+		"addConnection": "Add connection",
+		"remove": "Remove",
+		"removeDescription": "Remove this connection removes only local access. Nothing changes on the provider.",
+		"nearLimit": "1 connection near the limit.",
 		"sengi": {
-			"noOfficialApi": "A Sengi ainda não oferece API oficial de uso.",
-			"openPanel": "Abrir painel",
+			"noOfficialApi": "Sengi does not yet offer an official use API.",
+			"openPanel": "Open panel",
 			"title": "Sengi"
 		},
 		"attention": {
-			"strip": "1 conexão perto do limite. Acme Labs (Runzivo) tem 8% restante e renova em 6 dias."
+			"strip": "1 connection near the limit. Acme Labs (Runzivo) has 8% remaining and renews in 6 days."
 		},
 		"quotas": "Quotas",
-		"connections": "Conexões",
-		"refresh": "Atualizar",
+		"connections": "Connections",
+		"refresh": "Update",
 		"error": {
-			"api": "Não foi possível acessar a API. Verifique suas credenciais."
+			"api": "Could not access the API. Check your credentials."
 		},
 		"empty": {
-			"noData": "Nenhum dado disponível no momento.",
-			"noFavorites": "Nenhum favorito ainda."
+			"noData": "No data available right now.",
+			"noFavorites": "No favorites yet."
 		},
-		"quotasUsed": "{{used}} de {{total}}",
-		"resetAt": "Renova em {{reset}}",
-		"updatedAgo": "Atualizado há {{ago}}",
-		"readAgo": "Leitura há {{ago}}",
+		"quotasUsed": "{{used}} out of {{total}}",
+		"resetAt": "Renews in {{reset}}",
+		"updatedAgo": "Updated {{ago}} ago",
+		"readAgo": "Read {{ago}} ago",
 		"provider": "{{name}}",
 		"percent": "{{value}}%"
 	}
