@@ -7,6 +7,7 @@ export function AccountPlanBadge({
 	active,
 	status,
 	statusReady,
+	showStatusDot = true,
 }: {
 	plan: string | null | undefined;
 	active?: boolean;
@@ -14,6 +15,8 @@ export function AccountPlanBadge({
 	status?: string;
 	/** Locale-independent dot tone; falls back to the English label check. */
 	statusReady?: boolean;
+	/** Set false where a visible status line already carries the meaning. */
+	showStatusDot?: boolean;
 }) {
 	const { t } = useTranslation();
 	const value = plan?.trim();
@@ -24,7 +27,7 @@ export function AccountPlanBadge({
 		<Badge
 			variant="muted"
 			role="img"
-			className="text-2xs shrink-0 gap-1 px-1.5 py-0.5 leading-none"
+			className="shrink-0 gap-1 px-1.5 py-0.5 text-xs leading-none"
 			aria-label={
 				status
 					? t("widgets.planlabelstatus", { label, status })
@@ -34,7 +37,7 @@ export function AccountPlanBadge({
 			}
 			title={status}
 		>
-			{(active !== undefined || status !== undefined) && (
+			{showStatusDot && (active !== undefined || status !== undefined) && (
 				<span
 					aria-hidden="true"
 					className={cn(

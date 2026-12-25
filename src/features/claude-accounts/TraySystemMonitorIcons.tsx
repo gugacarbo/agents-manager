@@ -7,10 +7,13 @@ import {
 	type LucideIcon,
 	MemoryStick,
 	Network,
+	RefreshCw,
+	TriangleAlert,
 	Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ErrorBoundary } from "@/components/shell/ErrorBoundary";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import {
 	Tooltip,
@@ -37,11 +40,11 @@ const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
 	power: Zap,
 };
 
-/** Compact icons and current readings for the system monitor metrics enabled by the user. */
+/** Compact labeled cells with current readings for the enabled system monitor metrics. */
 function TraySystemMonitorIcons() {
 	const { t, i18n } = useTranslation();
 	const preferences = useSystemMonitorPreferences();
-	const { data, isError } = useQuery({
+	const { data, isError, isFetching, refetch } = useQuery({
 		queryKey: systemMetricsQueryKey,
 		queryFn: getSystemMetrics,
 		enabled: preferences.enabled,
@@ -60,51 +63,79 @@ function TraySystemMonitorIcons() {
 			t,
 		),
 	);
+	const showRows = rows.length > 0 && (!isError || data !== undefined);
 
 	return (
 		<section
 			aria-label={t("accounts.claude.trayHeader.monitorIcons")}
-			className="border-b border-border px-2 py-1.5"
+			aria-busy={isFetching}
+			className="mt-2 grid gap-1.5 rounded-lg border border-border bg-muted/30 px-2 py-1.5"
 		>
-			{isError ? (
-				<p className="px-1 text-2xs text-muted-foreground">
-					{t("systemMonitor.error")}
-				</p>
-			) : rows.length === 0 ? (
-				<p className="px-1 text-2xs text-muted-foreground">
+			{isError && (
+				<div
+					role="alert"
+					className="flex items-center gap-2 px-0.5 text-xs text-muted-foreground"
+				>
+					<TriangleAlert
+						className="size-3.5 shrink-0 text-destructive"
+						aria-hidden="true"
+					/>
+					<span className="min-w-0 flex-1">{t("systemMonitor.error")}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={isFetching}
+						onClick={() => void refetch()}
+						className="gap-1.5 px-2"
+					>
+						<RefreshCw
+							className={cn("size-3.5", isFetching && "animate-spin")}
+							aria-hidden="true"
+						/>
+						{t("accounts.common.retry")}
+					</Button>
+				</div>
+			)}
+			{!isError && rows.length === 0 ? (
+				<p className="px-0.5 text-xs text-muted-foreground">
 					{t("accounts.claude.trayHeader.noMonitorIcons")}
 				</p>
-			) : (
-				<div className="grid grid-cols-4 gap-x-1 gap-y-1">
+			) : null}
+			{showRows ? (
+				<div className="flex flex-wrap gap-1.5">
 					{rows.map((row) => {
 						const Icon = METRIC_ICONS[row.metric];
 						const value = row.unavailable ? "—" : row.valueText;
+						const percent =
+							row.percent === null
+								? null
+								: Math.max(0, Math.min(100, row.percent));
 						return (
 							<Tooltip key={row.metric}>
 								<TooltipTrigger asChild>
-									<div
-										role="img"
+									<Button
+										variant="ghost"
+										size="xs"
 										aria-label={t("accounts.claude.trayHeader.sensorReading", {
 											sensor: t(`systemMonitor.metricNames.${row.metric}`),
 											value,
 										})}
-										className="flex min-w-0 items-center gap-1 px-0.5 py-1.5"
+										className="flex h-auto min-w-0 flex-1 basis-20 flex-col items-stretch justify-start gap-0.5 rounded-md border border-border bg-card px-1.5 py-1 text-left font-normal whitespace-normal hover:bg-accent"
 									>
-										<span className="flex shrink-0 flex-col items-center gap-0.5">
+										<span className="flex min-w-0 items-center gap-1">
 											<Icon
-												className="size-5.5 text-muted-foreground"
+												className="size-3.5 shrink-0 text-muted-foreground"
 												strokeWidth={2.25}
 												aria-hidden="true"
 											/>
-											<Progress
-												value={row.percent ?? 0}
-												className="h-1 w-5.5"
-												aria-hidden="true"
-											/>
+											<span className="truncate text-xs font-medium text-muted-foreground">
+												{t(`systemMonitor.metricAbbreviations.${row.metric}`)}
+											</span>
 										</span>
 										<span
 											className={cn(
-												"w-12 shrink-0 truncate text-right text-2xs font-mono tabular-nums",
+												"min-w-0 font-mono text-xs leading-4 tabular-nums wrap-anywhere",
 												row.unavailable
 													? "text-muted-foreground"
 													: "text-foreground",
@@ -112,9 +143,16 @@ function TraySystemMonitorIcons() {
 										>
 											{value}
 										</span>
-									</div>
+										{percent !== null && !row.unavailable ? (
+											<Progress
+												value={percent}
+												className="h-1.5 w-full"
+												aria-hidden="true"
+											/>
+										) : null}
+									</Button>
 								</TooltipTrigger>
-								<TooltipContent side="right" className="space-y-0.5">
+								<TooltipContent side="top" className="space-y-0.5 text-xs">
 									<p className="font-medium">
 										{t(`systemMonitor.metricNames.${row.metric}`)}
 									</p>
@@ -126,7 +164,7 @@ function TraySystemMonitorIcons() {
 						);
 					})}
 				</div>
-			)}
+			) : null}
 		</section>
 	);
 }
@@ -139,7 +177,7 @@ export function ProtectedTraySystemMonitorIcons() {
 			fallback={() => (
 				<p
 					role="alert"
-					className="border-b border-border px-3 py-1.5 text-2xs text-muted-foreground"
+					className="mt-2 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground"
 				>
 					{t("systemMonitor.error")}
 				</p>

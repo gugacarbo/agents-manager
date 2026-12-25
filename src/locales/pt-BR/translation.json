@@ -232,7 +232,8 @@
 			"activeSuffix": "(Ativa)",
 			"refreshaccountfor": "Atualizar {{account}}",
 			"addAccount": "Adicionar conta",
-			"staleData": "A atualização falhou. Exibindo a última leitura."
+			"staleData": "A atualização falhou. Exibindo a última leitura.",
+			"dismiss": "Dispensar"
 		},
 		"status": {
 			"ready": "Pronta",
@@ -261,7 +262,13 @@
 				"monthly": "mensal"
 			},
 			"named": "Nomeados",
-			"auto": "Auto"
+			"auto": "Auto",
+			"fiveHourSession": "5h sessão",
+			"sevenDayWeek": "7d semana",
+			"displayLabel": "Cotas",
+			"windowUnavailable": "{{label}}: cota indisponível — atualize para tentar novamente",
+			"updatedAt": "Atualizado {{time}}",
+			"shownService": "Exibindo a cota padrão de cada provedor"
 		},
 		"claude": {
 			"title": "Claude",
@@ -294,7 +301,8 @@
 			"switch": {
 				"title": "Trocar a conta do Claude Desktop?",
 				"description": "O Claude Desktop está aberto. Feche-o e troque para {{account}}?",
-				"confirm": "Fechar e trocar"
+				"confirm": "Fechar e trocar",
+				"confirmClosed": "Trocar"
 			},
 			"sidebar": {
 				"limitsLabel": "Limites da conta do Claude",
@@ -312,12 +320,18 @@
 			},
 			"tray": {
 				"accountsLabel": "Contas do Claude",
-				"confirmPrompt": "Fechar o Claude Desktop e trocar para {{account}}?",
+				"confirmPrompt": "Fechar o Claude Desktop e trocar para {{account}}? O Claude Desktop reabre com essa conta.",
 				"loading": "Carregando contas...",
 				"noFavorites": "Nenhuma conta favorita ainda.",
 				"noFavoritesHint": "Use a estrela de uma conta para adicioná-la aos favoritos. Elas aparecem aqui e na bandeja.",
 				"confirmQuit": "Confirmar saída",
-				"quit": "Sair"
+				"quit": "Sair",
+				"confirmPromptClosed": "Trocar para {{account}}? O Claude Desktop está fechado; a próxima abertura usa essa conta.",
+				"switchedTo": "Trocado para {{account}}.",
+				"switchBack": "Voltar",
+				"dismissNotice": "Dispensar",
+				"quitConfirmBody": "Fecha o Agents Manager. O Claude Desktop e os agentes em execução continuam abertos.",
+				"openAppCta": "Escolher favoritas no Agents Manager"
 			},
 			"trayHeader": {
 				"openApp": "Abrir o Agents Manager",
@@ -328,7 +342,10 @@
 				"monitorIcons": "Sensores ativados do monitor do sistema",
 				"noMonitorIcons": "Nenhum sensor do monitor do sistema está ativado",
 				"sensorReading": "{{sensor}}: {{value}}",
-				"refreshQuotas": "Atualizar cotas"
+				"refreshQuotas": "Atualizar cotas",
+				"monitorToggle": "Monitor",
+				"extrasToggle": "Extras",
+				"refresh": "Atualizar"
 			},
 			"errors": {
 				"add": "Não foi possível adicionar uma conta do Claude Desktop.",
@@ -682,7 +699,14 @@
 		"planlabelactive": "Plano: {{label}}, Ativo",
 		"accountneedsattention": "A conta precisa de atenção",
 		"removefavoriteaccount": "Remover {{name}} dos favoritos",
-		"addfavoriteaccount": "Adicionar {{name}} aos favoritos"
+		"addfavoriteaccount": "Adicionar {{name}} aos favoritos",
+		"activeTag": "Ativa",
+		"switching": "Trocando…",
+		"pinStatePin": "Fixar",
+		"pinStateInTray": "Na bandeja",
+		"pinStatePinned": "Fixada",
+		"switchLabel": "Trocar",
+		"quotaUnavailableHint": "Cota indisponível — atualize para tentar novamente"
 	},
 	"agents": {
 		"filteragents": "Filtrar agentes",
@@ -1339,6 +1363,15 @@
 			"clearConfirm": "Limpar histórico",
 			"clearSuccess": "Histórico de telemetria limpo.",
 			"retentionUpdated": "Retenção do histórico atualizada."
+		},
+		"metricAbbreviations": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWP",
+			"gpu": "GPU",
+			"network": "RED",
+			"storage": "DIS",
+			"power": "PWR"
 		}
 	},
 	"aiModels": {

@@ -1,5 +1,11 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
 	displayQuota,
 	type QuotaDisplay,
@@ -17,7 +23,7 @@ import {
 	type UsageTone,
 } from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
-import type { TrayQuotaWindow } from "./TrayAccountItem";
+import type { TrayQuotaWindow } from "./tray-account-types";
 
 type TrayService = "claude" | "codex" | "platon" | "meta" | "openrouter";
 
@@ -43,9 +49,7 @@ function QuotaProgressBar({
 	const preference = useQuotaDisplay();
 	// Unavailable quota (null) is not 0%: render no progressbar at all so
 	// assistive tech never hears "0%" for a value that is unknown.
-	if (used === null) {
-		return <span aria-hidden="true" className="h-1.5 flex-1" />;
-	}
+	if (used === null) return null;
 	const pct = Math.max(
 		0,
 		Math.min(100, displayQuota(used, preference, service).value ?? 0),
@@ -64,6 +68,31 @@ function QuotaProgressBar({
 	);
 }
 
+function UnavailableWindowRow({ window }: { window: TrayQuotaWindow }) {
+	const { t } = useTranslation();
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Button
+					variant="ghost"
+					size="xs"
+					className="flex h-auto min-h-6 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 text-left font-normal whitespace-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+				>
+					<span className="w-20 shrink-0 truncate font-medium text-foreground">
+						{window.label}
+					</span>
+					<span className="min-w-0 flex-1 wrap-anywhere">
+						{t("widgets.quotaUnavailableHint")}
+					</span>
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent side="top" className="text-xs">
+				{t("accounts.quota.windowUnavailable", { label: window.label })}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
 function QuotaWindowRow({
 	window,
 	nowMs,
@@ -79,6 +108,7 @@ function QuotaWindowRow({
 }) {
 	const { t } = useTranslation();
 	const thresholds = useQuotaGaugeThresholds();
+	if (window.used === null) return <UnavailableWindowRow window={window} />;
 	const tone = quotaWindowTone(
 		shortWindowLabel(window.label),
 		window.used,
@@ -97,39 +127,45 @@ function QuotaWindowRow({
 		window.includeDateInHover ?? false,
 	);
 	return (
-		<div className="col-span-4 grid">
-			<div className="text-2xs col-start-1 row-start-1 flex h-4 items-center gap-1.5 text-muted-foreground transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
-				<span className="w-16 shrink-0 truncate font-medium">
-					{window.label}
-				</span>
-				<QuotaProgressBar
-					used={window.used}
-					name={t("widgets.quotabar", { label: window.label })}
-					tone={tone}
-					hasProblem={hasProblem}
-					service={service}
-				/>
-				<span
-					className={cn(
-						"w-9 shrink-0 text-right tabular-nums",
-						TONE_TEXT_CLASS[tone],
-					)}
-					title={shown.label}
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Button
+					variant="ghost"
+					size="xs"
+					className="flex min-h-6 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 font-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
 				>
-					{formatPercentText(shown.value)}
-				</span>
-				<span className="w-16 shrink-0 text-right tabular-nums">
-					{reset ?? "—"}
-				</span>
-			</div>
-			<span className="text-2xs invisible col-start-1 row-start-1 flex h-4 items-center truncate text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
+					<span className="w-20 shrink-0 truncate font-medium">
+						{window.label}
+					</span>
+					<QuotaProgressBar
+						used={window.used}
+						name={t("widgets.quotabar", { label: window.label })}
+						tone={tone}
+						hasProblem={hasProblem}
+						service={service}
+					/>
+					<span
+						className={cn(
+							"w-11 shrink-0 text-right text-sm font-semibold tabular-nums",
+							TONE_TEXT_CLASS[tone],
+						)}
+						title={shown.label}
+					>
+						{formatPercentText(shown.value)}
+					</span>
+					<span className="w-16 shrink-0 text-right tabular-nums">
+						{reset ?? t("accounts.quota.notAvailable")}
+					</span>
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent side="top" className="text-xs">
 				{hover}
-			</span>
-		</div>
+			</TooltipContent>
+		</Tooltip>
 	);
 }
 
-/** Quota rows of the tray card: compact bars by default, detailed reset clocks on hover. */
+/** Quota rows of the tray card: compact bars with detail on hover/focus. */
 export function TrayQuotaWindows({
 	windows,
 	nowMs,

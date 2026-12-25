@@ -202,10 +202,10 @@ function useSwitcherAction<TArg>(
 	});
 
 	return useCallback(
-		(arg: TArg) => {
+		(arg: TArg, onSuccess?: () => void) => {
 			if (busyRef.current) return;
 			busyRef.current = true;
-			mutate(arg);
+			mutate(arg, onSuccess ? { onSuccess } : undefined);
 		},
 		[busyRef, mutate],
 	);

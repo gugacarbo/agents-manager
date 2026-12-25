@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import * as codexApi from "@/lib/ipc/codex-accounts";
 import * as metaApi from "@/lib/ipc/meta-accounts";
 import * as openRouterApi from "@/lib/ipc/openrouter-accounts-api";
@@ -43,14 +44,20 @@ function renderWidget(refreshKey = 0) {
 		queryClient,
 		...render(
 			<QueryClientProvider client={queryClient}>
-				<FavoriteTrayAccounts refreshKey={refreshKey} />
+				<TooltipProvider>
+					<FavoriteTrayAccounts refreshKey={refreshKey} />
+				</TooltipProvider>
 			</QueryClientProvider>,
 		),
 	};
 }
 
 function wrapper(children: ReactNode, client: QueryClient) {
-	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+	return (
+		<QueryClientProvider client={client}>
+			<TooltipProvider>{children}</TooltipProvider>
+		</QueryClientProvider>
+	);
 }
 
 const codexFavorite: codexApi.CodexAccountView = {

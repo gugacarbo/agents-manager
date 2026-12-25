@@ -23,6 +23,7 @@ import {
 	refreshClaudeDesktopQuotas,
 	switchClaudeDesktopAccount,
 } from "@/lib/ipc/claude-accounts";
+import { getSystemMetrics } from "@/lib/ipc/system-monitor";
 import {
 	getTrayIconState,
 	hideTrayMenu,
@@ -198,7 +199,8 @@ describe("TrayMenuView", () => {
 			]),
 		);
 		renderTrayMenu();
-		await screen.findByRole("button", { name: "Personal (Active)" });
+		expect(await screen.findByText("Personal")).toBeInTheDocument();
+		expect(screen.getByText("Active")).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Switch to Work" }),
 		).not.toBeInTheDocument();
@@ -208,9 +210,7 @@ describe("TrayMenuView", () => {
 		);
 		fireEvent(window, new Event("storage"));
 		await screen.findByRole("button", { name: "Switch to Work" });
-		expect(
-			screen.queryByRole("button", { name: "Personal (Active)" }),
-		).not.toBeInTheDocument();
+		expect(screen.queryByText("Personal")).not.toBeInTheDocument();
 	});
 
 	it("shows current quotas when the tray is opened again", async () => {
@@ -239,26 +239,9 @@ describe("TrayMenuView", () => {
 		expect(await screen.findByText("77%")).toBeInTheDocument();
 	});
 
-	it("renders progress bars and compact reset times with hover details", async () => {
+	it("renders the full tray workflow: quotas, confirm, switch notice, refresh, app, and quit", async () => {
 		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T13:00:00Z"));
-		const initialState = makeState([
-			makeAccount({
-				uuid: "acct-work",
-				orgUuid: "org-work",
-				displayName: "Work",
-				email: "work@example.com",
-				plan: "max",
-				active: false,
-				usage: {
-					session: 10,
-					sessionReset: "2026-12-01T13:30:00Z",
-					weekly: 25,
-					weeklyReset: null,
-					checkedAt: "2026-12-01T13:00:00Z",
-				},
-			}),
-			makeAccount(),
-		]);
+		const initialState = makeState([makeWorkAccount(), makeAccount()]);
 		const switchedState = makeState(
 			initialState.accounts.map((a) => ({
 				...a,
@@ -273,19 +256,14 @@ describe("TrayMenuView", () => {
 
 		const { container } = renderTrayMenu();
 
-		await waitFor(() => {
-			expect(
-				screen.getByRole("button", { name: "Personal (Active)" }),
-			).toHaveAttribute("aria-disabled", "true");
-		});
-
-		// Clicking the active account does not initiate a switch while remaining keyboard-focusable.
-		const activeButton = screen.getByRole("button", {
-			name: "Personal (Active)",
-		});
-		expect(activeButton).not.toBeDisabled();
-		fireEvent.click(activeButton);
-		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+		await screen.findByText("42%");
+		const list = screen.getByRole("list", { name: "Claude accounts" });
+		// Active account is a labeled card, not a clickable button.
+		expect(
+			screen.queryByRole("button", { name: "Personal (Active)" }),
+		).not.toBeInTheDocument();
+		expect(screen.getAllByText("Active", { exact: true })).toHaveLength(1);
+		expect(screen.getAllByText("Showing quota used")).toHaveLength(1);
 
 		// Header has no plan badge.
 		const header = container.querySelector("header");
@@ -294,23 +272,18 @@ describe("TrayMenuView", () => {
 			expect(within(header).queryByText(/pro/i)).not.toBeInTheDocument();
 		}
 
-		// Account cards show 5h/7d labels, percentages, reset times, emails, and hover reset clock details.
-		const list = screen.getByRole("list", { name: "Claude accounts" });
 		const [firstProfile] = within(list).getAllByRole("listitem");
-		if (!firstProfile) {
-			throw new Error("expected at least one profile item");
-		}
-		expect(firstProfile).toContainElement(activeButton);
-		expect(
-			within(list).queryByText("Active", { exact: true }),
-		).not.toBeInTheDocument();
+		if (!firstProfile) throw new Error("expected at least one profile item");
+		expect(firstProfile).toContainElement(
+			within(firstProfile).getByText("Active"),
+		);
 		expect(
 			within(firstProfile).getByText("personal@example.com"),
 		).toHaveAttribute("title", "personal@example.com");
-		expect(within(list).getAllByText("5h")).toHaveLength(2);
-		expect(within(list).getAllByText("7d")).toHaveLength(2);
-		expect(within(list).getByText("42%")).toBeInTheDocument();
-		expect(within(list).getByText("15%")).toBeInTheDocument();
+		expect(within(list).getAllByText("5h session")).toHaveLength(2);
+		expect(within(list).getAllByText("7d week")).toHaveLength(2);
+		expect(within(list).getAllByText("42%")).toHaveLength(1);
+		expect(within(list).getAllByText("15%")).toHaveLength(1);
 		expect(within(firstProfile).getByText("2h 15min")).toBeVisible();
 		expect(
 			within(firstProfile).getByText(
@@ -322,35 +295,46 @@ describe("TrayMenuView", () => {
 		).toBeVisible();
 		expect(within(list).getByText("30min")).toBeVisible();
 		expect(within(list).queryByText(/\bused\b/i)).not.toBeInTheDocument();
-		expect(
-			within(firstProfile)
-				.getByText("Pro")
-				.compareDocumentPosition(activeButton) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		expect(within(firstProfile).getByText("Pro")).toBeInTheDocument();
 		expect(within(list).getByText("personal@example.com")).toBeInTheDocument();
 		expect(within(list).getByText("work@example.com")).toBeInTheDocument();
+		expect(screen.getByText(/^Updated /)).toBeVisible();
 
+		const sessionRow = within(firstProfile)
+			.getByText("5h session")
+			.closest("button");
+		expect(sessionRow).not.toBeNull();
+		if (sessionRow) fireEvent.focus(sessionRow);
 		expect(
-			within(list).getByText(
-				formatHoverQuotaSegment("5h", 42, "2026-12-01T15:15:00Z", false),
+			await screen.findByText(
+				formatHoverQuotaSegment(
+					"5h session",
+					42,
+					"2026-12-01T15:15:00Z",
+					false,
+				),
 			),
 		).toBeInTheDocument();
+		const weekRow = within(firstProfile).getByText("7d week").closest("button");
+		expect(weekRow).not.toBeNull();
+		if (weekRow) fireEvent.focus(weekRow);
 		expect(
-			within(list).getByText(
-				formatHoverQuotaSegment("week", 15, "2026-12-05T17:00:00Z", true),
+			await screen.findByText(
+				formatHoverQuotaSegment("7d week", 15, "2026-12-05T17:00:00Z", true),
 			),
 		).toBeInTheDocument();
 
-		// Switching prompts confirmation when Desktop is running, cancels on Cancel/Escape, and switches on confirm.
+		// Switching prompts a full explanation when Desktop is running; Escape cancels first.
 		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
 		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
 		expect(
-			screen.getByText("Close Claude Desktop and switch to Work?"),
+			screen.getByText(
+				"Close Claude Desktop and switch to Work? Claude Desktop reopens with that account.",
+			),
 		).toBeInTheDocument();
-		expect(within(list).getByText("Work")).toBeInTheDocument();
-		expect(within(list).getByText("work@example.com")).toBeVisible();
-
+		expect(
+			screen.getByRole("button", { name: "Close & switch" }),
+		).toBeInTheDocument();
 		fireEvent.keyDown(window, { key: "Escape" });
 		expect(hideTrayMenu).not.toHaveBeenCalled();
 		expect(
@@ -361,11 +345,25 @@ describe("TrayMenuView", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Close & switch" }));
 		await waitFor(() => {
 			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
-			const [first] = within(list).getAllByRole("listitem");
-			expect(first).toContainElement(
-				screen.getByRole("button", { name: "Work (Active)" }),
-			);
 		});
+		expect(await screen.findByText("Switched to Work.")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Switch to Personal" }),
+		).toBeVisible();
+
+		// Switch back asks for confirmation again instead of silently changing accounts.
+		fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
+		expect(
+			screen.getByText(
+				"Close Claude Desktop and switch to Personal? Claude Desktop reopens with that account.",
+			),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(
+			screen.queryByText("Close Claude Desktop and switch to Personal?", {
+				exact: false,
+			}),
+		).not.toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
 		await waitFor(() => {
@@ -377,9 +375,14 @@ describe("TrayMenuView", () => {
 		);
 		expect(openMainWindow).toHaveBeenCalledTimes(1);
 
-		// Quit shows Cancel / Confirm quit instead of exiting immediately.
+		// Quit explains its consequence and waits for confirmation.
 		fireEvent.click(screen.getByRole("button", { name: "Quit" }));
 		expect(quitApp).not.toHaveBeenCalled();
+		expect(
+			screen.getByText(
+				"Closes Agents Manager. Claude Desktop and running agents stay open.",
+			),
+		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Quit" }),
 		).not.toBeInTheDocument();
@@ -388,12 +391,10 @@ describe("TrayMenuView", () => {
 			screen.getByRole("button", { name: "Confirm quit" }),
 		).toBeInTheDocument();
 
-		// Cancel restores the Quit button without exiting.
 		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		expect(quitApp).not.toHaveBeenCalled();
 		expect(screen.getByRole("button", { name: "Quit" })).toBeInTheDocument();
 
-		// Confirming actually quits.
 		fireEvent.click(screen.getByRole("button", { name: "Quit" }));
 		fireEvent.click(screen.getByRole("button", { name: "Confirm quit" }));
 		expect(quitApp).toHaveBeenCalledTimes(1);
@@ -407,7 +408,7 @@ describe("TrayMenuView", () => {
 		expect(hideTrayMenu).toHaveBeenCalledTimes(1);
 	});
 
-	it("switches immediately without confirmation when Desktop is closed", async () => {
+	it("always confirms before switching, even when Desktop is closed", async () => {
 		const closedState = makeState(
 			[
 				makeAccount({ active: true }),
@@ -433,12 +434,20 @@ describe("TrayMenuView", () => {
 		});
 
 		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		await waitFor(() => {
-			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
-		});
+		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+		expect(
+			screen.getByText(
+				"Switch to Work? Claude Desktop is closed; the next launch uses that account.",
+			),
+		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Close & switch" }),
 		).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+		await waitFor(() => {
+			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
+		});
 	});
 
 	it("resizes the tray window to content height capped at 400px", async () => {
@@ -459,7 +468,7 @@ describe("TrayMenuView", () => {
 		}
 	});
 
-	it("clears hovered card and menu pointer state when pointer leaves rapidly", async () => {
+	it("clears open confirmations on native pointer leave without pointer hover state", async () => {
 		let triggerNativeLeave: (() => void) | null = null;
 		vi.mocked(listenTrayPointerLeave).mockImplementation(async (onLeave) => {
 			triggerNativeLeave = onLeave;
@@ -479,54 +488,25 @@ describe("TrayMenuView", () => {
 		);
 
 		const { container } = renderTrayMenu();
-		await waitFor(() => {
-			expect(
-				screen.getByRole("button", { name: "Switch to Work" }),
-			).toBeInTheDocument();
-		});
+		await screen.findByRole("button", { name: "Switch to Work" });
+		expect(container.querySelector("[data-pointer-inside]")).toBeNull();
+		expect(container.querySelector("[data-hovered]")).toBeNull();
 
-		const trayRoot = container.querySelector<HTMLElement>(".group\\/tray");
-		const personalCard = container.querySelector<HTMLElement>(
-			'[data-account-id="acct-personal"]',
-		);
-		const workCard = container.querySelector<HTMLElement>(
-			'[data-account-id="acct-work"]',
-		);
-		expect(trayRoot).not.toBeNull();
-		expect(personalCard).not.toBeNull();
-		expect(workCard).not.toBeNull();
-		if (!trayRoot || !personalCard || !workCard) return;
+		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
+		expect(
+			screen.getByRole("button", { name: "Close & switch" }),
+		).toBeInTheDocument();
 
-		fireEvent.mouseMove(workCard);
-		expect(trayRoot).toHaveAttribute("data-pointer-inside", "true");
-		expect(workCard).toHaveAttribute("data-hovered", "true");
-		expect(personalCard).not.toHaveAttribute("data-hovered");
-
-		// Moving directly to the header clears item hover without leaving the menu.
-		fireEvent.mouseMove(
-			screen.getByRole("button", { name: "Open Agents Manager" }),
-		);
-		expect(trayRoot).toHaveAttribute("data-pointer-inside", "true");
-		expect(workCard).not.toHaveAttribute("data-hovered");
-
-		// Leaving the document clears both card and menu pointer-inside flags.
-		fireEvent.mouseMove(personalCard);
-		expect(personalCard).toHaveAttribute("data-hovered", "true");
-		fireEvent.mouseLeave(document.documentElement);
-		expect(trayRoot).not.toHaveAttribute("data-pointer-inside");
-		expect(personalCard).not.toHaveAttribute("data-hovered");
-
-		// Native GTK pointer-leave notification clears hover even without DOM leave events.
-		fireEvent.mouseMove(workCard);
-		expect(workCard).toHaveAttribute("data-hovered", "true");
 		act(() => {
 			triggerNativeLeave?.();
 		});
-		expect(trayRoot).not.toHaveAttribute("data-pointer-inside");
-		expect(workCard).not.toHaveAttribute("data-hovered");
+		expect(
+			screen.queryByRole("button", { name: "Close & switch" }),
+		).not.toBeInTheDocument();
+		expect(hideTrayMenu).not.toHaveBeenCalled();
 	});
 
-	it("pins an account to the primary tray icon and toggles extra tray icons", async () => {
+	it("pins an account to the primary tray icon and toggles labeled header controls", async () => {
 		const personal = makeAccount({
 			uuid: "acct-personal",
 			displayName: "Personal",
@@ -551,6 +531,14 @@ describe("TrayMenuView", () => {
 			"claude:acct-personal",
 			"claude:acct-work",
 		]);
+		const monitorToggle = screen.getByRole("button", {
+			name: "Show enabled system monitor sensors",
+		});
+		expect(monitorToggle).toHaveTextContent("Monitor");
+		const extrasToggle = screen.getByRole("button", {
+			name: "Show extra tray icons",
+		});
+		expect(extrasToggle).toHaveTextContent("Extras");
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "Show Work in tray icon" }),
@@ -569,7 +557,7 @@ describe("TrayMenuView", () => {
 		});
 	});
 
-	it("shows enabled system monitor sensors in the tray menu", async () => {
+	it("shows enabled system monitor sensors after accounts and reports failures with retry", async () => {
 		const iconState = {
 			primaryAccountKey: null,
 			effectivePrimaryAccountKey: "claude:acct-personal",
@@ -579,20 +567,68 @@ describe("TrayMenuView", () => {
 			canExpandMonitorIcons: true,
 		};
 		vi.mocked(getTrayIconState).mockResolvedValue(iconState);
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([makeAccount()]),
+		);
+		vi.mocked(getSystemMetrics).mockRejectedValueOnce(new Error("boom"));
 		renderTrayMenu();
 
+		const region = await screen.findByRole("region", {
+			name: "Enabled system monitor sensors",
+		});
+		const list = await screen.findByRole("list", { name: "Claude accounts" });
 		expect(
-			await screen.findByRole("region", {
-				name: "Enabled system monitor sensors",
-			}),
-		).toBeVisible();
-		expect(screen.getByRole("img", { name: /CPU: —/ })).toBeVisible();
+			list.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 		expect(
 			screen.getByRole("button", { name: "Hide system monitor sensors" }),
 		).toBeVisible();
-		vi.mocked(getTrayIconState).mockResolvedValue({
-			...iconState,
-			monitorIconsExpanded: false,
+		expect(await screen.findByText("Telemetry unavailable")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await waitFor(() => {
+			expect(getSystemMetrics).toHaveBeenCalledTimes(2);
 		});
+		expect(await screen.findByRole("button", { name: /CPU: —/ })).toBeVisible();
+	});
+
+	it("offers an open-app call to action when there are no favorites", async () => {
+		localStorage.removeItem("coding-plans-favorite-accounts");
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([makeAccount()]),
+		);
+		renderTrayMenu();
+
+		expect(
+			await screen.findByText("No favorite accounts yet."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"Use the star on an account to add it to favorites. They appear here and in the tray.",
+			),
+		).toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "Pick favorites in Agents Manager",
+			}),
+		);
+		expect(openMainWindow).toHaveBeenCalledTimes(1);
 	});
 });
+
+function makeWorkAccount(): SwitcherAccount_Serialize {
+	return makeAccount({
+		uuid: "acct-work",
+		orgUuid: "org-work",
+		displayName: "Work",
+		email: "work@example.com",
+		plan: "max",
+		active: false,
+		usage: {
+			session: 10,
+			sessionReset: "2026-12-01T13:30:00Z",
+			weekly: 25,
+			weeklyReset: null,
+			checkedAt: "2026-12-01T13:00:00Z",
+		},
+	});
+}

@@ -1,11 +1,11 @@
+import { RefreshCw, TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { TrayAccountItem } from "@/components/widgets/TrayAccountItem";
 import { useFavoriteAccounts } from "@/lib/hooks/favorite-accounts";
-import {
-	quotaMeaning,
-	quotaMeaningLabel,
-	useQuotaDisplay,
-} from "@/lib/hooks/quota-display";
+import { formatResetClock } from "@/lib/utils/quota-reset";
 import { cn } from "@/lib/utils/utils";
 import type {
 	FavoriteProvider,
@@ -24,6 +24,8 @@ interface FavoriteTrayAccountsProps {
 	effectivePrimaryAccountKey?: string | null;
 	/** Called when the user pins/unpins an account for the primary tray icon. */
 	onSelectPrimaryAccount?: (accountKey: string) => void;
+	/** Reports whether any favorite provider is loading, so the header can reflect it. */
+	onRefreshingChange?: (isRefreshing: boolean) => void;
 	className?: string;
 }
 
@@ -32,52 +34,109 @@ function ProviderSection({
 	title,
 	entries,
 	isLoading,
+	isFetching,
 	isError,
+	updatedAt,
 	nowMs,
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
 	onSelectPrimaryAccount,
+	onRetry,
 }: {
 	provider: FavoriteProvider;
 	title: string;
 	entries: TrayAccountData[];
 	isLoading: boolean;
+	isFetching: boolean;
 	isError: boolean;
+	updatedAt: string | null;
 	nowMs: number;
 	primaryAccountKey?: string | null;
 	effectivePrimaryAccountKey?: string | null;
 	onSelectPrimaryAccount?: (accountKey: string) => void;
+	onRetry: () => void;
 }) {
 	const { t } = useTranslation();
-	const preference = useQuotaDisplay();
+	const busy = isLoading || isFetching;
+	const updatedClock = formatResetClock(updatedAt, false);
 	return (
 		<section
 			aria-label={t("codingPlans.favoriteprovideraccounts", {
 				provider: title,
 			})}
+			aria-busy={busy}
 			className="grid gap-1.5"
 		>
-			<h2 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
-				{title}
-			</h2>
-			<p className="text-2xs text-muted-foreground">
-				{t("accounts.quota.shown", {
-					meaning: quotaMeaningLabel(quotaMeaning(preference, provider)),
-				})}
-			</p>
+			<div className="flex items-center justify-between gap-2 px-1">
+				<h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+					{title}
+				</h2>
+				<div className="flex items-center gap-1.5">
+					{updatedClock && (
+						<span className="text-xs text-muted-foreground">
+							{t("accounts.quota.updatedAt", { time: updatedClock })}
+						</span>
+					)}
+					{isFetching && !isLoading && (
+						<RefreshCw
+							className="size-3 shrink-0 animate-spin text-muted-foreground"
+							aria-hidden="true"
+						/>
+					)}
+				</div>
+			</div>
 			{isLoading ? (
-				<p className="text-2xs text-muted-foreground">
+				<p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+					<Spinner className="size-3.5" aria-hidden="true" />
 					{t("codingPlans.loadingquotas")}
 				</p>
 			) : isError && entries.length === 0 ? (
-				<p className="text-2xs text-muted-foreground">
-					{t("codingPlans.quotaunavailable")}
-				</p>
+				<div
+					role="alert"
+					className="flex items-center gap-2 px-1 text-xs text-muted-foreground"
+				>
+					<TriangleAlert
+						className="size-3.5 shrink-0 text-destructive"
+						aria-hidden="true"
+					/>
+					<span className="min-w-0 flex-1">
+						{t("codingPlans.quotaunavailable")}
+					</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={onRetry}
+						className="gap-1.5 px-2"
+					>
+						<RefreshCw className="size-3.5" aria-hidden="true" />
+						{t("accounts.common.retry")}
+					</Button>
+				</div>
 			) : (
 				<ul className="grid gap-1.5">
 					{isError && (
-						<li role="status" className="text-2xs text-muted-foreground">
-							{t("accounts.common.staleData")}
+						<li
+							role="status"
+							className="flex items-center gap-2 px-1 text-xs text-muted-foreground"
+						>
+							<TriangleAlert
+								className="size-3.5 shrink-0 text-destructive"
+								aria-hidden="true"
+							/>
+							<span className="min-w-0 flex-1">
+								{t("accounts.common.staleData")}
+							</span>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={onRetry}
+								className="gap-1.5 px-2"
+							>
+								<RefreshCw className="size-3.5" aria-hidden="true" />
+								{t("accounts.common.retry")}
+							</Button>
 						</li>
 					)}
 					{entries.map((entry) => {
@@ -116,12 +175,17 @@ export function FavoriteTrayAccounts({
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
 	onSelectPrimaryAccount,
+	onRefreshingChange,
 	className,
 }: FavoriteTrayAccountsProps) {
 	const favorites = useFavoriteAccounts();
 	const sections = useFavoriteTrayAccounts(favorites, refreshKey).filter(
 		(section) => section.enabled,
 	);
+	const isRefreshing = sections.some((section) => section.isFetching);
+	useEffect(() => {
+		onRefreshingChange?.(isRefreshing);
+	}, [isRefreshing, onRefreshingChange]);
 	if (sections.length === 0) return null;
 	const resolvedNowMs = nowMs ?? Date.now();
 	return (
@@ -133,11 +197,14 @@ export function FavoriteTrayAccounts({
 					title={section.title}
 					entries={section.entries}
 					isLoading={section.isLoading}
+					isFetching={section.isFetching}
 					isError={section.isError}
+					updatedAt={section.updatedAt}
 					nowMs={resolvedNowMs}
 					primaryAccountKey={primaryAccountKey}
 					effectivePrimaryAccountKey={effectivePrimaryAccountKey}
 					onSelectPrimaryAccount={onSelectPrimaryAccount}
+					onRetry={section.retry}
 				/>
 			))}
 		</div>

@@ -28,9 +28,7 @@ export function TraySwitchConfirm({
 			aria-label={t("widgets.confirmswitchto", { label })}
 			className="flex flex-col gap-2"
 		>
-			<p className="text-2xs h-4 truncate leading-4 font-medium text-foreground">
-				{prompt}
-			</p>
+			<p className="text-xs leading-4 font-medium text-foreground">{prompt}</p>
 			<div className="grid grid-cols-2 gap-1.5">
 				<Button
 					ref={cancelRef}
@@ -39,7 +37,7 @@ export function TraySwitchConfirm({
 					size="sm"
 					disabled={isBusy}
 					onClick={onCancel}
-					className="text-2xs h-7 gap-1 font-medium"
+					className="gap-1.5 px-2"
 				>
 					<X className="size-3.5 shrink-0" aria-hidden="true" />
 					{t("accounts.common.cancel")}
@@ -50,7 +48,7 @@ export function TraySwitchConfirm({
 					size="sm"
 					disabled={isBusy}
 					onClick={onConfirm}
-					className="text-2xs h-7 gap-1 font-medium"
+					className="gap-1.5 px-2"
 				>
 					<ArrowRightLeft className="size-3.5 shrink-0" aria-hidden="true" />
 					{actionLabel}

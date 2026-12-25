@@ -119,6 +119,17 @@ describe("App", () => {
 					canExpandMonitorIcons: true,
 				};
 			}
+			if (command === "get_system_metrics") {
+				return {
+					cpu: null,
+					ram: null,
+					swap: null,
+					gpu: null,
+					network: null,
+					storage: null,
+					power: null,
+				};
+			}
 			return null;
 		});
 

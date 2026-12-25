@@ -3,24 +3,30 @@ import {
 	type TrayAccountData,
 	TrayAccountItem,
 } from "@/components/widgets/TrayAccountItem";
-import {
-	quotaMeaning,
-	quotaMeaningLabel,
-	useQuotaDisplay,
-} from "@/lib/hooks/quota-display";
+import { useQuotaRefreshInterval } from "@/lib/hooks/quota-refresh";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
+import { claudeAccountLabel } from "./claude-format";
 import { toUsedPercent } from "./quota-usage";
 
-function accountLabel(account: SwitcherAccount_Serialize): string {
-	return account.displayName.trim() || account.email.trim() || account.uuid;
+function isUsageStale(
+	checkedAt: string | null | undefined,
+	nowMs: number,
+	refreshMinutes: number | null,
+): boolean {
+	if (!checkedAt) return false;
+	const checkedMs = Date.parse(checkedAt);
+	if (Number.isNaN(checkedMs)) return false;
+	const staleAfterMins =
+		(refreshMinutes === null ? 10 : Math.max(refreshMinutes, 1)) * 2;
+	return nowMs - checkedMs > staleAfterMins * 60_000;
 }
 
 interface TrayClaudeAccountsProps {
 	accounts: SwitcherAccount_Serialize[];
 	nowMs: number;
 	isBusy: boolean;
-	isPointerInside: boolean;
-	hoveredAccountId: string | null;
+	desktopRunning: boolean;
 	confirmingSwitchId: string | null;
 	primaryAccountKey?: string | null;
 	effectivePrimaryAccountKey?: string | null;
@@ -36,8 +42,7 @@ export function TrayClaudeAccounts({
 	accounts,
 	nowMs,
 	isBusy,
-	isPointerInside,
-	hoveredAccountId,
+	desktopRunning,
 	confirmingSwitchId,
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
@@ -48,7 +53,14 @@ export function TrayClaudeAccounts({
 	onCancelSwitch,
 }: TrayClaudeAccountsProps) {
 	const { t } = useTranslation();
-	const preference = useQuotaDisplay();
+	const refreshMinutes = useQuotaRefreshInterval();
+	const latestCheckedAt = accounts.reduce<string | null>((latest, account) => {
+		const checkedAt = account.usage?.checkedAt;
+		if (!checkedAt) return latest;
+		if (!latest || Date.parse(checkedAt) > Date.parse(latest)) return checkedAt;
+		return latest;
+	}, null);
+	const updatedClock = formatResetClock(latestCheckedAt, false);
 
 	/** Maps a Claude switcher account onto the shared tray card model. */
 	const toClaudeTrayAccountData = (
@@ -56,20 +68,23 @@ export function TrayClaudeAccounts({
 	): TrayAccountData => {
 		return {
 			id: account.uuid,
-			label: accountLabel(account),
+			label: claudeAccountLabel(account),
 			email: account.email,
 			plan: account.plan,
 			active: account.active,
 			hasProblem: Boolean(account.problem),
+			problemLabel: account.problem
+				? t(`accounts.claude.problems.${account.problem}`)
+				: null,
+			stale: isUsageStale(account.usage?.checkedAt, nowMs, refreshMinutes),
 			windows: [
 				{
-					label: t("accounts.quota.shortFiveHour"),
+					label: t("accounts.quota.fiveHourSession"),
 					used: toUsedPercent(account.usage?.session),
 					resetAt: account.usage?.sessionReset ?? null,
 				},
 				{
-					label: t("accounts.quota.shortSevenDay"),
-					hoverLabel: t("accounts.quota.week"),
+					label: t("accounts.quota.sevenDayWeek"),
 					used: toUsedPercent(account.usage?.weekly),
 					resetAt: account.usage?.weeklyReset ?? null,
 					includeDateInHover: true,
@@ -79,14 +94,17 @@ export function TrayClaudeAccounts({
 	};
 
 	return (
-		<div className="grid gap-1.5">
-			{accounts.length > 0 && (
-				<p className="text-2xs text-muted-foreground">
-					{t("accounts.quota.shown", {
-						meaning: quotaMeaningLabel(quotaMeaning(preference, "claude")),
-					})}
-				</p>
-			)}
+		<section aria-busy={isBusy} className="grid gap-1.5">
+			<div className="flex items-baseline justify-between gap-2 px-1">
+				<h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+					{t("accounts.claude.title")}
+				</h2>
+				{updatedClock && (
+					<span className="text-xs text-muted-foreground">
+						{t("accounts.quota.updatedAt", { time: updatedClock })}
+					</span>
+				)}
+			</div>
 			<ul
 				aria-label={t("accounts.claude.tray.accountsLabel")}
 				className="space-y-1.5"
@@ -108,7 +126,6 @@ export function TrayClaudeAccounts({
 								service="claude"
 								nowMs={nowMs}
 								isBusy={isBusy}
-								isHovered={isPointerInside && hoveredAccountId === account.uuid}
 								isPrimaryTray={isPrimaryTray}
 								isPinnedPrimary={isPinnedPrimary}
 								onSelectPrimaryTray={
@@ -120,10 +137,16 @@ export function TrayClaudeAccounts({
 								switchProps={{
 									isSwitching: isSwitchingAccount(account.uuid),
 									isConfirmingSwitch: confirmingSwitchId === account.uuid,
-									confirmPrompt: t("accounts.claude.tray.confirmPrompt", {
-										account: data.label,
-									}),
-									confirmActionLabel: t("accounts.claude.switch.confirm"),
+									confirmPrompt: desktopRunning
+										? t("accounts.claude.tray.confirmPrompt", {
+												account: data.label,
+											})
+										: t("accounts.claude.tray.confirmPromptClosed", {
+												account: data.label,
+											}),
+									confirmActionLabel: desktopRunning
+										? t("accounts.claude.switch.confirm")
+										: t("accounts.claude.switch.confirmClosed"),
 									onSwitch,
 									onConfirmSwitch,
 									onCancelSwitch,
@@ -133,6 +156,6 @@ export function TrayClaudeAccounts({
 					);
 				})}
 			</ul>
-		</div>
+		</section>
 	);
 }

@@ -1,4 +1,4 @@
-import { Pin } from "lucide-react";
+import { ArrowRightLeft, Clock, Pin, TriangleAlert } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,59 +8,18 @@ import { cn } from "@/lib/utils/utils";
 import { AccountPlanBadge } from "./AccountPlanBadge";
 import { TrayQuotaWindows } from "./TrayQuotaWindows";
 import { TraySwitchConfirm } from "./TraySwitchConfirm";
+import type {
+	TrayAccountData,
+	TrayAccountItemSwitchProps,
+} from "./tray-account-types";
 
-/** One quota window of a tray account card, in display-neutral (used percent) terms. */
-export interface TrayQuotaWindow {
-	/** Short left label, e.g. `5h`, `7d`, `Auto 7d`. */
-	label: string;
-	/** Full label used on hover when it differs from `label`, e.g. `week`. */
-	hoverLabel?: string;
-	/** Used percent (0–100), or null when unavailable. */
-	used: number | null;
-	/** ISO reset timestamp, or null when unknown. */
-	resetAt?: string | null;
-	/** Include the calendar date in the hover reset clock (weekly windows). */
-	includeDateInHover?: boolean;
-}
-
-/** Locale-independent account status; the card translates it via `accounts.status.*`. */
-type TrayPlanStatus = "ready" | "loginRequired" | "unavailable";
-
-/** Provider-neutral view model rendered by the single tray account card. */
-export interface TrayAccountData {
-	/** Stable id used for hover tracking (`data-account-id`). */
-	id: string;
-	/** Account name shown in the header. */
-	label: string;
-	/** Secondary identity on the right (usually the email), omitted when it repeats the label. */
-	email?: string | null;
-	/** Plan badge text; omit the badge entirely when null/undefined. */
-	plan?: string | null;
-	/** Plan badge status; omit when undefined. */
-	planStatus?: TrayPlanStatus;
-	/** Active account highlight (Claude switcher). */
-	active?: boolean;
-	hasProblem?: boolean;
-	stale?: boolean;
-	windows: TrayQuotaWindow[];
-}
-
-interface TrayAccountItemSwitchProps {
-	isSwitching: boolean;
-	isConfirmingSwitch: boolean;
-	confirmPrompt: string;
-	confirmActionLabel: string;
-	onSwitch: (accountId: string) => void;
-	onConfirmSwitch: (accountId: string) => void;
-	onCancelSwitch: () => void;
-}
+export type { TrayAccountData } from "./tray-account-types";
 
 /** Shared account card used by every provider in the tray popover. */
 export function TrayAccountItem({
 	data,
 	service,
 	nowMs,
-	isHovered,
 	isBusy = false,
 	showSwitchAction = true,
 	switchProps,
@@ -71,7 +30,6 @@ export function TrayAccountItem({
 	data: TrayAccountData;
 	service: "claude" | "codex" | "platon" | "meta" | "openrouter";
 	nowMs: number;
-	isHovered?: boolean;
 	isBusy?: boolean;
 	showSwitchAction?: boolean;
 	switchProps?: TrayAccountItemSwitchProps;
@@ -82,8 +40,10 @@ export function TrayAccountItem({
 	const { t } = useTranslation();
 	const { label, email, windows } = data;
 	const hasProblem = Boolean(data.hasProblem);
-	const showSwitch = showSwitchAction && switchProps !== undefined;
+	const showSwitch =
+		showSwitchAction && switchProps !== undefined && !data.active;
 	const isConfirmingSwitch = switchProps?.isConfirmingSwitch ?? false;
+	const isSwitching = switchProps?.isSwitching ?? false;
 	const preference = useQuotaDisplay();
 	const cardRef = useRef<HTMLDivElement>(null);
 	const switchRef = useRef<HTMLButtonElement>(null);
@@ -101,31 +61,39 @@ export function TrayAccountItem({
 		: isPrimaryTray
 			? t("widgets.shownintray", { label })
 			: t("widgets.showintray", { label });
+	const pinStateLabel = isPinnedPrimary
+		? t("widgets.pinStatePinned")
+		: isPrimaryTray
+			? t("widgets.pinStateInTray")
+			: t("widgets.pinStatePin");
+	const badgeStatus =
+		data.planStatus && data.planStatus !== "ready"
+			? t(`accounts.status.${data.planStatus}`)
+			: undefined;
+	const statusText = hasProblem
+		? (data.problemLabel ?? badgeStatus ?? t("widgets.attention"))
+		: null;
+	const hasEmail = emailText !== "" && emailText !== label;
 
 	return (
 		<div
 			ref={cardRef}
 			tabIndex={-1}
 			data-account-id={data.id}
-			data-hovered={isHovered ? "true" : undefined}
 			className={cn(
-				"group relative flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 transition-colors",
+				"flex w-full flex-col gap-1.5 rounded-lg border px-2.5 py-2 transition-colors",
 				data.active
-					? "border-primary/70 bg-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
+					? "border-primary/70 bg-card"
 					: isConfirmingSwitch
 						? "border-border bg-card"
-						: cn(
-								"border-border bg-muted/30 has-focus-visible:ring-2 has-focus-visible:ring-ring",
-								isHovered && "bg-accent/70",
-							),
+						: "border-border bg-muted/30",
 			)}
 		>
-			<div className="flex items-center justify-between gap-2">
-				<div className="flex min-w-0 flex-1 items-center gap-2">
+			<div className="flex items-start justify-between gap-2">
+				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 					{data.plan !== undefined && (
 						<AccountPlanBadge
 							plan={data.plan}
-							active={data.active}
 							status={
 								data.planStatus
 									? t(`accounts.status.${data.planStatus}`)
@@ -134,94 +102,103 @@ export function TrayAccountItem({
 							statusReady={
 								data.planStatus ? data.planStatus === "ready" : undefined
 							}
+							showStatusDot={false}
 						/>
 					)}
-					{showSwitch && isConfirmingSwitch ? (
-						<span className="truncate text-xs leading-4 font-semibold text-foreground">
-							{label}
-						</span>
-					) : showSwitch ? (
-						<Button
-							ref={switchRef}
-							type="button"
-							variant="ghost"
-							title={label}
-							disabled={isBusy}
-							aria-disabled={isBusy || data.active}
-							onClick={() => {
-								if (isBusy || data.active) return;
-								switchProps.onSwitch(data.id);
-							}}
-							aria-label={
-								data.active
-									? t("widgets.activeaccount", { label })
-									: t("widgets.switchtoaccount", { label })
-							}
-							className={cn(
-								"static h-auto min-w-0 shrink justify-start rounded-none p-0 text-left text-xs leading-4 font-semibold text-foreground hover:bg-transparent focus-visible:ring-0 after:absolute after:inset-0 after:rounded-lg",
-								data.active
-									? "cursor-default aria-disabled:opacity-100"
-									: "cursor-pointer",
-							)}
-						>
-							<span className="truncate">{label}</span>
-						</Button>
-					) : (
-						<span className="truncate text-xs leading-4 font-semibold text-foreground">
-							{label}
+					<span
+						className="min-w-0 text-sm leading-5 font-semibold text-foreground wrap-anywhere"
+						title={label}
+					>
+						{label}
+					</span>
+					{data.active && (
+						<span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs leading-none font-medium text-primary">
+							{t("widgets.activeTag")}
 						</span>
 					)}
 				</div>
-				<div className="flex min-w-0 max-w-1/2 items-center gap-1.5">
-					{emailText && emailText !== label && (
+				{showSwitch && !isConfirmingSwitch && (
+					<Button
+						ref={switchRef}
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={isBusy || isSwitching}
+						onClick={() => switchProps.onSwitch(data.id)}
+						aria-label={t("widgets.switchtoaccount", { label })}
+						className="shrink-0 gap-1.5 px-2"
+					>
+						{isSwitching ? (
+							<Spinner className="size-3.5" aria-hidden="true" />
+						) : (
+							<ArrowRightLeft className="size-3.5" aria-hidden="true" />
+						)}
+						<span>{t("widgets.switchLabel")}</span>
+					</Button>
+				)}
+			</div>
+
+			{(hasEmail || onSelectPrimaryTray) && (
+				<div className="flex items-start justify-between gap-2">
+					{hasEmail ? (
 						<span
-							className="text-2xs min-w-0 truncate text-muted-foreground"
+							className="min-w-0 flex-1 text-xs leading-4 text-muted-foreground wrap-anywhere"
 							title={emailText}
 						>
 							{emailText}
 						</span>
+					) : (
+						<span className="flex-1" />
 					)}
-					{showSwitch && switchProps.isSwitching ? (
-						<Spinner
-							className="size-3.5 shrink-0 text-muted-foreground"
-							aria-hidden="true"
-						/>
-					) : hasProblem && !data.active ? (
-						<span className="text-2xs shrink-0 font-medium text-destructive">
-							{t("widgets.attention")}
-						</span>
-					) : data.stale ? (
-						<span className="text-2xs shrink-0 font-medium text-muted-foreground">
-							{t("widgets.outofdate")}
-						</span>
-					) : null}
-					{onSelectPrimaryTray && !isConfirmingSwitch && (
+					{onSelectPrimaryTray && (
 						<Button
 							type="button"
 							variant="ghost"
 							size="sm"
 							aria-label={pinLabel}
-							aria-pressed={isPrimaryTray}
+							aria-pressed={isPinnedPrimary}
 							title={pinLabel}
-							onClick={(event) => {
-								event.stopPropagation();
-								onSelectPrimaryTray();
-							}}
+							disabled={isConfirmingSwitch}
+							onClick={onSelectPrimaryTray}
 							className={cn(
-								"relative z-10 size-6 shrink-0 p-0",
+								"shrink-0 gap-1 px-2 font-medium",
 								isPrimaryTray
 									? "text-primary hover:bg-primary/10 hover:text-primary"
-									: "text-muted-foreground/60 opacity-60 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",
+									: "text-muted-foreground hover:bg-accent hover:text-foreground",
 							)}
 						>
 							<Pin
-								className={cn("size-3", isPinnedPrimary && "fill-current")}
+								className={cn("size-3.5", isPinnedPrimary && "fill-current")}
 								aria-hidden="true"
 							/>
+							<span>{pinStateLabel}</span>
 						</Button>
 					)}
 				</div>
-			</div>
+			)}
+
+			{isSwitching ? (
+				<p
+					role="status"
+					className="flex items-center gap-1.5 text-xs text-muted-foreground"
+				>
+					<Spinner className="size-3.5" aria-hidden="true" />
+					{t("widgets.switching")}
+				</p>
+			) : hasProblem && statusText ? (
+				<p className="flex items-start gap-1.5 text-xs font-medium text-destructive">
+					<TriangleAlert
+						className="mt-0.5 size-3.5 shrink-0"
+						aria-hidden="true"
+					/>
+					<span className="min-w-0 flex-1 wrap-anywhere">{statusText}</span>
+				</p>
+			) : data.stale ? (
+				<p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+					<Clock className="size-3.5 shrink-0" aria-hidden="true" />
+					{t("widgets.outofdate")}
+				</p>
+			) : null}
 
 			{showSwitch && isConfirmingSwitch ? (
 				<TraySwitchConfirm
@@ -233,8 +210,8 @@ export function TrayAccountItem({
 					onConfirm={() => switchProps.onConfirmSwitch(data.id)}
 				/>
 			) : windows.length === 0 ? (
-				<p className="text-2xs text-muted-foreground">
-					{t("widgets.quotaunavailable")}
+				<p className="text-xs text-muted-foreground">
+					{t("widgets.quotaUnavailableHint")}
 				</p>
 			) : (
 				<TrayQuotaWindows
