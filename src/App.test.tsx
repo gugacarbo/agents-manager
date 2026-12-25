@@ -137,7 +137,7 @@ describe("App", () => {
 
 		expect(
 			await screen.findByRole("button", {
-				name: "Hide system monitor sensors",
+				name: "Monitor: hide enabled system monitor sensors",
 			}),
 		).toBeVisible();
 		expect(screen.getByRole("button", { name: "Quit" })).toBeVisible();

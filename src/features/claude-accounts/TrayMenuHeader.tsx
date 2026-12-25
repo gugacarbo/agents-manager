@@ -1,4 +1,4 @@
-import { Activity, AppWindow, Layers, RefreshCw } from "lucide-react";
+import { Activity, Layers, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export function TrayMenuHeader({
 	// draggable main window, and granting allow-start-dragging to tray-menu
 	// would widen its capability for no user-facing gain.
 	return (
-		<header className="flex items-center justify-between gap-1.5 border-b border-border px-2.5 py-1.5">
+		<header className="flex items-center justify-between gap-1 border-b border-border px-2 py-1.5">
 			<Button
 				type="button"
 				variant="ghost"
@@ -45,14 +45,10 @@ export function TrayMenuHeader({
 				aria-label={t("accounts.claude.trayHeader.openApp")}
 				title={t("accounts.claude.trayHeader.openApp")}
 				onClick={onOpenMainWindow}
-				className="min-w-0 shrink gap-1.5 px-1.5 font-semibold tracking-tight"
+				className="min-w-0 shrink gap-1.5 px-1 font-semibold tracking-tight"
 			>
 				<BrandMark className="size-5 shrink-0" />
 				<span className="truncate text-xs">{t("app.name")}</span>
-				<AppWindow
-					className="size-3.5 shrink-0 text-muted-foreground"
-					aria-hidden="true"
-				/>
 			</Button>
 			<div className="flex shrink-0 items-center gap-1">
 				<Button
@@ -64,13 +60,15 @@ export function TrayMenuHeader({
 					title={monitorLabel}
 					onClick={onToggleMonitorIcons}
 					className={cn(
-						"gap-1 px-2 font-medium",
+						"gap-1 px-1.5 font-medium",
 						monitorIconsExpanded &&
 							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
 					)}
 				>
 					<Activity className="size-3.5" aria-hidden="true" />
-					<span>{t("accounts.claude.trayHeader.monitorToggle")}</span>
+					<span className="text-xs">
+						{t("accounts.claude.trayHeader.monitorToggle")}
+					</span>
 				</Button>
 				<Button
 					type="button"
@@ -81,13 +79,15 @@ export function TrayMenuHeader({
 					title={extrasLabel}
 					onClick={onToggleExtras}
 					className={cn(
-						"gap-1 px-2 font-medium",
+						"gap-1 px-1.5 font-medium",
 						extrasExpanded &&
 							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
 					)}
 				>
 					<Layers className="size-3.5" aria-hidden="true" />
-					<span>{t("accounts.claude.trayHeader.extrasToggle")}</span>
+					<span className="text-xs">
+						{t("accounts.claude.trayHeader.extrasToggle")}
+					</span>
 				</Button>
 				<Button
 					type="button"

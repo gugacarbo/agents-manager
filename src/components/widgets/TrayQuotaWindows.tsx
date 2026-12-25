@@ -35,13 +35,11 @@ const TONE_TEXT_CLASS: Record<UsageTone, string> = {
 
 function QuotaProgressBar({
 	used,
-	name,
 	tone,
 	hasProblem,
 	service,
 }: {
 	used: number | null;
-	name: string;
 	tone: UsageTone;
 	hasProblem: boolean;
 	service: TrayService;
@@ -56,8 +54,7 @@ function QuotaProgressBar({
 	);
 	return (
 		<Progress
-			role="progressbar"
-			aria-label={name}
+			aria-hidden="true"
 			value={pct}
 			className={cn(
 				"h-1.5 flex-1 bg-foreground/15",
@@ -68,17 +65,22 @@ function QuotaProgressBar({
 	);
 }
 
+// Tooltip trigger only: focus/hover reveals detail; the button intentionally has no click action.
 function UnavailableWindowRow({ window }: { window: TrayQuotaWindow }) {
 	const { t } = useTranslation();
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<Button
+					type="button"
 					variant="ghost"
 					size="xs"
-					className="flex h-auto min-h-6 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 text-left font-normal whitespace-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+					aria-label={t("accounts.quota.windowUnavailable", {
+						label: window.label,
+					})}
+					className="flex h-auto min-h-8 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 text-left font-normal whitespace-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
 				>
-					<span className="w-20 shrink-0 truncate font-medium text-foreground">
+					<span className="w-24 shrink-0 leading-4 font-medium wrap-anywhere text-foreground">
 						{window.label}
 					</span>
 					<span className="min-w-0 flex-1 wrap-anywhere">
@@ -93,6 +95,7 @@ function UnavailableWindowRow({ window }: { window: TrayQuotaWindow }) {
 	);
 }
 
+// Tooltip trigger only: focus/hover reveals detail; the button intentionally has no click action.
 function QuotaWindowRow({
 	window,
 	nowMs,
@@ -130,16 +133,21 @@ function QuotaWindowRow({
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<Button
+					type="button"
 					variant="ghost"
 					size="xs"
-					className="flex min-h-6 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 font-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+					aria-label={t("accounts.quota.windowSummary", {
+						label: window.label,
+						percent: formatPercentText(shown.value),
+						reset: reset ?? t("accounts.quota.notAvailable"),
+					})}
+					className="flex min-h-8 w-full items-center justify-start gap-2 rounded-sm px-1 py-0.5 font-normal text-muted-foreground hover:bg-accent hover:text-accent-foreground"
 				>
-					<span className="w-20 shrink-0 truncate font-medium">
+					<span className="w-24 shrink-0 leading-4 font-medium wrap-anywhere text-foreground">
 						{window.label}
 					</span>
 					<QuotaProgressBar
 						used={window.used}
-						name={t("widgets.quotabar", { label: window.label })}
 						tone={tone}
 						hasProblem={hasProblem}
 						service={service}

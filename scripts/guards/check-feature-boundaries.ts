@@ -73,6 +73,22 @@ function extractImportSpecifiers(source: string): ImportReference[] {
 }
 
 /**
+ * The tray popover is a separate window entry composed by the app shell.
+ * Its deep import in `src/App.tsx` is the closed allowlist exception that
+ * lets the bundler code-split the tray out of the main chunk; the barrel
+ * re-export would statically pull it back in, so it must not re-export it.
+ */
+export function isTrayEntryDeepImport(
+	specifier: string,
+	relPath: string,
+): boolean {
+	return (
+		relPath === "src/App.tsx" &&
+		specifier === "@/features/claude-accounts/TrayMenuView"
+	);
+}
+
+/**
  * Legacy `@tauri-apps/api/window` imports predating the ipc boundary in the
  * app shell / title bar (window frame state only). New window imports must go
  * through `src/lib/ipc/`; these two files are the closed allowlist.
@@ -156,7 +172,7 @@ function checkFile(absPath: string): string[] {
 		source,
 	)) {
 		const aliasMatch = /^@\/features\/([^/]+)\/(.+)$/.exec(specifier);
-		if (aliasMatch) {
+		if (aliasMatch && !isTrayEntryDeepImport(specifier, relPath)) {
 			const targetFeature = aliasMatch[1];
 			violations.push(
 				`${relPath}:${line}: deep feature import "${specifier}" is forbidden; import from "@/features/${targetFeature}" instead.`,

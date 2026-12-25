@@ -33,17 +33,7 @@ const meta: Meta<typeof TrayAccountItem> = {
 		data: base,
 		service: "claude",
 		nowMs: NOW_MS,
-		isBusy: false,
-		showSwitchAction: true,
-		switchProps: {
-			isSwitching: false,
-			isConfirmingSwitch: false,
-			confirmPrompt: "Close Claude Desktop and switch?",
-			confirmActionLabel: "Close & switch",
-			onSwitch: fn(),
-			onConfirmSwitch: fn(),
-			onCancelSwitch: fn(),
-		},
+		onSelectPrimaryTray: fn(),
 	},
 	decorators: [
 		(Story) => (
@@ -59,18 +49,9 @@ export default meta;
 
 export const ActiveAccount: StoryObj<typeof TrayAccountItem> = {};
 
-export const ConfirmingSwitch: StoryObj<typeof TrayAccountItem> = {
+export const InactiveAccount: StoryObj<typeof TrayAccountItem> = {
 	args: {
 		data: { ...base, id: "acct-work", label: "Work", active: false },
-		switchProps: {
-			isSwitching: false,
-			isConfirmingSwitch: true,
-			confirmPrompt: "Close Claude Desktop and switch to Work?",
-			confirmActionLabel: "Close & switch",
-			onSwitch: fn(),
-			onConfirmSwitch: fn(),
-			onCancelSwitch: fn(),
-		},
 	},
 };
 
@@ -88,8 +69,6 @@ export const ReadOnlyMultiWindow: StoryObj<typeof TrayAccountItem> = {
 			],
 		},
 		service: "platon",
-		showSwitchAction: false,
-		switchProps: undefined,
 	},
 };
 

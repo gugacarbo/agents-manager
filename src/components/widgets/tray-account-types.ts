@@ -35,13 +35,3 @@ export interface TrayAccountData {
 	stale?: boolean;
 	windows: TrayQuotaWindow[];
 }
-
-export interface TrayAccountItemSwitchProps {
-	isSwitching: boolean;
-	isConfirmingSwitch: boolean;
-	confirmPrompt: string;
-	confirmActionLabel: string;
-	onSwitch: (accountId: string) => void;
-	onConfirmSwitch: (accountId: string) => void;
-	onCancelSwitch: () => void;
-}

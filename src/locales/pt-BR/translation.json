@@ -267,6 +267,7 @@
 			"sevenDayWeek": "7d semana",
 			"displayLabel": "Cotas",
 			"windowUnavailable": "{{label}}: cota indisponível — atualize para tentar novamente",
+			"windowSummary": "{{label}}: {{percent}} em uso, próximo reset {{reset}}",
 			"updatedAt": "Atualizado {{time}}",
 			"shownService": "Exibindo a cota padrão de cada provedor"
 		},
@@ -301,8 +302,7 @@
 			"switch": {
 				"title": "Trocar a conta do Claude Desktop?",
 				"description": "O Claude Desktop está aberto. Feche-o e troque para {{account}}?",
-				"confirm": "Fechar e trocar",
-				"confirmClosed": "Trocar"
+				"confirm": "Fechar e trocar"
 			},
 			"sidebar": {
 				"limitsLabel": "Limites da conta do Claude",
@@ -320,25 +320,20 @@
 			},
 			"tray": {
 				"accountsLabel": "Contas do Claude",
-				"confirmPrompt": "Fechar o Claude Desktop e trocar para {{account}}? O Claude Desktop reabre com essa conta.",
 				"loading": "Carregando contas...",
 				"noFavorites": "Nenhuma conta favorita ainda.",
 				"noFavoritesHint": "Use a estrela de uma conta para adicioná-la aos favoritos. Elas aparecem aqui e na bandeja.",
 				"confirmQuit": "Confirmar saída",
 				"quit": "Sair",
-				"confirmPromptClosed": "Trocar para {{account}}? O Claude Desktop está fechado; a próxima abertura usa essa conta.",
-				"switchedTo": "Trocado para {{account}}.",
-				"switchBack": "Voltar",
-				"dismissNotice": "Dispensar",
 				"quitConfirmBody": "Fecha o Agents Manager. O Claude Desktop e os agentes em execução continuam abertos.",
 				"openAppCta": "Escolher favoritas no Agents Manager"
 			},
 			"trayHeader": {
 				"openApp": "Abrir o Agents Manager",
-				"showExtraIcons": "Mostrar ícones extras da bandeja",
-				"hideExtraIcons": "Ocultar ícones extras da bandeja",
-				"showMonitorIcons": "Mostrar sensores ativados do monitor do sistema",
-				"hideMonitorIcons": "Ocultar sensores do monitor do sistema",
+				"showExtraIcons": "Extras: mostrar ícones extras da bandeja",
+				"hideExtraIcons": "Extras: ocultar ícones extras da bandeja",
+				"showMonitorIcons": "Monitor: mostrar sensores ativados do monitor do sistema",
+				"hideMonitorIcons": "Monitor: ocultar sensores ativados do monitor do sistema",
 				"monitorIcons": "Sensores ativados do monitor do sistema",
 				"noMonitorIcons": "Nenhum sensor do monitor do sistema está ativado",
 				"sensorReading": "{{sensor}}: {{value}}",
@@ -686,12 +681,10 @@
 		"outofdate": "Desatualizado",
 		"attention": "Atenção",
 		"quotaunavailable": "Cota indisponível",
-		"quotabar": "Cota de {{label}}",
 		"activeaccount": "{{label}} (Ativo)",
-		"switchtoaccount": "Mudar para {{label}}",
-		"unpinfromtray": "Desfixar {{label}} do ícone da bandeja",
-		"shownintray": "{{label}} é exibido no ícone da bandeja (fixe para manter)",
-		"showintray": "Mostrar {{label}} no ícone da bandeja",
+		"unpinfromtray": "Fixada: desfixar {{label}} do ícone da bandeja",
+		"shownintray": "Na bandeja: {{label}} é exibido no ícone da bandeja",
+		"showintray": "Fixar {{label}} no ícone da bandeja",
 		"confirmswitchto": "Confirmar mudança para {{label}}",
 		"account": "Conta",
 		"planlabel": "Plano: {{label}}",
@@ -701,11 +694,9 @@
 		"removefavoriteaccount": "Remover {{name}} dos favoritos",
 		"addfavoriteaccount": "Adicionar {{name}} aos favoritos",
 		"activeTag": "Ativa",
-		"switching": "Trocando…",
 		"pinStatePin": "Fixar",
 		"pinStateInTray": "Na bandeja",
 		"pinStatePinned": "Fixada",
-		"switchLabel": "Trocar",
 		"quotaUnavailableHint": "Cota indisponível — atualize para tentar novamente"
 	},
 	"agents": {

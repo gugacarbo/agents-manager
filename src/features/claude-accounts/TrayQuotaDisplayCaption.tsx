@@ -40,5 +40,5 @@ export function TrayQuotaDisplayCaption({
 					meaning: quotaMeaningLabel(meaning),
 				})
 			: t("accounts.quota.shownService");
-	return <p className="px-1 text-xs text-muted-foreground">{text}</p>;
+	return <p className="mt-2 px-2.5 text-xs text-muted-foreground">{text}</p>;
 }

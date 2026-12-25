@@ -69,7 +69,7 @@ function TraySystemMonitorIcons() {
 		<section
 			aria-label={t("accounts.claude.trayHeader.monitorIcons")}
 			aria-busy={isFetching}
-			className="mt-2 grid gap-1.5 rounded-lg border border-border bg-muted/30 px-2 py-1.5"
+			className="mt-2 grid gap-1.5"
 		>
 			{isError && (
 				<div
@@ -103,25 +103,34 @@ function TraySystemMonitorIcons() {
 				</p>
 			) : null}
 			{showRows ? (
-				<div className="flex flex-wrap gap-1.5">
-					{rows.map((row) => {
+				<div className="grid grid-cols-3 gap-1.5">
+					{rows.map((row, index) => {
 						const Icon = METRIC_ICONS[row.metric];
 						const value = row.unavailable ? "—" : row.valueText;
 						const percent =
 							row.percent === null
 								? null
 								: Math.max(0, Math.min(100, row.percent));
+						const isOrphanCell =
+							index === rows.length - 1 && rows.length % 3 === 1;
 						return (
+							// Tooltip trigger only: focus/hover reveals detail; no click action by design.
 							<Tooltip key={row.metric}>
 								<TooltipTrigger asChild>
 									<Button
+										type="button"
 										variant="ghost"
 										size="xs"
 										aria-label={t("accounts.claude.trayHeader.sensorReading", {
-											sensor: t(`systemMonitor.metricNames.${row.metric}`),
+											sensor: t(
+												`systemMonitor.metricAbbreviations.${row.metric}`,
+											),
 											value,
 										})}
-										className="flex h-auto min-w-0 flex-1 basis-20 flex-col items-stretch justify-start gap-0.5 rounded-md border border-border bg-card px-1.5 py-1 text-left font-normal whitespace-normal hover:bg-accent"
+										className={cn(
+											"flex h-auto min-w-0 flex-col items-stretch justify-start gap-0.5 rounded-md border border-border bg-card px-1.5 py-1 text-left font-normal whitespace-normal hover:bg-accent",
+											isOrphanCell && "col-start-2",
+										)}
 									>
 										<span className="flex min-w-0 items-center gap-1">
 											<Icon

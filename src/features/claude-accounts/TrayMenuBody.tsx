@@ -9,8 +9,6 @@ import { openMainWindow } from "@/lib/ipc/tray";
 import { TrayClaudeAccounts } from "./TrayClaudeAccounts";
 import { TrayQuotaDisplayCaption } from "./TrayQuotaDisplayCaption";
 import { ProtectedTraySystemMonitorIcons } from "./TraySystemMonitorIcons";
-import type { PendingAction } from "./use-claude-accounts";
-import { useTrayScrollFade } from "./use-tray-scroll-fade";
 
 interface TrayMenuBodyProps {
 	isLoading: boolean;
@@ -19,19 +17,15 @@ interface TrayMenuBodyProps {
 	favorites: string[];
 	nowMs: number;
 	isBusy: boolean;
-	desktopRunning: boolean;
-	confirmingSwitchId: string | null;
-	pendingAction: PendingAction | null;
 	primaryAccountKey: string | null;
 	effectivePrimaryAccountKey: string | null;
 	refreshKey: number;
 	isMonitorExpanded: boolean;
+	/** Whether the scrollable region still has content below the fold. */
+	hasMoreBelow: boolean;
 	mainRef: RefObject<HTMLElement | null>;
 	mainContentRef: RefObject<HTMLDivElement | null>;
 	onSelectPrimaryAccount: (accountKey: string) => void;
-	onSwitch: (accountId: string) => void;
-	onConfirmSwitch: (accountId: string) => void;
-	onCancelSwitch: () => void;
 	onFavoritesRefreshingChange: (isRefreshing: boolean) => void;
 }
 
@@ -43,23 +37,17 @@ export function TrayMenuBody({
 	favorites,
 	nowMs,
 	isBusy,
-	desktopRunning,
-	confirmingSwitchId,
-	pendingAction,
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
 	refreshKey,
 	isMonitorExpanded,
+	hasMoreBelow,
 	mainRef,
 	mainContentRef,
 	onSelectPrimaryAccount,
-	onSwitch,
-	onConfirmSwitch,
-	onCancelSwitch,
 	onFavoritesRefreshingChange,
 }: TrayMenuBodyProps) {
 	const { t } = useTranslation();
-	const hasMoreBelow = useTrayScrollFade(mainRef, mainContentRef);
 
 	return (
 		<div className="relative min-h-0 flex-1">
@@ -96,18 +84,9 @@ export function TrayMenuBody({
 									accounts={accounts}
 									nowMs={nowMs}
 									isBusy={isBusy}
-									desktopRunning={desktopRunning}
-									confirmingSwitchId={confirmingSwitchId}
 									primaryAccountKey={primaryAccountKey}
 									effectivePrimaryAccountKey={effectivePrimaryAccountKey}
 									onSelectPrimaryAccount={onSelectPrimaryAccount}
-									isSwitchingAccount={(accountId) =>
-										pendingAction?.kind === "switch" &&
-										pendingAction.accountId === accountId
-									}
-									onSwitch={onSwitch}
-									onConfirmSwitch={onConfirmSwitch}
-									onCancelSwitch={onCancelSwitch}
 								/>
 							) : null}
 							<FavoriteTrayAccounts
@@ -119,12 +98,10 @@ export function TrayMenuBody({
 								onRefreshingChange={onFavoritesRefreshingChange}
 								className={accounts.length > 0 ? "mt-2" : undefined}
 							/>
-							<div className="mt-2">
-								<TrayQuotaDisplayCaption
-									hasClaude={accounts.length > 0}
-									favoriteKeys={favorites}
-								/>
-							</div>
+							<TrayQuotaDisplayCaption
+								hasClaude={accounts.length > 0}
+								favoriteKeys={favorites}
+							/>
 						</>
 					)}
 					{isMonitorExpanded ? <ProtectedTraySystemMonitorIcons /> : null}
@@ -133,7 +110,7 @@ export function TrayMenuBody({
 			{hasMoreBelow ? (
 				<div
 					aria-hidden="true"
-					className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-popover to-transparent"
+					className="pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-popover/80 to-transparent"
 				/>
 			) : null}
 		</div>

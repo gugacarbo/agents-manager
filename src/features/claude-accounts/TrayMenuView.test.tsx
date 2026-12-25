@@ -21,7 +21,6 @@ import type {
 import {
 	refreshAllClaudeSwitcherQuotas,
 	refreshClaudeDesktopQuotas,
-	switchClaudeDesktopAccount,
 } from "@/lib/ipc/claude-accounts";
 import { getSystemMetrics } from "@/lib/ipc/system-monitor";
 import {
@@ -46,7 +45,6 @@ vi.mock("@/lib/ipc/claude-accounts", async (importOriginal) => {
 		...actual,
 		refreshAllClaudeSwitcherQuotas: vi.fn(),
 		refreshClaudeDesktopQuotas: vi.fn(),
-		switchClaudeDesktopAccount: vi.fn(),
 	};
 });
 
@@ -209,7 +207,7 @@ describe("TrayMenuView", () => {
 			JSON.stringify(["claude:acct-work"]),
 		);
 		fireEvent(window, new Event("storage"));
-		await screen.findByRole("button", { name: "Switch to Work" });
+		expect(await screen.findByText("Work")).toBeInTheDocument();
 		expect(screen.queryByText("Personal")).not.toBeInTheDocument();
 	});
 
@@ -239,19 +237,10 @@ describe("TrayMenuView", () => {
 		expect(await screen.findByText("77%")).toBeInTheDocument();
 	});
 
-	it("renders the full tray workflow: quotas, confirm, switch notice, refresh, app, and quit", async () => {
+	it("renders the full tray workflow: quotas, refresh, app, and quit", async () => {
 		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T13:00:00Z"));
 		const initialState = makeState([makeWorkAccount(), makeAccount()]);
-		const switchedState = makeState(
-			initialState.accounts.map((a) => ({
-				...a,
-				active: a.uuid === "acct-work",
-			})),
-			"acct-work",
-		);
-
 		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(initialState);
-		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(switchedState);
 		vi.mocked(refreshClaudeDesktopQuotas).mockResolvedValue(initialState);
 
 		const { container } = renderTrayMenu();
@@ -324,46 +313,14 @@ describe("TrayMenuView", () => {
 			),
 		).toBeInTheDocument();
 
-		// Switching prompts a full explanation when Desktop is running; Escape cancels first.
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+		// The tray is read-only for switching: no switch action on any card.
 		expect(
-			screen.getByText(
-				"Close Claude Desktop and switch to Work? Claude Desktop reopens with that account.",
-			),
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Close & switch" }),
-		).toBeInTheDocument();
-		fireEvent.keyDown(window, { key: "Escape" });
-		expect(hideTrayMenu).not.toHaveBeenCalled();
-		expect(
-			screen.queryByRole("button", { name: "Close & switch" }),
+			screen.queryByRole("button", { name: "Switch to Work" }),
 		).not.toBeInTheDocument();
-
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		fireEvent.click(screen.getByRole("button", { name: "Close & switch" }));
-		await waitFor(() => {
-			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
-		});
-		expect(await screen.findByText("Switched to Work.")).toBeVisible();
 		expect(
-			screen.getByRole("button", { name: "Switch to Personal" }),
-		).toBeVisible();
-
-		// Switch back asks for confirmation again instead of silently changing accounts.
-		fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
-		expect(
-			screen.getByText(
-				"Close Claude Desktop and switch to Personal? Claude Desktop reopens with that account.",
-			),
-		).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(
-			screen.queryByText("Close Claude Desktop and switch to Personal?", {
-				exact: false,
-			}),
+			screen.queryByRole("button", { name: "Switch to Personal" }),
 		).not.toBeInTheDocument();
+		expect(screen.queryByText("Switched to Work.")).not.toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole("button", { name: "Refresh quotas" }));
 		await waitFor(() => {
@@ -408,9 +365,9 @@ describe("TrayMenuView", () => {
 		expect(hideTrayMenu).toHaveBeenCalledTimes(1);
 	});
 
-	it("always confirms before switching, even when Desktop is closed", async () => {
-		const closedState = makeState(
-			[
+	it("offers no switch action for Claude accounts in the tray", async () => {
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([
 				makeAccount({ active: true }),
 				makeAccount({
 					uuid: "acct-work",
@@ -419,35 +376,20 @@ describe("TrayMenuView", () => {
 					email: "work@example.com",
 					active: false,
 				}),
-			],
-			"acct-personal",
+			]),
 		);
-		closedState.desktopRunning = false;
-		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(closedState);
-		vi.mocked(switchClaudeDesktopAccount).mockResolvedValue(closedState);
 
 		renderTrayMenu();
-		await waitFor(() => {
-			expect(
-				screen.getByRole("button", { name: "Switch to Work" }),
-			).toBeEnabled();
-		});
-
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
+		expect(await screen.findByText("Work")).toBeInTheDocument();
 		expect(
-			screen.getByText(
-				"Switch to Work? Claude Desktop is closed; the next launch uses that account.",
-			),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Close & switch" }),
+			screen.queryByRole("button", { name: "Switch to Work" }),
 		).not.toBeInTheDocument();
-
-		fireEvent.click(screen.getByRole("button", { name: "Switch" }));
-		await waitFor(() => {
-			expect(switchClaudeDesktopAccount).toHaveBeenCalledWith("acct-work");
-		});
+		expect(
+			screen.queryByRole("button", { name: "Switch to Personal" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Pin Work in tray icon" }),
+		).toBeVisible();
 	});
 
 	it("resizes the tray window to content height capped at 400px", async () => {
@@ -488,21 +430,22 @@ describe("TrayMenuView", () => {
 		);
 
 		const { container } = renderTrayMenu();
-		await screen.findByRole("button", { name: "Switch to Work" });
+		await screen.findByText("Work");
 		expect(container.querySelector("[data-pointer-inside]")).toBeNull();
 		expect(container.querySelector("[data-hovered]")).toBeNull();
 
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
+		fireEvent.click(screen.getByRole("button", { name: "Quit" }));
 		expect(
-			screen.getByRole("button", { name: "Close & switch" }),
+			screen.getByRole("button", { name: "Confirm quit" }),
 		).toBeInTheDocument();
 
 		act(() => {
 			triggerNativeLeave?.();
 		});
 		expect(
-			screen.queryByRole("button", { name: "Close & switch" }),
+			screen.queryByRole("button", { name: "Confirm quit" }),
 		).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Quit" })).toBeInTheDocument();
 		expect(hideTrayMenu).not.toHaveBeenCalled();
 	});
 
@@ -532,24 +475,23 @@ describe("TrayMenuView", () => {
 			"claude:acct-work",
 		]);
 		const monitorToggle = screen.getByRole("button", {
-			name: "Show enabled system monitor sensors",
+			name: "Monitor: show enabled system monitor sensors",
 		});
 		expect(monitorToggle).toHaveTextContent("Monitor");
 		const extrasToggle = screen.getByRole("button", {
-			name: "Show extra tray icons",
+			name: "Extras: show extra tray icons",
 		});
 		expect(extrasToggle).toHaveTextContent("Extras");
 
 		fireEvent.click(
-			screen.getByRole("button", { name: "Show Work in tray icon" }),
+			screen.getByRole("button", { name: "Pin Work in tray icon" }),
 		);
 		await waitFor(() => {
 			expect(setPrimaryTrayAccount).toHaveBeenCalledWith("claude:acct-work");
 		});
-		expect(switchClaudeDesktopAccount).not.toHaveBeenCalled();
 
 		const extrasBtn = await screen.findByRole("button", {
-			name: "Show extra tray icons",
+			name: "Extras: show extra tray icons",
 		});
 		fireEvent.click(extrasBtn);
 		await waitFor(() => {
@@ -581,7 +523,9 @@ describe("TrayMenuView", () => {
 			list.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(
-			screen.getByRole("button", { name: "Hide system monitor sensors" }),
+			screen.getByRole("button", {
+				name: "Monitor: hide enabled system monitor sensors",
+			}),
 		).toBeVisible();
 		expect(await screen.findByText("Telemetry unavailable")).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: "Retry" }));

@@ -1,5 +1,11 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	hideTrayMenu,
 	listenTrayPointerLeave,
@@ -22,6 +28,7 @@ export function useTrayWindowLifecycle({
 	onDismissConfirmation: () => void;
 }) {
 	const lastSentHeightRef = useRef<number | null>(null);
+	const [hasMoreBelow, setHasMoreBelow] = useState(false);
 	useHotkey(
 		"Escape",
 		() => {
@@ -68,21 +75,37 @@ export function useTrayWindowLifecycle({
 		const container = containerRef.current;
 		if (!container) return;
 
+		const main = mainRef.current;
+		const updateScrollFade = () => {
+			if (!main) return;
+			const remaining = main.scrollHeight - main.scrollTop - main.clientHeight;
+			setHasMoreBelow(remaining > 1);
+		};
 		const syncHeight = () => {
 			const desired = computeDesiredTrayHeight(container, mainRef.current);
 			if (desired > 0 && desired !== lastSentHeightRef.current) {
 				lastSentHeightRef.current = desired;
 				void resizeTrayMenu(desired);
 			}
+			updateScrollFade();
 		};
 
 		syncHeight();
-		if (typeof ResizeObserver === "undefined") return;
+		main?.addEventListener("scroll", updateScrollFade, { passive: true });
+		if (typeof ResizeObserver === "undefined") {
+			return () => main?.removeEventListener("scroll", updateScrollFade);
+		}
 		const observer = new ResizeObserver(syncHeight);
 		observer.observe(container);
+		if (main) observer.observe(main);
 		if (mainContentRef.current) {
 			observer.observe(mainContentRef.current);
 		}
-		return () => observer.disconnect();
+		return () => {
+			main?.removeEventListener("scroll", updateScrollFade);
+			observer.disconnect();
+		};
 	}, [containerRef, mainRef, mainContentRef]);
+
+	return hasMoreBelow;
 }

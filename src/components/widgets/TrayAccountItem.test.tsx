@@ -14,7 +14,9 @@ function renderItem(
 	data: TrayAccountData,
 	overrides: {
 		service?: "claude" | "codex" | "platon";
-		switchProps?: Parameters<typeof TrayAccountItem>[0]["switchProps"];
+		onSelectPrimaryTray?: () => void;
+		isPrimaryTray?: boolean;
+		isPinnedPrimary?: boolean;
 	} = {},
 ) {
 	return render(
@@ -23,8 +25,9 @@ function renderItem(
 				data={data}
 				service={overrides.service ?? "platon"}
 				nowMs={NOW_MS}
-				showSwitchAction={overrides.switchProps !== undefined}
-				switchProps={overrides.switchProps}
+				isPrimaryTray={overrides.isPrimaryTray}
+				isPinnedPrimary={overrides.isPinnedPrimary}
+				onSelectPrimaryTray={overrides.onSelectPrimaryTray}
 			/>
 		</TooltipProvider>,
 	);
@@ -86,102 +89,53 @@ describe("TrayAccountItem", () => {
 		expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 	});
 
-	it("shows a switch action, switching state, and explicit problem cause", () => {
-		const onSwitch = vi.fn();
-		renderItem(
-			{
-				id: "acct-3",
-				label: "Work",
-				email: "work@example.com",
-				plan: "max",
-				hasProblem: true,
-				problemLabel: "Signed out. Add this account again.",
-				windows: [{ label: "7d week", used: 10, resetAt: null }],
-			},
-			{
-				switchProps: {
-					isSwitching: false,
-					isConfirmingSwitch: false,
-					confirmPrompt: "Close Claude Desktop and switch to Work?",
-					confirmActionLabel: "Close & switch",
-					onSwitch,
-					onConfirmSwitch: vi.fn(),
-					onCancelSwitch: vi.fn(),
-				},
-			},
-		);
+	it("shows the explicit problem cause and no switch action", () => {
+		renderItem({
+			id: "acct-3",
+			label: "Work",
+			email: "work@example.com",
+			plan: "max",
+			hasProblem: true,
+			problemLabel: "Signed out. Add this account again.",
+			windows: [{ label: "7d week", used: 10, resetAt: null }],
+		});
 
 		expect(
 			screen.getByText("Signed out. Add this account again."),
 		).toBeInTheDocument();
 		expect(screen.queryByText("Attention")).not.toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		expect(onSwitch).toHaveBeenCalledWith("acct-3");
+		expect(
+			screen.queryByRole("button", { name: "Switch to Work" }),
+		).not.toBeInTheDocument();
+		expect(screen.queryByText("Switch")).not.toBeInTheDocument();
 	});
 
-	it("shows the switching status line and disables switch", () => {
+	it("pins the account to the primary tray icon from the name row", () => {
+		const onSelectPrimaryTray = vi.fn();
 		renderItem(
 			{
-				id: "acct-3b",
+				id: "acct-4",
 				label: "Work",
+				email: "work@example.com",
 				plan: "max",
-				windows: [{ label: "7d week", used: 10, resetAt: null }],
+				windows: [{ label: "5h session", used: 20, resetAt: null }],
 			},
-			{
-				switchProps: {
-					isSwitching: true,
-					isConfirmingSwitch: false,
-					confirmPrompt: "Close Claude Desktop and switch to Work?",
-					confirmActionLabel: "Close & switch",
-					onSwitch: vi.fn(),
-					onConfirmSwitch: vi.fn(),
-					onCancelSwitch: vi.fn(),
-				},
-			},
-		);
-
-		expect(screen.getByText("Switching…")).toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Switch to Work" }),
-		).toBeDisabled();
-	});
-
-	it("pins the account to the primary tray icon with a visible state label", () => {
-		const onSwitch = vi.fn();
-		const onSelectPrimaryTray = vi.fn();
-		render(
-			<TooltipProvider>
-				<TrayAccountItem
-					data={{
-						id: "acct-4",
-						label: "Work",
-						email: "work@example.com",
-						plan: "max",
-						windows: [{ label: "5h session", used: 20, resetAt: null }],
-					}}
-					service="claude"
-					nowMs={NOW_MS}
-					showSwitchAction
-					onSelectPrimaryTray={onSelectPrimaryTray}
-					switchProps={{
-						isSwitching: false,
-						isConfirmingSwitch: false,
-						confirmPrompt: "Close Claude Desktop and switch to Work?",
-						confirmActionLabel: "Close & switch",
-						onSwitch,
-						onConfirmSwitch: vi.fn(),
-						onCancelSwitch: vi.fn(),
-					}}
-				/>
-			</TooltipProvider>,
+			{ service: "claude", onSelectPrimaryTray },
 		);
 
 		const pinButton = screen.getByRole("button", {
-			name: "Show Work in tray icon",
+			name: "Pin Work in tray icon",
 		});
 		expect(pinButton).toHaveTextContent("Pin");
+		const email = screen.getByText("work@example.com");
+		expect(
+			pinButton.compareDocumentPosition(email) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			screen.queryByRole("button", { name: "Switch to Work" }),
+		).not.toBeInTheDocument();
 		fireEvent.click(pinButton);
 		expect(onSelectPrimaryTray).toHaveBeenCalledTimes(1);
-		expect(onSwitch).not.toHaveBeenCalled();
 	});
 });

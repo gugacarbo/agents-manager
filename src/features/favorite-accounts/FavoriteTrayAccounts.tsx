@@ -1,5 +1,5 @@
 import { RefreshCw, TriangleAlert } from "lucide-react";
-import { useEffect } from "react";
+import { memo, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -67,7 +67,7 @@ function ProviderSection({
 			aria-busy={busy}
 			className="grid gap-1.5"
 		>
-			<div className="flex items-center justify-between gap-2 px-1">
+			<div className="flex items-center justify-between gap-2 px-2.5">
 				<h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 					{title}
 				</h2>
@@ -141,30 +141,62 @@ function ProviderSection({
 					)}
 					{entries.map((entry) => {
 						const accountKey = `${provider}:${entry.id}`;
-						const isPinnedPrimary = primaryAccountKey === accountKey;
-						const isPrimaryTray =
-							effectivePrimaryAccountKey === accountKey || isPinnedPrimary;
 						return (
-							<li key={accountKey}>
-								<TrayAccountItem
-									data={entry}
-									service={provider}
-									nowMs={nowMs}
-									showSwitchAction={false}
-									isPrimaryTray={isPrimaryTray}
-									isPinnedPrimary={isPinnedPrimary}
-									onSelectPrimaryTray={
-										onSelectPrimaryAccount
-											? () => onSelectPrimaryAccount(accountKey)
-											: undefined
-									}
-								/>
-							</li>
+							<FavoriteTrayAccountRow
+								key={accountKey}
+								entry={entry}
+								provider={provider}
+								nowMs={nowMs}
+								isPrimaryTray={
+									effectivePrimaryAccountKey === accountKey ||
+									primaryAccountKey === accountKey
+								}
+								isPinnedPrimary={primaryAccountKey === accountKey}
+								onSelectPrimaryAccount={onSelectPrimaryAccount}
+							/>
 						);
 					})}
 				</ul>
 			)}
 		</section>
+	);
+}
+
+const MemoTrayAccountItem = memo(TrayAccountItem);
+
+/** One favorite account row; stable props keep unchanged cards from re-rendering. */
+function FavoriteTrayAccountRow({
+	entry,
+	provider,
+	nowMs,
+	isPrimaryTray,
+	isPinnedPrimary,
+	onSelectPrimaryAccount,
+}: {
+	entry: TrayAccountData;
+	provider: FavoriteProvider;
+	nowMs: number;
+	isPrimaryTray: boolean;
+	isPinnedPrimary: boolean;
+	onSelectPrimaryAccount?: (accountKey: string) => void;
+}) {
+	const accountKey = `${provider}:${entry.id}`;
+	const handleSelectPrimary = useCallback(() => {
+		onSelectPrimaryAccount?.(accountKey);
+	}, [onSelectPrimaryAccount, accountKey]);
+	return (
+		<li>
+			<MemoTrayAccountItem
+				data={entry}
+				service={provider}
+				nowMs={nowMs}
+				isPrimaryTray={isPrimaryTray}
+				isPinnedPrimary={isPinnedPrimary}
+				onSelectPrimaryTray={
+					onSelectPrimaryAccount ? handleSelectPrimary : undefined
+				}
+			/>
+		</li>
 	);
 }
 

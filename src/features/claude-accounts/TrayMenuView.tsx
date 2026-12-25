@@ -1,6 +1,6 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ThemeProvider } from "@/components/shell/ThemeProvider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -13,17 +13,9 @@ import { ClaudeActionNotice } from "./ClaudeActionNotice";
 import { TrayMenuBody } from "./TrayMenuBody";
 import { TrayMenuFooter } from "./TrayMenuFooter";
 import { TrayMenuHeader } from "./TrayMenuHeader";
-import { TraySwitchNotice } from "./TraySwitchNotice";
 import { useClaudeAccounts } from "./use-claude-accounts";
 import { useTrayIconState } from "./use-tray-icon-state";
 import { useTrayWindowLifecycle } from "./use-tray-window";
-
-interface SwitchNoticeState {
-	/** Display label of the account now active. */
-	accountLabel: string;
-	/** Account to switch back to when the notice action is used. */
-	previousAccountId: string;
-}
 
 /** Compact React popover view rendered inside the system tray menu window. */
 export function TrayMenuView() {
@@ -46,80 +38,58 @@ export function TrayMenuView() {
 		pendingAction,
 		errorMessage,
 		actionNotice,
-		switchAccount,
 		refreshQuotas,
 		retry,
 	} = useClaudeAccounts();
 	const [isConfirmingQuit, setIsConfirmingQuit] = useState(false);
-	const [confirmingSwitchId, setConfirmingSwitchId] = useState<string | null>(
-		null,
-	);
-	const [switchNotice, setSwitchNotice] = useState<SwitchNoticeState | null>(
-		null,
-	);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mainRef = useRef<HTMLElement>(null);
 	const mainContentRef = useRef<HTMLDivElement>(null);
 
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	useEffect(() => {
-		const updateClock = () => setNowMs(Date.now());
+		// The tray window stays mounted while hidden; skip re-renders until it is shown again.
+		const updateClock = () => {
+			if (document.visibilityState === "visible") setNowMs(Date.now());
+		};
 		const timer = window.setInterval(updateClock, 60_000);
 		window.addEventListener("focus", updateClock);
+		document.addEventListener("visibilitychange", updateClock);
 		return () => {
 			window.clearInterval(timer);
 			window.removeEventListener("focus", updateClock);
+			document.removeEventListener("visibilitychange", updateClock);
 		};
 	}, []);
 
 	const dismissConfirmation = useCallback(() => {
 		setIsConfirmingQuit(false);
-		setConfirmingSwitchId(null);
 	}, []);
-	useTrayWindowLifecycle({
+	const hasMoreBelow = useTrayWindowLifecycle({
 		containerRef,
 		mainRef,
 		mainContentRef,
-		hasPendingConfirmation: isConfirmingQuit || confirmingSwitchId !== null,
+		hasPendingConfirmation: isConfirmingQuit,
 		onDismissConfirmation: dismissConfirmation,
 	});
 
-	const accounts = (state?.accounts ?? [])
-		.filter((account) => favorites.includes(`claude:${account.uuid}`))
-		.sort((a, b) => Number(b.active) - Number(a.active));
+	const accounts = useMemo(
+		() =>
+			(state?.accounts ?? [])
+				.filter((account) => favorites.includes(`claude:${account.uuid}`))
+				.sort((a, b) => Number(b.active) - Number(a.active)),
+		[state?.accounts, favorites],
+	);
 	const isRefreshing =
 		pendingAction?.kind === "refresh-all" ||
 		isFavoritesRefreshing ||
 		monitorFetching > 0;
 
-	const handleSwitchRequest = (accountId: string) => {
-		setIsConfirmingQuit(false);
-		setSwitchNotice(null);
-		setConfirmingSwitchId(accountId);
-	};
-	const handleConfirmSwitch = (accountId: string) => {
-		const previous = accounts.find((account) => account.active);
-		const target = accounts.find((account) => account.uuid === accountId);
-		setConfirmingSwitchId(null);
-		switchAccount(accountId, () => {
-			const label =
-				target?.displayName.trim() ||
-				target?.email.trim() ||
-				target?.uuid ||
-				accountId;
-			if (previous && previous.uuid !== accountId) {
-				setSwitchNotice({
-					accountLabel: label,
-					previousAccountId: previous.uuid,
-				});
-			}
-		});
-	};
-	const handleRefresh = () => {
+	const handleRefresh = useCallback(() => {
 		refreshQuotas(null);
 		setRefreshKey((key) => key + 1);
 		void queryClient.invalidateQueries({ queryKey: systemMetricsQueryKey });
-	};
+	}, [refreshQuotas, queryClient]);
 	const hasAnyFavorite = accounts.length > 0 || favorites.length > 0;
 
 	return (
@@ -129,6 +99,7 @@ export function TrayMenuView() {
 					ref={containerRef}
 					className="flex max-h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground"
 				>
+					<h1 className="sr-only">{t("app.name")}</h1>
 					<TrayMenuHeader
 						isBusy={isBusy}
 						isRefreshing={isRefreshing}
@@ -139,15 +110,6 @@ export function TrayMenuView() {
 						onToggleMonitorIcons={toggleMonitorIcons}
 						onRefresh={handleRefresh}
 					/>
-					{switchNotice ? (
-						<TraySwitchNotice
-							accountLabel={switchNotice.accountLabel}
-							onSwitchBack={() =>
-								handleSwitchRequest(switchNotice.previousAccountId)
-							}
-							onDismiss={() => setSwitchNotice(null)}
-						/>
-					) : null}
 					{errorMessage ? (
 						<Alert
 							variant="destructive"
@@ -185,30 +147,22 @@ export function TrayMenuView() {
 						favorites={favorites}
 						nowMs={nowMs}
 						isBusy={isBusy}
-						desktopRunning={state?.desktopRunning ?? false}
-						confirmingSwitchId={confirmingSwitchId}
-						pendingAction={pendingAction}
 						primaryAccountKey={trayIconState.primaryAccountKey}
 						effectivePrimaryAccountKey={
 							trayIconState.effectivePrimaryAccountKey
 						}
 						refreshKey={refreshKey}
 						isMonitorExpanded={trayIconState.monitorIconsExpanded}
+						hasMoreBelow={hasMoreBelow}
 						mainRef={mainRef}
 						mainContentRef={mainContentRef}
 						onSelectPrimaryAccount={selectPrimaryAccount}
-						onSwitch={handleSwitchRequest}
-						onConfirmSwitch={handleConfirmSwitch}
-						onCancelSwitch={() => setConfirmingSwitchId(null)}
 						onFavoritesRefreshingChange={setIsFavoritesRefreshing}
 					/>
 
 					<TrayMenuFooter
 						isConfirmingQuit={isConfirmingQuit}
-						onRequestQuit={() => {
-							setConfirmingSwitchId(null);
-							setIsConfirmingQuit(true);
-						}}
+						onRequestQuit={() => setIsConfirmingQuit(true)}
 						onCancelQuit={() => setIsConfirmingQuit(false)}
 					/>
 				</div>

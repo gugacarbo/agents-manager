@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	forceRefreshAccounts,
 	metaAccountsQueryOptions,
@@ -134,6 +134,23 @@ export function useFavoriteTrayAccounts(
 	const metaData = meta.data ?? [];
 	const openRouterData = openRouter.data ?? [];
 
+	const codexEntries = useMemo(
+		() => favoriteCodexEntries(codexData, favorites),
+		[codexData, favorites],
+	);
+	const platonEntries = useMemo(
+		() => favoritePlatonEntries(platonData, favorites),
+		[platonData, favorites],
+	);
+	const metaEntries = useMemo(
+		() => favoriteMetaEntries(metaData, favorites),
+		[metaData, favorites],
+	);
+	const openRouterEntries = useMemo(
+		() => favoriteOpenRouterEntries(openRouterData, favorites),
+		[openRouterData, favorites],
+	);
+
 	return [
 		{
 			provider: "codex" as const,
@@ -148,7 +165,7 @@ export function useFavoriteTrayAccounts(
 					.map((account) => account.quota?.fetchedAt),
 			),
 			retry: () => void codex.refetch(),
-			entries: favoriteCodexEntries(codexData, favorites),
+			entries: codexEntries,
 		},
 		{
 			provider: "platon" as const,
@@ -163,7 +180,7 @@ export function useFavoriteTrayAccounts(
 					.map((account) => account.usage?.fetchedAt),
 			),
 			retry: () => void platon.refetch(),
-			entries: favoritePlatonEntries(platonData, favorites),
+			entries: platonEntries,
 		},
 		{
 			provider: "meta" as const,
@@ -178,7 +195,7 @@ export function useFavoriteTrayAccounts(
 					.map((account) => account.usage?.fetchedAt),
 			),
 			retry: () => void meta.refetch(),
-			entries: favoriteMetaEntries(metaData, favorites),
+			entries: metaEntries,
 		},
 		{
 			provider: "openrouter" as const,
@@ -193,7 +210,7 @@ export function useFavoriteTrayAccounts(
 					.map((account) => account.lastCheckedAt),
 			),
 			retry: () => void openRouter.refetch(),
-			entries: favoriteOpenRouterEntries(openRouterData, favorites),
+			entries: openRouterEntries,
 		},
 	];
 }

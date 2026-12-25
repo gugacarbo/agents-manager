@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
@@ -28,8 +28,7 @@ afterEach(() => {
 });
 
 describe("TrayClaudeAccounts", () => {
-	it("renders readable window labels, last update time, and the switch prompt", () => {
-		const onSwitch = vi.fn();
+	it("renders readable window labels, last update time, and no switch action", () => {
 		render(
 			<TooltipProvider>
 				<TrayClaudeAccounts
@@ -45,12 +44,7 @@ describe("TrayClaudeAccounts", () => {
 					]}
 					nowMs={Date.parse("2026-12-01T13:00:00Z")}
 					isBusy={false}
-					desktopRunning={false}
-					confirmingSwitchId={null}
-					isSwitchingAccount={() => false}
-					onSwitch={onSwitch}
-					onConfirmSwitch={() => {}}
-					onCancelSwitch={() => {}}
+					onSelectPrimaryAccount={() => {}}
 				/>
 			</TooltipProvider>,
 		);
@@ -60,8 +54,12 @@ describe("TrayClaudeAccounts", () => {
 		expect(screen.getAllByText("5h session")).toHaveLength(2);
 		expect(screen.getAllByText("7d week")).toHaveLength(2);
 		expect(screen.getAllByText("42%")).toHaveLength(2);
-		fireEvent.click(screen.getByRole("button", { name: "Switch to Work" }));
-		expect(onSwitch).toHaveBeenCalledWith("a2");
+		expect(
+			screen.queryByRole("button", { name: "Switch to Work" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Pin Work in tray icon" }),
+		).toBeVisible();
 	});
 
 	it("shows the specific problem cause instead of a generic warning", () => {
@@ -77,12 +75,6 @@ describe("TrayClaudeAccounts", () => {
 					]}
 					nowMs={Date.parse("2026-12-01T13:00:00Z")}
 					isBusy={false}
-					desktopRunning
-					confirmingSwitchId={null}
-					isSwitchingAccount={() => false}
-					onSwitch={() => {}}
-					onConfirmSwitch={() => {}}
-					onCancelSwitch={() => {}}
 				/>
 			</TooltipProvider>,
 		);

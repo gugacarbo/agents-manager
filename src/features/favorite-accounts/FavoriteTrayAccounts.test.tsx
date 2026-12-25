@@ -176,7 +176,8 @@ describe("FavoriteTrayAccounts", () => {
 		expect(within(platon).queryByText("Other")).not.toBeInTheDocument();
 		// Same card as Claude: percent only in the compact view, no "used"/"remaining" suffix.
 		expect(screen.queryByText(/% (used|remaining)/)).not.toBeInTheDocument();
-		expect(screen.getAllByRole("progressbar")).toHaveLength(3);
+		// Bars are decorative: the percent text carries the value accessibly.
+		expect(screen.queryAllByRole("progressbar")).toHaveLength(0);
 		expect(codexApi.refreshAllCodexAccountQuotas).toHaveBeenCalledTimes(1);
 		expect(platonApi.refreshAllPlatonAccounts).toHaveBeenCalledTimes(1);
 	});
@@ -329,7 +330,7 @@ describe("FavoriteTrayAccounts", () => {
 
 		fireEvent.click(
 			within(orRegion).getByRole("button", {
-				name: "Show Work Router in tray icon",
+				name: "Pin Work Router in tray icon",
 			}),
 		);
 		expect(onSelectPrimaryAccount).toHaveBeenCalledWith("openrouter:or-1");

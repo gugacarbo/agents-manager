@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	isForbiddenFeatureImport,
 	isForbiddenTauriImport,
+	isTrayEntryDeepImport,
 } from "./check-feature-boundaries";
 
 describe("isForbiddenTauriImport", () => {
@@ -72,5 +73,28 @@ describe("isForbiddenFeatureImport", () => {
 		["@/components/ui/button", "src/components/shell/Menu.tsx"],
 	])("allows %s in %s", (specifier, file) => {
 		expect(isForbiddenFeatureImport(specifier, file)).toBe(false);
+	});
+});
+
+describe("isTrayEntryDeepImport", () => {
+	it("allows only the tray window entry deep import from the app shell", () => {
+		expect(
+			isTrayEntryDeepImport(
+				"@/features/claude-accounts/TrayMenuView",
+				"src/App.tsx",
+			),
+		).toBe(true);
+		expect(
+			isTrayEntryDeepImport(
+				"@/features/claude-accounts/TrayMenuView",
+				"src/router.tsx",
+			),
+		).toBe(false);
+		expect(
+			isTrayEntryDeepImport(
+				"@/features/claude-accounts/use-claude-accounts",
+				"src/App.tsx",
+			),
+		).toBe(false);
 	});
 });
