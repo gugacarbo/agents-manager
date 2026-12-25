@@ -770,5 +770,21 @@
       "src/features/openrouter-accounts/use-openrouter-accounts.ts",
       "src/lib/ipc/openrouter-accounts-api.ts"
     ]
+  },
+  {
+    "id": "SPEC-0026",
+    "path": "docs/specs/0026-service-usage-page.md",
+    "layer": "specs",
+    "title": "Uso de serviços",
+    "status": "implemented",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": [
+      "src/features/service-usage/ServiceUsagePage.tsx",
+      "src/locales/en/translation.json",
+      "src/locales/pt-BR/translation.json",
+      "src/router.tsx",
+      "src-tauri/capabilities/tray-menu.json"
+    ]
   }
 ]

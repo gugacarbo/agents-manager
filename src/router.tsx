@@ -406,6 +406,11 @@ const aiModelsRoute = createRoute({
 	path: "/ai-models",
 	component: AiModelsPage,
 });
+const serviceUsageRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/service-usage",
+	component: () => import("@/features/service-usage"),
+});
 const projectsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/projects",
@@ -472,6 +477,7 @@ const routeTree = rootRoute.addChildren([
 	demoRoute,
 	agentRoute,
 	aiModelsRoute,
+	serviceUsageRoute,
 	projectsRoute,
 	projectAgentRoute,
 	libraryRoute,

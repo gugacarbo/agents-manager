@@ -1408,5 +1408,45 @@
 		"keyStatusError": "O chaveiro do sistema pode estar bloqueado ou indisponível. Desbloqueie-o e tente novamente.",
 		"retry": "Tentar novamente",
 		"catalogEmptyHint": "Atualize os dados para carregar o catálogo de modelos."
+	},
+	"service-usage": {
+		"title": "Uso de serviços",
+		"pageDescription": "Quanto resta nos runners, quando renova e o que está perto do limite — lido só de APIs oficiais.",
+		"toolbar": {
+			"all": "Todos",
+			"favorites": "Favoritos",
+			"runzivo": "Runzivo",
+			"runners": "runners.io",
+			"sengi": "Sengi",
+			"refresh": "Atualizar serviços"
+		},
+		"addConnection": "Adicionar conexão",
+		"remove": "Remover",
+		"removeDescription": "Remover esta conexão apaga só o acesso local. Nada muda no provedor.",
+		"nearLimit": "1 conexão perto do limite.",
+		"sengi": {
+			"noOfficialApi": "A Sengi ainda não oferece API oficial de uso.",
+			"openPanel": "Abrir painel",
+			"title": "Sengi"
+		},
+		"attention": {
+			"strip": "1 conexão perto do limite. Acme Labs (Runzivo) tem 8% restante e renova em 6 dias."
+		},
+		"quotas": "Quotas",
+		"connections": "Conexões",
+		"refresh": "Atualizar",
+		"error": {
+			"api": "Não foi possível acessar a API. Verifique suas credenciais."
+		},
+		"empty": {
+			"noData": "Nenhum dado disponível no momento.",
+			"noFavorites": "Nenhum favorito ainda."
+		},
+		"quotasUsed": "{{used}} de {{total}}",
+		"resetAt": "Renova em {{reset}}",
+		"updatedAgo": "Atualizado há {{ago}}",
+		"readAgo": "Leitura há {{ago}}",
+		"provider": "{{name}}",
+		"percent": "{{value}}%"
 	}
 }
