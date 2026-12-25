@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	forceRefreshAccounts,
 	metaAccountsQueryOptions,
@@ -33,6 +33,19 @@ import {
 	favoritePlatonEntries,
 } from "./favorite-tray-accounts-utils";
 
+function latestTimestamp(
+	values: ReadonlyArray<string | null | undefined>,
+): string | null {
+	let latest: string | null = null;
+	for (const value of values) {
+		if (!value) continue;
+		const timestamp = Date.parse(value);
+		if (Number.isNaN(timestamp)) continue;
+		if (!latest || timestamp > Date.parse(latest)) latest = value;
+	}
+	return latest;
+}
+
 /**
  * Reads favorite Codex, Platon, Meta, and OpenRouter accounts for the tray,
  * with the same per-provider query keys and options as the main window.
@@ -45,6 +58,7 @@ export function useFavoriteTrayAccounts(
 	const queryClient = useQueryClient();
 	const refreshInterval = useQuotaRefreshInterval();
 	const refetchInterval = quotaRefetchInterval(refreshInterval);
+	const [isSyncing, setIsSyncing] = useState(false);
 
 	const has = (provider: string) =>
 		favorites.some((id) => id.startsWith(`${provider}:`));
@@ -79,23 +93,63 @@ export function useFavoriteTrayAccounts(
 	useEffect(() => {
 		if (previousRefreshKey.current === refreshKey) return;
 		previousRefreshKey.current = refreshKey;
+		const tasks: Promise<void>[] = [];
 		if (hasCodex)
-			void forceRefreshAccounts(queryClient, codexAccountsQueryKey, () =>
-				refreshAllCodexAccountQuotas(true),
+			tasks.push(
+				forceRefreshAccounts(queryClient, codexAccountsQueryKey, () =>
+					refreshAllCodexAccountQuotas(true),
+				),
 			);
 		if (hasPlaton)
-			void forceRefreshAccounts(queryClient, platonAccountsQueryKey, () =>
-				refreshAllPlatonAccounts(true),
+			tasks.push(
+				forceRefreshAccounts(queryClient, platonAccountsQueryKey, () =>
+					refreshAllPlatonAccounts(true),
+				),
 			);
 		if (hasMeta)
-			void forceRefreshAccounts(queryClient, metaAccountsQueryKey, () =>
-				refreshAllMetaAccounts(true),
+			tasks.push(
+				forceRefreshAccounts(queryClient, metaAccountsQueryKey, () =>
+					refreshAllMetaAccounts(true),
+				),
 			);
 		if (hasOpenRouter)
-			void forceRefreshAccounts(queryClient, openRouterAccountsQueryKey, () =>
-				refreshAllOpenRouterAccounts(true),
+			tasks.push(
+				forceRefreshAccounts(queryClient, openRouterAccountsQueryKey, () =>
+					refreshAllOpenRouterAccounts(true),
+				),
 			);
+		if (tasks.length === 0) return;
+		let cancelled = false;
+		setIsSyncing(true);
+		void Promise.allSettled(tasks).finally(() => {
+			if (!cancelled) setIsSyncing(false);
+		});
+		return () => {
+			cancelled = true;
+		};
 	}, [queryClient, refreshKey, hasCodex, hasPlaton, hasMeta, hasOpenRouter]);
+
+	const codexData = codex.data ?? [];
+	const platonData = platon.data ?? [];
+	const metaData = meta.data ?? [];
+	const openRouterData = openRouter.data ?? [];
+
+	const codexEntries = useMemo(
+		() => favoriteCodexEntries(codexData, favorites),
+		[codexData, favorites],
+	);
+	const platonEntries = useMemo(
+		() => favoritePlatonEntries(platonData, favorites),
+		[platonData, favorites],
+	);
+	const metaEntries = useMemo(
+		() => favoriteMetaEntries(metaData, favorites),
+		[metaData, favorites],
+	);
+	const openRouterEntries = useMemo(
+		() => favoriteOpenRouterEntries(openRouterData, favorites),
+		[openRouterData, favorites],
+	);
 
 	return [
 		{
@@ -103,32 +157,60 @@ export function useFavoriteTrayAccounts(
 			title: "Codex",
 			enabled: hasCodex,
 			isLoading: codex.isPending,
+			isFetching: codex.isFetching || isSyncing,
 			isError: codex.isError,
-			entries: favoriteCodexEntries(codex.data ?? [], favorites),
+			updatedAt: latestTimestamp(
+				codexData
+					.filter((account) => favorites.includes(`codex:${account.id}`))
+					.map((account) => account.quota?.fetchedAt),
+			),
+			retry: () => void codex.refetch(),
+			entries: codexEntries,
 		},
 		{
 			provider: "platon" as const,
 			title: "Platon",
 			enabled: hasPlaton,
 			isLoading: platon.isPending,
+			isFetching: platon.isFetching || isSyncing,
 			isError: platon.isError,
-			entries: favoritePlatonEntries(platon.data ?? [], favorites),
+			updatedAt: latestTimestamp(
+				platonData
+					.filter((account) => favorites.includes(`platon:${account.id}`))
+					.map((account) => account.usage?.fetchedAt),
+			),
+			retry: () => void platon.refetch(),
+			entries: platonEntries,
 		},
 		{
 			provider: "meta" as const,
 			title: "Meta",
 			enabled: hasMeta,
 			isLoading: meta.isPending,
+			isFetching: meta.isFetching || isSyncing,
 			isError: meta.isError,
-			entries: favoriteMetaEntries(meta.data ?? [], favorites),
+			updatedAt: latestTimestamp(
+				metaData
+					.filter((account) => favorites.includes(`meta:${account.id}`))
+					.map((account) => account.usage?.fetchedAt),
+			),
+			retry: () => void meta.refetch(),
+			entries: metaEntries,
 		},
 		{
 			provider: "openrouter" as const,
 			title: "OpenRouter",
 			enabled: hasOpenRouter,
 			isLoading: openRouter.isPending,
+			isFetching: openRouter.isFetching || isSyncing,
 			isError: openRouter.isError,
-			entries: favoriteOpenRouterEntries(openRouter.data ?? [], favorites),
+			updatedAt: latestTimestamp(
+				openRouterData
+					.filter((account) => favorites.includes(`openrouter:${account.id}`))
+					.map((account) => account.lastCheckedAt),
+			),
+			retry: () => void openRouter.refetch(),
+			entries: openRouterEntries,
 		},
 	];
 }

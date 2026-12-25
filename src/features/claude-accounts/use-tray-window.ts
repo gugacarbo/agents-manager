@@ -1,5 +1,11 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	hideTrayMenu,
 	listenTrayPointerLeave,
@@ -7,31 +13,27 @@ import {
 } from "@/lib/ipc/tray";
 import { computeDesiredTrayHeight } from "./tray-menu-utils";
 
-/** Syncs tray popover outside-click/Escape dismissal, pointer leave reset, and dynamic content height. */
+/** Syncs tray popover outside-click/Escape dismissal, confirmation reset, and dynamic content height. */
 export function useTrayWindowLifecycle({
 	containerRef,
 	mainRef,
 	mainContentRef,
 	hasPendingConfirmation,
 	onDismissConfirmation,
-	onPointerLeaveMenu,
 }: {
 	containerRef: RefObject<HTMLDivElement | null>;
 	mainRef: RefObject<HTMLElement | null>;
 	mainContentRef: RefObject<HTMLDivElement | null>;
 	hasPendingConfirmation: boolean;
 	onDismissConfirmation: () => void;
-	onPointerLeaveMenu: () => void;
 }) {
 	const lastSentHeightRef = useRef<number | null>(null);
+	const [hasMoreBelow, setHasMoreBelow] = useState(false);
 	useHotkey(
 		"Escape",
 		() => {
 			if (hasPendingConfirmation) onDismissConfirmation();
-			else {
-				onPointerLeaveMenu();
-				void hideTrayMenu();
-			}
+			else void hideTrayMenu();
 		},
 		{ ignoreInputs: false, target: window },
 	);
@@ -39,20 +41,15 @@ export function useTrayWindowLifecycle({
 	useEffect(() => {
 		let disposed = false;
 		let unlistenPointerLeave: (() => void) | null = null;
+		// Native GTK leave events reset open confirmations; hover styles are pure CSS.
 		void listenTrayPointerLeave(() => {
-			if (!disposed) {
-				onPointerLeaveMenu();
-			}
+			if (!disposed) onDismissConfirmation();
 		}).then((unlisten) => {
-			if (disposed) {
-				unlisten();
-			} else {
-				unlistenPointerLeave = unlisten;
-			}
+			if (disposed) unlisten();
+			else unlistenPointerLeave = unlisten;
 		});
 
 		const handleBlur = () => {
-			onPointerLeaveMenu();
 			onDismissConfirmation();
 			if (document.visibilityState === "visible") {
 				void hideTrayMenu();
@@ -60,57 +57,55 @@ export function useTrayWindowLifecycle({
 		};
 		const handleVisibility = () => {
 			if (document.visibilityState !== "visible") {
-				onPointerLeaveMenu();
 				onDismissConfirmation();
 			}
 		};
-		const handleRootLeave = () => {
-			onPointerLeaveMenu();
-		};
-		const handleWindowOut = (event: MouseEvent) => {
-			if (event.relatedTarget === null) {
-				onPointerLeaveMenu();
-			}
-		};
 
-		const root = document.documentElement;
 		window.addEventListener("blur", handleBlur);
-		window.addEventListener("mouseout", handleWindowOut);
-		window.addEventListener("pointerout", handleWindowOut);
-		root.addEventListener("mouseleave", handleRootLeave);
-		root.addEventListener("pointerleave", handleRootLeave);
 		document.addEventListener("visibilitychange", handleVisibility);
 		return () => {
 			disposed = true;
 			unlistenPointerLeave?.();
 			window.removeEventListener("blur", handleBlur);
-			window.removeEventListener("mouseout", handleWindowOut);
-			window.removeEventListener("pointerout", handleWindowOut);
-			root.removeEventListener("mouseleave", handleRootLeave);
-			root.removeEventListener("pointerleave", handleRootLeave);
 			document.removeEventListener("visibilitychange", handleVisibility);
 		};
-	}, [onDismissConfirmation, onPointerLeaveMenu]);
+	}, [onDismissConfirmation]);
 
 	useLayoutEffect(() => {
 		const container = containerRef.current;
 		if (!container) return;
 
+		const main = mainRef.current;
+		const updateScrollFade = () => {
+			if (!main) return;
+			const remaining = main.scrollHeight - main.scrollTop - main.clientHeight;
+			setHasMoreBelow(remaining > 1);
+		};
 		const syncHeight = () => {
 			const desired = computeDesiredTrayHeight(container, mainRef.current);
 			if (desired > 0 && desired !== lastSentHeightRef.current) {
 				lastSentHeightRef.current = desired;
 				void resizeTrayMenu(desired);
 			}
+			updateScrollFade();
 		};
 
 		syncHeight();
-		if (typeof ResizeObserver === "undefined") return;
+		main?.addEventListener("scroll", updateScrollFade, { passive: true });
+		if (typeof ResizeObserver === "undefined") {
+			return () => main?.removeEventListener("scroll", updateScrollFade);
+		}
 		const observer = new ResizeObserver(syncHeight);
 		observer.observe(container);
+		if (main) observer.observe(main);
 		if (mainContentRef.current) {
 			observer.observe(mainContentRef.current);
 		}
-		return () => observer.disconnect();
+		return () => {
+			main?.removeEventListener("scroll", updateScrollFade);
+			observer.disconnect();
+		};
 	}, [containerRef, mainRef, mainContentRef]);
+
+	return hasMoreBelow;
 }

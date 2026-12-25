@@ -119,6 +119,17 @@ describe("App", () => {
 					canExpandMonitorIcons: true,
 				};
 			}
+			if (command === "get_system_metrics") {
+				return {
+					cpu: null,
+					ram: null,
+					swap: null,
+					gpu: null,
+					network: null,
+					storage: null,
+					power: null,
+				};
+			}
 			return null;
 		});
 
@@ -126,7 +137,7 @@ describe("App", () => {
 
 		expect(
 			await screen.findByRole("button", {
-				name: "Hide system monitor sensors",
+				name: "Monitor: hide enabled system monitor sensors",
 			}),
 		).toBeVisible();
 		expect(screen.getByRole("button", { name: "Quit" })).toBeVisible();

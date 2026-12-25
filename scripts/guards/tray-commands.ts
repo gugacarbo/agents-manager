@@ -31,6 +31,9 @@ declare const Bun: {
  * main window ever triggers), so it is not granted them.
  */
 export const TRAY_UNREACHABLE: ReadonlySet<string> = new Set([
+	// The preferences module is bundled, but its only writers (tray settings and the
+	// quota-interval setting) live in main-window settings; the popover reads only.
+	"set_app_preferences",
 	"add_claude_desktop_account",
 	"remove_claude_desktop_account",
 	"import_claude_desktop_chats",
