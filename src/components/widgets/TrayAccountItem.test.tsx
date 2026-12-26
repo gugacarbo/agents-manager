@@ -65,12 +65,58 @@ describe("TrayAccountItem", () => {
 		expect(screen.getByText("95%")).toBeInTheDocument();
 		expect(screen.getByText("27h 4min")).toBeVisible();
 		// Detail is additive in the focus/hover tooltip, never replaces the bars or percent.
-		const weeklyRow = screen.getByText("7d week").closest("button");
-		expect(weeklyRow).not.toBeNull();
-		if (weeklyRow) fireEvent.focus(weeklyRow);
+		fireEvent.focus(
+			screen.getByRole("group", {
+				name: "5h session: 0% used, reset time unknown; 7d week: 95% used, resets 27h 4min",
+			}),
+		);
 		expect(await screen.findByText(/7d week 95% - reset/)).toBeInTheDocument();
 		// No "used" suffix, matching the Claude tray card.
 		expect(screen.queryByText(/used/i)).not.toBeInTheDocument();
+	});
+
+	it("names the percentage as remaining when the service shows what is left", () => {
+		renderItem(
+			{
+				id: "acct-codex",
+				label: "Codex",
+				windows: [
+					{ label: "7d week", used: 27, resetAt: "2026-12-02T16:04:00Z" },
+				],
+			},
+			{ service: "codex" },
+		);
+
+		expect(screen.getByText("73%")).toBeInTheDocument();
+		expect(
+			screen.getByRole("group", {
+				name: "7d week: 73% remaining, resets 27h 4min",
+			}),
+		).toBeInTheDocument();
+	});
+
+	it("gives normal, warning and critical quotas distinct bars", () => {
+		const { container } = renderItem(
+			{
+				id: "acct-tones",
+				label: "Tones",
+				windows: [
+					{ label: "Auto 7d", used: 20, resetAt: null },
+					{ label: "Named 7d", used: 80, resetAt: null },
+					{ label: "Other 7d", used: 95, resetAt: null },
+				],
+			},
+			{ service: "claude" },
+		);
+
+		const tones = [...container.querySelectorAll("[data-tone]")].map((bar) =>
+			bar.getAttribute("data-tone"),
+		);
+		expect(tones).toEqual(["normal", "warning", "critical"]);
+		const classes = [...container.querySelectorAll("[data-tone]")].map(
+			(bar) => bar.className,
+		);
+		expect(new Set(classes).size).toBe(3);
 	});
 
 	it("uses readable unavailable rows without a 0% progressbar", () => {

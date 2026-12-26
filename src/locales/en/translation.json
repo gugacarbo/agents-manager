@@ -267,7 +267,8 @@
 			"sevenDayWeek": "7d week",
 			"displayLabel": "Quotas",
 			"windowUnavailable": "{{label}}: quota unavailable — refresh to try again",
-			"windowSummary": "{{label}}: {{percent}} used, resets {{reset}}",
+			"windowSummary": "{{label}}: {{percent}} {{meaning}}, resets {{reset}}",
+			"windowSummaryNoReset": "{{label}}: {{percent}} {{meaning}}, reset time unknown",
 			"updatedAt": "Updated {{time}}",
 			"shownService": "Showing each provider's default quota"
 		},

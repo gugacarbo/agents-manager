@@ -53,7 +53,7 @@ export function TrayAccountItem({
 		<div
 			data-account-id={data.id}
 			className={cn(
-				"flex w-full flex-col gap-1.5 rounded-lg border px-2.5 py-2 transition-colors",
+				"flex w-full flex-col gap-1 rounded-lg border px-2.5 py-1.5 transition-colors",
 				data.active ? "border-primary/70 bg-card" : "border-border bg-muted/30",
 			)}
 		>
@@ -89,15 +89,15 @@ export function TrayAccountItem({
 					<Button
 						type="button"
 						variant="ghost"
-						size="sm"
+						size="xs"
 						aria-label={pinLabel}
 						aria-pressed={isPinnedPrimary}
 						title={pinLabel}
 						onClick={onSelectPrimaryTray}
 						className={cn(
-							"shrink-0 gap-1 px-2 font-medium",
+							"-mr-1.5 shrink-0 font-medium",
 							isPrimaryTray
-								? "text-primary hover:bg-primary/10 hover:text-primary"
+								? "text-foreground"
 								: "text-muted-foreground hover:bg-accent hover:text-foreground",
 						)}
 					>

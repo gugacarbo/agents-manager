@@ -289,11 +289,7 @@ describe("TrayMenuView", () => {
 		expect(within(list).getByText("work@example.com")).toBeInTheDocument();
 		expect(screen.getByText(/^Updated /)).toBeVisible();
 
-		const sessionRow = within(firstProfile)
-			.getByText("5h session")
-			.closest("button");
-		expect(sessionRow).not.toBeNull();
-		if (sessionRow) fireEvent.focus(sessionRow);
+		fireEvent.focus(within(firstProfile).getByRole("group"));
 		expect(
 			await screen.findByText(
 				formatHoverQuotaSegment(
@@ -304,11 +300,8 @@ describe("TrayMenuView", () => {
 				),
 			),
 		).toBeInTheDocument();
-		const weekRow = within(firstProfile).getByText("7d week").closest("button");
-		expect(weekRow).not.toBeNull();
-		if (weekRow) fireEvent.focus(weekRow);
 		expect(
-			await screen.findByText(
+			screen.getByText(
 				formatHoverQuotaSegment("7d week", 15, "2026-12-05T17:00:00Z", true),
 			),
 		).toBeInTheDocument();
@@ -532,7 +525,33 @@ describe("TrayMenuView", () => {
 		await waitFor(() => {
 			expect(getSystemMetrics).toHaveBeenCalledTimes(2);
 		});
-		expect(await screen.findByRole("button", { name: /CPU: —/ })).toBeVisible();
+		expect(await screen.findByRole("group", { name: /CPU: —/ })).toBeVisible();
+	});
+
+	it("keeps the refresh action idle while sensors are polled", async () => {
+		vi.mocked(getTrayIconState).mockResolvedValue({
+			primaryAccountKey: null,
+			effectivePrimaryAccountKey: "claude:acct-personal",
+			extrasExpanded: false,
+			canExpandExtras: true,
+			monitorIconsExpanded: true,
+			canExpandMonitorIcons: true,
+		});
+		vi.mocked(refreshAllClaudeSwitcherQuotas).mockResolvedValue(
+			makeState([makeAccount()]),
+		);
+		vi.mocked(getSystemMetrics).mockReturnValueOnce(new Promise(() => {}));
+		renderTrayMenu();
+
+		const region = await screen.findByRole("region", {
+			name: "Enabled system monitor sensors",
+		});
+		await waitFor(() => {
+			expect(region).toHaveAttribute("aria-busy", "true");
+		});
+		expect(
+			screen.getByRole("button", { name: "Refresh quotas" }),
+		).toHaveAttribute("aria-busy", "false");
 	});
 
 	it("offers an open-app call to action when there are no favorites", async () => {

@@ -37,7 +37,7 @@ export function TrayMenuHeader({
 	// draggable main window, and granting allow-start-dragging to tray-menu
 	// would widen its capability for no user-facing gain.
 	return (
-		<header className="flex items-center justify-between gap-1 border-b border-border px-2 py-1.5">
+		<header className="@container flex items-center justify-between gap-1 border-b border-border px-2 py-1.5">
 			<Button
 				type="button"
 				variant="ghost"
@@ -61,12 +61,13 @@ export function TrayMenuHeader({
 					onClick={onToggleMonitorIcons}
 					className={cn(
 						"gap-1 px-1.5 font-medium",
-						monitorIconsExpanded &&
-							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+						monitorIconsExpanded
+							? "bg-accent text-foreground"
+							: "text-muted-foreground",
 					)}
 				>
 					<Activity className="size-3.5" aria-hidden="true" />
-					<span className="text-xs">
+					<span className="hidden text-xs @3xs:inline">
 						{t("accounts.claude.trayHeader.monitorToggle")}
 					</span>
 				</Button>
@@ -80,12 +81,13 @@ export function TrayMenuHeader({
 					onClick={onToggleExtras}
 					className={cn(
 						"gap-1 px-1.5 font-medium",
-						extrasExpanded &&
-							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+						extrasExpanded
+							? "bg-accent text-foreground"
+							: "text-muted-foreground",
 					)}
 				>
 					<Layers className="size-3.5" aria-hidden="true" />
-					<span className="text-xs">
+					<span className="hidden text-xs @3xs:inline">
 						{t("accounts.claude.trayHeader.extrasToggle")}
 					</span>
 				</Button>

@@ -29,6 +29,7 @@ import { getSystemMetrics } from "@/lib/ipc/system-monitor";
 import { systemMetricsQueryKey } from "@/lib/ipc/system-monitor-schema";
 import { buildSystemMonitorRow } from "@/lib/utils/system-monitor-rows";
 import { cn } from "@/lib/utils/utils";
+import { useRovingFocus } from "./use-roving-focus";
 
 const METRIC_ICONS: Record<SystemMonitorMetricKey, LucideIcon> = {
 	cpu: Cpu,
@@ -63,6 +64,7 @@ function TraySystemMonitorIcons() {
 			t,
 		),
 	);
+	const rovingFocus = useRovingFocus(rows.length);
 	const showRows = rows.length > 0 && (!isError || data !== undefined);
 
 	return (
@@ -114,13 +116,13 @@ function TraySystemMonitorIcons() {
 						const isOrphanCell =
 							index === rows.length - 1 && rows.length % 3 === 1;
 						return (
-							// Tooltip trigger only: focus/hover reveals detail; no click action by design.
+							// Readings, not actions: focus/hover only reveals the detail.
 							<Tooltip key={row.metric}>
 								<TooltipTrigger asChild>
-									<Button
-										type="button"
-										variant="ghost"
-										size="xs"
+									{/* biome-ignore lint/a11y/useSemanticElements: A fieldset is for form controls; this is a reading. */}
+									<div
+										role="group"
+										{...rovingFocus(index)}
 										aria-label={t("accounts.claude.trayHeader.sensorReading", {
 											sensor: t(
 												`systemMonitor.metricAbbreviations.${row.metric}`,
@@ -128,7 +130,7 @@ function TraySystemMonitorIcons() {
 											value,
 										})}
 										className={cn(
-											"flex h-auto min-w-0 flex-col items-stretch justify-start gap-0.5 rounded-md border border-border bg-card px-1.5 py-1 text-left font-normal whitespace-normal hover:bg-accent",
+											"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-card px-1.5 py-1 text-xs hover:bg-accent",
 											isOrphanCell && "col-start-2",
 										)}
 									>
@@ -155,11 +157,11 @@ function TraySystemMonitorIcons() {
 										{percent !== null && !row.unavailable ? (
 											<Progress
 												value={percent}
-												className="h-1.5 w-full"
+												className="h-1.5 w-full bg-foreground/15 *:data-[slot=progress-indicator]:bg-muted-foreground"
 												aria-hidden="true"
 											/>
 										) : null}
-									</Button>
+									</div>
 								</TooltipTrigger>
 								<TooltipContent side="top" className="space-y-0.5 text-xs">
 									<p className="font-medium">

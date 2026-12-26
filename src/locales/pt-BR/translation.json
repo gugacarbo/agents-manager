@@ -267,7 +267,8 @@
 			"sevenDayWeek": "7d semana",
 			"displayLabel": "Cotas",
 			"windowUnavailable": "{{label}}: cota indisponível — atualize para tentar novamente",
-			"windowSummary": "{{label}}: {{percent}} em uso, próximo reset {{reset}}",
+			"windowSummary": "{{label}}: {{percent}} {{meaning}}, próximo reset {{reset}}",
+			"windowSummaryNoReset": "{{label}}: {{percent}} {{meaning}}, horário de reset desconhecido",
 			"updatedAt": "Atualizado {{time}}",
 			"shownService": "Exibindo a cota padrão de cada provedor"
 		},

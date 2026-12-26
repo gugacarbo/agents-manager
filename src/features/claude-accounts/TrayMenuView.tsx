@@ -1,4 +1,4 @@
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,7 +30,6 @@ export function TrayMenuView() {
 	} = useTrayIconState(favorites);
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [isFavoritesRefreshing, setIsFavoritesRefreshing] = useState(false);
-	const monitorFetching = useIsFetching({ queryKey: systemMetricsQueryKey });
 	const {
 		state,
 		isLoading,
@@ -80,10 +79,9 @@ export function TrayMenuView() {
 				.sort((a, b) => Number(b.active) - Number(a.active)),
 		[state?.accounts, favorites],
 	);
+	// Sensor polling is left out: it would spin the action every few seconds.
 	const isRefreshing =
-		pendingAction?.kind === "refresh-all" ||
-		isFavoritesRefreshing ||
-		monitorFetching > 0;
+		pendingAction?.kind === "refresh-all" || isFavoritesRefreshing;
 
 	const handleRefresh = useCallback(() => {
 		refreshQuotas(null);
