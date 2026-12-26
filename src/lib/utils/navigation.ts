@@ -2,6 +2,7 @@ import {
 	BrainCircuit,
 	FileCode2,
 	FolderOpen,
+	Gauge,
 	LayoutGrid,
 	Library,
 	type LucideIcon,
@@ -16,6 +17,7 @@ type RouteLabelKey =
 	| "routes.library"
 	| "routes.mcps"
 	| "routes.codingplans"
+	| "routes.serviceUsage"
 	| "routes.diffdemo";
 
 export interface NavigationLink {
@@ -38,6 +40,11 @@ export function getNavigationLinks(desktop: boolean): NavigationLink[] {
 		? [
 				...baseNavigation,
 				{ to: "/accounts", labelKey: "routes.codingplans", icon: Users },
+				{
+					to: "/service-usage",
+					labelKey: "routes.serviceUsage",
+					icon: Gauge,
+				},
 			]
 		: [
 				...baseNavigation,

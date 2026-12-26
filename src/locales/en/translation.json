@@ -1205,7 +1205,8 @@
 		"codingplans": "Coding plans",
 		"diffdemo": "Diff demo",
 		"systemmonitor": "System monitor",
-		"aiModels": "AI Models"
+		"aiModels": "AI Models",
+		"serviceUsage": "Service usage"
 	},
 	"ipc": {
 		"invaliddata": "Invalid data received from the app backend.",
@@ -1433,5 +1434,49 @@
 		"keyStatusError": "The system keyring may be locked or unavailable. Unlock it and try again.",
 		"retry": "Try again",
 		"catalogEmptyHint": "Refresh data to load the model catalog."
+	},
+	"service-usage": {
+		"title": "Service Usage",
+		"pageDescription": "Runner usage, renewal dates and connections near their limit.",
+		"toolbar": {
+			"label": "Filter connections",
+			"all": "All",
+			"favorites": "Favorites"
+		},
+		"demo": {
+			"title": "Sample data",
+			"description": "All connections and values are examples. No provider is connected yet."
+		},
+		"attention": {
+			"title_one": "{{count}} connection near the limit",
+			"title_other": "{{count}} connections near the limit",
+			"item": "{{name}} ({{provider}}) has {{percent}} remaining and renews {{when}}."
+		},
+		"quotas": "Quotas",
+		"quota": {
+			"remaining": "{{percent}} remaining",
+			"used": "{{used}} used of {{limit}}",
+			"renews": "Renews {{when}}",
+			"updated": "Updated {{when}}"
+		},
+		"connections": "Connections",
+		"auth": {
+			"apiKey": "API key",
+			"oauth": "OAuth"
+		},
+		"nearLimit": "Near limit",
+		"remove": "Remove",
+		"removeLabel": "Remove {{name}}",
+		"removeTitle": "Remove connection",
+		"removeDescription": "Removing {{name}} only removes local access. Nothing changes on the provider.",
+		"removed": "Connection {{name}} removed",
+		"empty": {
+			"noConnections": "No connections to show.",
+			"noFavorites": "No favorites yet."
+		},
+		"sengi": {
+			"noOfficialApi": "Sengi does not yet offer an official usage API.",
+			"panelAddress": "Open the panel in your browser at {{url}}"
+		}
 	}
 }

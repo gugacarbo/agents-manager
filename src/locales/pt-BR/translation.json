@@ -1205,7 +1205,8 @@
 		"codingplans": "Planos de IA",
 		"diffdemo": "Demo de diff",
 		"systemmonitor": "Monitor do sistema",
-		"aiModels": "Modelos de IA"
+		"aiModels": "Modelos de IA",
+		"serviceUsage": "Uso de serviços"
 	},
 	"ipc": {
 		"invaliddata": "Dados inválidos recebidos do aplicativo.",
@@ -1433,5 +1434,49 @@
 		"keyStatusError": "O chaveiro do sistema pode estar bloqueado ou indisponível. Desbloqueie-o e tente novamente.",
 		"retry": "Tentar novamente",
 		"catalogEmptyHint": "Atualize os dados para carregar o catálogo de modelos."
+	},
+	"service-usage": {
+		"title": "Uso de serviços",
+		"pageDescription": "Uso dos runners, datas de renovação e conexões perto do limite.",
+		"toolbar": {
+			"label": "Filtrar conexões",
+			"all": "Todos",
+			"favorites": "Favoritos"
+		},
+		"demo": {
+			"title": "Dados de exemplo",
+			"description": "Todas as conexões e valores são exemplos. Nenhum provedor está conectado ainda."
+		},
+		"attention": {
+			"title_one": "{{count}} conexão perto do limite",
+			"title_other": "{{count}} conexões perto do limite",
+			"item": "{{name}} ({{provider}}) tem {{percent}} restante e renova {{when}}."
+		},
+		"quotas": "Cotas",
+		"quota": {
+			"remaining": "{{percent}} restante",
+			"used": "{{used}} usados de {{limit}}",
+			"renews": "Renova {{when}}",
+			"updated": "Atualizado {{when}}"
+		},
+		"connections": "Conexões",
+		"auth": {
+			"apiKey": "Chave de API",
+			"oauth": "OAuth"
+		},
+		"nearLimit": "Perto do limite",
+		"remove": "Remover",
+		"removeLabel": "Remover {{name}}",
+		"removeTitle": "Remover conexão",
+		"removeDescription": "Remover {{name}} apaga só o acesso local. Nada muda no provedor.",
+		"removed": "Conexão {{name}} removida",
+		"empty": {
+			"noConnections": "Nenhuma conexão para mostrar.",
+			"noFavorites": "Nenhum favorito ainda."
+		},
+		"sengi": {
+			"noOfficialApi": "A Sengi ainda não oferece API oficial de uso.",
+			"panelAddress": "Abra o painel no navegador em {{url}}"
+		}
 	}
 }

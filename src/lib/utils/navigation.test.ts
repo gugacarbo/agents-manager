@@ -21,6 +21,7 @@ describe("getNavigationLinks", () => {
 			"/library",
 			"/mcps",
 			"/accounts",
+			"/service-usage",
 		]);
 		expect(getNavigationLinks(false).map((l) => l.to)).toEqual([
 			"/",

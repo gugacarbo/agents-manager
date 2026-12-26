@@ -770,5 +770,25 @@
       "src/features/openrouter-accounts/use-openrouter-accounts.ts",
       "src/lib/ipc/openrouter-accounts-api.ts"
     ]
+  },
+  {
+    "id": "SPEC-0026",
+    "path": "docs/specs/0026-service-usage-page.md",
+    "layer": "specs",
+    "title": "Uso de serviços",
+    "status": "draft",
+    "builds-on": [],
+    "superseded-by": null,
+    "implemented-by": [
+      "src/features/service-usage/ServiceUsagePage.tsx",
+      "src/features/service-usage/QuotaCard.tsx",
+      "src/features/service-usage/use-usage-format.ts",
+      "src/features/service-usage/mock-data.ts",
+      "src/features/service-usage/index.ts",
+      "src/router.tsx",
+      "src/lib/utils/navigation.ts",
+      "src/locales/en/translation.json",
+      "src/locales/pt-BR/translation.json"
+    ]
   }
 ]

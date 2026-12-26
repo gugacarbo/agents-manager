@@ -367,6 +367,10 @@ const CodingPlansPage = lazyRouteComponent(
 	() => import("@/features/coding-plans"),
 	"CodingPlansPage",
 );
+const ServiceUsagePage = lazyRouteComponent(
+	() => import("@/features/service-usage"),
+	"ServiceUsagePage",
+);
 
 const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({
@@ -462,6 +466,12 @@ const systemMonitorRoute = createRoute({
 	beforeLoad: requireDesktop,
 	component: SystemMonitorPage,
 });
+const serviceUsageRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/service-usage",
+	beforeLoad: requireDesktop,
+	component: ServiceUsagePage,
+});
 const routeTree = rootRoute.addChildren([
 	accountsRoute,
 	claudeAccountsRoute,
@@ -472,6 +482,7 @@ const routeTree = rootRoute.addChildren([
 	demoRoute,
 	agentRoute,
 	aiModelsRoute,
+	serviceUsageRoute,
 	projectsRoute,
 	projectAgentRoute,
 	libraryRoute,
