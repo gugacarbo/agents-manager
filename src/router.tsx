@@ -410,11 +410,6 @@ const aiModelsRoute = createRoute({
 	path: "/ai-models",
 	component: AiModelsPage,
 });
-const serviceUsageRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/service-usage",
-	component: ServiceUsagePage,
-});
 const projectsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/projects",
@@ -470,6 +465,12 @@ const systemMonitorRoute = createRoute({
 	path: "/system-monitor",
 	beforeLoad: requireDesktop,
 	component: SystemMonitorPage,
+});
+const serviceUsageRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/service-usage",
+	beforeLoad: requireDesktop,
+	component: ServiceUsagePage,
 });
 const routeTree = rootRoute.addChildren([
 	accountsRoute,

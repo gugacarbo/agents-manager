@@ -29,4 +29,4 @@
 | [SPEC-0023](0023-gerenciar-mcps-globais-e-por-projeto.md) | Gerenciar MCPs globais e por projeto | draft |
 | [SPEC-0024](0024-catalogo-de-modelos-de-ia.md) | Catálogo de modelos de IA | draft |
 | [SPEC-0025](0025-contas-openrouter.md) | Contas OpenRouter | draft |
-| [SPEC-0026](0026-service-usage-page.md) | Uso de serviços | implemented |
+| [SPEC-0026](0026-service-usage-page.md) | Uso de serviços | draft |

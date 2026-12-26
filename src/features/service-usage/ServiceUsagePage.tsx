@@ -1,202 +1,223 @@
-import { useState, useEffect } from "react";
+import { Star } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/patterns/ConfirmDialog";
-import { EmptyState } from "@/components/patterns/EmptyState";
-import { PageShell } from "@/components/patterns/PageShell";
-import { SectionCard } from "@/components/patterns/SectionCard";
+import {
+	ActionToolbar,
+	ConfirmDialog,
+	EmptyState,
+	ListRow,
+	PageShell,
+	SectionCard,
+} from "@/components/patterns";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-	toggleFavoriteAccount,
-	useFavoriteAccounts,
-} from "@/lib/hooks/favorite-accounts";
+	type Connection,
+	isNearLimit,
+	MOCK_CONNECTIONS,
+	PROVIDER_NAMES,
+	SENGI_PANEL_URL,
+} from "./mock-data";
+import { QuotaCard } from "./QuotaCard";
+import { useUsageFormat } from "./use-usage-format";
 
-type Connection = {
-	id: string;
-	provider: string;
-	title: string;
-	status: string;
-	favorite: boolean;
-};
-
-type Filter = "all" | "favorites" | "runzivo" | "runners" | "sengi";
-
-// Mock data - este ciclo utiliza dados estáticos; integração real com APIs externas vem no próximo ciclo
-const MOCK_CONNECTIONS: Connection[] = [
-	{
-		id: "runzivo:acme",
-		provider: "runzivo",
-		title: "Acme Labs",
-		status: "Perto do limite",
-		favorite: true,
-	},
-	{
-		id: "runzivo:beta",
-		provider: "runzivo",
-		title: "Cliente Beta",
-		status: "Chave de API",
-		favorite: false,
-	},
-	{
-		id: "runners:pessoal",
-		provider: "runners",
-		title: "Pessoal",
-		status: "OAuth",
-		favorite: false,
-	},
-];
-
-const FILTERS: { value: Filter; labelKey: string }[] = [
-	{ value: "all", labelKey: "service-usage.toolbar.all" },
-	{ value: "favorites", labelKey: "service-usage.toolbar.favorites" },
-	{ value: "runzivo", labelKey: "service-usage.toolbar.runzivo" },
-	{ value: "runners", labelKey: "service-usage.toolbar.runners" },
-	{ value: "sengi", labelKey: "service-usage.toolbar.sengi" },
-];
+const FILTERS = ["all", "favorites", "runzivo", "runners", "sengi"] as const;
+type Filter = (typeof FILTERS)[number];
 
 export function ServiceUsagePage() {
 	const { t } = useTranslation();
-	const [connections, setConnections] = useState<Connection[]>(MOCK_CONNECTIONS);
-	const [filter, setFilter] = useState<Filter>("all");
-	const [removeTarget, setRemoveTarget] = useState<string | null>(null);
-	const favorites = useFavoriteAccounts();
-
-	const visible =
-		filter === "all"
-			? connections
-			: filter === "favorites"
-				? connections.filter((c) => favorites.includes(c.id))
-				: connections.filter((c) => c.provider === filter);
-
-	const nearLimitConnection = connections.find(
-		(c) => c.status === "Perto do limite",
+	const format = useUsageFormat();
+	const [connections, setConnections] = useState(MOCK_CONNECTIONS);
+	// Isolated on purpose: mock ids must never reach the shared favorites store,
+	// which drives the real tray.
+	const [favorites, setFavorites] = useState<ReadonlySet<string>>(
+		() => new Set(MOCK_CONNECTIONS.filter((c) => c.favorite).map((c) => c.id)),
 	);
+	const [filter, setFilter] = useState<Filter>("all");
+	const [removeTarget, setRemoveTarget] = useState<Connection | null>(null);
+	const [removeOpen, setRemoveOpen] = useState(false);
 
-	const handleRemove = (id: string) => {
-		setRemoveTarget(id);
+	const visible = connections.filter((c) => {
+		if (filter === "all") return true;
+		if (filter === "favorites") return favorites.has(c.id);
+		return c.provider === filter;
+	});
+	const nearLimit = visible.filter(isNearLimit);
+
+	const filterLabel = (value: Filter) => {
+		if (value === "all") return t("service-usage.toolbar.all");
+		if (value === "favorites") return t("service-usage.toolbar.favorites");
+		return PROVIDER_NAMES[value];
+	};
+
+	const toggleFavorite = (id: string) => {
+		setFavorites((previous) => {
+			const next = new Set(previous);
+			if (!next.delete(id)) next.add(id);
+			return next;
+		});
 	};
 
 	const confirmRemove = () => {
-		const index = connections.findIndex((c) => c.id === removeTarget);
-		if (index >= 0) {
-			setConnections((prev) => prev.filter((c) => c.id !== removeTarget));
-		}
-		setRemoveTarget(null);
-	};
-
-	const handleToggleFavorite = (id: string) => {
-		toggleFavoriteAccount(id);
+		if (!removeTarget) return;
+		setConnections((previous) =>
+			previous.filter((c) => c.id !== removeTarget.id),
+		);
+		toast.success(t("service-usage.removed", { name: removeTarget.name }));
 	};
 
 	return (
 		<PageShell
 			title={t("service-usage.title")}
 			description={t("service-usage.pageDescription")}
-			actions={
-				<Button size="sm" onClick={() => toast.info(t("service-usage.addConnection"))}>
-					{t("service-usage.addConnection")}
-				</Button>
-			}
-			className="space-y-4"
 			toolbar={
-				<div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
-					{FILTERS.map(({ value, labelKey }) => (
+				<ActionToolbar
+					ariaLabel={t("service-usage.toolbar.label")}
+					start={FILTERS.map((value) => (
 						<Button
 							key={value}
 							size="sm"
 							variant={filter === value ? "secondary" : "ghost"}
-							onClick={() => setFilter(value)}
 							aria-pressed={filter === value}
+							onClick={() => setFilter(value)}
 						>
-							{t(labelKey as never)}
+							{filterLabel(value)}
 						</Button>
 					))}
-					<Button size="sm" variant="outline" onClick={() => {}}>
-						{t("service-usage.toolbar.refresh")}
-					</Button>
-				</div>
+				/>
 			}
 		>
-			{nearLimitConnection && (
-				<div className="attention-strip p-3 border border-destructive/20 bg-destructive/5 rounded-lg">
-					<strong>{t("service-usage.nearLimit")}</strong>{" "}{t("service-usage.attention.strip")}
-				</div>
+			<Alert role="note">
+				<AlertTitle>{t("service-usage.demo.title")}</AlertTitle>
+				<AlertDescription>
+					{t("service-usage.demo.description")}
+				</AlertDescription>
+			</Alert>
+			{nearLimit.length > 0 && (
+				<Alert variant="destructive">
+					<AlertTitle>
+						{t("service-usage.attention.title", { count: nearLimit.length })}
+					</AlertTitle>
+					<AlertDescription>
+						{nearLimit.map((c) => (
+							<p key={c.id}>
+								{t("service-usage.attention.item", {
+									name: c.name,
+									provider: PROVIDER_NAMES[c.provider],
+									percent: format.remaining(c),
+									when: format.renewal(c),
+								})}
+							</p>
+						))}
+					</AlertDescription>
+				</Alert>
 			)}
-			<SectionCard title={t("service-usage.quotas")}>
-				<div className="space-y-2">
-					<div className="border border-border rounded-lg p-3 text-xs text-muted-foreground">
-						<div className="flex justify-between">
-							{nearLimitConnection?.title} (Runzivo)
-							{t("service-usage.refresh")}
-						</div>
-						<div className="font-semibold text-destructive">8%</div>
-						<div>{t("service-usage.quotasUsed", { used: "US$ 12,40", total: "US$ 150,00" })}</div>
-						<div>{t("service-usage.resetAt", { reset: "6 dias" })}</div>
-						<div className="text-xs">{t("service-usage.updatedAgo", { ago: "4 min" })}</div>
-					</div>
-					<div className="border border-border rounded-lg p-3 text-xs text-muted-foreground">
-						<div className="flex justify-between">
-							{t("service-usage.provider", { name: "Pessoal" })} (runners.io)
-							{t("service-usage.refresh")}
-						</div>
-						<div className="font-semibold text-primary">58%</div>
-						<div>{t("service-usage.quotasUsed", { used: "US$ 58,00", total: "US$ 100,00" })}</div>
-						<div>{t("service-usage.resetAt", { reset: "6 dias" })}</div>
-						<div className="text-xs">{t("service-usage.readAgo", { ago: "38 min" })}</div>
-					</div>
-				</div>
-			</SectionCard>
-			<SectionCard title={t("service-usage.connections")} flush>
-				{visible.length === 0 && (
-					<EmptyState
-						title={t("service-usage.empty.noData")}
-						description={t("service-usage.empty.noFavorites")}
-					/>
-				)}
-				{visible.map((c) => (
-					<div
-						key={c.id}
-						className="flex items-center gap-2 border-b border-border px-4 py-3 last:border-b-0"
-					>
-						<span>{c.title}</span>
-						<span className="text-xs text-muted-foreground">{c.status}</span>
-						<span className="flex-1" />
-						<Button size="sm" variant="outline" onClick={() => handleRemove(c.id)}>{t("service-usage.remove")}</Button>
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => handleToggleFavorite(c.id)}
-							aria-pressed={favorites.includes(c.id)}
-							aria-label={t("service-usage.addConnection")}
+			{visible.length > 0 && (
+				<SectionCard title={t("service-usage.quotas")}>
+					<ul aria-label={t("service-usage.quotas")} className="space-y-2">
+						{visible.map((c) => (
+							<QuotaCard key={c.id} connection={c} />
+						))}
+					</ul>
+				</SectionCard>
+			)}
+			{filter !== "sengi" && (
+				<SectionCard title={t("service-usage.connections")} flush>
+					{visible.length === 0 ? (
+						<EmptyState
+							className="mx-4 mb-4 border-dashed bg-background sm:mx-6 sm:mb-6"
+							title={
+								filter === "favorites"
+									? t("service-usage.empty.noFavorites")
+									: t("service-usage.empty.noConnections")
+							}
+						/>
+					) : (
+						<ul
+							aria-label={t("service-usage.connections")}
+							className="divide-y divide-border"
 						>
-							{favorites.includes(c.id) ? "★" : "☆"}
-						</Button>
-					</div>
-				))}
-				{filter === "sengi" && (
-					<SectionCard
-						title={t("service-usage.sengi.title")}
-						meta={t("service-usage.sengi.noOfficialApi")}
-					>
+							{visible.map((c) => {
+								const favorite = favorites.has(c.id);
+								return (
+									<li key={c.id}>
+										<ListRow
+											title={c.name}
+											description={PROVIDER_NAMES[c.provider]}
+											meta={
+												<span className="flex flex-wrap items-center gap-2">
+													{t(`service-usage.auth.${c.authKind}`)}
+													{isNearLimit(c) && (
+														<Badge variant="muted" className="text-destructive">
+															{t("service-usage.nearLimit")}
+														</Badge>
+													)}
+												</span>
+											}
+											actions={
+												<>
+													<Button
+														size="sm"
+														variant="outline"
+														aria-label={t("service-usage.removeLabel", {
+															name: c.name,
+														})}
+														onClick={() => {
+															setRemoveTarget(c);
+															setRemoveOpen(true);
+														}}
+													>
+														{t("service-usage.remove")}
+													</Button>
+													<Button
+														size="icon-sm"
+														variant="ghost"
+														aria-label={
+															favorite
+																? t("widgets.removefavoriteaccount", {
+																		name: c.name,
+																	})
+																: t("widgets.addfavoriteaccount", {
+																		name: c.name,
+																	})
+														}
+														aria-pressed={favorite}
+														onClick={() => toggleFavorite(c.id)}
+													>
+														<Star
+															aria-hidden="true"
+															className={favorite ? "fill-current" : undefined}
+														/>
+													</Button>
+												</>
+											}
+										/>
+									</li>
+								);
+							})}
+						</ul>
+					)}
+				</SectionCard>
+			)}
+			{(filter === "all" || filter === "sengi") && (
+				<SectionCard title={PROVIDER_NAMES.sengi}>
+					<div className="space-y-2 text-sm">
 						<p>{t("service-usage.sengi.noOfficialApi")}</p>
-						<a
-							href="https://app.sengi.run/"
-							target="_blank"
-							rel="noreferrer"
-							className="btn btn-sm btn-outline inline-block"
-						>
-							{t("service-usage.sengi.openPanel")}
-						</a>
-					</SectionCard>
-				)}
-			</SectionCard>
+						<p className="select-text wrap-anywhere">
+							{t("service-usage.sengi.panelAddress", { url: SENGI_PANEL_URL })}
+						</p>
+					</div>
+				</SectionCard>
+			)}
 			<ConfirmDialog
-				open={removeTarget !== null}
-				onOpenChange={(open) => {
-					if (!open) setRemoveTarget(null);
-				}}
-				title={t("service-usage.remove")}
-				description={t("service-usage.removeDescription")}
+				open={removeOpen}
+				onOpenChange={setRemoveOpen}
+				title={t("service-usage.removeTitle")}
+				description={t("service-usage.removeDescription", {
+					name: removeTarget?.name ?? "",
+				})}
 				confirmLabel={t("service-usage.remove")}
 				variant="destructive"
 				onConfirm={confirmRemove}

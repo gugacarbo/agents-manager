@@ -1205,7 +1205,8 @@
 		"codingplans": "Coding plans",
 		"diffdemo": "Diff demo",
 		"systemmonitor": "System monitor",
-		"aiModels": "AI Models"
+		"aiModels": "AI Models",
+		"serviceUsage": "Service usage"
 	},
 	"ipc": {
 		"invaliddata": "Invalid data received from the app backend.",
@@ -1436,42 +1437,46 @@
 	},
 	"service-usage": {
 		"title": "Service Usage",
-		"pageDescription": "How much runner usage remains, when it renews, and what is near the limit - read only from official APIs.",
+		"pageDescription": "Runner usage, renewal dates and connections near their limit.",
 		"toolbar": {
+			"label": "Filter connections",
 			"all": "All",
-			"favorites": "Favorites",
-			"runzivo": "Runzivo",
-			"runners": "runners.io",
-			"sengi": "Sengi",
-			"refresh": "Refresh services"
+			"favorites": "Favorites"
 		},
-		"addConnection": "Add connection",
-		"remove": "Remove",
-		"removeDescription": "Remove this connection removes only local access. Nothing changes on the provider.",
-		"nearLimit": "1 connection near the limit.",
-		"sengi": {
-			"noOfficialApi": "Sengi does not yet offer an official use API.",
-			"openPanel": "Open panel",
-			"title": "Sengi"
+		"demo": {
+			"title": "Sample data",
+			"description": "All connections and values are examples. No provider is connected yet."
 		},
 		"attention": {
-			"strip": "1 connection near the limit. Acme Labs (Runzivo) has 8% remaining and renews in 6 days."
+			"title_one": "{{count}} connection near the limit",
+			"title_other": "{{count}} connections near the limit",
+			"item": "{{name}} ({{provider}}) has {{percent}} remaining and renews {{when}}."
 		},
 		"quotas": "Quotas",
-		"connections": "Connections",
-		"refresh": "Update",
-		"error": {
-			"api": "Could not access the API. Check your credentials."
+		"quota": {
+			"remaining": "{{percent}} remaining",
+			"used": "{{used}} used of {{limit}}",
+			"renews": "Renews {{when}}",
+			"updated": "Updated {{when}}"
 		},
+		"connections": "Connections",
+		"auth": {
+			"apiKey": "API key",
+			"oauth": "OAuth"
+		},
+		"nearLimit": "Near limit",
+		"remove": "Remove",
+		"removeLabel": "Remove {{name}}",
+		"removeTitle": "Remove connection",
+		"removeDescription": "Removing {{name}} only removes local access. Nothing changes on the provider.",
+		"removed": "Connection {{name}} removed",
 		"empty": {
-			"noData": "No data available right now.",
+			"noConnections": "No connections to show.",
 			"noFavorites": "No favorites yet."
 		},
-		"quotasUsed": "{{used}} out of {{total}}",
-		"resetAt": "Renews in {{reset}}",
-		"updatedAgo": "Updated {{ago}} ago",
-		"readAgo": "Read {{ago}} ago",
-		"provider": "{{name}}",
-		"percent": "{{value}}%"
+		"sengi": {
+			"noOfficialApi": "Sengi does not yet offer an official usage API.",
+			"panelAddress": "Open the panel in your browser at {{url}}"
+		}
 	}
 }
