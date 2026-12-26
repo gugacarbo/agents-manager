@@ -232,7 +232,8 @@
 			"activeSuffix": "(Ativa)",
 			"refreshaccountfor": "Atualizar {{account}}",
 			"addAccount": "Adicionar conta",
-			"staleData": "A atualização falhou. Exibindo a última leitura."
+			"staleData": "A atualização falhou. Exibindo a última leitura.",
+			"dismiss": "Dispensar"
 		},
 		"status": {
 			"ready": "Pronta",
@@ -261,7 +262,15 @@
 				"monthly": "mensal"
 			},
 			"named": "Nomeados",
-			"auto": "Auto"
+			"auto": "Auto",
+			"fiveHourSession": "5h sessão",
+			"sevenDayWeek": "7d semana",
+			"displayLabel": "Cotas",
+			"windowUnavailable": "{{label}}: cota indisponível — atualize para tentar novamente",
+			"windowSummary": "{{label}}: {{percent}} {{meaning}}, próximo reset {{reset}}",
+			"windowSummaryNoReset": "{{label}}: {{percent}} {{meaning}}, horário de reset desconhecido",
+			"updatedAt": "Atualizado {{time}}",
+			"shownService": "Exibindo a cota padrão de cada provedor"
 		},
 		"claude": {
 			"title": "Claude",
@@ -312,23 +321,27 @@
 			},
 			"tray": {
 				"accountsLabel": "Contas do Claude",
-				"confirmPrompt": "Fechar o Claude Desktop e trocar para {{account}}?",
 				"loading": "Carregando contas...",
 				"noFavorites": "Nenhuma conta favorita ainda.",
 				"noFavoritesHint": "Use a estrela de uma conta para adicioná-la aos favoritos. Elas aparecem aqui e na bandeja.",
 				"confirmQuit": "Confirmar saída",
-				"quit": "Sair"
+				"quit": "Sair",
+				"quitConfirmBody": "Fecha o Agents Manager. O Claude Desktop e os agentes em execução continuam abertos.",
+				"openAppCta": "Escolher favoritas no Agents Manager"
 			},
 			"trayHeader": {
 				"openApp": "Abrir o Agents Manager",
-				"showExtraIcons": "Mostrar ícones extras da bandeja",
-				"hideExtraIcons": "Ocultar ícones extras da bandeja",
-				"showMonitorIcons": "Mostrar sensores ativados do monitor do sistema",
-				"hideMonitorIcons": "Ocultar sensores do monitor do sistema",
+				"showExtraIcons": "Extras: mostrar ícones extras da bandeja",
+				"hideExtraIcons": "Extras: ocultar ícones extras da bandeja",
+				"showMonitorIcons": "Monitor: mostrar sensores ativados do monitor do sistema",
+				"hideMonitorIcons": "Monitor: ocultar sensores ativados do monitor do sistema",
 				"monitorIcons": "Sensores ativados do monitor do sistema",
 				"noMonitorIcons": "Nenhum sensor do monitor do sistema está ativado",
 				"sensorReading": "{{sensor}}: {{value}}",
-				"refreshQuotas": "Atualizar cotas"
+				"refreshQuotas": "Atualizar cotas",
+				"monitorToggle": "Monitor",
+				"extrasToggle": "Extras",
+				"refresh": "Atualizar"
 			},
 			"errors": {
 				"add": "Não foi possível adicionar uma conta do Claude Desktop.",
@@ -669,12 +682,10 @@
 		"outofdate": "Desatualizado",
 		"attention": "Atenção",
 		"quotaunavailable": "Cota indisponível",
-		"quotabar": "Cota de {{label}}",
 		"activeaccount": "{{label}} (Ativo)",
-		"switchtoaccount": "Mudar para {{label}}",
-		"unpinfromtray": "Desfixar {{label}} do ícone da bandeja",
-		"shownintray": "{{label}} é exibido no ícone da bandeja (fixe para manter)",
-		"showintray": "Mostrar {{label}} no ícone da bandeja",
+		"unpinfromtray": "Fixada: desfixar {{label}} do ícone da bandeja",
+		"shownintray": "Na bandeja: {{label}} é exibido no ícone da bandeja",
+		"showintray": "Fixar {{label}} no ícone da bandeja",
 		"confirmswitchto": "Confirmar mudança para {{label}}",
 		"account": "Conta",
 		"planlabel": "Plano: {{label}}",
@@ -682,7 +693,12 @@
 		"planlabelactive": "Plano: {{label}}, Ativo",
 		"accountneedsattention": "A conta precisa de atenção",
 		"removefavoriteaccount": "Remover {{name}} dos favoritos",
-		"addfavoriteaccount": "Adicionar {{name}} aos favoritos"
+		"addfavoriteaccount": "Adicionar {{name}} aos favoritos",
+		"activeTag": "Ativa",
+		"pinStatePin": "Fixar",
+		"pinStateInTray": "Na bandeja",
+		"pinStatePinned": "Fixada",
+		"quotaUnavailableHint": "Cota indisponível — atualize para tentar novamente"
 	},
 	"agents": {
 		"filteragents": "Filtrar agentes",
@@ -1339,6 +1355,15 @@
 			"clearConfirm": "Limpar histórico",
 			"clearSuccess": "Histórico de telemetria limpo.",
 			"retentionUpdated": "Retenção do histórico atualizada."
+		},
+		"metricAbbreviations": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWP",
+			"gpu": "GPU",
+			"network": "RED",
+			"storage": "DIS",
+			"power": "PWR"
 		}
 	},
 	"aiModels": {

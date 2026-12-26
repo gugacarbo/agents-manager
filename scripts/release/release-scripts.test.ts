@@ -2,18 +2,25 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SCRIPTS = path.resolve("scripts/release");
 
 let dir: string;
 let repo: string;
 
+/** Git hooks export GIT_DIR and similar, which would point these commands at the real repository. */
+function withoutGitEnv(): NodeJS.ProcessEnv {
+	return Object.fromEntries(
+		Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+	);
+}
+
 function git(...args: string[]): string {
 	return execFileSync(
 		"git",
 		["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
-		{ cwd: repo, encoding: "utf8" },
+		{ cwd: repo, encoding: "utf8", env: withoutGitEnv() },
 	).trim();
 }
 
@@ -72,7 +79,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.unstubAllEnvs();
 	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("test repository", () => {
+	it("ignores the git directory a hook exports", () => {
+		const outer = path.join(dir, "outer.git");
+		vi.stubEnv("GIT_DIR", outer);
+		git("init", "-q");
+		const sha = commit("feat: a");
+		expect(fs.existsSync(outer)).toBe(false);
+		expect(resolve(sha, "v0.2.0").mode).toBe("new");
+	});
 });
 
 describe("resolve-release.sh", () => {
@@ -148,6 +167,7 @@ describe("newest-release-tag.sh", () => {
 		spawnSync("bash", [path.join(SCRIPTS, "newest-release-tag.sh")], {
 			input: tags,
 			encoding: "utf8",
+			env: withoutGitEnv(),
 		});
 
 	it("compares versions numerically and ignores other tags", () => {

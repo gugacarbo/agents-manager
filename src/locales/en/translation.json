@@ -232,7 +232,8 @@
 			"activeSuffix": "(Active)",
 			"refreshaccountfor": "Refresh {{account}}",
 			"addAccount": "Add account",
-			"staleData": "Refresh failed. Showing the last reading."
+			"staleData": "Refresh failed. Showing the last reading.",
+			"dismiss": "Dismiss"
 		},
 		"status": {
 			"ready": "Ready",
@@ -261,7 +262,15 @@
 				"monthly": "monthly"
 			},
 			"named": "Named",
-			"auto": "Auto"
+			"auto": "Auto",
+			"fiveHourSession": "5h session",
+			"sevenDayWeek": "7d week",
+			"displayLabel": "Quotas",
+			"windowUnavailable": "{{label}}: quota unavailable — refresh to try again",
+			"windowSummary": "{{label}}: {{percent}} {{meaning}}, resets {{reset}}",
+			"windowSummaryNoReset": "{{label}}: {{percent}} {{meaning}}, reset time unknown",
+			"updatedAt": "Updated {{time}}",
+			"shownService": "Showing each provider's default quota"
 		},
 		"claude": {
 			"title": "Claude",
@@ -312,23 +321,27 @@
 			},
 			"tray": {
 				"accountsLabel": "Claude accounts",
-				"confirmPrompt": "Close Claude Desktop and switch to {{account}}?",
 				"loading": "Loading accounts...",
 				"noFavorites": "No favorite accounts yet.",
 				"noFavoritesHint": "Use the star on an account to add it to favorites. They appear here and in the tray.",
 				"confirmQuit": "Confirm quit",
-				"quit": "Quit"
+				"quit": "Quit",
+				"quitConfirmBody": "Closes Agents Manager. Claude Desktop and running agents stay open.",
+				"openAppCta": "Pick favorites in Agents Manager"
 			},
 			"trayHeader": {
 				"openApp": "Open Agents Manager",
-				"showExtraIcons": "Show extra tray icons",
-				"hideExtraIcons": "Hide extra tray icons",
-				"showMonitorIcons": "Show enabled system monitor sensors",
-				"hideMonitorIcons": "Hide system monitor sensors",
+				"showExtraIcons": "Extras: show extra tray icons",
+				"hideExtraIcons": "Extras: hide extra tray icons",
+				"showMonitorIcons": "Monitor: show enabled system monitor sensors",
+				"hideMonitorIcons": "Monitor: hide enabled system monitor sensors",
 				"monitorIcons": "Enabled system monitor sensors",
 				"noMonitorIcons": "No system monitor sensors are enabled",
 				"sensorReading": "{{sensor}}: {{value}}",
-				"refreshQuotas": "Refresh quotas"
+				"refreshQuotas": "Refresh quotas",
+				"monitorToggle": "Monitor",
+				"extrasToggle": "Extras",
+				"refresh": "Refresh"
 			},
 			"errors": {
 				"add": "Could not add a Claude Desktop account.",
@@ -669,12 +682,10 @@
 		"outofdate": "Out of date",
 		"attention": "Attention",
 		"quotaunavailable": "Quota unavailable",
-		"quotabar": "{{label}} quota",
 		"activeaccount": "{{label}} (Active)",
-		"switchtoaccount": "Switch to {{label}}",
-		"unpinfromtray": "Unpin {{label}} from tray icon",
-		"shownintray": "{{label}} is shown in tray icon (pin to keep)",
-		"showintray": "Show {{label}} in tray icon",
+		"unpinfromtray": "Pinned: unpin {{label}} from tray icon",
+		"shownintray": "In tray: {{label}} is shown in the tray icon",
+		"showintray": "Pin {{label}} in tray icon",
 		"confirmswitchto": "Confirm switch to {{label}}",
 		"account": "Account",
 		"planlabel": "Plan: {{label}}",
@@ -682,7 +693,12 @@
 		"planlabelactive": "Plan: {{label}}, Active",
 		"accountneedsattention": "Account needs attention",
 		"removefavoriteaccount": "Remove {{name}} from favorites",
-		"addfavoriteaccount": "Add {{name}} to favorites"
+		"addfavoriteaccount": "Add {{name}} to favorites",
+		"activeTag": "Active",
+		"pinStatePin": "Pin",
+		"pinStateInTray": "In tray",
+		"pinStatePinned": "Pinned",
+		"quotaUnavailableHint": "Quota unavailable — refresh to try again"
 	},
 	"agents": {
 		"filteragents": "Filter agents",
@@ -1339,6 +1355,15 @@
 			"clearConfirm": "Clear history",
 			"clearSuccess": "Telemetry history cleared.",
 			"retentionUpdated": "History retention updated."
+		},
+		"metricAbbreviations": {
+			"cpu": "CPU",
+			"ram": "RAM",
+			"swap": "SWP",
+			"gpu": "GPU",
+			"network": "NET",
+			"storage": "DSK",
+			"power": "PWR"
 		}
 	},
 	"aiModels": {

@@ -1,16 +1,20 @@
 import { type CustomHotkeys, HotkeysProvider } from "@tanstack/react-hotkeys";
 import { RouterProvider } from "@tanstack/react-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { ErrorBoundary } from "@/components/shell/ErrorBoundary";
 import { TrayFallback } from "@/components/shell/TrayFallback";
-import {
-	TrayMenuView,
-	useClaudeSwitcherSync,
-} from "@/features/claude-accounts";
+import { useClaudeSwitcherSync } from "@/features/claude-accounts";
 import { isTauriRuntime } from "@/lib/ipc/agents";
 import { appHotkeys } from "@/lib/utils/app-hotkeys";
 import { createAppRouter } from "./router";
+
+// The tray popover is a separate window; keep its code out of the main bundle.
+const TrayMenuView = lazy(() =>
+	import("@/features/claude-accounts/TrayMenuView").then((module) => ({
+		default: module.TrayMenuView,
+	})),
+);
 
 function useDesktopWindowCorners() {
 	useEffect(() => {
@@ -68,7 +72,9 @@ function AppContent() {
 	if (isTrayMenu) {
 		return (
 			<ErrorBoundary fallback={(reset) => <TrayFallback onRetry={reset} />}>
-				<TrayMenuView />
+				<Suspense fallback={null}>
+					<TrayMenuView />
+				</Suspense>
 			</ErrorBoundary>
 		);
 	}

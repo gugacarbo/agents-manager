@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { Progress } from "@/components/ui/progress";
 import {
-	displayQuota,
-	type QuotaDisplay,
-	useQuotaDisplay,
-} from "@/lib/hooks/quota-display";
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { displayQuota, type QuotaDisplay } from "@/lib/hooks/quota-display";
 import { useQuotaGaugeThresholds } from "@/lib/hooks/quota-gauge-thresholds";
 import {
 	formatHoverQuotaSegment,
@@ -17,119 +18,83 @@ import {
 	type UsageTone,
 } from "@/lib/utils/usage-tone";
 import { cn } from "@/lib/utils/utils";
-import type { TrayQuotaWindow } from "./TrayAccountItem";
+import type { TrayQuotaWindow } from "./tray-account-types";
 
 type TrayService = "claude" | "codex" | "platon" | "meta" | "openrouter";
 
 const TONE_TEXT_CLASS: Record<UsageTone, string> = {
-	normal: "",
-	warning: "font-semibold text-primary",
-	critical: "font-semibold text-destructive",
+	normal: "text-foreground",
+	warning: "text-primary",
+	critical: "text-destructive",
 };
 
-function QuotaProgressBar({
-	used,
-	name,
-	tone,
-	hasProblem,
-	service,
-}: {
-	used: number | null;
-	name: string;
+// Normal stays neutral so amber only appears once a window nears its limit.
+const TONE_BAR_CLASS: Record<UsageTone, string> = {
+	normal: "*:data-[slot=progress-indicator]:bg-muted-foreground",
+	warning: "*:data-[slot=progress-indicator]:bg-primary",
+	critical: "*:data-[slot=progress-indicator]:bg-destructive",
+};
+
+// Enlarged text leaves no room for one line: the label and bar take their own.
+const ROW_CLASS =
+	"flex min-h-5 w-full flex-wrap items-center gap-x-2 gap-y-1 text-left text-xs text-muted-foreground @3xs:flex-nowrap";
+const NAME_COLUMN_CLASS =
+	"w-full shrink-0 leading-4 font-medium wrap-anywhere text-foreground @3xs:w-24";
+
+interface QuotaRow {
+	window: TrayQuotaWindow;
+	/** Displayed percentage (used or remaining), or null when unavailable. */
+	value: number | null;
+	reset: string | null;
 	tone: UsageTone;
-	hasProblem: boolean;
-	service: TrayService;
-}) {
-	const preference = useQuotaDisplay();
-	// Unavailable quota (null) is not 0%: render no progressbar at all so
-	// assistive tech never hears "0%" for a value that is unknown.
-	if (used === null) {
-		return <span aria-hidden="true" className="h-1.5 flex-1" />;
-	}
-	const pct = Math.max(
-		0,
-		Math.min(100, displayQuota(used, preference, service).value ?? 0),
-	);
-	return (
-		<Progress
-			role="progressbar"
-			aria-label={name}
-			value={pct}
-			className={cn(
-				"h-1.5 flex-1 bg-foreground/15",
-				(hasProblem || tone === "critical") &&
-					"*:data-[slot=progress-indicator]:bg-destructive",
-			)}
-		/>
-	);
+	/** Full sentence for assistive tech. */
+	summary: string;
+	/** Tooltip line with the exact reset time. */
+	detail: string;
 }
 
-function QuotaWindowRow({
-	window,
-	nowMs,
-	preference,
-	service,
-	hasProblem,
-}: {
-	window: TrayQuotaWindow;
-	nowMs: number;
-	preference: QuotaDisplay;
-	service: TrayService;
-	hasProblem: boolean;
-}) {
+function QuotaWindowRow({ row }: { row: QuotaRow }) {
 	const { t } = useTranslation();
-	const thresholds = useQuotaGaugeThresholds();
-	const tone = quotaWindowTone(
-		shortWindowLabel(window.label),
-		window.used,
-		thresholds,
-	);
-	const quota = displayQuota(window.used, preference, service);
-	const shown = {
-		...quota,
-		value: quota.value === null ? null : Math.round(quota.value),
-	};
-	const reset = formatTrayReset(window.resetAt, nowMs);
-	const hover = formatHoverQuotaSegment(
-		window.hoverLabel ?? window.label,
-		shown.value,
-		window.resetAt,
-		window.includeDateInHover ?? false,
-	);
-	return (
-		<div className="col-span-4 grid">
-			<div className="text-2xs col-start-1 row-start-1 flex h-4 items-center gap-1.5 text-muted-foreground transition-opacity group-data-[hovered=true]:invisible group-data-[hovered=true]:opacity-0 group-has-[:focus-visible]:invisible group-has-[:focus-visible]:opacity-0">
-				<span className="w-16 shrink-0 truncate font-medium">
-					{window.label}
-				</span>
-				<QuotaProgressBar
-					used={window.used}
-					name={t("widgets.quotabar", { label: window.label })}
-					tone={tone}
-					hasProblem={hasProblem}
-					service={service}
-				/>
-				<span
-					className={cn(
-						"w-9 shrink-0 text-right tabular-nums",
-						TONE_TEXT_CLASS[tone],
-					)}
-					title={shown.label}
-				>
-					{formatPercentText(shown.value)}
-				</span>
-				<span className="w-16 shrink-0 text-right tabular-nums">
-					{reset ?? "—"}
+	const { window, value, reset, tone } = row;
+	// Unavailable quota is not 0%: show no bar for a value that is unknown.
+	if (value === null) {
+		return (
+			<div className={ROW_CLASS}>
+				<span className={NAME_COLUMN_CLASS}>{window.label}</span>
+				<span className="min-w-0 flex-1 wrap-anywhere">
+					{t("widgets.quotaUnavailableHint")}
 				</span>
 			</div>
-			<span className="text-2xs invisible col-start-1 row-start-1 flex h-4 items-center truncate text-muted-foreground tabular-nums opacity-0 transition-opacity group-data-[hovered=true]:visible group-data-[hovered=true]:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100">
-				{hover}
+		);
+	}
+	return (
+		<div className={ROW_CLASS}>
+			<span className={NAME_COLUMN_CLASS}>{window.label}</span>
+			<Progress
+				aria-hidden="true"
+				data-tone={tone}
+				value={value}
+				className={cn(
+					"h-1.5 w-full bg-foreground/15 @3xs:w-auto @3xs:flex-1",
+					TONE_BAR_CLASS[tone],
+				)}
+			/>
+			<span
+				className={cn(
+					"min-w-11 shrink-0 text-sm font-semibold tabular-nums @3xs:text-right",
+					TONE_TEXT_CLASS[tone],
+				)}
+			>
+				{formatPercentText(value)}
+			</span>
+			<span className="ml-auto min-w-16 shrink-0 text-right tabular-nums">
+				{reset ?? t("accounts.quota.notAvailable")}
 			</span>
 		</div>
 	);
 }
 
-/** Quota rows of the tray card: compact bars by default, detailed reset clocks on hover. */
+/** Quota rows of the tray card: compact bars with exact reset times on hover/focus. */
 export function TrayQuotaWindows({
 	windows,
 	nowMs,
@@ -143,18 +108,79 @@ export function TrayQuotaWindows({
 	service: TrayService;
 	hasProblem: boolean;
 }) {
+	const { t } = useTranslation();
+	const thresholds = useQuotaGaugeThresholds();
+	const rows = windows.map((window): QuotaRow => {
+		const quota = displayQuota(window.used, preference, service);
+		if (quota.value === null) {
+			const unavailable = t("accounts.quota.windowUnavailable", {
+				label: window.label,
+			});
+			return {
+				window,
+				value: null,
+				reset: null,
+				tone: "normal",
+				summary: unavailable,
+				detail: unavailable,
+			};
+		}
+		const value = Math.round(quota.value);
+		const reset = formatTrayReset(window.resetAt, nowMs);
+		const reading = {
+			label: window.label,
+			percent: formatPercentText(value),
+			meaning: quota.label,
+		};
+		return {
+			window,
+			value,
+			reset,
+			tone: hasProblem
+				? "critical"
+				: quotaWindowTone(
+						shortWindowLabel(window.label),
+						window.used,
+						thresholds,
+					),
+			summary: reset
+				? t("accounts.quota.windowSummary", { ...reading, reset })
+				: t("accounts.quota.windowSummaryNoReset", reading),
+			detail: formatHoverQuotaSegment(
+				window.hoverLabel ?? window.label,
+				value,
+				window.resetAt,
+				window.includeDateInHover ?? false,
+			),
+		};
+	});
+
 	return (
-		<div className="grid w-full gap-y-0.5">
-			{windows.map((window) => (
-				<QuotaWindowRow
-					key={`${window.label}-${window.used ?? "n/a"}`}
-					window={window}
-					nowMs={nowMs}
-					preference={preference}
-					service={service}
-					hasProblem={hasProblem}
-				/>
-			))}
-		</div>
+		<Tooltip>
+			<TooltipTrigger asChild>
+				{/* biome-ignore lint/a11y/useSemanticElements: A fieldset is for form controls; these are readings. */}
+				<div
+					role="group"
+					// biome-ignore lint/a11y/noNoninteractiveTabindex: One tab stop per account lets keyboard users reach the exact reset times.
+					tabIndex={0}
+					aria-label={rows.map((row) => row.summary).join("; ")}
+					className="@container grid w-full gap-y-0.5 rounded-sm"
+				>
+					{rows.map((row) => (
+						<QuotaWindowRow
+							key={`${row.window.label}-${row.window.used ?? "n/a"}`}
+							row={row}
+						/>
+					))}
+				</div>
+			</TooltipTrigger>
+			<TooltipContent side="top" className="text-xs">
+				{rows.map((row) => (
+					<p key={`${row.window.label}-${row.window.used ?? "n/a"}`}>
+						{row.detail}
+					</p>
+				))}
+			</TooltipContent>
+		</Tooltip>
 	);
 }

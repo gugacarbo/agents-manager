@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { TrayQuotaWindows } from "./TrayQuotaWindows";
 
 const meta: Meta<typeof TrayQuotaWindows> = {
@@ -6,10 +7,9 @@ const meta: Meta<typeof TrayQuotaWindows> = {
 	component: TrayQuotaWindows,
 	args: {
 		windows: [
-			{ label: "5h", used: 0, resetAt: null },
+			{ label: "5h session", used: 0, resetAt: null },
 			{
-				label: "7d",
-				hoverLabel: "week",
+				label: "7d week",
 				used: 95,
 				resetAt: "2026-12-02T16:04:00Z",
 				includeDateInHover: true,
@@ -22,9 +22,11 @@ const meta: Meta<typeof TrayQuotaWindows> = {
 	},
 	decorators: [
 		(Story) => (
-			<div className="group w-72 bg-popover p-2" data-hovered="true">
-				<Story />
-			</div>
+			<TooltipProvider>
+				<div className="w-72 bg-popover p-2">
+					<Story />
+				</div>
+			</TooltipProvider>
 		),
 	],
 };
@@ -34,6 +36,6 @@ export const Default: StoryObj<typeof TrayQuotaWindows> = {};
 
 export const Unavailable: StoryObj<typeof TrayQuotaWindows> = {
 	args: {
-		windows: [{ label: "7d", used: null, resetAt: null }],
+		windows: [{ label: "7d week", used: null, resetAt: null }],
 	},
 };

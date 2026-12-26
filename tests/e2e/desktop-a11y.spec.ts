@@ -93,7 +93,9 @@ test("tray menu with system monitor sensors passes wcag2a/wcag2aa checks", async
 	await installTauriStub(page, true);
 	await page.goto("/#/tray-menu");
 	await expect(
-		page.getByRole("button", { name: "Hide system monitor sensors" }),
+		page.getByRole("button", {
+			name: "Monitor: hide enabled system monitor sensors",
+		}),
 	).toBeVisible();
 	await expect(page.getByRole("button", { name: "Quit" })).toBeVisible();
 	await expectNoBlockingA11yViolations(page, "tray menu with monitor on");

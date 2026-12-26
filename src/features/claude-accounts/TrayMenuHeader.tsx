@@ -1,4 +1,4 @@
-import { Activity, ExternalLink, Layers, RefreshCw } from "lucide-react";
+import { Activity, Layers, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ interface TrayMenuHeaderProps {
 	onRefresh: () => void;
 }
 
-/** Header bar of the system tray popover with app link, extra-icons toggle, and refresh action. */
+/** Header bar of the system tray popover with app link, labeled toggles, and refresh action. */
 export function TrayMenuHeader({
 	isBusy,
 	isRefreshing,
@@ -37,7 +37,7 @@ export function TrayMenuHeader({
 	// draggable main window, and granting allow-start-dragging to tray-menu
 	// would widen its capability for no user-facing gain.
 	return (
-		<header className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-1.25">
+		<header className="@container flex items-center justify-between gap-1 border-b border-border px-2 py-1.5">
 			<Button
 				type="button"
 				variant="ghost"
@@ -45,16 +45,12 @@ export function TrayMenuHeader({
 				aria-label={t("accounts.claude.trayHeader.openApp")}
 				title={t("accounts.claude.trayHeader.openApp")}
 				onClick={onOpenMainWindow}
-				className="h-7 min-w-0 gap-2 px-1.5 py-1 font-semibold tracking-tight hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
+				className="min-w-0 shrink gap-1.5 px-1 font-semibold tracking-tight"
 			>
 				<BrandMark className="size-5 shrink-0" />
 				<span className="truncate text-xs">{t("app.name")}</span>
-				<ExternalLink
-					className="size-3 shrink-0 text-muted-foreground"
-					aria-hidden="true"
-				/>
 			</Button>
-			<div className="flex shrink-0 items-center gap-0.5">
+			<div className="flex shrink-0 items-center gap-1">
 				<Button
 					type="button"
 					variant="ghost"
@@ -64,12 +60,16 @@ export function TrayMenuHeader({
 					title={monitorLabel}
 					onClick={onToggleMonitorIcons}
 					className={cn(
-						"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
-						monitorIconsExpanded &&
-							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+						"gap-1 px-1.5 font-medium",
+						monitorIconsExpanded
+							? "bg-accent text-foreground"
+							: "text-muted-foreground",
 					)}
 				>
 					<Activity className="size-3.5" aria-hidden="true" />
+					<span className="hidden text-xs @3xs:inline">
+						{t("accounts.claude.trayHeader.monitorToggle")}
+					</span>
 				</Button>
 				<Button
 					type="button"
@@ -80,22 +80,26 @@ export function TrayMenuHeader({
 					title={extrasLabel}
 					onClick={onToggleExtras}
 					className={cn(
-						"size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground",
-						extrasExpanded &&
-							"bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+						"gap-1 px-1.5 font-medium",
+						extrasExpanded
+							? "bg-accent text-foreground"
+							: "text-muted-foreground",
 					)}
 				>
 					<Layers className="size-3.5" aria-hidden="true" />
+					<span className="hidden text-xs @3xs:inline">
+						{t("accounts.claude.trayHeader.extrasToggle")}
+					</span>
 				</Button>
 				<Button
 					type="button"
 					variant="ghost"
-					size="sm"
+					size="icon-sm"
 					disabled={isBusy}
 					aria-label={t("accounts.claude.trayHeader.refreshQuotas")}
 					title={t("accounts.claude.trayHeader.refreshQuotas")}
+					aria-busy={isRefreshing}
 					onClick={onRefresh}
-					className="size-7 shrink-0 p-0 hover:bg-transparent hover:text-inherit group-data-[pointer-inside=true]/tray:hover:bg-accent group-data-[pointer-inside=true]/tray:hover:text-accent-foreground"
 				>
 					<RefreshCw
 						className={cn("size-3.5", isRefreshing && "animate-spin")}

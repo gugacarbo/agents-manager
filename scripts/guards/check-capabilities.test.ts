@@ -5,7 +5,7 @@ import {
 	checkCapabilityWindowSplit,
 	checkCommandPermissions,
 } from "./check-capabilities";
-import { parseRegisteredCommands } from "./tray-commands";
+import { parseRegisteredCommands, TRAY_UNREACHABLE } from "./tray-commands";
 
 describe("checkCapabilityPermissions", () => {
 	it("accepts the granular allowlisted permissions", () => {
@@ -190,5 +190,15 @@ describe("checkCommandPermissions", () => {
 			["listAgents", "list_agents"],
 			["quitApp", "quit_app"],
 		]);
+	});
+});
+
+describe("tray unreachable commands", () => {
+	it("excludes set_app_preferences, whose writers only run in main-window settings", () => {
+		// The tray bundle references the binding through the shared preferences
+		// module, but no popover code path invokes it -- only reads preferences.
+		// Declaring it unreachable keeps the guard stable across Bun versions,
+		// whose tree-shaking differs on dead references.
+		expect(TRAY_UNREACHABLE.has("set_app_preferences")).toBe(true);
 	});
 });

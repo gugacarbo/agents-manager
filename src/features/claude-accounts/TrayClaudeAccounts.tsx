@@ -1,34 +1,35 @@
+import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type TrayAccountData,
 	TrayAccountItem,
 } from "@/components/widgets/TrayAccountItem";
-import {
-	quotaMeaning,
-	quotaMeaningLabel,
-	useQuotaDisplay,
-} from "@/lib/hooks/quota-display";
+import { useQuotaRefreshInterval } from "@/lib/hooks/quota-refresh";
 import type { SwitcherAccount_Serialize } from "@/lib/ipc/claude-accounts";
+import { formatResetClock } from "@/lib/utils/quota-reset";
+import { claudeAccountLabel } from "./claude-format";
 import { toUsedPercent } from "./quota-usage";
 
-function accountLabel(account: SwitcherAccount_Serialize): string {
-	return account.displayName.trim() || account.email.trim() || account.uuid;
+function isUsageStale(
+	checkedAt: string | null | undefined,
+	nowMs: number,
+	refreshMinutes: number | null,
+): boolean {
+	if (!checkedAt) return false;
+	const checkedMs = Date.parse(checkedAt);
+	if (Number.isNaN(checkedMs)) return false;
+	const staleAfterMins =
+		(refreshMinutes === null ? 10 : Math.max(refreshMinutes, 1)) * 2;
+	return nowMs - checkedMs > staleAfterMins * 60_000;
 }
 
 interface TrayClaudeAccountsProps {
 	accounts: SwitcherAccount_Serialize[];
 	nowMs: number;
 	isBusy: boolean;
-	isPointerInside: boolean;
-	hoveredAccountId: string | null;
-	confirmingSwitchId: string | null;
 	primaryAccountKey?: string | null;
 	effectivePrimaryAccountKey?: string | null;
 	onSelectPrimaryAccount?: (accountKey: string) => void;
-	isSwitchingAccount: (accountId: string) => boolean;
-	onSwitch: (accountId: string) => void;
-	onConfirmSwitch: (accountId: string) => void;
-	onCancelSwitch: () => void;
 }
 
 /** Favorite Claude accounts rendered with the shared tray account card. */
@@ -36,103 +37,125 @@ export function TrayClaudeAccounts({
 	accounts,
 	nowMs,
 	isBusy,
-	isPointerInside,
-	hoveredAccountId,
-	confirmingSwitchId,
 	primaryAccountKey,
 	effectivePrimaryAccountKey,
 	onSelectPrimaryAccount,
-	isSwitchingAccount,
-	onSwitch,
-	onConfirmSwitch,
-	onCancelSwitch,
 }: TrayClaudeAccountsProps) {
 	const { t } = useTranslation();
-	const preference = useQuotaDisplay();
+	const refreshMinutes = useQuotaRefreshInterval();
+	const latestCheckedAt = useMemo(
+		() =>
+			accounts.reduce<string | null>((latest, account) => {
+				const checkedAt = account.usage?.checkedAt;
+				if (!checkedAt) return latest;
+				if (!latest || Date.parse(checkedAt) > Date.parse(latest))
+					return checkedAt;
+				return latest;
+			}, null),
+		[accounts],
+	);
+	const updatedClock = formatResetClock(latestCheckedAt, false);
 
-	/** Maps a Claude switcher account onto the shared tray card model. */
-	const toClaudeTrayAccountData = (
-		account: SwitcherAccount_Serialize,
-	): TrayAccountData => {
-		return {
-			id: account.uuid,
-			label: accountLabel(account),
-			email: account.email,
-			plan: account.plan,
-			active: account.active,
-			hasProblem: Boolean(account.problem),
-			windows: [
-				{
-					label: t("accounts.quota.shortFiveHour"),
-					used: toUsedPercent(account.usage?.session),
-					resetAt: account.usage?.sessionReset ?? null,
-				},
-				{
-					label: t("accounts.quota.shortSevenDay"),
-					hoverLabel: t("accounts.quota.week"),
-					used: toUsedPercent(account.usage?.weekly),
-					resetAt: account.usage?.weeklyReset ?? null,
-					includeDateInHover: true,
-				},
-			],
-		};
-	};
+	const trayAccounts = useMemo<TrayAccountData[]>(
+		() =>
+			accounts.map((account) => ({
+				id: account.uuid,
+				label: claudeAccountLabel(account),
+				email: account.email,
+				plan: account.plan,
+				active: account.active,
+				hasProblem: Boolean(account.problem),
+				problemLabel: account.problem
+					? t(`accounts.claude.problems.${account.problem}`)
+					: null,
+				stale: isUsageStale(account.usage?.checkedAt, nowMs, refreshMinutes),
+				windows: [
+					{
+						label: t("accounts.quota.fiveHourSession"),
+						used: toUsedPercent(account.usage?.session),
+						resetAt: account.usage?.sessionReset ?? null,
+					},
+					{
+						label: t("accounts.quota.sevenDayWeek"),
+						used: toUsedPercent(account.usage?.weekly),
+						resetAt: account.usage?.weeklyReset ?? null,
+						includeDateInHover: true,
+					},
+				],
+			})),
+		[accounts, nowMs, refreshMinutes, t],
+	);
 
 	return (
-		<div className="grid gap-1.5">
-			{accounts.length > 0 && (
-				<p className="text-2xs text-muted-foreground">
-					{t("accounts.quota.shown", {
-						meaning: quotaMeaningLabel(quotaMeaning(preference, "claude")),
-					})}
-				</p>
-			)}
+		<section aria-busy={isBusy} className="grid gap-1.5">
+			<div className="flex items-baseline justify-between gap-2 px-2.5">
+				<h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+					{t("accounts.claude.title")}
+				</h2>
+				{updatedClock && (
+					<span className="text-xs text-muted-foreground">
+						{t("accounts.quota.updatedAt", { time: updatedClock })}
+					</span>
+				)}
+			</div>
 			<ul
 				aria-label={t("accounts.claude.tray.accountsLabel")}
 				className="space-y-1.5"
 			>
-				{accounts.map((account) => {
-					const data = toClaudeTrayAccountData(account);
-					const accountKey = `claude:${account.uuid}`;
-					const isPinnedPrimary = primaryAccountKey === accountKey;
-					const isPrimaryTray =
-						effectivePrimaryAccountKey === accountKey ||
-						isPinnedPrimary ||
-						(!effectivePrimaryAccountKey &&
-							!primaryAccountKey &&
-							account.active);
-					return (
-						<li key={account.uuid}>
-							<TrayAccountItem
-								data={data}
-								service="claude"
-								nowMs={nowMs}
-								isBusy={isBusy}
-								isHovered={isPointerInside && hoveredAccountId === account.uuid}
-								isPrimaryTray={isPrimaryTray}
-								isPinnedPrimary={isPinnedPrimary}
-								onSelectPrimaryTray={
-									onSelectPrimaryAccount
-										? () => onSelectPrimaryAccount(accountKey)
-										: undefined
-								}
-								showSwitchAction
-								switchProps={{
-									isSwitching: isSwitchingAccount(account.uuid),
-									isConfirmingSwitch: confirmingSwitchId === account.uuid,
-									confirmPrompt: t("accounts.claude.tray.confirmPrompt", {
-										account: data.label,
-									}),
-									confirmActionLabel: t("accounts.claude.switch.confirm"),
-									onSwitch,
-									onConfirmSwitch,
-									onCancelSwitch,
-								}}
-							/>
-						</li>
-					);
-				})}
+				{trayAccounts.map((data) => (
+					<ClaudeTrayAccountRow
+						key={data.id}
+						data={data}
+						nowMs={nowMs}
+						primaryAccountKey={primaryAccountKey}
+						effectivePrimaryAccountKey={effectivePrimaryAccountKey}
+						onSelectPrimaryAccount={onSelectPrimaryAccount}
+					/>
+				))}
 			</ul>
-		</div>
+		</section>
+	);
+}
+
+const MemoTrayAccountItem = memo(TrayAccountItem);
+
+interface ClaudeTrayAccountRowProps {
+	data: TrayAccountData;
+	nowMs: number;
+	primaryAccountKey?: string | null;
+	effectivePrimaryAccountKey?: string | null;
+	onSelectPrimaryAccount?: (accountKey: string) => void;
+}
+
+/** One Claude favorite row; stable props keep unchanged cards from re-rendering. */
+function ClaudeTrayAccountRow({
+	data,
+	nowMs,
+	primaryAccountKey,
+	effectivePrimaryAccountKey,
+	onSelectPrimaryAccount,
+}: ClaudeTrayAccountRowProps) {
+	const accountKey = `claude:${data.id}`;
+	const isPinnedPrimary = primaryAccountKey === accountKey;
+	const isPrimaryTray =
+		effectivePrimaryAccountKey === accountKey ||
+		isPinnedPrimary ||
+		(!effectivePrimaryAccountKey && !primaryAccountKey && data.active);
+	const handleSelectPrimary = useCallback(() => {
+		onSelectPrimaryAccount?.(accountKey);
+	}, [onSelectPrimaryAccount, accountKey]);
+	return (
+		<li>
+			<MemoTrayAccountItem
+				data={data}
+				service="claude"
+				nowMs={nowMs}
+				isPrimaryTray={isPrimaryTray}
+				isPinnedPrimary={isPinnedPrimary}
+				onSelectPrimaryTray={
+					onSelectPrimaryAccount ? handleSelectPrimary : undefined
+				}
+			/>
+		</li>
 	);
 }

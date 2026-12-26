@@ -33,6 +33,24 @@ pub fn rgba_to_argb_icon(mut rgba: Vec<u8>, size: u32) -> ArgbIcon {
     }
 }
 
+pub fn rgba_rect_to_argb_icon(mut rgba: Vec<u8>, width: u32, height: u32) -> ArgbIcon {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.rotate_right(1);
+    }
+    ArgbIcon {
+        width: i32::try_from(width).unwrap_or(64),
+        height: i32::try_from(height).unwrap_or(64),
+        data: rgba,
+    }
+}
+
+pub fn rgba_rect_set_to_argb_icons(icons: Vec<((u32, u32), Vec<u8>)>) -> Vec<ArgbIcon> {
+    icons
+        .into_iter()
+        .map(|((width, height), rgba)| rgba_rect_to_argb_icon(rgba, width, height))
+        .collect()
+}
+
 pub fn rgba_set_to_argb_icons(icons: Vec<(u32, Vec<u8>)>) -> Vec<ArgbIcon> {
     icons
         .into_iter()
